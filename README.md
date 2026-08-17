@@ -108,6 +108,10 @@ sidecar/             Bun/Hono LLM and persistence service
 sql/ai_mmo/          AI MMO-owned schemas and migrations
 ```
 
+Native macOS users can also test with the independent WoWee client. See
+[docs/WOWEE.md](docs/WOWEE.md) for asset, addon, connection, and smoke-test
+instructions. AI MMO does not distribute WoWee or Blizzard game assets.
+
 Generated client data, game clients, upstream checkouts, databases, runtime
 volumes, logs, credentials, and model outputs are intentionally excluded.
 

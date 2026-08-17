@@ -1,5 +1,5 @@
 AIRTSHud = AIRTSHud or {}
-AIRTSHud.Protocol = AIRTSHud.Protocol or {}
+if type(AIRTSHud.Protocol) ~= "table" then AIRTSHud.Protocol = {} end
 
 local Addon = AIRTSHud
 local Protocol = Addon.Protocol

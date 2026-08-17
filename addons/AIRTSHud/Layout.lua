@@ -1,5 +1,5 @@
 AIRTSHud = AIRTSHud or {}
-AIRTSHud.Layout = AIRTSHud.Layout or {}
+if type(AIRTSHud.Layout) ~= "table" then AIRTSHud.Layout = {} end
 
 local Layout = AIRTSHud.Layout
 
