@@ -22,6 +22,9 @@ Target: official WoWee v3.1.3 on Apple Silicon macOS, using legally supplied
   outside an active match.
 - Contextual proactive whispers from two mapped souls reached the demo
   character in the native client, proving the deployed server-to-client path.
+- A player reply to a mapped soul produced a new contextual response in the
+  client, proving the player-to-bot hook, sidecar turn, and bot-to-player return
+  path end to end.
 
 ## Not yet passed
 
@@ -29,10 +32,9 @@ Target: official WoWee v3.1.3 on Apple Silicon macOS, using legally supplied
   but no match became active and the HUD did not receive match state. A cleanup
   attempt replied `[RTS] No active match.` The live deployment needs the latest
   runtime-auth/reconciliation fixes and a repeat of this gate.
-- Player-to-bot reply, group formation, LFG proposal, dungeon teleport, boss
-  completion, and group cleanup were not completed during this native-client
-  session. They remain one end-to-end Playerbot dungeon gate, not inferred
-  successes.
+- Group formation, LFG proposal, dungeon teleport, boss completion, and group
+  cleanup were not completed during this native-client session. They remain
+  one end-to-end Playerbot dungeon gate, not inferred successes.
 - Direct shell access to the demo host was unavailable from the test
   workstation, so the live container SHA and reservation failure logs could not
   be inspected or redeployed in this run.
