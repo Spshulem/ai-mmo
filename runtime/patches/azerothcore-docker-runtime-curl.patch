@@ -1,0 +1,10 @@
+diff --git a/apps/docker/Dockerfile b/apps/docker/Dockerfile
+index 0fdee45ce..bc80f0000 100644
+--- a/apps/docker/Dockerfile
++++ b/apps/docker/Dockerfile
+@@ -121,4 +121,4 @@ RUN apt-get update && \
+     apt-get install -y --no-install-recommends \
+       libmysqlclient21 libreadline8 \
+-      gettext-base default-mysql-client && \
++      gettext-base default-mysql-client curl && \
+     rm -rf /var/lib/apt/lists/*

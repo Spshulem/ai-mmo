@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import type { Pool } from "mysql2/promise";
+import {
+  buildConversation,
+  type ConversationRuntime,
+} from "./conversation.ts";
+
+interface StoredMemory {
+  id: number;
+  player_guid: number;
+  soul_id: number;
+  speaker: "player" | "soul" | "overheard";
+  content: string;
+  ts: Date;
+  embedding: string | null;
+}
+
+function memoryHarness() {
+  const memories: StoredMemory[] = [];
+  const gossipQueries: string[] = [];
+  let id = 0;
+
+  function insert(sql: string, values: unknown[]) {
+    const speaker = sql.includes("'player'")
+      ? "player"
+      : sql.includes("'overheard'") ? "overheard" : "soul";
+    memories.push({
+      id: ++id,
+      player_guid: Number(values[0]),
+      soul_id: Number(values[1]),
+      speaker,
+      content: String(values[2]),
+      ts: new Date(id * 1_000),
+      embedding: (values[3] as string | null | undefined) ?? null,
+    });
+  }
+
+  const connection = {
+    beginTransaction: async () => undefined,
+    commit: async () => undefined,
+    rollback: async () => undefined,
+    release: () => undefined,
+    execute: async (sql: string, values: unknown[] = []) => {
+      if (sql.includes("eavesdropper_id")) {
+        gossipQueries.push(sql);
+        return [[{ eavesdropper_id: 9, eavesdropper_name: "Example Merchant" }], []];
+      }
+      if (sql.includes("INSERT INTO memory")) insert(sql, values);
+      return [[], []];
+    },
+  };
+
+  const db = {
+    execute: async (sql: string, values: unknown[] = []) => {
+      if (sql.includes("FROM insight")) return [[], []];
+      if (sql.includes("FROM memory")) {
+        const [playerGuid, soulId] = values.map(Number);
+        return [memories
+          .filter((row) => row.player_guid === playerGuid && row.soul_id === soulId)
+          .sort((a, b) => b.ts.getTime() - a.ts.getTime()), []];
+      }
+      if (sql.includes("FROM world_event")) return [[], []];
+      throw new Error(`unexpected query: ${sql}`);
+    },
+    getConnection: async () => connection,
+  } as unknown as Pool;
+
+  return { db, memories, gossipQueries };
+}
+
+describe("directed Playerbot conversation", () => {
+  test("writes both turns, recalls them on turn two, gossips from character positions, and reflects", async () => {
+    const harness = memoryHarness();
+    const prompts: string[] = [];
+    const reflections: Array<{ player_guid: number; soul_id: number; max_pairs: number }> = [];
+    let responseNumber = 0;
+    const runtime: ConversationRuntime = {
+      embed: async () => [0.25, 0.75],
+      complete: async ({ user }) => {
+        prompts.push(user);
+        responseNumber += 1;
+        return { say: responseNumber === 1 ? "I will remember the blue feather." : "The blue feather, aye." };
+      },
+      enqueueReflection: async (input) => {
+        reflections.push(input);
+      },
+    };
+    const base = {
+      soul: { id: 7, name: "Example Scout", persona_json: { occupation: "scout" } },
+      player_guid: 42,
+      player_name: "Testplayer",
+      actionMode: "none" as const,
+      speakerDescriptor: "a real player-character",
+    };
+
+    await buildConversation(harness.db, { ...base, player_message: "Remember my blue feather." }, runtime);
+    await buildConversation(harness.db, { ...base, player_message: "What did I ask you to remember?" }, runtime);
+
+    expect(prompts[1]).toContain("Testplayer: Remember my blue feather.");
+    expect(prompts[1]).toContain("Example Scout: I will remember the blue feather.");
+    expect(harness.memories.filter((row) => row.soul_id === 7).map((row) => row.speaker))
+      .toEqual(["player", "soul", "player", "soul"]);
+    expect(reflections).toEqual([
+      { player_guid: 42, soul_id: 7, max_pairs: 1 },
+      { player_guid: 42, soul_id: 7, max_pairs: 1 },
+    ]);
+    expect(harness.gossipQueries[0]).toContain("self_ch.position_x");
+    expect(harness.gossipQueries[0]).toContain("s2_ch.position_x");
+    expect(harness.memories.some((row) => row.soul_id === 9 && row.speaker === "overheard")).toBeTrue();
+  });
+});

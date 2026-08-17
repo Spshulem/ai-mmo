@@ -1,0 +1,80 @@
+import { describe, expect, test } from "bun:test";
+
+const luaRoot = new URL("../../lua/scripts/", import.meta.url);
+
+describe("Playerbot Lua production contracts", () => {
+  test("authenticates sidecar calls and fails closed without an internal token", async () => {
+    const source = await Bun.file(new URL("00_bootstrap.lua", luaRoot)).text();
+    expect(source).toContain('AI_MMO.SIDECAR_TOKEN = os.getenv("AI_MMO_SIDECAR_TOKEN") or ""');
+    expect(source).toContain('requestHeaders.Authorization = "Bearer " .. AI_MMO.SIDECAR_TOKEN');
+    expect(source).toContain('error = "internal_token_unavailable"');
+    expect(source).toContain('function AI_MMO.sidecar_get(path)');
+    expect(source).toContain('-H "Authorization: Bearer %s"');
+  });
+
+  test("serializes strategy changes and verifies persisted acknowledgements", async () => {
+    const source = await Bun.file(new URL("playerbot_program.lua", luaRoot)).text();
+    expect(source).toContain("SplitStrategyCommands");
+    expect(source).toContain("/playerbot/strategy-state");
+    expect(source).toContain("CommandIsAcknowledged");
+    expect(source).toContain("verified soul program");
+    expect(source).toContain("VERIFY_ATTEMPTS = 5");
+    expect(source).toContain("VERIFY_BASE_DELAY_MS = 1000");
+    expect(source).toContain("VERIFY_MAX_DELAY_MS = 8000");
+    expect(source).toContain("pending.index = pending.index + 1");
+  });
+
+  test("recovers a stalled autonomous bot but preserves intentional rest", async () => {
+    const source = await Bun.file(new URL("playerbot_program.lua", luaRoot)).text();
+    expect(source).toContain("STALLED_SECONDS");
+    expect(source).toContain("INTENTIONAL_REST");
+    expect(source).toContain('objective_kind") == "rest_recover"');
+    expect(source).toContain("idle recovery:");
+    expect(source).toContain("ApplyStoredOrCompile(bot)");
+  });
+
+  test("propagates authoritative bot/player identities for whispers and near-bot say", async () => {
+    const source = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    expect(source).toContain("character_guid = speaker:GetGUIDLow()");
+    expect(source).toContain("FindNearestRealPlayer");
+    expect(source).toContain("body.proactive = true");
+    expect(source).toContain("body.player_guid = addressingPlayer:GetGUIDLow()");
+  });
+
+  test("keeps registered soul conversation hooks on ALE HttpRequest", async () => {
+    for (const file of ["playerbot_bridge.lua", "npc_chat.lua", "soul_trade.lua", "soul_observe.lua"]) {
+      const source = await Bun.file(new URL(file, luaRoot)).text();
+      expect(source).toContain("AI_MMO.sidecar_post_async(");
+      expect(source).not.toContain("AI_MMO.sidecar_post(");
+    }
+    const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    expect(bridge).toContain("find_playerbot_soul_async");
+    expect(bridge).toContain("StartNextConversation");
+    expect(bridge).toContain("return false");
+  });
+
+  test("uses native group state, bounded fanout, and ownership-gated follow", async () => {
+    const source = await Bun.file(new URL("playerbot_group.lua", luaRoot)).text();
+    for (const anchor of [
+      "MAX_PARTY_BOTS = 4",
+      "find_playerbot_soul_async",
+      "GetMostPointsTalentTree",
+      "IsUsingLfg",
+      "InRandomLfgDungeon",
+      "IsLFGGroup",
+      "IsLeader",
+      "allow_all_proven",
+      'pending.completion = "following"',
+    ]) {
+      expect(source).toContain(anchor);
+    }
+  });
+
+  test("uses the pinned ALE event ids for every observation milestone", async () => {
+    const source = await Bun.file(new URL("soul_observe.lua", luaRoot)).text();
+    for (const eventId of [33, 55, 20, 13, 8, 6, 54, 63]) {
+      expect(source).toContain(`RegisterPlayerEvent(${eventId}`);
+    }
+    expect(source).not.toContain("RegisterPlayerEvent(12");
+  });
+});

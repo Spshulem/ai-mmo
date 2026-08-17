@@ -1,0 +1,33 @@
+{
+  "name": "ai-mmo-sidecar",
+  "version": "0.0.1",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --hot run src/index.ts",
+    "start": "bun run src/index.ts",
+    "smoke": "bun run scripts/smoke.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:rts:unit": "bun test src/rts",
+    "test:rts:integration": "bun test src/rts/integration.test.ts",
+    "test:rts:concurrency": "bun test src/rts/concurrency.test.ts",
+    "test:rts:recovery": "bun test src/rts/recovery.test.ts src/rts/isolation.test.ts",
+    "test:rts:addon": "bun test src/rts/addon-protocol.test.ts",
+    "test:rts:adapter": "bun test src/rts/adapter.test.ts",
+    "test:rts:load": "bun test src/rts/load.test.ts",
+    "compile:playerbots": "bun run scripts/compile-playerbot-programs.ts"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "^0.4.3",
+    "dotenv": "^16.4.5",
+    "hono": "^4.13.2",
+    "mysql2": "^3.22.3",
+    "openai": "^5.0.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.3"
+  }
+}

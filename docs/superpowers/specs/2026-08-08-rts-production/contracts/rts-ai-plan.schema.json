@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-mmo.local/schemas/rts-ai-plan-v1.json",
+  "title": "RTSStrategyPlanV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "economy_bias",
+    "army_mix",
+    "attack_threshold",
+    "retreat_threshold",
+    "build_priority",
+    "upgrade_priority",
+    "phase_triggers"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "economy_bias": {
+      "type": "string",
+      "enum": ["gold", "lumber", "balanced", "military_rush"]
+    },
+    "army_mix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grunt", "archer", "catapult"],
+      "properties": {
+        "grunt": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "archer": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "catapult": { "type": "integer", "minimum": 0, "maximum": 10 }
+      }
+    },
+    "attack_threshold": { "type": "integer", "minimum": 1, "maximum": 50 },
+    "retreat_threshold": { "type": "number", "minimum": 0.1, "maximum": 0.8 },
+    "build_priority": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["barracks", "lumber_mill", "tower", "shrine", "town_hall"]
+      }
+    },
+    "upgrade_priority": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["attack", "armor", "gathering", "capacity", "tower"]
+      }
+    },
+    "phase_triggers": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["when", "stance"],
+        "properties": {
+          "when": {
+            "type": "string",
+            "enum": [
+              "enemy_first_seen",
+              "under_attack",
+              "resource_starved",
+              "army_advantage",
+              "army_disadvantage",
+              "time_pressure"
+            ]
+          },
+          "stance": {
+            "type": "string",
+            "enum": ["defend", "economy", "harass", "attack", "retreat"]
+          }
+        }
+      }
+    }
+  }
+}

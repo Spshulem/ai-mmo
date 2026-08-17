@@ -1,0 +1,77 @@
+# Upstream AzerothCore clone — treated as third-party until/unless we fork.
+/azerothcore/
+
+# Extracted client data — NEVER commit. Belongs to whoever owns the client.
+/client-data/
+/client-data
+*.mpq
+*.MPQ
+*.dbc
+*.DB2
+*.db2
+*.blp
+*.m2
+*.wmo
+*.adt
+*.wdt
+*.map
+*.vmtree
+*.vmtile
+*.mmap
+*.mmtile
+*.exe
+*.dll
+*.dmg
+*.iso
+/Data/
+/WTF/
+/Cache/
+
+# Build artifacts
+/build/
+/sidecar/dist/
+/sidecar/node_modules/
+/sidecar/.next/
+/sidecar/coverage/
+/coverage/
+/test-results/
+/playwright-report/
+/addons/*.zip
+*.o
+*.a
+*.dylib
+*.so
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.sql.gz
+*.tar.gz
+
+# Secrets
+.env
+.env.*
+!.env.example
+.env.local
+.env.*.local
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Python (if any helper scripts)
+.venv/
+__pycache__/
+*.pyc
+
+# Logs
+*.log
+/logs/
+/runtime-data/
+/backups/
+*.bak
+*.dump

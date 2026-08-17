@@ -1,0 +1,136 @@
+# Canonical AI MMO Playerbots stack overlay. Installed into the ignored
+# azerothcore clone by scripts/setup-playerbots-runtime.sh.
+name: aimmopb
+
+services:
+  ac-database:
+    container_name: ac-pb-database
+    platform: linux/amd64
+    ports: !override
+      - 127.0.0.1:${AIMMO_DB_PORT:-3307}:3306
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}"
+    volumes: !override
+      - ac-pb-database:/var/lib/mysql
+
+  ac-db-import:
+    container_name: ac-pb-db-import
+    platform: linux/amd64
+    image: !reset null
+    build:
+      context: .
+      target: db-import
+      dockerfile: apps/docker/Dockerfile
+    environment:
+      AC_DATA_DIR: "/azerothcore/env/dist/data"
+      AC_LOGS_DIR: "/azerothcore/env/dist/logs"
+      AC_LOGIN_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_auth"
+      AC_WORLD_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_world"
+      AC_CHARACTER_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_characters"
+
+  ac-worldserver:
+    container_name: ac-pb-worldserver
+    platform: linux/amd64
+    image: !reset null
+    build:
+      context: .
+      target: worldserver
+      dockerfile: apps/docker/Dockerfile
+    ports: !override
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${AIMMO_WORLD_PORT:-8086}:8085
+      - 127.0.0.1:${AIMMO_SOAP_PORT:-7879}:7878
+    environment:
+      AC_DATA_DIR: "/azerothcore/env/dist/data"
+      AC_LOGS_DIR: "/azerothcore/env/dist/logs"
+      AC_LOGIN_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_auth"
+      AC_WORLD_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_world"
+      AC_CHARACTER_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_characters"
+      AC_PLAYERBOTS_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_playerbots"
+      AC_PLAYERBOTS_UPDATES_ENABLE_DATABASES: "0"
+      AC_PLAYERBOTS_DATABASE_WORKER_THREADS: "1"
+      AC_PLAYERBOTS_DATABASE_SYNCH_THREADS: "1"
+      # The 3.3.5a client running through Wine/Rosetta crashes while executing
+      # AzerothCore's Windows Warden module. This private demo realm does not
+      # need client anti-cheat; keep it disabled for the supported Mac client.
+      AC_WARDEN_ENABLED: "0"
+      AC_SOAP_ENABLED: "1"
+      AC_ALE_ENABLED: "1"
+      AC_ALE_AUTO_RELOAD: "1"
+      AC_ALE_AUTO_RELOAD_INTERVAL: "1"
+      AC_ALE_SCRIPT_PATH: "/azerothcore/env/dist/lua_scripts"
+      AI_MMO_SIDECAR_URL: "http://ai-mmo-sidecar:8787"
+      AI_MMO_SIDECAR_TOKEN: "${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}"
+      AI_MMO_RTS_V2_ENABLED: "${RTS_V2_ENABLED:-0}"
+      AI_MMO_LEGACY_RTS_ENABLED: "0"
+      AI_MMO_RTS_RUNTIME_TOKEN: "${RTS_RUNTIME_TOKEN:-}"
+      AI_MMO_RTS_SERVER_ID: "${RTS_SERVER_ID:-realm-01}"
+    volumes:
+      - ../client-data:/azerothcore/env/dist/data:ro
+      - ./env/dist/etc/modules:/azerothcore/env/dist/etc/modules
+      - ../lua/scripts:/azerothcore/env/dist/lua_scripts:ro
+    depends_on:
+      ai-mmo-sidecar:
+        condition: service_healthy
+
+  ac-authserver:
+    container_name: ac-pb-authserver
+    platform: linux/amd64
+    image: !reset null
+    build:
+      context: .
+      target: authserver
+      dockerfile: apps/docker/Dockerfile
+    ports: !override
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${AIMMO_AUTH_PORT:-3725}:3724
+    environment:
+      AC_LOGIN_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_auth"
+
+  ac-tools:
+    container_name: ac-pb-tools
+    platform: linux/amd64
+    image: !reset null
+    build:
+      context: .
+      target: tools
+      dockerfile: apps/docker/Dockerfile
+
+  ac-client-data-init:
+    container_name: ac-pb-client-data-init
+    platform: linux/amd64
+    image: !reset null
+    entrypoint: ["true"]
+    command: []
+    volumes: !reset []
+
+  ai-mmo-sidecar:
+    container_name: ai-mmo-sidecar
+    build:
+      context: ../sidecar
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      MYSQL_HOST: ac-pb-database
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ai_mmo
+      SIDECAR_PORT: "8787"
+      SIDECAR_URL: "http://ai-mmo-sidecar:8787"
+    ports:
+      - 127.0.0.1:${AIMMO_SIDECAR_PORT:-8787}:8787
+    volumes:
+      - ../runtime-data:/runtime-data
+    networks:
+      - ac-network
+    depends_on:
+      ac-database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:8787/healthz');process.exit(r.ok?0:1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  ac-pb-database:

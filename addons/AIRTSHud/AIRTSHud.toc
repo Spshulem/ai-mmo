@@ -1,0 +1,12 @@
+## Interface: 30300
+## Title: AI MMO RTS HUD
+## Notes: Versioned, reconnect-safe controls for AI MMO RTS matches.
+## Author: AI MMO
+## Version: 1.0.1
+## SavedVariables: AIRTSHudDB
+
+Core.lua
+Layout.lua
+Protocol.lua
+UI.lua
+Commands.lua

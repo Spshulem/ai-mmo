@@ -1,0 +1,125 @@
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { env } from "./env.ts";
+import { createSidecarAuthMiddleware } from "./security.ts";
+import { healthRoute } from "./routes/health.ts";
+import { npcSayRoute } from "./routes/npc-say.ts";
+import { npcDmRoute } from "./routes/npc-dm.ts";
+import { npcTalkRoute } from "./routes/npc-talk.ts";
+import { soulInteractionRoute } from "./routes/soul-interaction.ts";
+import { reflectRoute, runReflection } from "./routes/reflect.ts";
+import { soulObserveRoute } from "./routes/soul-observe.ts";
+import { soulDecideRoute } from "./routes/soul-decide.ts";
+import { soulCheckinRoute } from "./routes/soul-checkin.ts";
+import { soulEmotesRoute } from "./routes/soul-emotes.ts";
+import { soulProgramRoute } from "./routes/soul-program.ts";
+import { npcTradeRoute } from "./routes/npc-trade.ts";
+import { worldEventRoute } from "./routes/world-event.ts";
+import { playerbotRoute } from "./routes/playerbot.ts";
+import { economyRoute } from "./routes/economy.ts";
+import { rtsV2Route } from "./routes/rts-v2.ts";
+import { rtsAdapterRoute } from "./routes/rts-adapter.ts";
+import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
+import { rtsOpsRoute } from "./routes/rts-ops.ts";
+
+const app = new Hono();
+
+app.use("*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+});
+app.use("*", bodyLimit({
+  maxSize: 256 * 1024,
+  onError: (c) => c.json({ error: "payload_too_large" }, 413),
+}));
+app.use("*", createSidecarAuthMiddleware(env.SIDECAR_INTERNAL_TOKEN));
+
+app.route("/healthz", healthRoute);
+app.route("/npc/say", npcSayRoute);
+app.route("/npc/dm", npcDmRoute);
+app.route("/npc/talk", npcTalkRoute);
+app.route("/soul/interaction", soulInteractionRoute);
+app.route("/soul/observe", soulObserveRoute);
+app.route("/soul/decide", soulDecideRoute);
+app.route("/soul/checkin", soulCheckinRoute);
+app.route("/soul/emotes", soulEmotesRoute);
+app.route("/soul/program", soulProgramRoute);
+app.route("/npc/trade", npcTradeRoute);
+app.route("/world/event", worldEventRoute);
+app.route("/playerbot", playerbotRoute);
+app.route("/economy", economyRoute);
+// Specific runtime identities must be mounted before the general v2 route;
+// they use a separate runtime token and must not pass through two auth layers.
+// The process-level gate is the production kill switch: when it is off, none
+// of the mutation/runtime adapters are reachable. Operator inspection remains
+// available for draining and recovery of persisted matches.
+if (process.env.RTS_V2_ENABLED === "1") {
+  app.route("/rts/v2/adapter", rtsAdapterRoute);
+  app.route("/rts/v2/runtime", rtsRuntimeRoute);
+  app.route("/rts/v2", rtsV2Route);
+}
+app.route("/rts/ops", rtsOpsRoute);
+app.route("/reflect", reflectRoute);
+
+// Pause-when-empty: Eluna posts login/logout events to /world/players, we
+// keep an in-memory count, and skip the reflection cron when zero players
+// are online. The npc/talk and other inbound routes still run if hit (a
+// player must be online to /say to a soul anyway), so we don't gate those.
+import { Hono as Hono2 } from "hono";
+const playersRoute = new Hono2();
+let onlinePlayerCount = 0;
+playersRoute.post("/login", async (c) => {
+  onlinePlayerCount += 1;
+  return c.json({ online: onlinePlayerCount });
+});
+playersRoute.post("/logout", async (c) => {
+  onlinePlayerCount = Math.max(0, onlinePlayerCount - 1);
+  return c.json({ online: onlinePlayerCount });
+});
+playersRoute.get("/", async (c) => c.json({ online: onlinePlayerCount }));
+app.route("/world/players", playersRoute);
+
+export function isWorldEmpty(): boolean {
+  return onlinePlayerCount === 0;
+}
+
+// Reflection cron — every 10 minutes runs reflection on any (player, soul)
+// pair with new memory since the last insight update. The MAX_PAIRS cap
+// keeps a single tick from running away if a lot of conversations stacked
+// up. Skipped entirely when no players are online.
+const REFLECTION_INTERVAL_MS = 10 * 60 * 1000;
+setInterval(() => {
+  if (isWorldEmpty()) return;
+  runReflection({ max_pairs: 50 })
+    .then((r) => {
+      if (r.pairs_updated > 0 || r.pairs_skipped > 0) {
+        console.log(
+          `[reflect] cron: ${r.pairs_updated} updated, ${r.pairs_skipped} skipped, ` +
+            `${r.total_tokens_in}+${r.total_tokens_out} tokens, ${r.duration_ms}ms`,
+        );
+      }
+    })
+    .catch((err) => console.error("[reflect] cron failed:", err));
+}, REFLECTION_INTERVAL_MS);
+
+app.onError((err, c) => {
+  console.error("[sidecar] error:", err);
+  return c.json(
+    { error: "internal_error", message: "internal server error" },
+    500,
+  );
+});
+
+app.notFound((c) => c.json({ error: "not_found" }, 404));
+
+console.log(
+  `[sidecar] listening on :${env.PORT}  chatter=${env.MODEL_CHATTER}  dm=${env.MODEL_DM}`,
+);
+
+export default {
+  port: env.PORT,
+  fetch: app.fetch,
+};

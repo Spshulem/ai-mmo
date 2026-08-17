@@ -1,0 +1,10 @@
+<Bindings>
+  <Binding name="AIRTSHUD_TOGGLE" header="AI MMO RTS HUD">AIRTSHUD_TOGGLE()</Binding>
+  <Binding name="AIRTSHUD_ATTACK">AIRTSHUD_ATTACK()</Binding>
+  <Binding name="AIRTSHUD_STOP">AIRTSHUD_STOP()</Binding>
+  <Binding name="AIRTSHUD_GROUP1">AIRTSHUD_GROUP1()</Binding>
+  <Binding name="AIRTSHUD_GROUP2">AIRTSHUD_GROUP2()</Binding>
+  <Binding name="AIRTSHUD_GROUP3">AIRTSHUD_GROUP3()</Binding>
+  <Binding name="AIRTSHUD_GROUP4">AIRTSHUD_GROUP4()</Binding>
+  <Binding name="AIRTSHUD_GROUP5">AIRTSHUD_GROUP5()</Binding>
+</Bindings>

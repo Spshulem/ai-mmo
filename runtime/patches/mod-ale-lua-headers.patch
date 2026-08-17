@@ -1,0 +1,16 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 41b59b0..d857d99 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -21,0 +22,11 @@ endif()
++
++# Make the downloaded Lua headers visible to AC's compilation of
++# mod-eluna/src/LuaEngine/*.cpp. AC's module loader compiles those sources
++# directly into the worldserver target without knowing about lualib's
++# include dirs, so we expose them globally here.
++set(_eluna_lua_src_dir "${${LUA_VERSION}_SOURCE_DIR}/src")
++if (EXISTS "${_eluna_lua_src_dir}")
++  message(STATUS "mod-eluna: exposing Lua headers from ${_eluna_lua_src_dir}")
++  include_directories("${_eluna_lua_src_dir}")
++  include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src/lualib/lua")
++endif()

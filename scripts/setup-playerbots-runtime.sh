@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Reconstruct or validate the ignored Playerbots AzerothCore runtime at the
+# exact revisions used by AI MMO, apply the two local build fixes, and install
+# the canonical Compose/config overlay. Safe to rerun.
+
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+RUNTIME="$PROJECT_ROOT/azerothcore"
+LOCK="$PROJECT_ROOT/runtime/playerbots.lock"
+
+# shellcheck source=/dev/null
+source "$LOCK"
+
+checkout_repo() {
+  local path="$1" url="$2" ref="$3"
+  if [ ! -d "$path/.git" ]; then
+    git clone "$url" "$path"
+    git -C "$path" checkout --detach "$ref"
+    return
+  fi
+
+  local actual
+  actual="$(git -C "$path" rev-parse HEAD)"
+  if [ "$actual" != "$ref" ]; then
+    echo "ERROR: $path is at $actual; expected $ref." >&2
+    echo "       Move it aside explicitly before reconstructing the pinned runtime." >&2
+    exit 1
+  fi
+}
+
+apply_once() {
+  local repo="$1" patch="$2"
+  if git -C "$repo" apply --reverse --check "$patch" >/dev/null 2>&1; then
+    return
+  fi
+  git -C "$repo" apply --check "$patch"
+  git -C "$repo" apply "$patch"
+}
+
+if [ ! -d "$RUNTIME/.git" ]; then
+  checkout_repo "$RUNTIME" "$AZEROTHCORE_URL" "$AZEROTHCORE_REF"
+else
+  actual="$(git -C "$RUNTIME" rev-parse HEAD)"
+  if [ "$actual" != "$AZEROTHCORE_REF" ]; then
+    echo "ERROR: runtime is at $actual; expected $AZEROTHCORE_REF." >&2
+    echo "       Move it aside explicitly before reconstructing the pinned runtime." >&2
+    exit 1
+  fi
+fi
+
+checkout_repo "$RUNTIME/modules/mod-playerbots" "$MOD_PLAYERBOTS_URL" "$MOD_PLAYERBOTS_REF"
+checkout_repo "$RUNTIME/modules/mod-ale" "$MOD_ALE_URL" "$MOD_ALE_REF"
+checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
+
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-lua52.patch"
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-curl.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-lua-headers.patch"
+
+cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
+mkdir -p "$RUNTIME/env/dist/etc/modules"
+PLAYERBOTS_CONF="$RUNTIME/env/dist/etc/modules/playerbots.conf"
+if [ ! -f "$PLAYERBOTS_CONF" ]; then
+  cp "$RUNTIME/modules/mod-playerbots/conf/playerbots.conf.dist" "$PLAYERBOTS_CONF"
+fi
+
+set_conf() {
+  local key="$1" value="$2"
+  if ! awk -F= -v target="$key" '
+    {
+      candidate = $1
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", candidate)
+      if (candidate == target) found = 1
+    }
+    END { exit(found ? 0 : 1) }
+  ' "$PLAYERBOTS_CONF"; then
+    echo "ERROR: $PLAYERBOTS_CONF has no setting named $key." >&2
+    exit 1
+  fi
+  perl -0pi -e "s/^\\Q${key}\\E\\s*=.*\$/${key} = ${value}/m" "$PLAYERBOTS_CONF"
+}
+
+set_conf "AiPlayerbot.MinRandomBots" "30"
+set_conf "AiPlayerbot.MaxRandomBots" "50"
+set_conf "AiPlayerbot.RandomBotAccountCount" "5"
+set_conf "AiPlayerbot.AddClassAccountPoolSize" "0"
+set_conf "AiPlayerbot.RandomBotAccountPrefix" '"aimsouls"'
+set_conf "AiPlayerbot.RandomBotAutologin" "1"
+set_conf "AiPlayerbot.GroupInvitationPermission" "1"
+set_conf "AiPlayerbot.KeepAltsInGroup" "1"
+set_conf "AiPlayerbot.RandomBotGroupNearby" "1"
+set_conf "AiPlayerbot.RandomBotInvitePlayer" "1"
+set_conf "AiPlayerbot.InviteChat" "1"
+set_conf "AiPlayerbot.SummonWhenGroup" "1"
+set_conf "AiPlayerbot.SyncQuestWithPlayer" "1"
+set_conf "AiPlayerbot.ApplyInstanceStrategies" "1"
+set_conf "AiPlayerbot.RandomBotJoinLfg" "1"
+set_conf "AiPlayerbot.RandomBotSuggestDungeons" "1"
+set_conf "AiPlayerbot.EnablePeriodicOnlineOffline" "0"
+set_conf "AiPlayerbot.DisabledWithoutRealPlayer" "0"
+set_conf "AiPlayerbot.AutoDoQuests" "1"
+set_conf "AiPlayerbot.EnableNewRpgStrategy" "1"
+set_conf "AiPlayerbot.BotActiveAloneDurationSeconds" "30"
+set_conf "AiPlayerbot.BotActiveAloneForceWhenInRadius" "150"
+set_conf "AiPlayerbot.BotActiveAloneForceWhenInZone" "1"
+set_conf "AiPlayerbot.RandomBotLoginAtStartup" "1"
+set_conf "Playerbots.Updates.EnableDatabases" "0"
+
+docker compose \
+  --project-directory "$RUNTIME" \
+  --env-file "$PROJECT_ROOT/.env" \
+  -f "$RUNTIME/docker-compose.yml" \
+  -f "$RUNTIME/docker-compose.override.yml" \
+  config --quiet
+echo "Playerbots runtime is pinned, patched, configured, and Compose-valid."

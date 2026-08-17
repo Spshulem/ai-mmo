@@ -1,0 +1,289 @@
+--[[
+  Apply persisted soul behavior programs to live Playerbots.
+
+  mod-playerbots already exposes the control surface we need: a bot can
+  whisper `nc ...` / `co ...` to itself, which travels through its normal
+  command parser and persists the resulting strategy set. The LLM compiles a
+  bounded program only on first use or a meaningful trigger; game ticks stay
+  deterministic and free.
+--]]
+
+local RETRY_MS = 60 * 1000
+local DAILY_MS = 24 * 60 * 60 * 1000
+local VERIFY_BASE_DELAY_MS = 1000
+local VERIFY_MAX_DELAY_MS = 8000
+local VERIFY_ATTEMPTS = 5
+local IDLE_SAMPLE_MS = 60 * 1000
+local STALLED_SECONDS = 5 * 60
+local APPLIED_VERSION = {}
+local DEATHS_SINCE_COMPILE = {}
+local PENDING_APPLICATION = {}
+local INTENTIONAL_REST = {}
+local IDLE_STATE = {}
+
+local function LookupSoul(characterGuid)
+    return AI_MMO.find_playerbot_soul(characterGuid)
+end
+
+local function IssueStrategyCommand(bot, command)
+    if not command or command == "" then return true end
+    local ok, err = pcall(function()
+        bot:Whisper(command, 0, bot)
+    end)
+    if not ok then
+        print(string.format("[ai-mmo] failed Playerbot command for %s: %s",
+            bot:GetName() or "?", tostring(err)))
+    end
+    if ok then
+        print(string.format("[ai-mmo] issued Playerbot strategy command for %s: %s",
+            bot:GetName() or "?", command))
+    end
+    return ok
+end
+
+local function SplitStrategyCommands(command)
+    local commands = {}
+    if not command or command == "" then return commands end
+    local scope, changes = command:match("^(%a+)%s+(.+)$")
+    if not scope or not changes then return commands end
+    for change in changes:gmatch("[^,]+") do
+        local trimmed = change:match("^%s*(.-)%s*$")
+        if trimmed and trimmed ~= "" then
+            commands[#commands + 1] = scope .. " " .. trimmed
+        end
+    end
+    return commands
+end
+
+local function StateHasStrategy(state, strategy)
+    if not state then return false end
+    for item in state:gmatch("[^,]+") do
+        local normalized = item:match("^%s*%+?(.-)%s*$")
+        if normalized == strategy then return true end
+    end
+    return false
+end
+
+local function CommandIsAcknowledged(command, nonCombatState, combatState)
+    local scope, sign, strategy = command:match("^(%a+)%s+([%+%-])(.+)$")
+    if not scope or not sign or not strategy then return false end
+    local state = scope == "nc" and nonCombatState or combatState
+    local present = StateHasStrategy(state, strategy)
+    return (sign == "+" and present) or (sign == "-" and not present)
+end
+
+local function VerificationDelay(attempt)
+    return math.min(VERIFY_BASE_DELAY_MS * (2 ^ math.max(0, attempt - 1)), VERIFY_MAX_DELAY_MS)
+end
+
+local VerifyPending
+
+local function IssuePendingCommand(bot, pending)
+    local command = pending.commands[pending.index]
+    if not command then return false end
+    if not IssueStrategyCommand(bot, command) then return false end
+    pending.attempts = pending.attempts + 1
+    bot:RegisterEvent(VerifyPending, VerificationDelay(pending.attempts), 1)
+    return true
+end
+
+VerifyPending = function(_event, _delay, _repeats, bot)
+    if not bot or not bot:IsInWorld() then return end
+    local guid = bot:GetGUIDLow()
+    local pending = PENDING_APPLICATION[guid]
+    if not pending then return end
+
+    local stateResp = AI_MMO.sidecar_post("/playerbot/strategy-state", {
+        character_guid = guid,
+    })
+    local nonCombatState = stateResp and AI_MMO.json_get_string(stateResp, "non_combat_state") or nil
+    local combatState = stateResp and AI_MMO.json_get_string(stateResp, "combat_state") or nil
+    local command = pending.commands[pending.index]
+    local acknowledged = nonCombatState ~= nil and combatState ~= nil and
+        CommandIsAcknowledged(command, nonCombatState, combatState)
+
+    if acknowledged then
+        pending.index = pending.index + 1
+        pending.attempts = 0
+        if pending.index <= #pending.commands then
+            if not IssuePendingCommand(bot, pending) then
+                PENDING_APPLICATION[guid] = nil
+            end
+            return
+        end
+
+        APPLIED_VERSION[guid] = pending.version
+        PENDING_APPLICATION[guid] = nil
+        print(string.format("[ai-mmo] verified soul program for %s (%d); nc=%s | co=%s",
+            bot:GetName() or "?", guid, nonCombatState or "", combatState or ""))
+        return
+    end
+
+    if pending.attempts >= VERIFY_ATTEMPTS then
+        PENDING_APPLICATION[guid] = nil
+        print(string.format("[ai-mmo] soul program NOT verified for %s (%d) after %d attempts; missing=%s",
+            bot:GetName() or "?", guid, pending.attempts, command or "unknown"))
+        return
+    end
+
+    print(string.format("[ai-mmo] retrying unacknowledged strategy change for %s (attempt %d/%d): %s",
+        bot:GetName() or "?", pending.attempts + 1, VERIFY_ATTEMPTS, command or "unknown"))
+    if not IssuePendingCommand(bot, pending) then
+        PENDING_APPLICATION[guid] = nil
+    end
+end
+
+local function ApplyResponse(bot, resp)
+    if not resp then return false end
+    local nonCombat = AI_MMO.json_get_string(resp, "non_combat_command")
+    local combat = AI_MMO.json_get_string(resp, "combat_command")
+    if nonCombat == nil and combat == nil then return false end
+
+    local guid = bot:GetGUIDLow()
+    local commands = SplitStrategyCommands(nonCombat)
+    for _, command in ipairs(SplitStrategyCommands(combat)) do commands[#commands + 1] = command end
+    if #commands == 0 then return false end
+    INTENTIONAL_REST[guid] = AI_MMO.json_get_string(resp, "objective_kind") == "rest_recover"
+    local pending = {
+        commands = commands,
+        index = 1,
+        attempts = 0,
+        version = AI_MMO.json_get_string(resp, "compiled_at") or tostring(os.time()),
+    }
+    PENDING_APPLICATION[guid] = pending
+    if not IssuePendingCommand(bot, pending) then
+        PENDING_APPLICATION[guid] = nil
+        return false
+    end
+    return true
+end
+
+local function CompileAndApply(bot, trigger)
+    if not bot or not bot:IsInWorld() then return false end
+    local guid = bot:GetGUIDLow()
+    if not LookupSoul(guid) then return false end
+
+    local body = {
+        character_guid = guid,
+        level = bot:GetLevel(),
+        recent_events = {},
+    }
+    if trigger then body.trigger = trigger end
+    local resp = AI_MMO.sidecar_post("/soul/program", body)
+    return ApplyResponse(bot, resp)
+end
+
+local function ApplyStoredOrCompile(bot)
+    if not bot or not bot:IsInWorld() then return false end
+    local guid = bot:GetGUIDLow()
+    if APPLIED_VERSION[guid] or PENDING_APPLICATION[guid] then return true end
+    if not LookupSoul(guid) then return false end
+
+    local resp = AI_MMO.sidecar_post("/soul/program/current", {
+        character_guid = guid,
+        recent_events = {},
+    })
+    if not resp then return false end
+    if AI_MMO.json_get_string(resp, "status") == "missing" then
+        return CompileAndApply(bot, nil)
+    end
+    return ApplyResponse(bot, resp)
+end
+
+local function IsBotBusy(bot)
+    local busy = false
+    pcall(function() busy = bot:IsInCombat() end)
+    if busy then return true end
+    pcall(function() busy = not bot:IsAlive() end)
+    if busy then return true end
+    pcall(function() busy = bot:IsMoving() end)
+    return busy
+end
+
+local function MonitorSoulBotIdle(_event, _delay, _repeats, bot)
+    if not bot or not bot:IsInWorld() then return end
+    local guid = bot:GetGUIDLow()
+    if not LookupSoul(guid) then return end
+    local now = os.time()
+    local current = { x = bot:GetX(), y = bot:GetY(), map = bot:GetMapId(), movedAt = now }
+    local prior = IDLE_STATE[guid]
+    if not prior then
+        IDLE_STATE[guid] = current
+        return
+    end
+
+    local dx, dy = current.x - prior.x, current.y - prior.y
+    local moved = current.map ~= prior.map or (dx * dx + dy * dy) >= 1
+    if moved or IsBotBusy(bot) then
+        current.movedAt = now
+        IDLE_STATE[guid] = current
+        return
+    end
+    current.movedAt = prior.movedAt
+    IDLE_STATE[guid] = current
+
+    if INTENTIONAL_REST[guid] then
+        if now - current.movedAt >= STALLED_SECONDS then
+            print(string.format("[ai-mmo] idle diagnostic: %s (%d) remains still by intentional rest_recover policy",
+                bot:GetName() or "?", guid))
+            current.movedAt = now
+        end
+        return
+    end
+    if now - current.movedAt < STALLED_SECONDS or PENDING_APPLICATION[guid] then return end
+
+    print(string.format("[ai-mmo] idle recovery: %s (%d) stalled %ds; reapplying verified autonomous baseline",
+        bot:GetName() or "?", guid, now - current.movedAt))
+    APPLIED_VERSION[guid] = nil
+    current.movedAt = now
+    ApplyStoredOrCompile(bot)
+end
+
+AI_MMO.apply_playerbot_program = ApplyStoredOrCompile
+
+-- Stagger startup work so dozens of bot logins do not block the world thread
+-- on the sidecar at once. The repeating retry handles sidecar-late startup.
+RegisterPlayerEvent(3, function(_event, player)
+    if not player or not AI_MMO.is_playerbot_session(player) then return end
+    local stagger = 5000 + ((player:GetGUIDLow() % 30) * 2000)
+    player:RegisterEvent(function(_e, _delay, _repeats, bot)
+        ApplyStoredOrCompile(bot)
+    end, stagger, 1)
+    player:RegisterEvent(function(_e, _delay, _repeats, bot)
+        ApplyStoredOrCompile(bot)
+    end, RETRY_MS, 0)
+    player:RegisterEvent(function(_e, _delay, _repeats, bot)
+        if LookupSoul(bot:GetGUIDLow()) then CompileAndApply(bot, "daily") end
+    end, DAILY_MS + stagger, 0)
+    player:RegisterEvent(MonitorSoulBotIdle, IDLE_SAMPLE_MS + stagger, 0)
+end)
+
+-- Recompile after each five-level boundary.
+RegisterPlayerEvent(13, function(_event, player, _oldLevel)
+    if not player or not AI_MMO.is_playerbot_session(player) or
+       player:GetLevel() % 5 ~= 0 then return end
+    if not LookupSoul(player:GetGUIDLow()) then return end
+    APPLIED_VERSION[player:GetGUIDLow()] = nil
+    player:RegisterEvent(function(_e, _delay, _repeats, bot)
+        CompileAndApply(bot, "leveled_5")
+    end, 1000, 1)
+end)
+
+local function HandleSoulBotDeath(_event, _killer, player)
+    if not player or not AI_MMO.is_playerbot_session(player) or
+       not LookupSoul(player:GetGUIDLow()) then return end
+    local guid = player:GetGUIDLow()
+    DEATHS_SINCE_COMPILE[guid] = (DEATHS_SINCE_COMPILE[guid] or 0) + 1
+    if DEATHS_SINCE_COMPILE[guid] < 3 then return end
+    DEATHS_SINCE_COMPILE[guid] = 0
+    APPLIED_VERSION[guid] = nil
+    player:RegisterEvent(function(_e, _delay, _repeats, bot)
+        CompileAndApply(bot, "died_3x")
+    end, 2000, 1)
+end
+
+-- Event 6 covers PvP deaths; event 8 covers deaths to creatures.
+RegisterPlayerEvent(6, HandleSoulBotDeath)
+RegisterPlayerEvent(8, HandleSoulBotDeath)
+
+print("[ai-mmo] playerbot_program.lua loaded; nc/co changes are individually issued, verified, and idle-recovered")

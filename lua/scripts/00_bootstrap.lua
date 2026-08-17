@@ -1,0 +1,336 @@
+--[[
+  Loaded first by Eluna. Sets up project-wide config and sidecar HTTP helpers.
+
+  ALE's HttpRequest worker queue is the required path for RTS and other tick
+  handlers. A legacy synchronous helper remains only for low-frequency soul
+  compatibility calls; it must never be used by an RTS hook or timer.
+--]]
+
+AI_MMO = AI_MMO or {}
+
+AI_MMO.SIDECAR_URL = os.getenv("AI_MMO_SIDECAR_URL") or "http://host.docker.internal:8787"
+AI_MMO.SIDECAR_TOKEN = os.getenv("AI_MMO_SIDECAR_TOKEN") or ""
+AI_MMO.RTS_V2_ENABLED = (os.getenv("AI_MMO_RTS_V2_ENABLED") or "0") == "1"
+AI_MMO.LEGACY_RTS_ENABLED = (os.getenv("AI_MMO_LEGACY_RTS_ENABLED") or "0") == "1"
+AI_MMO.RTS_RUNTIME_TOKEN = os.getenv("AI_MMO_RTS_RUNTIME_TOKEN") or ""
+AI_MMO.RTS_SERVER_ID = os.getenv("AI_MMO_RTS_SERVER_ID") or "realm-01"
+-- Compose sets this to the private ai-mmo-sidecar service. The fallback keeps
+-- the old host-run development loop working on Docker Desktop.
+
+-- Native Playerbots owns movement, positioning, combat, and ambient chatter.
+-- Keep the old simulation helpers opt-in so they cannot fight the real bot
+-- engine after consolidation. Persona dings and proactive social contact are
+-- still useful and operate only on characters mapped in soul_playerbot.
+AI_MMO.ENABLE_PLAYERBOT_DINGS = true
+AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG = false
+AI_MMO.ENABLE_PLAYERBOT_SOCIAL = true
+AI_MMO.ENABLE_LEGACY_PLAYERBOT_ZONE_ASSIST = false
+AI_MMO.ENABLE_LEGACY_INTERRUPTS = false
+
+-- Tiny JSON encoder. Eluna's bundled Lua does not ship cjson; we write only
+-- what we need. Strings are escaped for the cases we hit (quote, backslash, control).
+local function encode_string(s)
+    s = s:gsub("\\", "\\\\")
+    s = s:gsub('"', '\\"')
+    s = s:gsub("\n", "\\n")
+    s = s:gsub("\r", "\\r")
+    s = s:gsub("\t", "\\t")
+    return '"' .. s .. '"'
+end
+
+local function encode(v)
+    local t = type(v)
+    if t == "nil" then return "null" end
+    if t == "boolean" then return v and "true" or "false" end
+    if t == "number" then return tostring(v) end
+    if t == "string" then return encode_string(v) end
+    if t == "table" then
+        -- detect array vs object
+        local n, max = 0, 0
+        for k, _ in pairs(v) do
+            n = n + 1
+            if type(k) == "number" and k > max then max = k end
+        end
+        local is_array = (n == max)
+        local parts = {}
+        if is_array then
+            for i = 1, max do parts[#parts + 1] = encode(v[i]) end
+            return "[" .. table.concat(parts, ",") .. "]"
+        else
+            for k, val in pairs(v) do
+                parts[#parts + 1] = encode_string(tostring(k)) .. ":" .. encode(val)
+            end
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
+    end
+    return "null"
+end
+
+AI_MMO.json_encode = encode
+
+-- ALE exposes HttpRequest through a bounded worker queue. Use this for every
+-- world-tick/runtime path so sidecar latency never stalls AzerothCore. The
+-- legacy synchronous helper below remains only for low-frequency compatibility
+-- paths that are not registered conversation/group callbacks.
+AI_MMO.HTTP_MAX_INFLIGHT = 8
+AI_MMO.HTTP_TIMEOUT_MS = 6500
+AI_MMO.HTTP_INFLIGHT = AI_MMO.HTTP_INFLIGHT or 0
+AI_MMO.HTTP_REQUEST_SEQUENCE = AI_MMO.HTTP_REQUEST_SEQUENCE or 0
+
+local function finish_async_request(request, status, response, headers)
+    if request.done then return end
+    request.done = true
+    AI_MMO.HTTP_INFLIGHT = math.max(0, AI_MMO.HTTP_INFLIGHT - 1)
+    local ok, err = pcall(request.callback, status, response, headers or {})
+    if not ok then
+        print(string.format("[ai-mmo] async sidecar callback failed request=%d: %s",
+            request.id, tostring(err)))
+    end
+end
+
+function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
+    callback = callback or function() end
+    if type(HttpRequest) ~= "function" then
+        callback(0, nil, { error = "http_request_unavailable" })
+        return false, "http_request_unavailable"
+    end
+    if AI_MMO.HTTP_INFLIGHT >= AI_MMO.HTTP_MAX_INFLIGHT then
+        callback(0, nil, { error = "local_backpressure" })
+        return false, "local_backpressure"
+    end
+
+    AI_MMO.HTTP_REQUEST_SEQUENCE = AI_MMO.HTTP_REQUEST_SEQUENCE + 1
+    AI_MMO.HTTP_INFLIGHT = AI_MMO.HTTP_INFLIGHT + 1
+    local request = {
+        id = AI_MMO.HTTP_REQUEST_SEQUENCE,
+        done = false,
+        callback = callback,
+    }
+    local url = AI_MMO.SIDECAR_URL .. path
+    local requestHeaders = {}
+    for key, value in pairs(headers or {}) do requestHeaders[key] = value end
+    if not requestHeaders.Authorization and not requestHeaders.authorization then
+        if AI_MMO.SIDECAR_TOKEN == "" then
+            finish_async_request(request, 0, nil, { error = "internal_token_unavailable" })
+            return false, "internal_token_unavailable"
+        end
+        requestHeaders.Authorization = "Bearer " .. AI_MMO.SIDECAR_TOKEN
+    end
+    local responseCallback = function(status, response, responseHeaders)
+        finish_async_request(request, tonumber(status) or 0, response, responseHeaders)
+    end
+
+    local ok, err
+    if method == "GET" or method == "HEAD" or method == "DELETE" then
+        ok, err = pcall(HttpRequest, method, url, requestHeaders, responseCallback)
+    else
+        ok, err = pcall(HttpRequest, method, url, encode(body or {}),
+            "application/json", requestHeaders, responseCallback)
+    end
+    if not ok then
+        finish_async_request(request, 0, nil, { error = tostring(err) })
+        return false, tostring(err)
+    end
+
+    if type(CreateLuaEvent) == "function" then
+        CreateLuaEvent(function()
+            if not request.done then
+                finish_async_request(request, 0, nil, { error = "timeout" })
+            end
+        end, AI_MMO.HTTP_TIMEOUT_MS, 1)
+    end
+    return true, request.id
+end
+
+function AI_MMO.sidecar_get_async(path, headers, callback)
+    return AI_MMO.sidecar_request_async("GET", path, nil, headers, callback)
+end
+
+function AI_MMO.sidecar_post_async(path, body, headers, callback)
+    return AI_MMO.sidecar_request_async("POST", path, body, headers, callback)
+end
+
+-- Quick-and-dirty JSON value-by-key extractor for the small responses we get
+-- back from the sidecar. Not a full parser — only handles single-level string
+-- and number values. Sufficient for {"say": "...", "model": "..."} shapes.
+function AI_MMO.json_get_string(json, key)
+    local pat = '"' .. key .. '"%s*:%s*"(.-)"'
+    local v = json:match(pat)
+    if v then
+        v = v:gsub('\\"', '"')
+        v = v:gsub("\\n", "\n")
+        v = v:gsub("\\\\", "\\")
+    end
+    return v
+end
+
+-- Synchronous POST via curl. Returns the response body as a string, or nil.
+-- BLOCKS THE TICK. It remains for low-frequency compatibility only; registered
+-- conversation/group callbacks and both RTS implementations must not call it.
+function AI_MMO.sidecar_post(path, body)
+    if AI_MMO.SIDECAR_TOKEN == "" or
+       not AI_MMO.SIDECAR_TOKEN:match("^[A-Za-z0-9._~%-]+$") then
+        return nil
+    end
+    local url = AI_MMO.SIDECAR_URL .. path
+    local json = AI_MMO.json_encode(body)
+
+    -- Write body to a temp file to avoid shell-escaping the JSON.
+    local tmp = os.tmpname()
+    local f = io.open(tmp, "w")
+    if not f then return nil end
+    f:write(json)
+    f:close()
+
+    local cmd = string.format(
+        'curl -sS --max-time 8 -X POST -H "content-type: application/json" -H "Authorization: Bearer %s" --data-binary @%q %q',
+        AI_MMO.SIDECAR_TOKEN, tmp, url
+    )
+
+    local handle = io.popen(cmd)
+    if not handle then
+        os.remove(tmp)
+        return nil
+    end
+    local resp = handle:read("*a")
+    handle:close()
+    os.remove(tmp)
+
+    return resp
+end
+
+-- Synchronous authenticated GET for legacy economy compatibility. New event
+-- handlers should use sidecar_get_async instead so network latency never
+-- blocks the world thread.
+function AI_MMO.sidecar_get(path)
+    if AI_MMO.SIDECAR_TOKEN == "" or
+       not AI_MMO.SIDECAR_TOKEN:match("^[A-Za-z0-9._~%-]+$") then
+        return nil
+    end
+
+    local cmd = string.format(
+        'curl -sS --max-time 8 -H "Authorization: Bearer %s" %q',
+        AI_MMO.SIDECAR_TOKEN, AI_MMO.SIDECAR_URL .. path
+    )
+    local handle = io.popen(cmd)
+    if not handle then return nil end
+    local resp = handle:read("*a")
+    handle:close()
+    return resp
+end
+
+-- Shared, mapping-based bot identity. Account-id heuristics become incorrect
+-- as soon as a server has more/fewer accounts than the original developer DB.
+-- Positive mappings are permanent for the process; misses expire quickly so
+-- materialization or a late-starting sidecar is discovered without a reload.
+local PLAYERBOT_MAPPING_CACHE = {}
+local PLAYERBOT_MISS_TTL_SEC = 30
+local PLAYERBOT_LOOKUP_WAITERS = {}
+
+local function playerbot_guid(playerOrGuid)
+    local guid = nil
+    if type(playerOrGuid) == "number" then
+        guid = playerOrGuid
+    elseif playerOrGuid and playerOrGuid.GetGUIDLow then
+        local ok, value = pcall(function() return playerOrGuid:GetGUIDLow() end)
+        if ok then guid = value end
+    end
+    return guid
+end
+
+function AI_MMO.cached_playerbot_soul(playerOrGuid)
+    local guid = playerbot_guid(playerOrGuid)
+    if not guid then return nil end
+    local cached = PLAYERBOT_MAPPING_CACHE[guid]
+    return cached and cached.soul_id or nil
+end
+
+-- Nonblocking mapping lookup for registered chat/group handlers. Concurrent
+-- requests for the same character are coalesced so a burst of chat cannot
+-- exhaust ALE's bounded HTTP worker queue.
+function AI_MMO.find_playerbot_soul_async(playerOrGuid, callback)
+    callback = callback or function() end
+    local guid = playerbot_guid(playerOrGuid)
+    if not guid then
+        callback(nil, "invalid_guid")
+        return false, "invalid_guid"
+    end
+
+    local cached = PLAYERBOT_MAPPING_CACHE[guid]
+    if cached and cached.soul_id then
+        callback(cached.soul_id, nil)
+        return true, "cached"
+    end
+    if cached and cached.checked_at and
+       (os.time() - cached.checked_at) < PLAYERBOT_MISS_TTL_SEC then
+        callback(nil, nil)
+        return true, "cached_miss"
+    end
+
+    if PLAYERBOT_LOOKUP_WAITERS[guid] then
+        PLAYERBOT_LOOKUP_WAITERS[guid][#PLAYERBOT_LOOKUP_WAITERS[guid] + 1] = callback
+        return true, "coalesced"
+    end
+    PLAYERBOT_LOOKUP_WAITERS[guid] = { callback }
+
+    return AI_MMO.sidecar_post_async("/playerbot/lookup", {
+        character_guid = guid,
+    }, nil, function(status, response)
+        local soulId = nil
+        if status >= 200 and status < 300 and response then
+            soulId = tonumber(response:match('"soul_id"%s*:%s*(%d+)'))
+        end
+        PLAYERBOT_MAPPING_CACHE[guid] = {
+            soul_id = soulId,
+            checked_at = os.time(),
+        }
+        local waiters = PLAYERBOT_LOOKUP_WAITERS[guid] or {}
+        PLAYERBOT_LOOKUP_WAITERS[guid] = nil
+        for _, waiter in ipairs(waiters) do
+            local ok, err = pcall(waiter, soulId,
+                (status >= 200 and status < 300) and nil or "lookup_failed")
+            if not ok then
+                print(string.format("[ai-mmo] async Playerbot lookup callback failed guid=%d: %s",
+                    guid, tostring(err)))
+            end
+        end
+    end)
+end
+
+function AI_MMO.find_playerbot_soul(playerOrGuid)
+    local guid = playerbot_guid(playerOrGuid)
+    if not guid then return nil end
+
+    local cached = PLAYERBOT_MAPPING_CACHE[guid]
+    if cached and cached.soul_id then return cached.soul_id end
+    if cached and cached.checked_at and
+       (os.time() - cached.checked_at) < PLAYERBOT_MISS_TTL_SEC then
+        return nil
+    end
+
+    local resp = AI_MMO.sidecar_post("/playerbot/lookup", {
+        character_guid = guid,
+    })
+    if not resp then
+        PLAYERBOT_MAPPING_CACHE[guid] = { checked_at = os.time() }
+        return nil
+    end
+    local soulId = tonumber(resp:match('"soul_id"%s*:%s*(%d+)'))
+    PLAYERBOT_MAPPING_CACHE[guid] = {
+        soul_id = soulId,
+        checked_at = os.time(),
+    }
+    return soulId
+end
+
+function AI_MMO.is_soul_playerbot(player)
+    return AI_MMO.find_playerbot_soul(player) ~= nil
+end
+
+function AI_MMO.is_playerbot_session(player)
+    if not player or not player.IsBot then return false end
+    local ok, value = pcall(function() return player:IsBot() end)
+    return ok and value == true
+end
+
+print("[ai-mmo] bootstrap loaded; sidecar=" .. AI_MMO.SIDECAR_URL)

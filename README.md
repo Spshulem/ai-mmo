@@ -1,0 +1,175 @@
+# AI MMO
+
+AI MMO is an experimental, open-source agent layer for
+[AzerothCore](https://www.azerothcore.org/) and
+[mod-playerbots](https://github.com/mod-playerbots/mod-playerbots). It explores
+what happens when a proven deterministic game bot becomes the reliable body of
+an agent while a language model supplies the character, memory, goals, social
+judgment, and occasional high-level intent.
+
+The project does **not** ask a model to play every frame. Playerbots continues
+to own movement, navigation, combat rotations, quest mechanics, group behavior,
+and other timing-sensitive actions. The LLM operates through a small validated
+command surface and cannot bypass the deterministic game rules.
+
+## Thesis
+
+Useful game agents need both halves:
+
+- A deterministic body that can reliably navigate, fight, quest, group, recover,
+  and keep operating when a model is slow or unavailable.
+- An adaptive mind that can converse, remember people, form goals, express a
+  persona, interpret ambiguous requests, and choose among bounded strategies.
+
+AI MMO treats the LLM as a planner and policy compiler, not a real-time motor
+controller. The model can influence *what* a bot is trying to accomplish and
+*how it prefers* to approach a situation. Playerbots remains responsible for
+executing legal game actions.
+
+## What we are testing
+
+The current research questions are:
+
+1. Can a bot remember a conversation and refer to it naturally later?
+2. Can persistent persona and goals produce behavior that feels coherent over
+   many sessions rather than one prompt?
+3. Can an LLM safely choose high-level Playerbot strategies without disabling
+   the bot's autonomous baseline?
+4. Can a human form a party with soul-enabled bots, quest with them, enter a
+   dungeon, disconnect, return, and continue?
+5. Can observations such as combat, quests, travel, death, groups, and nearby
+   speech become useful memories without overwhelming the model or database?
+6. Does deterministic fallback keep the world functional through model errors,
+   timeouts, refusals, and rate limits?
+
+The intended control loop is:
+
+```text
+world event or player conversation
+              |
+              v
+     bounded context + memory
+              |
+              v
+    LLM persona / goal decision
+              |
+              v
+ validated intent or strategy delta
+              |
+              v
+ deterministic Playerbot execution
+              |
+              v
+  observation, acknowledgement, memory
+```
+
+## Main components
+
+| Component | Responsibility |
+| --- | --- |
+| Playerbot core | Navigation, combat, questing, groups, LFG, recovery |
+| Eluna/ALE Lua bridge | Nonblocking game events and validated command delivery |
+| Bun/Hono sidecar | Conversation, memory, model calls, policy compilation |
+| MySQL schemas | Souls, memories, goals, mappings, programs, observations |
+| Playerbot programs | Bounded preferences layered on the mandatory autonomous baseline |
+| Acceptance probes | Identity, conversation, group, dungeon, recovery, and safety evidence |
+
+The upstream runtime is reconstructed from pinned commits in
+[`runtime/playerbots.lock`](runtime/playerbots.lock). It is not copied into this
+repository.
+
+## Optional RTS experiment
+
+The repository also contains a small RTS game and the optional `AIRTSHud` addon.
+It uses the same design principle: an LLM may compile an occasional strategy,
+while an authoritative deterministic simulation owns resources, legality,
+combat, timing, and victory.
+
+RTS is disabled by default:
+
+```dotenv
+RTS_V2_ENABLED=0
+```
+
+You can run the complete soul/Playerbot stack without installing the addon or
+enabling RTS. To include it, follow the optional section in
+[`docs/INSTALL.md`](docs/INSTALL.md).
+
+## Repository layout
+
+```text
+addons/AIRTSHud/     optional client-side RTS addon source
+docs/                architecture, operations, and acceptance notes
+lua/scripts/         Eluna/ALE world and Playerbot integration
+modules/             original optional AzerothCore module scaffolding
+runtime/             pinned upstream references, patches, Compose overlay
+scripts/             setup, migration, extraction, and verification tools
+sidecar/             Bun/Hono LLM and persistence service
+sql/ai_mmo/          AI MMO-owned schemas and migrations
+```
+
+Generated client data, game clients, upstream checkouts, databases, runtime
+volumes, logs, credentials, and model outputs are intentionally excluded.
+
+## Getting started
+
+Read [`docs/INSTALL.md`](docs/INSTALL.md). At a high level:
+
+```bash
+git clone <repository-url> ai-mmo
+cd ai-mmo
+cp .env.example .env
+
+# Fill in the required API key and generate unique local secrets.
+./scripts/setup-playerbots-runtime.sh
+./scripts/extract-client.sh all
+./scripts/bring-up.sh
+```
+
+No client, MPQ, extracted map data, account, or credential is included. The
+operator must provide a compatible, lawfully obtained client installation and
+must review the upstream and platform terms that apply in their jurisdiction.
+
+## Security model
+
+- The database, SOAP interface, sidecar, and RTS operator API bind to loopback
+  on the host by default.
+- Game authentication and world ports are the only ports intended for player
+  access.
+- General Lua-to-sidecar calls, RTS commands, RTS runtime calls, and RTS
+  operator calls use four distinct generated bearer tokens.
+- Missing tokens and database passwords fail closed; there are no committed
+  defaults.
+- Request bodies are bounded and request schemas are validated.
+- LLM output is treated as untrusted and must pass strict schemas and command
+  allowlists before reaching Playerbots or the RTS runtime.
+
+See [`SECURITY.md`](SECURITY.md) before exposing any service or reporting a
+vulnerability.
+
+## Status
+
+The source includes the integrated soul conversation loop, Playerbot strategy
+compiler, observation hooks, group/dungeon adapter, migration ledger, optional
+RTS v2 runtime, and test harnesses. Automated tests cover the major contracts.
+
+Live, client-driven acceptance is a separate gate. A deployment should not
+claim successful conversational recall, dungeon completion, or production RTS
+behavior until its operator records those exact in-game tests.
+
+## License and upstream software
+
+Original AI MMO code is licensed under the GNU Affero General Public License,
+version 3 or later. Third-party components retain their own licenses and
+copyright notices; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The
+source-publication boundary and the separate game-platform terms are explained
+in [`docs/PUBLICATION.md`](docs/PUBLICATION.md).
+
+This project is independent and is not affiliated with, endorsed by, or
+sponsored by Blizzard Entertainment. World of Warcraft and Warcraft are
+trademarks of Blizzard Entertainment. This repository contains no Blizzard
+client software or game assets.
+
+The open-source licenses governing this code do not grant permission to use
+third-party games, services, trademarks, or content. Operators are responsible
+for obtaining any permissions required for how they use or deploy the project.
