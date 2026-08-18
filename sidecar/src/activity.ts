@@ -9,6 +9,7 @@ export const SOUL_ACTIVITY_TYPES = [
   "group.intent",
   "group.completed",
   "group.timeout",
+  "group.rejected",
   "reflection.updated",
 ] as const;
 
@@ -22,6 +23,29 @@ export interface SoulActivityInput {
   correlationId?: string;
   summary: string;
   detail?: Record<string, string | number | boolean | null>;
+}
+
+export async function purgeSoulActivity(
+  db: Pick<Pool, "execute">,
+  retentionDays = 30,
+  batchSize = 5_000,
+): Promise<number> {
+  const requestedDays = Number.isFinite(retentionDays) ? retentionDays : 30;
+  const requestedBatch = Number.isFinite(batchSize) ? batchSize : 5_000;
+  const days = Math.max(1, Math.min(365, Math.trunc(requestedDays)));
+  const limit = Math.max(100, Math.min(50_000, Math.trunc(requestedBatch)));
+  try {
+    const [result] = await db.execute(
+      `DELETE FROM soul_activity_event
+       WHERE occurred_at < NOW() - INTERVAL ? DAY
+       ORDER BY occurred_at LIMIT ?`,
+      [days, limit],
+    ) as [{ affectedRows?: number }, unknown];
+    return Number(result.affectedRows ?? 0);
+  } catch (error) {
+    console.warn("[activity] purge failed", error instanceof Error ? error.message : "unknown error");
+    return 0;
+  }
 }
 
 function bounded(value: string, max: number): string {

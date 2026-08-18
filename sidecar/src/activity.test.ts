@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { recordSoulActivity } from "./activity.ts";
+import { purgeSoulActivity, recordSoulActivity } from "./activity.ts";
 
 describe("soul activity recorder", () => {
   test("stores bounded metadata without player identifiers", async () => {
@@ -28,5 +28,13 @@ describe("soul activity recorder", () => {
       source: "observation",
       summary: "event",
     })).toBeNull();
+  });
+
+  test("purges only a bounded retention batch", async () => {
+    const calls: unknown[][] = [];
+    const db = { execute: async (...args: unknown[]) => { calls.push(args); return [{ affectedRows: 17 }, []]; } };
+    expect(await purgeSoulActivity(db as never, 900, 999_999)).toBe(17);
+    expect(calls[0][1]).toEqual([365, 50_000]);
+    expect(String(calls[0][0])).toContain("ORDER BY occurred_at LIMIT ?");
   });
 });

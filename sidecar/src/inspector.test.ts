@@ -7,7 +7,7 @@ function fakeDb() {
     [[{
       id: 1, name: "Beryl", spawn_zone: "Elwynn", primary_goal: "Find a group",
       persona_json: { temperament: "cautious", secret: "not exposed" },
-      program_json: { objective: { kind: "quest", target_text: "Help at the abbey" }, dispositions: { bravery: 20 }, pb_strategies: ["+rpg"] },
+      program_json: { objective: { kind: "quest", target_text: "Help at the abbey" }, dispositions: { bravery: 0.2 }, pb_strategies: { enable: ["quest"], disable: ["pvp"] } },
       compiled_at: "2026-08-17T00:00:00Z", model: "test", character_name: "Beryl",
       level: 10, online: 1, last_activity: "2026-08-17T01:00:00Z",
     }], []],
@@ -37,6 +37,7 @@ describe("Soul Inspector", () => {
     const body = await response.json() as any;
     expect(body.counts["conversation.soul_reply"]).toBe(3);
     expect(body.souls[0].persona).toEqual({ temperament: "cautious" });
+    expect(body.souls[0].program.pb_strategies).toEqual({ enable: ["quest"], disable: ["pvp"] });
     expect(body.events[0].detail).toEqual({ model: "test" });
     expect(JSON.stringify(body)).not.toContain("player_guid");
     expect(JSON.stringify(body)).not.toContain("Bearer secret");

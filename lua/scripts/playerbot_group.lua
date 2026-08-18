@@ -354,6 +354,32 @@ local function send_followup(bot, sender, text)
     pcall(function() bot:Whisper("[Party] " .. text, 0, sender) end)
 end
 
+-- Persist only observed outcomes. The callback captures primitive values so an
+-- asynchronous HTTP response can never retain invalidated Eluna userdata.
+local function record_group_outcome(bot, outcome, decision, snapshot)
+    if not bot or not bot.GetGUIDLow or not AI_MMO.sidecar_post_async then return end
+    snapshot = snapshot or { member_count = 0, in_lfg = false, in_dungeon = false }
+    local botGuid = bot:GetGUIDLow()
+    local botName = bot:GetName() or tostring(botGuid)
+    local command = decision and decision.chat_command or nil
+    if not command and decision and COMMANDS[decision.command] then command = decision.command end
+    AI_MMO.sidecar_post_async("/playerbot/group-event", {
+        character_guid = botGuid,
+        outcome = outcome,
+        completion = decision and decision.completion or "guidance",
+        command = command,
+        member_count = snapshot.member_count or 0,
+        in_lfg = snapshot.in_lfg == true,
+        in_dungeon = snapshot.in_dungeon == true,
+    }, nil, function(status)
+        local statusCode = tonumber(status) or 0
+        if statusCode < 200 or statusCode >= 300 then
+            print(string.format("[ai-mmo] group outcome persistence failed bot=%s outcome=%s status=%s",
+                botName, outcome, tostring(status)))
+        end
+    end)
+end
+
 local function observed_completion(pending, liveBot)
     local snapshot = group.snapshot(pending.sender, liveBot)
     if pending.completion == "grouped" then return snapshot.grouped, snapshot end
@@ -382,7 +408,8 @@ local function begin_poll(sender, bot, decision, commandLabel)
     local key = actor_key(sender, bot)
     local timeoutMs = math.max(500, math.min(COMMAND_TIMEOUT_MS, tonumber(decision.timeout_ms) or COMMAND_TIMEOUT_MS))
     PENDING[key] = { sender = sender, command = commandLabel or decision.chat_command,
-        completion = decision.completion, deadline = os.time() + math.ceil(timeoutMs / 1000),
+        chat_command = decision.chat_command, completion = decision.completion,
+        deadline = os.time() + math.ceil(timeoutMs / 1000),
         initial_distance = safe_distance(sender, bot), follow_issued = decision.completion == "following" }
     local repeats = math.max(1, math.ceil(timeoutMs / POLL_MS))
     bot:RegisterEvent(function(_event, _delay, remaining, liveBot)
@@ -391,6 +418,7 @@ local function begin_poll(sender, bot, decision, commandLabel)
         local complete, snapshot = observed_completion(pending, liveBot)
         if complete then
             PENDING[key] = nil
+            record_group_outcome(liveBot, "completed", pending, snapshot)
             send_followup(liveBot, sender, string.format("complete — %d/5 members; Dungeon Finder=%s; dungeon=%s.",
                 snapshot.member_count or 0, snapshot.in_lfg and "yes" or "no", snapshot.in_dungeon and "yes" or "no"))
             print(string.format("[ai-mmo] playerbot group command acknowledged bot=%s command=%s status=complete",
@@ -399,6 +427,7 @@ local function begin_poll(sender, bot, decision, commandLabel)
         end
         if remaining == 1 or os.time() >= pending.deadline then
             PENDING[key] = nil
+            record_group_outcome(liveBot, "timeout", pending, snapshot)
             send_followup(liveBot, sender, string.format("timed out with observed state %d/5 members; Dungeon Finder=%s; dungeon=%s.",
                 snapshot.member_count or 0, snapshot.in_lfg and "yes" or "no", snapshot.in_dungeon and "yes" or "no"))
             print(string.format("[ai-mmo] playerbot group command acknowledged bot=%s command=%s status=timeout",
@@ -413,17 +442,33 @@ function group.dispatch(sender, bot, decision)
         return { status = "rejected", acknowledgement = "The player or bot is unavailable." }
     end
     if AI_MMO.is_playerbot_session(sender) or not AI_MMO.cached_playerbot_soul(bot) then
+        record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
         return { status = "rejected", acknowledgement = "Only a real player may direct a verified mapped soul bot." }
     end
     if not decision or (decision.chat_command and not COMMANDS[decision.chat_command]) then
+        record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
         return { status = "rejected", acknowledgement = "The requested command is outside the pinned allowlist." }
     end
-    if not decision.chat_command then return { status = "guidance", acknowledgement = decision.acknowledgement } end
+    if not decision.chat_command then
+        local snapshot = group.snapshot(sender, bot)
+        local outcome = "completed"
+        if decision.completion == "grouped" and not snapshot.grouped then outcome = "rejected" end
+        if decision.completion == "ungrouped" and snapshot.grouped then outcome = "rejected" end
+        record_group_outcome(bot, outcome, decision, snapshot)
+        return { status = "guidance", acknowledgement = decision.acknowledgement }
+    end
     local key = actor_key(sender, bot)
-    if PENDING[key] then return { status = "busy", acknowledgement = "A prior party action is still pending." } end
+    if PENDING[key] then
+        record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
+        return { status = "busy", acknowledgement = "A prior party action is still pending." }
+    end
     if (decision.fanout_limit or 1) > 1 then
         collect_fill_candidates(sender, bot, function(candidates)
-            if #candidates == 0 then send_followup(bot, sender, "no eligible mapped soul bots were nearby.") return end
+            if #candidates == 0 then
+                record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
+                send_followup(bot, sender, "no eligible mapped soul bots were nearby.")
+                return
+            end
             begin_poll(sender, bot, decision, "lfg 5 fanout")
             for index, candidate in ipairs(candidates) do
                 local liveCandidate = candidate
@@ -439,6 +484,7 @@ function group.dispatch(sender, bot, decision)
     end
     local ok, err = send_command(sender, bot, decision.chat_command)
     if not ok then
+        record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
         send_followup(bot, sender, "the bounded Playerbots command was rejected before dispatch.")
         return { status = "failed", acknowledgement = tostring(err) }
     end

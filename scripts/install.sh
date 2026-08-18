@@ -17,6 +17,10 @@ for name in "${required[@]}"; do
   [[ -n "${!name:-}" ]] || { echo "ERROR: $name is empty" >&2; exit 1; }
 done
 [[ -d "$WOW_CLIENT_PATH" ]] || { echo "ERROR: WOW_CLIENT_PATH is not a directory" >&2; exit 1; }
+[[ -d "$WOW_CLIENT_PATH/Data" ]] || { echo "ERROR: WOW_CLIENT_PATH/Data is missing" >&2; exit 1; }
+for mpq in common.MPQ expansion.MPQ lichking.MPQ patch.MPQ; do
+  [[ -f "$WOW_CLIENT_PATH/Data/$mpq" ]] || { echo "ERROR: missing required client file: Data/$mpq" >&2; exit 1; }
+done
 
 tokens=("$SIDECAR_INTERNAL_TOKEN" "$RTS_INTERNAL_TOKEN" "$RTS_RUNTIME_TOKEN" "$RTS_OPS_TOKEN")
 for token in "${tokens[@]}"; do
@@ -31,7 +35,7 @@ done
   echo "ERROR: RTS_V2_ENABLED must be 0 or 1" >&2; exit 1;
 }
 
-for command in git docker openssl; do command -v "$command" >/dev/null || { echo "ERROR: missing command: $command" >&2; exit 1; }; done
+for command in git docker openssl curl; do command -v "$command" >/dev/null || { echo "ERROR: missing command: $command" >&2; exit 1; }; done
 docker compose version >/dev/null
 echo "AI MMO install preflight passed. Secrets were not printed."
 

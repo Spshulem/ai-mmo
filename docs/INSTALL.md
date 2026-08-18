@@ -113,6 +113,8 @@ sidecar route requires its configured bearer token.
 Open `http://127.0.0.1:8787/inspector`, enter `SIDECAR_INTERNAL_TOKEN`, and
 select **Connect**. The dashboard does not persist the token in cookies,
 localStorage, or sessionStorage.
+Activity rows older than `SOUL_ACTIVITY_RETENTION_DAYS` (30 days by default)
+are deleted daily in bounded batches.
 
 For a remote host, keep the sidecar on loopback and use a tunnel:
 

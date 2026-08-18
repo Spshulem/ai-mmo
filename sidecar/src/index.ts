@@ -22,6 +22,8 @@ import { rtsAdapterRoute } from "./routes/rts-adapter.ts";
 import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
 import { inspectorRoute } from "./routes/inspector.ts";
+import { purgeSoulActivity } from "./activity.ts";
+import { pool } from "./db.ts";
 
 const app = new Hono();
 
@@ -97,6 +99,8 @@ export function isWorldEmpty(): boolean {
 // keeps a single tick from running away if a lot of conversations stacked
 // up. Skipped entirely when no players are online.
 const REFLECTION_INTERVAL_MS = 10 * 60 * 1000;
+const ACTIVITY_PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const ACTIVITY_RETENTION_DAYS = Number(process.env.SOUL_ACTIVITY_RETENTION_DAYS ?? 30);
 setInterval(() => {
   if (isWorldEmpty()) return;
   runReflection({ max_pairs: 50 })
@@ -110,6 +114,13 @@ setInterval(() => {
     })
     .catch((err) => console.error("[reflect] cron failed:", err));
 }, REFLECTION_INTERVAL_MS);
+
+async function purgeExpiredActivity() {
+  const removed = await purgeSoulActivity(pool(), ACTIVITY_RETENTION_DAYS);
+  if (removed > 0) console.log(`[activity] purged ${removed} expired rows`);
+}
+purgeExpiredActivity().catch(() => undefined);
+setInterval(() => purgeExpiredActivity().catch(() => undefined), ACTIVITY_PURGE_INTERVAL_MS);
 
 app.onError((err, c) => {
   console.error("[sidecar] error:", err);

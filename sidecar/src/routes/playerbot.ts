@@ -87,6 +87,51 @@ playerbotRoute.post("/strategy-state", zValidator("json", LookupSchema), async (
   });
 });
 
+export const PlayerbotGroupEventSchema = z.object({
+  character_guid: z.number().int().positive(),
+  outcome: z.enum(["completed", "timeout", "rejected"]),
+  completion: z.enum(["grouped", "following", "party_filled", "follow_after_group", "ungrouped", "guidance", "status"]),
+  command: z.enum(["invite", "lfg 5", "follow", "leave"]).nullable().optional().default(null),
+  member_count: z.number().int().min(0).max(40),
+  in_lfg: z.boolean(),
+  in_dungeon: z.boolean(),
+});
+
+playerbotRoute.post("/group-event", zValidator("json", PlayerbotGroupEventSchema), async (c) => {
+  const event = c.req.valid("json");
+  const db = pool();
+  const [mappedRows] = await db.execute<MapRow[]>(
+    `SELECT sp.soul_id, ch.name AS character_name
+     FROM soul_playerbot sp
+     JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+     WHERE sp.character_guid = ? LIMIT 1`,
+    [event.character_guid],
+  );
+  const mapped = mappedRows[0];
+  if (!mapped) return c.json({ error: "mapped soul not found" }, 404);
+  const eventType = event.outcome === "completed"
+    ? "group.completed" as const
+    : event.outcome === "timeout"
+      ? "group.timeout" as const
+      : "group.rejected" as const;
+  await recordSoulActivity(db, {
+    eventType,
+    source: "group",
+    soulId: mapped.soul_id,
+    playerPresent: true,
+    summary: `${mapped.character_name} group action ${event.outcome}: ${event.completion}.`,
+    detail: {
+      outcome: event.outcome,
+      completion: event.completion,
+      command: event.command,
+      member_count: event.member_count,
+      in_lfg: event.in_lfg,
+      in_dungeon: event.in_dungeon,
+    },
+  });
+  return c.json({ ok: true });
+});
+
 const ChatSchema = z.object({
   // Either a real soul mapping, or pass char details for an on-the-fly
   // lightweight persona (random bots without a persona).

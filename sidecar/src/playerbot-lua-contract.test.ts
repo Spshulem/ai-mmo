@@ -65,6 +65,10 @@ describe("Playerbot Lua production contracts", () => {
       "IsLeader",
       "allow_all_proven",
       'pending.completion = "following"',
+      'sidecar_post_async("/playerbot/group-event"',
+      'record_group_outcome(liveBot, "completed"',
+      'record_group_outcome(liveBot, "timeout"',
+      'record_group_outcome(bot, "rejected"',
     ]) {
       expect(source).toContain(anchor);
     }

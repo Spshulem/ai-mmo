@@ -1,6 +1,8 @@
 -- Bounded operator-visible activity ledger for the Soul Inspector.
 -- This table stores operational provenance only: never prompts, credentials,
 -- authorization headers, embeddings, or environment values.
+-- The sidecar deletes rows older than SOUL_ACTIVITY_RETENTION_DAYS (30 by
+-- default) in bounded daily batches using idx_soul_activity_time.
 
 USE ai_mmo;
 

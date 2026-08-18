@@ -43,7 +43,7 @@ function jsonObject(value: unknown): Record<string, unknown> {
 const SAFE_DETAIL_KEYS = new Set([
   "model", "tokens_in", "tokens_out", "memory_used", "proactive", "event_kind",
   "observers_notified", "objective_kind", "trigger", "intent", "completion",
-  "outcome", "fallback", "member_count",
+  "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
 ]);
 
 function safeDetail(value: unknown): Record<string, string | number | boolean | null> {
@@ -74,6 +74,10 @@ function programSummary(value: unknown): Record<string, unknown> {
   const program = jsonObject(value);
   const dispositions = jsonObject(program.dispositions);
   const objective = jsonObject(program.objective);
+  const strategies = jsonObject(program.pb_strategies);
+  const strategyList = (value: unknown) => Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string").slice(0, 8)
+    : [];
   return {
     objective: {
       kind: typeof objective.kind === "string" ? objective.kind : null,
@@ -81,7 +85,10 @@ function programSummary(value: unknown): Record<string, unknown> {
     },
     dispositions: Object.fromEntries(Object.entries(dispositions)
       .filter(([, item]) => ["string", "number", "boolean"].includes(typeof item)).slice(0, 12)),
-    pb_strategies: Array.isArray(program.pb_strategies) ? program.pb_strategies.slice(0, 20) : [],
+    pb_strategies: {
+      enable: strategyList(strategies.enable),
+      disable: strategyList(strategies.disable),
+    },
     reactions: Array.isArray(program.reactions) ? program.reactions.slice(0, 12) : [],
   };
 }
@@ -109,15 +116,17 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
               spg.program_json, spg.compiled_at, spg.model,
-              ch.name character_name, ch.level, ch.online, MAX(a.occurred_at) last_activity
+              ch.name character_name, ch.level, ch.online, a.last_activity
        FROM soul s
        LEFT JOIN soul_program spg ON spg.soul_id = s.id
        LEFT JOIN soul_playerbot map ON map.soul_id = s.id
        LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
-       LEFT JOIN soul_activity_event a ON a.soul_id = s.id
-       GROUP BY s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
-                spg.program_json, spg.compiled_at, spg.model, ch.name, ch.level, ch.online
-       ORDER BY COALESCE(MAX(a.occurred_at), s.created_at) DESC LIMIT 200`);
+       LEFT JOIN (
+         SELECT soul_id, MAX(occurred_at) last_activity
+         FROM soul_activity_event WHERE occurred_at >= NOW() - INTERVAL ? HOUR
+         GROUP BY soul_id
+       ) a ON a.soul_id = s.id
+       ORDER BY COALESCE(a.last_activity, s.created_at) DESC LIMIT 200`, [hours]);
     const [events] = await db.execute<EventRow[]>(
       `SELECT a.event_id, a.occurred_at, a.event_type, a.source, a.soul_id,
               s.name soul_name, a.player_present, a.correlation_id, a.summary, a.detail_json

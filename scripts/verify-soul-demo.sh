@@ -62,8 +62,10 @@ case "$status" in passed|failed) ;; *) echo "ERROR: status must be passed or fai
 set -a; source "$PROJECT_ROOT/.env"; set +a
 : "${SIDECAR_INTERNAL_TOKEN:?SIDECAR_INTERNAL_TOKEN must be set}"
 
-payload="$(SCENARIO="$scenario" STATUS="$status" NOTE="$note" \
-  bun -e 'console.log(JSON.stringify({scenario:process.env.SCENARIO,status:process.env.STATUS,evidence_note:process.env.NOTE}))')"
+payload="$("$PROJECT_ROOT/scripts/compose.sh" exec -T \
+  -e SCENARIO="$scenario" -e STATUS="$status" -e NOTE="$note" \
+  ai-mmo-sidecar bun -e \
+  'process.stdout.write(JSON.stringify({scenario:process.env.SCENARIO,status:process.env.STATUS,evidence_note:process.env.NOTE}))')"
 curl --silent --show-error --fail \
   --header "Authorization: Bearer $SIDECAR_INTERNAL_TOKEN" \
   --header "Content-Type: application/json" \
