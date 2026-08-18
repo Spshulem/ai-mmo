@@ -291,7 +291,7 @@ describe("ordered AI MMO migration runner", () => {
 });
 
 describe("production migration schema readiness", () => {
-  test("the checked-in runner is valid shell and migrations are a complete ordered 001-020 stream", () => {
+  test("the checked-in runner is valid shell and migrations are a complete ordered 001-021 stream", () => {
     const syntax = spawnSync("bash", ["-n", MIGRATION_RUNNER], { encoding: "utf8" });
     expect(syntax.status).toBe(0);
     const runner = readFileSync(MIGRATION_RUNNER, "utf8");
@@ -301,9 +301,9 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 20 }, (_, index) => index + 1),
+      Array.from({ length: 21 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("020_rts_v2.sql");
+    expect(basename(names.at(-1)!)).toBe("021_soul_activity.sql");
   });
 
   test("the ledger and RTS v2 schema expose every persistence surface used by the service", () => {
@@ -331,5 +331,8 @@ describe("production migration schema readiness", () => {
     expect(rtsSql).toMatch(/'building', 'shrine'/i);
     expect(rtsSql).toMatch(/UNIQUE KEY uq_rts_v2_runtime_event_sequence/i);
     expect(rtsSql).toMatch(/UNIQUE KEY uq_rts_v2_runtime_command_id/i);
+    const activitySql = readFileSync(join(SQL_DIRECTORY, "021_soul_activity.sql"), "utf8");
+    expect(activitySql).toMatch(/CREATE TABLE IF NOT EXISTS soul_activity_event/i);
+    expect(activitySql).toMatch(/CREATE TABLE IF NOT EXISTS demo_acceptance_evidence/i);
   });
 });

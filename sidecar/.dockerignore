@@ -1,9 +1,12 @@
 node_modules
-dist
 coverage
+dist
 .git
 .env
 .env.*
 *.log
+*.pem
+*.key
 .DS_Store
 src/**/*.test.ts
+src/test-env.ts

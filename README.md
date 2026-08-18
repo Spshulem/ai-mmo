@@ -73,6 +73,7 @@ world event or player conversation
 | MySQL schemas | Souls, memories, goals, mappings, programs, observations |
 | Playerbot programs | Bounded preferences layered on the mandatory autonomous baseline |
 | Acceptance probes | Identity, conversation, group, dungeon, recovery, and safety evidence |
+| Soul Inspector | Private provenance, persona comparison, demo gates, and overnight activity |
 
 The upstream runtime is reconstructed from pinned commits in
 [`runtime/playerbots.lock`](runtime/playerbots.lock). It is not copied into this
@@ -125,14 +126,43 @@ cd ai-mmo
 cp .env.example .env
 
 # Fill in the required API key and generate unique local secrets.
-./scripts/setup-playerbots-runtime.sh
-./scripts/extract-client.sh all
-./scripts/bring-up.sh
+./scripts/install.sh --check
+./scripts/install.sh --run
 ```
 
 No client, MPQ, extracted map data, account, or credential is included. The
 operator must provide a compatible, lawfully obtained client installation and
 must review the upstream and platform terms that apply in their jurisdiction.
+
+## Showing the AI layer
+
+The private **Soul Inspector** makes the adaptive layer inspectable without
+pretending that a language model is driving every game tick. After installation,
+open `http://127.0.0.1:8787/inspector` and paste the locally configured
+`SIDECAR_INTERNAL_TOKEN`. The token stays in page memory and is never written to
+browser storage.
+
+The dashboard shows:
+
+- the provenance chain from player/world input through memory, model output,
+  validated programs or intents, and deterministic execution evidence;
+- durable conversation, observation, program, and group activity for overnight
+  runs, including a “since you left” summary;
+- current soul goals and compiled Playerbot strategies;
+- side-by-side persona and disposition comparison; and
+- explicit pending/passed/failed demo gates, recorded only after real in-game
+  observation.
+
+Print the exact five-part demo protocol with:
+
+```bash
+./scripts/verify-soul-demo.sh
+```
+
+The centerpiece is not generated dialogue by itself. It is the contrast between
+two visible minds using the same reliable Playerbot body, durable memory across
+sessions, observation-conditioned callbacks, and natural language that becomes
+a bounded group action while Playerbots still owns the dungeon mechanics.
 
 ## Security model
 
@@ -144,6 +174,8 @@ must review the upstream and platform terms that apply in their jurisdiction.
   operator calls use four distinct generated bearer tokens.
 - Missing tokens and database passwords fail closed; there are no committed
   defaults.
+- The inspector shell contains no deployment data; its API remains protected by
+  the sidecar bearer token and never returns raw player GUIDs or prompts.
 - Request bodies are bounded and request schemas are validated.
 - LLM output is treated as untrusted and must pass strict schemas and command
   allowlists before reaching Playerbots or the RTS runtime.

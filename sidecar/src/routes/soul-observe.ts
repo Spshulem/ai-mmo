@@ -14,6 +14,7 @@ import {
   type SoulObserveResponse,
 } from "../types.ts";
 import { pool } from "../db.ts";
+import { recordSoulActivity } from "../activity.ts";
 
 interface SoulIdRow extends RowDataPacket {
   id: number;
@@ -51,6 +52,14 @@ soulObserveRoute.post(
          VALUES (?, ?, 'observed', ?)`,
         [req.player_guid, s.id, content],
       );
+      await recordSoulActivity(db, {
+        eventType: "world.observed",
+        source: "observation",
+        soulId: s.id,
+        playerPresent: true,
+        summary: `A nearby soul observed a player ${req.event_kind}.`,
+        detail: { event_kind: req.event_kind, observers_notified: souls.length },
+      });
     }
 
     const response: SoulObserveResponse = { observers_notified: souls.length };

@@ -1,0 +1,32 @@
+import { describe, expect, test } from "bun:test";
+import { recordSoulActivity } from "./activity.ts";
+
+describe("soul activity recorder", () => {
+  test("stores bounded metadata without player identifiers", async () => {
+    const calls: unknown[][] = [];
+    const db = { execute: async (...args: unknown[]) => { calls.push(args); return [[], []]; } };
+    const id = await recordSoulActivity(db as never, {
+      eventType: "conversation.soul_reply",
+      source: "conversation",
+      soulId: 7,
+      playerPresent: true,
+      summary: ` answer\n${"x".repeat(700)}`,
+      detail: { model: "test", tokens_out: 12 },
+    });
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(calls).toHaveLength(1);
+    const params = calls[0][1] as unknown[];
+    expect(params).toHaveLength(8);
+    expect(String(params[6]).length).toBeLessThanOrEqual(500);
+    expect(JSON.stringify(params)).not.toContain("player_guid");
+  });
+
+  test("fails open when the ledger is unavailable", async () => {
+    const db = { execute: async () => { throw new Error("missing table"); } };
+    expect(await recordSoulActivity(db as never, {
+      eventType: "world.observed",
+      source: "observation",
+      summary: "event",
+    })).toBeNull();
+  });
+});

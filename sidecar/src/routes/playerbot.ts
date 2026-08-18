@@ -24,6 +24,7 @@ import { env } from "../env.ts";
 import { pool } from "../db.ts";
 import { buildConversation, type ConversationSoul } from "../conversation.ts";
 import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
+import { recordSoulActivity } from "../activity.ts";
 
 interface MapRow extends RowDataPacket {
   soul_id: number;
@@ -109,6 +110,7 @@ const ChatSchema = z.object({
   // fabricates an incoming player message.
   proactive: z.boolean().default(false),
   channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "whisper"]).default("say"),
+  group_intent: z.enum(["invite", "accept", "follow", "role", "queue", "leave", "status"]).optional(),
 }).superRefine((value, ctx) => {
   if (value.proactive &&
       (value.character_guid == null || value.player_guid == null || value.player_name == null)) {
@@ -180,6 +182,16 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         speakerDescriptor: `a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
         channelGuide: CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
       });
+      if (req.group_intent) {
+        await recordSoulActivity(db, {
+          eventType: "group.intent",
+          source: "group",
+          soulId: soul.id,
+          playerPresent: true,
+          summary: `${soul.name} interpreted a natural-language ${req.group_intent} request.`,
+          detail: { intent: req.group_intent },
+        });
+      }
       return c.json({
         say: result.say,
         soul_name: result.soul_name,

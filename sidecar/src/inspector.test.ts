@@ -1,0 +1,66 @@
+import { describe, expect, test } from "bun:test";
+import { createInspectorRoute } from "./routes/inspector.ts";
+
+function fakeDb() {
+  const results = [
+    [[{ event_type: "conversation.soul_reply", count: 3 }], []],
+    [[{
+      id: 1, name: "Beryl", spawn_zone: "Elwynn", primary_goal: "Find a group",
+      persona_json: { temperament: "cautious", secret: "not exposed" },
+      program_json: { objective: { kind: "quest", target_text: "Help at the abbey" }, dispositions: { bravery: 20 }, pb_strategies: ["+rpg"] },
+      compiled_at: "2026-08-17T00:00:00Z", model: "test", character_name: "Beryl",
+      level: 10, online: 1, last_activity: "2026-08-17T01:00:00Z",
+    }], []],
+    [[{
+      event_id: "11111111-1111-4111-8111-111111111111", occurred_at: "2026-08-17T01:00:00Z",
+      event_type: "conversation.soul_reply", source: "conversation", soul_id: 1,
+      soul_name: "Beryl", player_present: 1, correlation_id: null, summary: "Beryl replied.",
+      detail_json: { model: "test", authorization: "Bearer secret", player_guid: 99 },
+    }], []],
+    [[{ hour: "2026-08-17T01:00:00Z", count: 3 }], []],
+    [[{ scenario: "cross_session_memory", status: "pending", evidence_note: null, verified_at: null }], []],
+  ];
+  return { execute: async () => results.shift() ?? [[], []] };
+}
+
+describe("Soul Inspector", () => {
+  test("serves a data-free static shell", async () => {
+    const response = await createInspectorRoute(() => fakeDb() as never).request("/");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    expect(await response.text()).toContain("Soul Inspector");
+  });
+
+  test("returns bounded public fields and strips unsafe detail", async () => {
+    const response = await createInspectorRoute(() => fakeDb() as never).request("/api/snapshot?hours=24&limit=50");
+    expect(response.status).toBe(200);
+    const body = await response.json() as any;
+    expect(body.counts["conversation.soul_reply"]).toBe(3);
+    expect(body.souls[0].persona).toEqual({ temperament: "cautious" });
+    expect(body.events[0].detail).toEqual({ model: "test" });
+    expect(JSON.stringify(body)).not.toContain("player_guid");
+    expect(JSON.stringify(body)).not.toContain("Bearer secret");
+  });
+
+  test("rejects unbounded query windows", async () => {
+    const response = await createInspectorRoute(() => fakeDb() as never).request("/api/snapshot?hours=999&limit=5000");
+    expect(response.status).toBe(400);
+  });
+
+  test("records only an allowlisted operator-attested scenario", async () => {
+    const queries: unknown[][] = [];
+    const db = { execute: async (...args: unknown[]) => { queries.push(args); return [[], []]; } };
+    const route = createInspectorRoute(() => db as never);
+    const accepted = await route.request("/api/evidence", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scenario: "opposite_personas", status: "passed", evidence_note: "client capture 12" }),
+    });
+    expect(accepted.status).toBe(200);
+    expect(queries).toHaveLength(1);
+    const rejected = await route.request("/api/evidence", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scenario: "made_up", status: "passed", evidence_note: "trust me" }),
+    });
+    expect(rejected.status).toBe(400);
+  });
+});

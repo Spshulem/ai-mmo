@@ -11,6 +11,7 @@ AI_MMO = AI_MMO or {}
 AI_MMO.SIDECAR_URL = os.getenv("AI_MMO_SIDECAR_URL") or "http://host.docker.internal:8787"
 AI_MMO.SIDECAR_TOKEN = os.getenv("AI_MMO_SIDECAR_TOKEN") or ""
 AI_MMO.RTS_V2_ENABLED = (os.getenv("AI_MMO_RTS_V2_ENABLED") or "0") == "1"
+AI_MMO.ECONOMY_ENABLED = (os.getenv("AI_MMO_ECONOMY_ENABLED") or "0") == "1"
 AI_MMO.LEGACY_RTS_ENABLED = (os.getenv("AI_MMO_LEGACY_RTS_ENABLED") or "0") == "1"
 AI_MMO.RTS_RUNTIME_TOKEN = os.getenv("AI_MMO_RTS_RUNTIME_TOKEN") or ""
 AI_MMO.RTS_SERVER_ID = os.getenv("AI_MMO_RTS_SERVER_ID") or "realm-01"

@@ -2,6 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { createMiddleware } from "hono/factory";
 
 const SEPARATELY_AUTHENTICATED_PREFIXES = ["/rts/v2", "/rts/ops"] as const;
+const PUBLIC_INSPECTOR_ASSETS = new Set([
+  "/inspector",
+  "/inspector/",
+  "/inspector/app.js",
+  "/inspector/styles.css",
+]);
 
 function sameToken(actual: string, expected: string): boolean {
   const left = Buffer.from(actual);
@@ -21,6 +27,7 @@ export function createSidecarAuthMiddleware(
     const path = c.req.path;
     if (
       path === "/healthz" ||
+      PUBLIC_INSPECTOR_ASSETS.has(path) ||
       SEPARATELY_AUTHENTICATED_PREFIXES.some(
         (prefix) => path === prefix || path.startsWith(`${prefix}/`),
       )

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AI MMO Soul Inspector</title>
+  <link rel="stylesheet" href="/inspector/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">AI MMO / OPERATOR CONSOLE</p><h1>Soul Inspector</h1></div>
+    <form id="connect-form" autocomplete="off">
+      <label for="token">Private sidecar token</label>
+      <div class="connect-row"><input id="token" type="password" autocomplete="off" spellcheck="false" required><button>Connect</button></div>
+      <small>Held in page memory only. Never stored by this dashboard.</small>
+    </form>
+  </header>
+
+  <main>
+    <section class="statusbar"><span id="status-dot" class="dot"></span><strong id="status">Disconnected</strong><span id="updated">No data loaded</span><label>Window <select id="hours"><option value="6">6h</option><option value="24" selected>24h</option><option value="72">3d</option><option value="168">7d</option></select></label></section>
+    <section id="kpis" class="kpis" aria-label="Activity summary"></section>
+
+    <section class="grid primary">
+      <article class="panel wide">
+        <div class="panel-head"><div><p class="eyebrow">SINCE YOU LEFT</p><h2>World activity</h2></div><p id="overnight-copy" class="muted">Connect to load durable activity.</p></div>
+        <div id="activity-bars" class="bars"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><div><p class="eyebrow">LIVE ACCEPTANCE</p><h2>Demo gates</h2></div></div>
+        <div id="evidence" class="evidence"></div>
+      </article>
+    </section>
+
+    <section class="grid secondary">
+      <article class="panel timeline-panel">
+        <div class="panel-head"><div><p class="eyebrow">MIND → BODY</p><h2>Provenance timeline</h2></div><select id="event-filter"><option value="all">All activity</option><option value="conversation">Conversation</option><option value="world">Observation</option><option value="program">Programs</option><option value="group">Groups</option></select></div>
+        <ol id="timeline" class="timeline"></ol>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><div><p class="eyebrow">SAME BODY, DIFFERENT MIND</p><h2>Persona comparison</h2></div></div>
+        <div class="compare-selects"><select id="left-soul"></select><span>vs</span><select id="right-soul"></select></div>
+        <div id="comparison" class="comparison"></div>
+      </article>
+    </section>
+
+    <section class="panel souls-panel">
+      <div class="panel-head"><div><p class="eyebrow">INSPECTABLE AGENTS</p><h2>Souls</h2></div><input id="soul-search" type="search" placeholder="Filter souls" aria-label="Filter souls"></div>
+      <div class="table-wrap"><table><thead><tr><th>Soul</th><th>Body</th><th>Goal</th><th>Program</th><th>Last activity</th></tr></thead><tbody id="souls"></tbody></table></div>
+    </section>
+  </main>
+  <script src="/inspector/app.js" defer></script>
+</body>
+</html>

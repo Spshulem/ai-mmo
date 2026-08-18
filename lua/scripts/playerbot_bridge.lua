@@ -237,6 +237,7 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         local body = BuildChatBody(receiver, soulId, msg, "whisper", sender)
         body.hint = prompt
         if groupDecision and groupDecision.decision and groupDecision.decision.acknowledgement then
+            body.group_intent = groupDecision.intent and groupDecision.intent.kind or nil
             body.hint = body.hint .. " " .. groupDecision.decision.acknowledgement ..
                 " Do not claim the action has already succeeded; describe it as pending until the observed-state follow-up."
         end

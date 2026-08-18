@@ -60,6 +60,7 @@ function memoryHarness() {
           .sort((a, b) => b.ts.getTime() - a.ts.getTime()), []];
       }
       if (sql.includes("FROM world_event")) return [[], []];
+      if (sql.includes("INSERT INTO soul_activity_event")) return [[], []];
       throw new Error(`unexpected query: ${sql}`);
     },
     getConnection: async () => connection,
