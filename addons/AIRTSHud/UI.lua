@@ -1,5 +1,5 @@
 AIRTSHud = AIRTSHud or {}
-AIRTSHud.UI = AIRTSHud.UI or {}
+if type(AIRTSHud.UI) ~= "table" then AIRTSHud.UI = {} end
 
 local Addon = AIRTSHud
 local UI = Addon.UI

@@ -84,6 +84,15 @@ Never publish `client-data/`, MPQs, or any extracted client file.
 ./scripts/bring-up.sh
 ```
 
+The same guarded sequence is available as a single entry point. It validates
+required tools, client location, nonempty secrets, token length, and token
+separation before doing any build work:
+
+```bash
+./scripts/install.sh --check
+./scripts/install.sh --run
+```
+
 The guarded bring-up script initializes the database and migrations. If no
 synthetic souls exist, it stops and prints the explicit generation and review
 commands rather than silently making paid model calls.
@@ -95,10 +104,28 @@ Inspect service health:
 curl --fail http://127.0.0.1:8787/healthz
 ```
 
-Only `/healthz` is intentionally unauthenticated. Other sidecar routes require
-their configured bearer token.
+`/healthz` and the data-free Soul Inspector HTML/JS/CSS shell are intentionally
+unauthenticated. Every inspector data or evidence route and every other general
+sidecar route requires its configured bearer token.
 
-## 6. Configure a realm address
+## 6. Open the private Soul Inspector
+
+Open `http://127.0.0.1:8787/inspector`, enter `SIDECAR_INTERNAL_TOKEN`, and
+select **Connect**. The dashboard does not persist the token in cookies,
+localStorage, or sessionStorage.
+Activity rows older than `SOUL_ACTIVITY_RETENTION_DAYS` (30 days by default)
+are drained in bounded indexed batches on startup and daily.
+
+For a remote host, keep the sidecar on loopback and use a tunnel:
+
+```bash
+ssh -N -L 8787:127.0.0.1:8787 your-private-host
+```
+
+Then open the same local URL. Do not reverse-proxy the inspector to the public
+Internet.
+
+## 7. Configure a realm address
 
 For clients on another machine, publish the address that those clients can
 reach:
@@ -119,7 +146,7 @@ Create accounts using the standard AzerothCore worldserver console or the
 official AzerothCore account-management workflow. Never add example passwords
 to scripts, screenshots, issues, or documentation.
 
-## 7. Validate the soul loop
+## 8. Validate the soul loop
 
 After entering the world:
 
@@ -130,9 +157,19 @@ After entering the world:
 5. Form a party and run the observational group probe described in
    [`playerbots-group-dungeon-surface.md`](playerbots-group-dungeon-surface.md).
 
+Print the full client-driven evidence protocol, including observation callback,
+opposite-persona comparison, reconnect, and dungeon completion:
+
+```bash
+./scripts/verify-soul-demo.sh
+```
+
+Use `./scripts/soul-demo-check.sh` for a read-only 24-hour activity/evidence
+summary. It is supporting evidence, not a replacement for observing the client.
+
 Do not treat HTTP-only or database-only checks as proof of the complete loop.
 
-## 8. Optional RTS
+## 9. Optional RTS
 
 The soul/Playerbot system does not require RTS. To enable the experiment:
 
@@ -156,7 +193,7 @@ The soul/Playerbot system does not require RTS. To enable the experiment:
 To remove RTS from an installation, set `RTS_V2_ENABLED=0`, recreate the two
 services, and remove the optional addon from the local client.
 
-## 9. Updates
+## 10. Updates
 
 Before pulling a new revision:
 

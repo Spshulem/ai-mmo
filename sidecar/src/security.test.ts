@@ -7,6 +7,9 @@ function testApp(token = "test-internal-token") {
   app.use("*", createSidecarAuthMiddleware(token));
   app.get("/healthz", (c) => c.json({ ok: true }));
   app.post("/playerbot/chat", (c) => c.json({ ok: true }));
+  app.get("/inspector", (c) => c.html("shell"));
+  app.get("/inspector/app.js", (c) => c.text("app"));
+  app.get("/inspector/api/snapshot", (c) => c.json({ private: true }));
   app.post("/rts/v2/commands", (c) => c.json({ delegated: true }));
   app.get("/rts/ops/matches", (c) => c.json({ delegated: true }));
   return app;
@@ -15,6 +18,13 @@ function testApp(token = "test-internal-token") {
 describe("sidecar internal authentication", () => {
   test("keeps health checks available without credentials", async () => {
     expect((await testApp().request("/healthz")).status).toBe(200);
+  });
+
+  test("allows only the data-free inspector shell without credentials", async () => {
+    const app = testApp();
+    expect((await app.request("/inspector")).status).toBe(200);
+    expect((await app.request("/inspector/app.js")).status).toBe(200);
+    expect((await app.request("/inspector/api/snapshot")).status).toBe(401);
   });
 
   test("rejects missing, malformed, and incorrect internal tokens", async () => {

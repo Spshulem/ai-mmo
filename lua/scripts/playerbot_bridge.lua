@@ -15,6 +15,16 @@ local MAX_CHAT_QUEUE_DEPTH = 4
 local LAST_OVERRIDE = {}
 local SYNTHETIC_SAY = {}
 local CHAT_QUEUES = {}
+local GROUP_CORRELATION_SEQUENCE = 0
+
+local function NewGroupCorrelationId(sender, receiver)
+    GROUP_CORRELATION_SEQUENCE = (GROUP_CORRELATION_SEQUENCE + 1) % 0x10000
+    return string.format("%08x-%04x-4%03x-%x%03x-%04x%04x%04x",
+        os.time() % 0x100000000, GROUP_CORRELATION_SEQUENCE,
+        math.random(0, 0xfff), math.random(8, 11), math.random(0, 0xfff),
+        (sender:GetGUIDLow() or 0) % 0x10000,
+        (receiver:GetGUIDLow() or 0) % 0x10000, math.random(0, 0xffff))
+end
 
 local function IsInWorld(unit)
     if not unit or not unit.IsInWorld then return false end
@@ -237,6 +247,10 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         local body = BuildChatBody(receiver, soulId, msg, "whisper", sender)
         body.hint = prompt
         if groupDecision and groupDecision.decision and groupDecision.decision.acknowledgement then
+            local correlationId = NewGroupCorrelationId(sender, receiver)
+            groupDecision.decision.correlation_id = correlationId
+            body.group_intent = groupDecision.intent and groupDecision.intent.kind or nil
+            body.group_correlation_id = correlationId
             body.hint = body.hint .. " " .. groupDecision.decision.acknowledgement ..
                 " Do not claim the action has already succeeded; describe it as pending until the observed-state follow-up."
         end

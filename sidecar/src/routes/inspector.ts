@@ -1,0 +1,175 @@
+import { Hono, type Context } from "hono";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
+import type { Pool, RowDataPacket } from "mysql2/promise";
+import { pool } from "../db.ts";
+
+interface CountRow extends RowDataPacket { event_type: string; count: number }
+interface HourRow extends RowDataPacket { hour: string; count: number }
+interface EvidenceRow extends RowDataPacket { scenario: string; status: string; evidence_note: string | null; verified_at: Date | string | null }
+interface SoulRow extends RowDataPacket {
+  id: number; name: string; spawn_zone: string; primary_goal: string | null;
+  persona_json: unknown; program_json: unknown; compiled_at: Date | string | null;
+  model: string | null; character_name: string | null; level: number | null;
+  online: number | null; last_activity: Date | string | null;
+}
+interface EventRow extends RowDataPacket {
+  event_id: string; occurred_at: Date | string; event_type: string; source: string;
+  soul_id: number | null; soul_name: string | null; player_present: number;
+  correlation_id: string | null; summary: string; detail_json: unknown;
+}
+
+const SnapshotQuery = z.object({
+  hours: z.coerce.number().int().min(1).max(168).default(24),
+  limit: z.coerce.number().int().min(10).max(500).default(200),
+});
+const EvidenceSchema = z.object({
+  scenario: z.enum(["cross_session_memory", "observation_callback", "natural_language_group", "lfg_dungeon_run", "opposite_personas"]),
+  status: z.enum(["pending", "passed", "failed"]),
+  evidence_note: z.string().trim().min(1).max(500),
+});
+
+function jsonObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {}
+  }
+  return {};
+}
+
+const SAFE_DETAIL_KEYS = new Set([
+  "model", "tokens_in", "tokens_out", "memory_used", "proactive", "event_kind",
+  "observers_notified", "objective_kind", "trigger", "intent", "completion",
+  "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
+]);
+
+function safeDetail(value: unknown): Record<string, string | number | boolean | null> {
+  const result: Record<string, string | number | boolean | null> = {};
+  for (const [key, item] of Object.entries(jsonObject(value))) {
+    if (!SAFE_DETAIL_KEYS.has(key)) continue;
+    if (item === undefined) continue;
+    if (item === null || typeof item === "string" || typeof item === "number" || typeof item === "boolean") {
+      result[key] = typeof item === "string" ? item.slice(0, 200) : item;
+    }
+  }
+  return result;
+}
+
+function personaSummary(value: unknown): Record<string, string | number | boolean> {
+  const persona = jsonObject(value);
+  const result: Record<string, string | number | boolean> = {};
+  for (const key of ["vibe", "temperament", "personality", "background", "occupation", "values", "fear", "ambition"]) {
+    const item = persona[key];
+    if (typeof item === "string" || typeof item === "number" || typeof item === "boolean") {
+      result[key] = typeof item === "string" ? item.slice(0, 300) : item;
+    }
+  }
+  return result;
+}
+
+function programSummary(value: unknown): Record<string, unknown> {
+  const program = jsonObject(value);
+  const dispositions = jsonObject(program.dispositions);
+  const objective = jsonObject(program.objective);
+  const strategies = jsonObject(program.pb_strategies);
+  const strategyList = (value: unknown) => Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string").slice(0, 8)
+    : [];
+  return {
+    objective: {
+      kind: typeof objective.kind === "string" ? objective.kind : null,
+      target_text: typeof objective.target_text === "string" ? objective.target_text.slice(0, 240) : null,
+    },
+    dispositions: Object.fromEntries(Object.entries(dispositions)
+      .filter(([, item]) => ["string", "number", "boolean"].includes(typeof item)).slice(0, 12)),
+    pb_strategies: {
+      enable: strategyList(strategies.enable),
+      disable: strategyList(strategies.disable),
+    },
+    reactions: Array.isArray(program.reactions) ? program.reactions.slice(0, 12) : [],
+  };
+}
+
+function asset(path: string, contentType: string) {
+  return async (c: Context) => c.body(
+    await Bun.file(new URL(`../inspector/${path}`, import.meta.url)).text(),
+    200,
+    { "Content-Type": contentType, "Cache-Control": "no-store" },
+  );
+}
+
+export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) {
+  const route = new Hono();
+  route.get("/", asset("index.html", "text/html; charset=utf-8"));
+  route.get("/app.js", asset("app.js", "text/javascript; charset=utf-8"));
+  route.get("/styles.css", asset("styles.css", "text/css; charset=utf-8"));
+
+  route.get("/api/snapshot", zValidator("query", SnapshotQuery), async (c) => {
+    const { hours, limit } = c.req.valid("query");
+    const db = getDb();
+    const [counts] = await db.execute<CountRow[]>(
+      `SELECT event_type, COUNT(*) count FROM soul_activity_event
+       WHERE occurred_at >= NOW() - INTERVAL ? HOUR GROUP BY event_type ORDER BY event_type`, [hours]);
+    const [souls] = await db.execute<SoulRow[]>(
+      `SELECT s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
+              spg.program_json, spg.compiled_at, spg.model,
+              ch.name character_name, ch.level, ch.online, a.last_activity
+       FROM soul s
+       LEFT JOIN soul_program spg ON spg.soul_id = s.id
+       LEFT JOIN soul_playerbot map ON map.soul_id = s.id
+       LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+       LEFT JOIN (
+         SELECT soul_id, MAX(occurred_at) last_activity
+         FROM soul_activity_event WHERE occurred_at >= NOW() - INTERVAL ? HOUR
+         GROUP BY soul_id
+       ) a ON a.soul_id = s.id
+       ORDER BY COALESCE(a.last_activity, s.created_at) DESC LIMIT 200`, [hours]);
+    const [events] = await db.execute<EventRow[]>(
+      `SELECT a.event_id, a.occurred_at, a.event_type, a.source, a.soul_id,
+              s.name soul_name, a.player_present, a.correlation_id, a.summary, a.detail_json
+       FROM soul_activity_event a LEFT JOIN soul s ON s.id = a.soul_id
+       WHERE a.occurred_at >= NOW() - INTERVAL ? HOUR
+       ORDER BY a.occurred_at DESC, a.id DESC LIMIT ?`, [hours, limit]);
+    const [hourly] = await db.execute<HourRow[]>(
+      `SELECT DATE_FORMAT(occurred_at, '%Y-%m-%dT%H:00:00Z') hour, COUNT(*) count
+       FROM soul_activity_event WHERE occurred_at >= NOW() - INTERVAL ? HOUR
+       GROUP BY hour ORDER BY hour`, [hours]);
+    const [evidence] = await db.execute<EvidenceRow[]>(
+      `SELECT scenario, status, evidence_note, verified_at FROM demo_acceptance_evidence ORDER BY scenario`);
+
+    return c.json({
+      generated_at: new Date().toISOString(), window_hours: hours,
+      counts: Object.fromEntries(counts.map((row) => [row.event_type, Number(row.count)])),
+      hourly: hourly.map((row) => ({ hour: row.hour, count: Number(row.count) })),
+      evidence: evidence.map((row) => ({ ...row, evidence_note: row.evidence_note?.slice(0, 500) ?? null })),
+      souls: souls.map((row) => ({
+        id: row.id, name: row.name, zone: row.spawn_zone, goal: row.primary_goal,
+        character_name: row.character_name, level: row.level, online: row.online === 1,
+        last_activity: row.last_activity, compiled_at: row.compiled_at, model: row.model,
+        persona: personaSummary(row.persona_json), program: programSummary(row.program_json),
+      })),
+      events: events.map((row) => ({
+        id: row.event_id, occurred_at: row.occurred_at, type: row.event_type, source: row.source,
+        soul_id: row.soul_id, soul_name: row.soul_name, player_present: row.player_present === 1,
+        correlation_id: row.correlation_id, summary: row.summary.slice(0, 500), detail: safeDetail(row.detail_json),
+      })),
+    });
+  });
+  route.post("/api/evidence", zValidator("json", EvidenceSchema), async (c) => {
+    const input = c.req.valid("json");
+    await getDb().execute(
+      `INSERT INTO demo_acceptance_evidence (scenario, status, evidence_note, verified_at)
+       VALUES (?, ?, ?, IF(? = 'passed', NOW(3), NULL))
+       ON DUPLICATE KEY UPDATE status=VALUES(status), evidence_note=VALUES(evidence_note),
+         verified_at=VALUES(verified_at)`,
+      [input.scenario, input.status, input.evidence_note, input.status],
+    );
+    return c.json({ ok: true, scenario: input.scenario, status: input.status });
+  });
+  return route;
+}
+
+export const inspectorRoute = createInspectorRoute();

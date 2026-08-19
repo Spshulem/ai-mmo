@@ -22,6 +22,7 @@ import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
 import { translateProgram } from "../playerbot-strategy.ts";
+import { recordSoulActivity } from "../activity.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -184,6 +185,19 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
                               goal_source='llm_plan'`,
     [soul.id, parsed.objective.target_text],
   );
+  await recordSoulActivity(db, {
+    eventType: "program.compiled",
+    source: "program",
+    soulId: soul.id,
+    summary: `${soul.name} compiled a ${parsed.objective.kind} behavior program.`,
+    detail: {
+      model: env.MODEL_CHATTER,
+      objective_kind: parsed.objective.kind,
+      trigger: req.trigger ?? null,
+      tokens_in: tokensIn ?? 0,
+      tokens_out: tokensOut ?? 0,
+    },
+  });
 
   const response: SoulProgramResponse = {
     soul_id: soul.id,

@@ -1,5 +1,5 @@
 AIRTSHud = AIRTSHud or {}
-AIRTSHud.Commands = AIRTSHud.Commands or {}
+if type(AIRTSHud.Commands) ~= "table" then AIRTSHud.Commands = {} end
 
 local Addon = AIRTSHud
 local Commands = Addon.Commands

@@ -10,6 +10,16 @@ end
 
 local next_guid = 100
 local commands = {}
+local world_players = {}
+
+function GetPlayerByGUID(guid)
+    for _, player in ipairs(world_players) do
+        if player.guid == guid and player.valid ~= false then return player end
+    end
+    return nil
+end
+
+function GetPlayersInWorld() return world_players end
 
 local function make_player(options)
     options = options or {}
@@ -27,6 +37,7 @@ local function make_player(options)
         using_lfg = options.using_lfg == true,
         in_dungeon = options.in_dungeon == true,
         events = {},
+        valid = true,
     }
     function value:GetGUIDLow() return self.guid end
     function value:GetGUID() return self.guid end
@@ -54,6 +65,10 @@ local function make_player(options)
         commands[#commands + 1] = { sender = self, target = target, command = command }
     end
     return value
+end
+
+local function track(...)
+    world_players = { ... }
 end
 
 local function make_group(members, leader, lfg)
@@ -87,6 +102,7 @@ do
     local third = make_player({})
     local party = make_group({ sender, bot, third }, sender, true)
     sender.group, bot.group, third.group = party, party, party
+    track(sender, bot, third)
     local snapshot = adapter.snapshot(sender, bot)
     assert_true(snapshot.grouped, "same native group should be observed")
     assert_true(snapshot.sender_is_leader, "native group leader should be observed")
@@ -130,6 +146,7 @@ do
     local dps3 = make_player({ bot = true, class = 9, distance = 10 })
     local extra = make_player({ bot = true, class = 3, distance = 11 })
     sender.nearby = { primary, tank, healer, dps2, dps3, extra }
+    track(sender, primary, tank, healer, dps2, dps3, extra)
     local decision = adapter.plan({ kind = "queue" }, adapter.snapshot(sender, primary))
     assert_equal(decision.fanout_limit, 4, "party fill must be bounded to four bots")
     assert_equal(adapter.dispatch(sender, primary, decision).status, "collecting", "fanout should collect asynchronously")
@@ -153,6 +170,7 @@ do
     local sender = make_player({ class = 4, distance = 0 })
     local bot = make_player({ bot = true, class = 1, distance = 20 })
     local decision = adapter.plan({ kind = "follow" }, adapter.snapshot(sender, bot))
+    track(sender, bot)
     assert_equal(adapter.dispatch(sender, bot, decision).status, "dispatched", "join-first action should dispatch")
     assert_equal(commands[1].command, "lfg 5", "first command must be the unsecured join action")
     local party = make_group({ sender, bot }, sender, false)
@@ -160,6 +178,31 @@ do
     local poll = bot.events[#bot.events]
     poll.callback(0, 250, 19, bot)
     assert_equal(commands[2].command, "follow", "follow may issue only after ownership/group proof")
+end
+
+-- Delayed polling must never retain the event-scoped sender userdata. Resolve
+-- the current Player by low GUID before observing state or issuing follow.
+do
+    commands = {}
+    local staleSender = make_player({ class = 4, distance = 0 })
+    local bot = make_player({ bot = true, class = 1, distance = 20 })
+    track(staleSender, bot)
+    local decision = adapter.plan({ kind = "follow" }, adapter.snapshot(staleSender, bot))
+    assert_equal(adapter.dispatch(staleSender, bot, decision).status, "dispatched", "join-first action should dispatch")
+
+    local freshSender = make_player({ class = 4, distance = 0 })
+    freshSender.guid = staleSender.guid
+    staleSender.valid = false
+    function staleSender:GetGUIDLow() error("invalidated userdata") end
+    function staleSender:IsInWorld() error("invalidated userdata") end
+    local party = make_group({ freshSender, bot }, freshSender, false)
+    freshSender.group, bot.group = party, party
+    track(freshSender, bot)
+
+    local poll = bot.events[#bot.events]
+    poll.callback(0, 250, 19, bot)
+    assert_equal(commands[2].command, "follow", "poll should issue follow after re-resolving the sender")
+    assert_true(commands[2].sender == freshSender, "follow must use fresh sender userdata")
 end
 
 print("Playerbot group tests: PASS")

@@ -12,6 +12,11 @@
   Eluna SendMail. Acked back to the sidecar so we don't double-pay.
 --]]
 
+if not (AI_MMO and AI_MMO.ECONOMY_ENABLED) then
+    print("[ai-mmo] economy.lua disabled; opt in with AI_MMO_ECONOMY_ENABLED=1")
+    return
+end
+
 local YIELD_TICK_INTERVAL_MS = 60 * 60 * 1000        -- 1h
 local YIELD_DELIVERY_INTERVAL_MS = 5 * 60 * 1000     -- 5m
 local MAIL_SENDER_GUID = 1                            -- the realm mailer (acct 1 char 1)

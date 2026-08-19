@@ -65,9 +65,20 @@ describe("Playerbot Lua production contracts", () => {
       "IsLeader",
       "allow_all_proven",
       'pending.completion = "following"',
+      'sidecar_post_async("/playerbot/group-event"',
+      'record_group_outcome(liveBot, "completed"',
+      'record_group_outcome(liveBot, "timeout"',
+      'record_group_outcome(bot, "rejected"',
+      "correlation_id = decision and decision.correlation_id",
+      "sender_guid = senderGuid",
+      "resolve_live_player(pending.sender_guid)",
     ]) {
       expect(source).toContain(anchor);
     }
+    const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    expect(bridge).toContain("NewGroupCorrelationId");
+    expect(bridge).toContain("body.group_correlation_id = correlationId");
+    expect(bridge).toContain("groupDecision.decision.correlation_id = correlationId");
   });
 
   test("uses the pinned ALE event ids for every observation milestone", async () => {

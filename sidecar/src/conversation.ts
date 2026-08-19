@@ -24,6 +24,8 @@ import { env } from "./env.ts";
 import { NpcTalkLLMSchema, SayOnlyLLMSchema, type SoulActionSchema } from "./types.ts";
 import type { z } from "zod";
 import { runReflection } from "./routes/reflect.ts";
+import { randomUUID } from "node:crypto";
+import { recordSoulActivity } from "./activity.ts";
 
 export interface ConversationSoul {
   id: number;
@@ -52,6 +54,8 @@ export interface ConversationOpts {
    * intent) but is NOT written to memory — only the real player_message is.
    */
   promptHint?: string;
+  /** Optional caller-created operation ID used to correlate bounded follow-up work. */
+  correlationId?: string;
 }
 
 export interface ConversationResult {
@@ -59,6 +63,7 @@ export interface ConversationResult {
   action: z.infer<typeof SoulActionSchema>;
   soul_id: number;
   soul_name: string;
+  correlationId: string;
   tokensIn?: number;
   tokensOut?: number;
 }
@@ -145,6 +150,7 @@ export async function buildConversation(
   runtime: ConversationRuntime = defaultRuntime,
 ): Promise<ConversationResult> {
   const { soul } = opts;
+  const correlationId = opts.correlationId ?? randomUUID();
   const persona = (typeof soul.persona_json === "string"
     ? JSON.parse(soul.persona_json)
     : soul.persona_json) as Record<string, unknown>;
@@ -385,6 +391,33 @@ export async function buildConversation(
     conn.release();
   }
 
+  if (!opts.proactive) {
+    await recordSoulActivity(db, {
+      eventType: "conversation.player_turn",
+      source: "conversation",
+      soulId: soul.id,
+      playerPresent: true,
+      correlationId,
+      summary: `A player spoke to ${soul.name}.`,
+      detail: { memory_used: recentMemory.length > 0, proactive: false },
+    });
+  }
+  await recordSoulActivity(db, {
+    eventType: "conversation.soul_reply",
+    source: "conversation",
+    soulId: soul.id,
+    playerPresent: true,
+    correlationId,
+    summary: `${soul.name}: ${reply}`,
+    detail: {
+      model: env.MODEL_CHATTER,
+      tokens_in: tokensIn ?? 0,
+      tokens_out: tokensOut ?? 0,
+      memory_used: recentMemory.length > 0,
+      proactive: opts.proactive === true,
+    },
+  });
+
   // Fire-and-forget per-conversation reflection.
   if (!opts.proactive) {
     runtime.enqueueReflection({ player_guid: opts.player_guid, soul_id: soul.id, max_pairs: 1 }).catch(
@@ -397,6 +430,7 @@ export async function buildConversation(
     action,
     soul_id: soul.id,
     soul_name: soul.name,
+    correlationId,
     tokensIn,
     tokensOut,
   };

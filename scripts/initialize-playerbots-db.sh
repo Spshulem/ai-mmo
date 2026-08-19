@@ -73,8 +73,8 @@ require_layout() {
     die "missing $STACK_DIR/docker-compose.yml"
   [ -d "$STACK_DIR/modules/mod-playerbots/data/sql" ] || \
     die "missing mod-playerbots SQL under $STACK_DIR/modules/mod-playerbots"
-  [ -x "$PROJECT_ROOT/scripts/apply-ai-mmo-sql.sh" ] || \
-    die "missing executable scripts/apply-ai-mmo-sql.sh"
+  [ -x "$PROJECT_ROOT/scripts/apply-ai-mmo-migrations.sh" ] || \
+    die "missing executable scripts/apply-ai-mmo-migrations.sh"
 
   local dir
   for dir in \
@@ -366,17 +366,17 @@ ai_mmo_ready() {
   column_exists ai_mmo soul_program program_json || return 1
   table_exists ai_mmo soul_playerbot || return 1
   table_exists ai_mmo soul_goal || return 1
+  table_exists ai_mmo schema_migration || return 1
+  table_exists ai_mmo soul_activity_event || return 1
+  table_exists ai_mmo demo_acceptance_evidence || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '021_soul_activity.sql';")" = "1" ] || return 1
 }
 
 ensure_ai_mmo() {
-  if ai_mmo_ready; then
-    echo "==> ai_mmo schema already includes the latest required migration shape"
-    return
-  fi
-  echo "==> applying ai_mmo migrations through scripts/apply-ai-mmo-sql.sh"
+  echo "==> applying/verifying ordered ai_mmo migrations"
   DB_CONTAINER="$DB_CONTAINER" MYSQL_ROOT_PW="$MYSQL_ROOT_PW" \
-    "$PROJECT_ROOT/scripts/apply-ai-mmo-sql.sh"
-  ai_mmo_ready || die "ai_mmo migration helper returned without the required final schema shape"
+    "$PROJECT_ROOT/scripts/apply-ai-mmo-migrations.sh"
+  ai_mmo_ready || die "ordered migration runner returned without schema revision 021"
 }
 
 print_dry_run() {
@@ -396,7 +396,8 @@ Apply plan:
   3. Verify or import mod-playerbots world and characters SQL in lexical order.
   4. Create/verify canonical database $PLAYERBOTS_DB and import its base and
      update SQL in lexical order.
-  5. Apply sql/ai_mmo migrations via scripts/apply-ai-mmo-sql.sh.
+  5. Apply and checksum-verify sql/ai_mmo migrations via
+     scripts/apply-ai-mmo-migrations.sh.
 
 Any partial Playerbots schema, stale SQL hash, or mismatched marker causes a
 hard stop. Authserver and worldserver are never started by this helper.

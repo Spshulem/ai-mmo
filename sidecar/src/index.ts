@@ -21,6 +21,9 @@ import { rtsV2Route } from "./routes/rts-v2.ts";
 import { rtsAdapterRoute } from "./routes/rts-adapter.ts";
 import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
+import { inspectorRoute } from "./routes/inspector.ts";
+import { drainSoulActivity } from "./activity.ts";
+import { pool } from "./db.ts";
 
 const app = new Hono();
 
@@ -30,6 +33,10 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  if (c.req.path === "/inspector" || c.req.path.startsWith("/inspector/")) {
+    c.header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  }
 });
 app.use("*", bodyLimit({
   maxSize: 256 * 1024,
@@ -38,6 +45,7 @@ app.use("*", bodyLimit({
 app.use("*", createSidecarAuthMiddleware(env.SIDECAR_INTERNAL_TOKEN));
 
 app.route("/healthz", healthRoute);
+app.route("/inspector", inspectorRoute);
 app.route("/npc/say", npcSayRoute);
 app.route("/npc/dm", npcDmRoute);
 app.route("/npc/talk", npcTalkRoute);
@@ -91,6 +99,8 @@ export function isWorldEmpty(): boolean {
 // keeps a single tick from running away if a lot of conversations stacked
 // up. Skipped entirely when no players are online.
 const REFLECTION_INTERVAL_MS = 10 * 60 * 1000;
+const ACTIVITY_PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const ACTIVITY_RETENTION_DAYS = Number(process.env.SOUL_ACTIVITY_RETENTION_DAYS ?? 30);
 setInterval(() => {
   if (isWorldEmpty()) return;
   runReflection({ max_pairs: 50 })
@@ -104,6 +114,13 @@ setInterval(() => {
     })
     .catch((err) => console.error("[reflect] cron failed:", err));
 }, REFLECTION_INTERVAL_MS);
+
+async function purgeExpiredActivity() {
+  const removed = await drainSoulActivity(pool(), ACTIVITY_RETENTION_DAYS);
+  if (removed > 0) console.log(`[activity] purged ${removed} expired rows`);
+}
+purgeExpiredActivity().catch(() => undefined);
+setInterval(() => purgeExpiredActivity().catch(() => undefined), ACTIVITY_PURGE_INTERVAL_MS);
 
 app.onError((err, c) => {
   console.error("[sidecar] error:", err);
