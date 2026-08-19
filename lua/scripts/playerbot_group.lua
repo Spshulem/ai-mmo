@@ -26,6 +26,13 @@ local OWNERSHIP_CANDIDATE = {}
 
 local COMMANDS = { invite = true, ["lfg 5"] = true, follow = true, leave = true }
 
+local function player_guid(player)
+    if type(player) == "number" then return player end
+    if not player or not player.GetGUIDLow then return nil end
+    local ok, guid = pcall(function() return player:GetGUIDLow() end)
+    return ok and tonumber(guid) or nil
+end
+
 local function normalize(message)
     return (message or ""):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
 end
@@ -38,6 +45,25 @@ end
 local function safe_bool(fn)
     local ok, value = pcall(fn)
     return ok and value == true
+end
+
+-- Eluna Player userdata belongs to the event that produced it. Delayed timers
+-- and HTTP callbacks retain only the low GUID, then resolve the current object.
+local function resolve_live_player(playerOrGuid)
+    local guid = player_guid(playerOrGuid)
+    if not guid then return nil end
+    if type(playerOrGuid) ~= "number" and
+       safe_bool(function() return playerOrGuid:IsInWorld() end) then
+        return playerOrGuid
+    end
+    if GetPlayerByGUID then
+        local ok, player = pcall(function() return GetPlayerByGUID(guid) end)
+        if ok and player and safe_bool(function() return player:IsInWorld() end) then return player end
+    end
+    for _, player in ipairs(GetPlayersInWorld and GetPlayersInWorld() or {}) do
+        if player_guid(player) == guid and safe_bool(function() return player:IsInWorld() end) then return player end
+    end
+    return nil
 end
 
 local function safe_distance(a, b)
@@ -311,6 +337,8 @@ local function select_role_balanced(sender, primary, candidates)
 end
 
 local function collect_fill_candidates(sender, primary, callback)
+    local senderGuid = player_guid(sender)
+    local primaryGuid = player_guid(primary)
     local candidates, seen = {}, {}
     local function add(candidate)
         if candidate and eligible_nearby(sender, candidate) then
@@ -324,12 +352,31 @@ local function collect_fill_candidates(sender, primary, callback)
     local nearby = sender:GetPlayersInRange(FANOUT_RANGE) or {}
     table.sort(nearby, candidate_sort(sender, primary))
     for _, candidate in ipairs(nearby) do add(candidate) end
-    local mapped, index = {}, 1
+    local candidateGuids = {}
+    for _, candidate in ipairs(candidates) do candidateGuids[#candidateGuids + 1] = player_guid(candidate) end
+    local mappedGuids, index = {}, 1
     local function next_candidate()
-        local candidate = candidates[index] index = index + 1
-        if not candidate then callback(select_role_balanced(sender, primary, mapped)) return end
+        local candidateGuid = candidateGuids[index] index = index + 1
+        if not candidateGuid then
+            local liveSender = resolve_live_player(senderGuid)
+            local livePrimary = resolve_live_player(primaryGuid)
+            if not liveSender or not livePrimary then callback({}) return end
+            local mapped = {}
+            for _, guid in ipairs(mappedGuids) do
+                local candidate = resolve_live_player(guid)
+                if candidate and eligible_nearby(liveSender, candidate) then mapped[#mapped + 1] = candidate end
+            end
+            callback(select_role_balanced(liveSender, livePrimary, mapped))
+            return
+        end
+        local candidate = resolve_live_player(candidateGuid)
+        if not candidate then next_candidate() return end
         AI_MMO.find_playerbot_soul_async(candidate, function(soulId)
-            if soulId and eligible_nearby(sender, candidate) then mapped[#mapped + 1] = candidate end
+            local liveSender = resolve_live_player(senderGuid)
+            local liveCandidate = resolve_live_player(candidateGuid)
+            if soulId and liveSender and liveCandidate and eligible_nearby(liveSender, liveCandidate) then
+                mappedGuids[#mappedGuids + 1] = candidateGuid
+            end
             next_candidate()
         end)
     end
@@ -382,33 +429,36 @@ local function record_group_outcome(bot, outcome, decision, snapshot)
 end
 
 local function observed_completion(pending, liveBot)
-    local snapshot = group.snapshot(pending.sender, liveBot)
-    if pending.completion == "grouped" then return snapshot.grouped, snapshot end
-    if pending.completion == "ungrouped" then return not snapshot.grouped, snapshot end
-    if pending.completion == "party_filled" then return snapshot.member_count >= 5, snapshot end
+    local sender = resolve_live_player(pending.sender_guid)
+    if not sender then return false, nil, nil end
+    local snapshot = group.snapshot(sender, liveBot)
+    if pending.completion == "grouped" then return snapshot.grouped, snapshot, sender end
+    if pending.completion == "ungrouped" then return not snapshot.grouped, snapshot, sender end
+    if pending.completion == "party_filled" then return snapshot.member_count >= 5, snapshot, sender end
     if pending.completion == "follow_after_group" then
         if snapshot.grouped and snapshot.sender_is_leader and snapshot.allow_all_proven and
            not pending.follow_issued then
-            local ok = send_command(pending.sender, liveBot, "follow")
+            local ok = send_command(sender, liveBot, "follow")
             pending.follow_issued = ok
             pending.completion = "following"
-            pending.initial_distance = safe_distance(pending.sender, liveBot)
+            pending.initial_distance = safe_distance(sender, liveBot)
         end
-        return false, snapshot
+        return false, snapshot, sender
     end
     if pending.completion == "following" then
-        if not snapshot.grouped or not snapshot.sender_is_leader then return false, snapshot end
-        local distance = safe_distance(pending.sender, liveBot)
+        if not snapshot.grouped or not snapshot.sender_is_leader then return false, snapshot, sender end
+        local distance = safe_distance(sender, liveBot)
         local movedCloser = distance and pending.initial_distance and distance <= pending.initial_distance - 2
-        return distance ~= nil and (distance <= 8 or movedCloser), snapshot
+        return distance ~= nil and (distance <= 8 or movedCloser), snapshot, sender
     end
-    return false, snapshot
+    return false, snapshot, sender
 end
 
 local function begin_poll(sender, bot, decision, commandLabel)
     local key = actor_key(sender, bot)
     local timeoutMs = math.max(500, math.min(COMMAND_TIMEOUT_MS, tonumber(decision.timeout_ms) or COMMAND_TIMEOUT_MS))
-    PENDING[key] = { sender = sender, command = commandLabel or decision.chat_command,
+    local senderGuid = player_guid(sender)
+    PENDING[key] = { sender_guid = senderGuid, command = commandLabel or decision.chat_command,
         chat_command = decision.chat_command, completion = decision.completion,
         deadline = os.time() + math.ceil(timeoutMs / 1000),
         initial_distance = safe_distance(sender, bot), follow_issued = decision.completion == "following" }
@@ -416,11 +466,15 @@ local function begin_poll(sender, bot, decision, commandLabel)
     bot:RegisterEvent(function(_event, _delay, remaining, liveBot)
         local pending = PENDING[key]
         if not pending then return end
-        local complete, snapshot = observed_completion(pending, liveBot)
+        local complete, snapshot, liveSender = observed_completion(pending, liveBot)
+        if not snapshot or not liveSender then
+            PENDING[key] = nil
+            return
+        end
         if complete then
             PENDING[key] = nil
             record_group_outcome(liveBot, "completed", pending, snapshot)
-            send_followup(liveBot, sender, string.format("complete — %d/5 members; Dungeon Finder=%s; dungeon=%s.",
+            send_followup(liveBot, liveSender, string.format("complete — %d/5 members; Dungeon Finder=%s; dungeon=%s.",
                 snapshot.member_count or 0, snapshot.in_lfg and "yes" or "no", snapshot.in_dungeon and "yes" or "no"))
             print(string.format("[ai-mmo] playerbot group command acknowledged bot=%s command=%s status=complete",
                 liveBot:GetName() or "?", pending.command or "?"))
@@ -429,7 +483,7 @@ local function begin_poll(sender, bot, decision, commandLabel)
         if remaining == 1 or os.time() >= pending.deadline then
             PENDING[key] = nil
             record_group_outcome(liveBot, "timeout", pending, snapshot)
-            send_followup(liveBot, sender, string.format("timed out with observed state %d/5 members; Dungeon Finder=%s; dungeon=%s.",
+            send_followup(liveBot, liveSender, string.format("timed out with observed state %d/5 members; Dungeon Finder=%s; dungeon=%s.",
                 snapshot.member_count or 0, snapshot.in_lfg and "yes" or "no", snapshot.in_dungeon and "yes" or "no"))
             print(string.format("[ai-mmo] playerbot group command acknowledged bot=%s command=%s status=timeout",
                 liveBot:GetName() or "?", pending.command or "?"))
@@ -464,18 +518,25 @@ function group.dispatch(sender, bot, decision)
         return { status = "busy", acknowledgement = "A prior party action is still pending." }
     end
     if (decision.fanout_limit or 1) > 1 then
+        local senderGuid = player_guid(sender)
+        local botGuid = player_guid(bot)
         collect_fill_candidates(sender, bot, function(candidates)
+            local liveSender = resolve_live_player(senderGuid)
+            local liveBot = resolve_live_player(botGuid)
+            if not liveSender or not liveBot then return end
             if #candidates == 0 then
-                record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
-                send_followup(bot, sender, "no eligible mapped soul bots were nearby.")
+                record_group_outcome(liveBot, "rejected", decision, group.snapshot(liveSender, liveBot))
+                send_followup(liveBot, liveSender, "no eligible mapped soul bots were nearby.")
                 return
             end
-            begin_poll(sender, bot, decision, "lfg 5 fanout")
+            begin_poll(liveSender, liveBot, decision, "lfg 5 fanout")
             for index, candidate in ipairs(candidates) do
-                local liveCandidate = candidate
-                liveCandidate:RegisterEvent(function(_event, _delay, _remaining, candidateBot)
-                    if group.snapshot(sender, bot).member_count >= 5 then return end
-                    local ok, err = send_command(sender, candidateBot, "lfg 5")
+                candidate:RegisterEvent(function(_event, _delay, _remaining, candidateBot)
+                    local currentSender = resolve_live_player(senderGuid)
+                    local currentBot = resolve_live_player(botGuid)
+                    if not currentSender or not currentBot then return end
+                    if group.snapshot(currentSender, currentBot).member_count >= 5 then return end
+                    local ok, err = send_command(currentSender, candidateBot, "lfg 5")
                     if not ok then print(string.format("[ai-mmo] Playerbot party-fill candidate rejected bot=%s error=%s",
                         candidateBot:GetName() or "?", tostring(err))) end
                 end, (index - 1) * FANOUT_DELAY_MS + 1, 1)

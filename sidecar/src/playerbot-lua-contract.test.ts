@@ -70,6 +70,8 @@ describe("Playerbot Lua production contracts", () => {
       'record_group_outcome(liveBot, "timeout"',
       'record_group_outcome(bot, "rejected"',
       "correlation_id = decision and decision.correlation_id",
+      "sender_guid = senderGuid",
+      "resolve_live_player(pending.sender_guid)",
     ]) {
       expect(source).toContain(anchor);
     }
