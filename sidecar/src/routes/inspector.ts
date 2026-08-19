@@ -132,7 +132,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
               s.name soul_name, a.player_present, a.correlation_id, a.summary, a.detail_json
        FROM soul_activity_event a LEFT JOIN soul s ON s.id = a.soul_id
        WHERE a.occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
-       ORDER BY a.occurred_at DESC, a.id DESC LIMIT ?`, [-hours, limit]);
+       ORDER BY a.occurred_at DESC, a.id DESC LIMIT ${limit}`, [-hours]);
     const [hourly] = await db.execute<HourRow[]>(
       `SELECT DATE_FORMAT(occurred_at, '%Y-%m-%dT%H:00:00Z') hour, COUNT(*) count
        FROM soul_activity_event WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())

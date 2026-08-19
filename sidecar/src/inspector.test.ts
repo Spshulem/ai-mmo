@@ -49,7 +49,8 @@ describe("Soul Inspector", () => {
     expect(JSON.stringify(body)).not.toContain("Bearer secret");
     expect(queries.every(([sql]) => !String(sql).includes("INTERVAL ?"))).toBeTrue();
     expect(queries.slice(0, 4).every(([sql]) => String(sql).includes("TIMESTAMPADD(HOUR, ?, NOW())"))).toBeTrue();
-    expect(queries[2]?.[1]).toEqual([-24, 50]);
+    expect(String(queries[2]?.[0])).toContain("LIMIT 50");
+    expect(queries[2]?.[1]).toEqual([-24]);
   });
 
   test("rejects unbounded query windows", async () => {

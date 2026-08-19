@@ -34,10 +34,10 @@ describe("soul activity recorder", () => {
     const calls: unknown[][] = [];
     const db = { execute: async (...args: unknown[]) => { calls.push(args); return [{ affectedRows: 17 }, []]; } };
     expect(await purgeSoulActivity(db as never, 900, 999_999)).toBe(17);
-    expect(calls[0][1]).toEqual([-365, 50_000]);
+    expect(calls[0][1]).toEqual([-365]);
     expect(String(calls[0][0])).toContain("TIMESTAMPADD(DAY, ?, NOW())");
     expect(String(calls[0][0])).not.toContain("INTERVAL ?");
-    expect(String(calls[0][0])).toContain("ORDER BY occurred_at LIMIT ?");
+    expect(String(calls[0][0])).toContain("ORDER BY occurred_at LIMIT 50000");
   });
 
   test("drains every expired batch before returning", async () => {
