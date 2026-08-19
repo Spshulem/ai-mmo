@@ -22,7 +22,7 @@ import { rtsAdapterRoute } from "./routes/rts-adapter.ts";
 import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
 import { inspectorRoute } from "./routes/inspector.ts";
-import { purgeSoulActivity } from "./activity.ts";
+import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
 
 const app = new Hono();
@@ -116,7 +116,7 @@ setInterval(() => {
 }, REFLECTION_INTERVAL_MS);
 
 async function purgeExpiredActivity() {
-  const removed = await purgeSoulActivity(pool(), ACTIVITY_RETENTION_DAYS);
+  const removed = await drainSoulActivity(pool(), ACTIVITY_RETENTION_DAYS);
   if (removed > 0) console.log(`[activity] purged ${removed} expired rows`);
 }
 purgeExpiredActivity().catch(() => undefined);

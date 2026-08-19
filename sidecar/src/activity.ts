@@ -25,15 +25,19 @@ export interface SoulActivityInput {
   detail?: Record<string, string | number | boolean | null>;
 }
 
+function boundedBatchSize(batchSize: number): number {
+  const requested = Number.isFinite(batchSize) ? batchSize : 5_000;
+  return Math.max(100, Math.min(50_000, Math.trunc(requested)));
+}
+
 export async function purgeSoulActivity(
   db: Pick<Pool, "execute">,
   retentionDays = 30,
   batchSize = 5_000,
 ): Promise<number> {
   const requestedDays = Number.isFinite(retentionDays) ? retentionDays : 30;
-  const requestedBatch = Number.isFinite(batchSize) ? batchSize : 5_000;
   const days = Math.max(1, Math.min(365, Math.trunc(requestedDays)));
-  const limit = Math.max(100, Math.min(50_000, Math.trunc(requestedBatch)));
+  const limit = boundedBatchSize(batchSize);
   try {
     const [result] = await db.execute(
       `DELETE FROM soul_activity_event
@@ -45,6 +49,20 @@ export async function purgeSoulActivity(
   } catch (error) {
     console.warn("[activity] purge failed", error instanceof Error ? error.message : "unknown error");
     return 0;
+  }
+}
+
+export async function drainSoulActivity(
+  db: Pick<Pool, "execute">,
+  retentionDays = 30,
+  batchSize = 5_000,
+): Promise<number> {
+  const limit = boundedBatchSize(batchSize);
+  let total = 0;
+  while (true) {
+    const removed = await purgeSoulActivity(db, retentionDays, limit);
+    total += removed;
+    if (removed < limit) return total;
   }
 }
 

@@ -371,6 +371,7 @@ local function record_group_outcome(bot, outcome, decision, snapshot)
         member_count = snapshot.member_count or 0,
         in_lfg = snapshot.in_lfg == true,
         in_dungeon = snapshot.in_dungeon == true,
+        correlation_id = decision and decision.correlation_id or nil,
     }, nil, function(status)
         local statusCode = tonumber(status) or 0
         if statusCode < 200 or statusCode >= 300 then

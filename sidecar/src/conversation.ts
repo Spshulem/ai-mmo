@@ -54,6 +54,8 @@ export interface ConversationOpts {
    * intent) but is NOT written to memory — only the real player_message is.
    */
   promptHint?: string;
+  /** Optional caller-created operation ID used to correlate bounded follow-up work. */
+  correlationId?: string;
 }
 
 export interface ConversationResult {
@@ -61,6 +63,7 @@ export interface ConversationResult {
   action: z.infer<typeof SoulActionSchema>;
   soul_id: number;
   soul_name: string;
+  correlationId: string;
   tokensIn?: number;
   tokensOut?: number;
 }
@@ -147,7 +150,7 @@ export async function buildConversation(
   runtime: ConversationRuntime = defaultRuntime,
 ): Promise<ConversationResult> {
   const { soul } = opts;
-  const correlationId = randomUUID();
+  const correlationId = opts.correlationId ?? randomUUID();
   const persona = (typeof soul.persona_json === "string"
     ? JSON.parse(soul.persona_json)
     : soul.persona_json) as Record<string, unknown>;
@@ -427,6 +430,7 @@ export async function buildConversation(
     action,
     soul_id: soul.id,
     soul_name: soul.name,
+    correlationId,
     tokensIn,
     tokensOut,
   };

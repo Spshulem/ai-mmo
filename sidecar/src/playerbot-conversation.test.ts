@@ -18,6 +18,7 @@ interface StoredMemory {
 function memoryHarness() {
   const memories: StoredMemory[] = [];
   const gossipQueries: string[] = [];
+  const activityCorrelations: Array<string | null> = [];
   let id = 0;
 
   function insert(sql: string, values: unknown[]) {
@@ -60,13 +61,16 @@ function memoryHarness() {
           .sort((a, b) => b.ts.getTime() - a.ts.getTime()), []];
       }
       if (sql.includes("FROM world_event")) return [[], []];
-      if (sql.includes("INSERT INTO soul_activity_event")) return [[], []];
+      if (sql.includes("INSERT INTO soul_activity_event")) {
+        activityCorrelations.push((values[5] as string | null | undefined) ?? null);
+        return [[], []];
+      }
       throw new Error(`unexpected query: ${sql}`);
     },
     getConnection: async () => connection,
   } as unknown as Pool;
 
-  return { db, memories, gossipQueries };
+  return { db, memories, gossipQueries, activityCorrelations };
 }
 
 describe("directed Playerbot conversation", () => {
@@ -94,7 +98,12 @@ describe("directed Playerbot conversation", () => {
       speakerDescriptor: "a real player-character",
     };
 
-    await buildConversation(harness.db, { ...base, player_message: "Remember my blue feather." }, runtime);
+    const firstCorrelation = "11111111-1111-4111-8111-111111111111";
+    const first = await buildConversation(harness.db, {
+      ...base,
+      player_message: "Remember my blue feather.",
+      correlationId: firstCorrelation,
+    }, runtime);
     await buildConversation(harness.db, { ...base, player_message: "What did I ask you to remember?" }, runtime);
 
     expect(prompts[1]).toContain("Testplayer: Remember my blue feather.");
@@ -108,5 +117,7 @@ describe("directed Playerbot conversation", () => {
     expect(harness.gossipQueries[0]).toContain("self_ch.position_x");
     expect(harness.gossipQueries[0]).toContain("s2_ch.position_x");
     expect(harness.memories.some((row) => row.soul_id === 9 && row.speaker === "overheard")).toBeTrue();
+    expect(first.correlationId).toBe(firstCorrelation);
+    expect(harness.activityCorrelations.slice(0, 2)).toEqual([firstCorrelation, firstCorrelation]);
   });
 });

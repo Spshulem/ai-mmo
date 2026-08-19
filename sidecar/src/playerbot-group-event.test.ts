@@ -11,6 +11,7 @@ describe("Playerbot group outcome events", () => {
       member_count: 5,
       in_lfg: true,
       in_dungeon: false,
+      correlation_id: "11111111-1111-4111-8111-111111111111",
     })).toMatchObject({ outcome: "completed", member_count: 5 });
   });
 
@@ -22,6 +23,7 @@ describe("Playerbot group outcome events", () => {
       member_count: 0,
       in_lfg: false,
       in_dungeon: false,
+      correlation_id: "22222222-2222-4222-8222-222222222222",
     });
     expect(guidance.command).toBeNull();
     expect(PlayerbotGroupEventSchema.safeParse({ ...guidance, outcome: "claimed" }).success).toBe(false);

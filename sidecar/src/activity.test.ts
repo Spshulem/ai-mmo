@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { purgeSoulActivity, recordSoulActivity } from "./activity.ts";
+import { drainSoulActivity, purgeSoulActivity, recordSoulActivity } from "./activity.ts";
 
 describe("soul activity recorder", () => {
   test("stores bounded metadata without player identifiers", async () => {
@@ -36,5 +36,13 @@ describe("soul activity recorder", () => {
     expect(await purgeSoulActivity(db as never, 900, 999_999)).toBe(17);
     expect(calls[0][1]).toEqual([365, 50_000]);
     expect(String(calls[0][0])).toContain("ORDER BY occurred_at LIMIT ?");
+  });
+
+  test("drains every expired batch before returning", async () => {
+    const affectedRows = [5_000, 5_000, 23];
+    let calls = 0;
+    const db = { execute: async () => [{ affectedRows: affectedRows[calls++] }, []] };
+    expect(await drainSoulActivity(db as never)).toBe(10_023);
+    expect(calls).toBe(3);
   });
 });

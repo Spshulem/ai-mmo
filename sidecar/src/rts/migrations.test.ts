@@ -304,6 +304,13 @@ describe("production migration schema readiness", () => {
       Array.from({ length: 21 }, (_, index) => index + 1),
     );
     expect(basename(names.at(-1)!)).toBe("021_soul_activity.sql");
+    const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
+    expect(initializer).toContain("apply-ai-mmo-migrations.sh");
+    expect(initializer).toContain("021_soul_activity.sql");
+    expect(initializer).toContain("soul_activity_event");
+    expect(initializer).toContain("demo_acceptance_evidence");
+    const health = readFileSync(join(REPOSITORY_ROOT, "sidecar/src/routes/health.ts"), "utf8");
+    expect(health).toContain('revision !== "021_soul_activity.sql"');
   });
 
   test("the ledger and RTS v2 schema expose every persistence surface used by the service", () => {

@@ -95,6 +95,7 @@ export const PlayerbotGroupEventSchema = z.object({
   member_count: z.number().int().min(0).max(40),
   in_lfg: z.boolean(),
   in_dungeon: z.boolean(),
+  correlation_id: z.string().uuid(),
 });
 
 playerbotRoute.post("/group-event", zValidator("json", PlayerbotGroupEventSchema), async (c) => {
@@ -119,6 +120,7 @@ playerbotRoute.post("/group-event", zValidator("json", PlayerbotGroupEventSchema
     source: "group",
     soulId: mapped.soul_id,
     playerPresent: true,
+    correlationId: event.correlation_id,
     summary: `${mapped.character_name} group action ${event.outcome}: ${event.completion}.`,
     detail: {
       outcome: event.outcome,
@@ -156,12 +158,19 @@ const ChatSchema = z.object({
   proactive: z.boolean().default(false),
   channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "whisper"]).default("say"),
   group_intent: z.enum(["invite", "accept", "follow", "role", "queue", "leave", "status"]).optional(),
+  group_correlation_id: z.string().uuid().optional(),
 }).superRefine((value, ctx) => {
   if (value.proactive &&
       (value.character_guid == null || value.player_guid == null || value.player_name == null)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: "proactive chat requires character_guid, player_guid, and player_name",
+    });
+  }
+  if ((value.group_intent == null) !== (value.group_correlation_id == null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "group intent and correlation id must be provided together",
     });
   }
 });
@@ -226,6 +235,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         actionMode: "none", // playerbots are driven by mod-playerbots, not creature actions
         speakerDescriptor: `a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
         channelGuide: CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
+        correlationId: req.group_correlation_id,
       });
       if (req.group_intent) {
         await recordSoulActivity(db, {
@@ -233,6 +243,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
           source: "group",
           soulId: soul.id,
           playerPresent: true,
+          correlationId: result.correlationId,
           summary: `${soul.name} interpreted a natural-language ${req.group_intent} request.`,
           detail: { intent: req.group_intent },
         });
@@ -247,6 +258,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         model: env.MODEL_CHATTER,
         tokens_in: result.tokensIn,
         tokens_out: result.tokensOut,
+        correlation_id: result.correlationId,
       });
     }
     // fall through to persona-only if the soul row vanished
