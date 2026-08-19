@@ -41,9 +41,9 @@ export async function purgeSoulActivity(
   try {
     const [result] = await db.execute(
       `DELETE FROM soul_activity_event
-       WHERE occurred_at < NOW() - INTERVAL ? DAY
+       WHERE occurred_at < TIMESTAMPADD(DAY, ?, NOW())
        ORDER BY occurred_at LIMIT ?`,
-      [days, limit],
+      [-days, limit],
     ) as [{ affectedRows?: number }, unknown];
     return Number(result.affectedRows ?? 0);
   } catch (error) {

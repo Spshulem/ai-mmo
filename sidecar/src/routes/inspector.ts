@@ -112,7 +112,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
     const db = getDb();
     const [counts] = await db.execute<CountRow[]>(
       `SELECT event_type, COUNT(*) count FROM soul_activity_event
-       WHERE occurred_at >= NOW() - INTERVAL ? HOUR GROUP BY event_type ORDER BY event_type`, [hours]);
+       WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW()) GROUP BY event_type ORDER BY event_type`, [-hours]);
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
               spg.program_json, spg.compiled_at, spg.model,
@@ -123,20 +123,20 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
        LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
        LEFT JOIN (
          SELECT soul_id, MAX(occurred_at) last_activity
-         FROM soul_activity_event WHERE occurred_at >= NOW() - INTERVAL ? HOUR
+         FROM soul_activity_event WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
          GROUP BY soul_id
        ) a ON a.soul_id = s.id
-       ORDER BY COALESCE(a.last_activity, s.created_at) DESC LIMIT 200`, [hours]);
+       ORDER BY COALESCE(a.last_activity, s.created_at) DESC LIMIT 200`, [-hours]);
     const [events] = await db.execute<EventRow[]>(
       `SELECT a.event_id, a.occurred_at, a.event_type, a.source, a.soul_id,
               s.name soul_name, a.player_present, a.correlation_id, a.summary, a.detail_json
        FROM soul_activity_event a LEFT JOIN soul s ON s.id = a.soul_id
-       WHERE a.occurred_at >= NOW() - INTERVAL ? HOUR
-       ORDER BY a.occurred_at DESC, a.id DESC LIMIT ?`, [hours, limit]);
+       WHERE a.occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
+       ORDER BY a.occurred_at DESC, a.id DESC LIMIT ?`, [-hours, limit]);
     const [hourly] = await db.execute<HourRow[]>(
       `SELECT DATE_FORMAT(occurred_at, '%Y-%m-%dT%H:00:00Z') hour, COUNT(*) count
-       FROM soul_activity_event WHERE occurred_at >= NOW() - INTERVAL ? HOUR
-       GROUP BY hour ORDER BY hour`, [hours]);
+       FROM soul_activity_event WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
+       GROUP BY hour ORDER BY hour`, [-hours]);
     const [evidence] = await db.execute<EvidenceRow[]>(
       `SELECT scenario, status, evidence_note, verified_at FROM demo_acceptance_evidence ORDER BY scenario`);
 
