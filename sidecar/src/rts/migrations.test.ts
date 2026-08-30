@@ -291,7 +291,7 @@ describe("ordered AI MMO migration runner", () => {
 });
 
 describe("production migration schema readiness", () => {
-  test("the checked-in runner is valid shell and migrations are a complete ordered 001-021 stream", () => {
+  test("the checked-in runner is valid shell and migrations are a complete ordered 001-022 stream", () => {
     const syntax = spawnSync("bash", ["-n", MIGRATION_RUNNER], { encoding: "utf8" });
     expect(syntax.status).toBe(0);
     const runner = readFileSync(MIGRATION_RUNNER, "utf8");
@@ -301,16 +301,16 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 21 }, (_, index) => index + 1),
+      Array.from({ length: 22 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("021_soul_activity.sql");
+    expect(basename(names.at(-1)!)).toBe("022_living_player_population.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
     expect(initializer).toContain("apply-ai-mmo-migrations.sh");
-    expect(initializer).toContain("021_soul_activity.sql");
+    expect(initializer).toContain("022_living_player_population.sql");
     expect(initializer).toContain("soul_activity_event");
     expect(initializer).toContain("demo_acceptance_evidence");
     const health = readFileSync(join(REPOSITORY_ROOT, "sidecar/src/routes/health.ts"), "utf8");
-    expect(health).toContain('revision !== "021_soul_activity.sql"');
+    expect(health).toContain('revision !== "022_living_player_population.sql"');
   });
 
   test("the ledger and RTS v2 schema expose every persistence surface used by the service", () => {
@@ -341,5 +341,9 @@ describe("production migration schema readiness", () => {
     const activitySql = readFileSync(join(SQL_DIRECTORY, "021_soul_activity.sql"), "utf8");
     expect(activitySql).toMatch(/CREATE TABLE IF NOT EXISTS soul_activity_event/i);
     expect(activitySql).toMatch(/CREATE TABLE IF NOT EXISTS demo_acceptance_evidence/i);
+    const populationSql = readFileSync(join(SQL_DIRECTORY, "022_living_player_population.sql"), "utf8");
+    expect(populationSql).toMatch(/CREATE TABLE IF NOT EXISTS soul_player_profile/i);
+    expect(populationSql).toMatch(/CREATE TABLE IF NOT EXISTS soul_population_state/i);
+    expect(populationSql).toMatch(/CREATE TABLE IF NOT EXISTS soul_public_chat_state/i);
   });
 });

@@ -79,6 +79,29 @@ The upstream runtime is reconstructed from pinned commits in
 [`runtime/playerbots.lock`](runtime/playerbots.lock). It is not copied into this
 repository.
 
+## Living player population
+
+The living-population layer makes mapped Playerbots feel like a varied MMO community instead of a crowd of fantasy NPCs. Each Soul receives a stable, fictional player profile: broad region and timezone, age band, fictional occupation, play schedule, preferred content and roles, skill level, chat cadence, social traits, and a 0–100 RP intensity. Player-like voices are the default; smaller cohorts mix in light or full character RP.
+
+All profiles are synthetic and operator-visible as **AI-controlled synthetic players**. They must never copy a private identity or claim a real address, employer, account, or biography. Playerbots still owns movement, combat, questing, groups, LFG, and dungeons. The model only composes bounded dialogue and high-level behavior programs.
+
+After applying migration `022_living_player_population.sql`:
+
+```bash
+cd sidecar
+bun run population:seed                 # distribution preview only
+bun run population:seed -- --apply      # persist reviewed profiles
+```
+
+Public chatter is off by default. Enable it only after profiles are seeded and the private Inspector is reachable:
+
+```dotenv
+AI_MMO_PLAYERBOT_PUBLIC_CHAT=1
+AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=0
+```
+
+The sidecar suppresses public chat when no humans are online unless the explicit overnight flag is enabled, and enforces global, zone, per-Soul, and duplicate-message controls. See [the living population quickstart](specs/1-living-player-population/quickstart.md) for staged rollout and 24-hour acceptance.
+
 ## Optional RTS experiment
 
 The repository also contains a small RTS game and the optional `AIRTSHud` addon.

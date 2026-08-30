@@ -10,6 +10,10 @@ function fakeDb() {
       program_json: { objective: { kind: "quest", target_text: "Help at the abbey" }, dispositions: { bravery: 0.2 }, pb_strategies: { enable: ["quest"], disable: ["pvp"] } },
       compiled_at: "2026-08-17T00:00:00Z", model: "test", character_name: "Beryl",
       level: 10, online: 1, last_activity: "2026-08-17T01:00:00Z",
+      profile_mode: "player_like", fictional_region: "US Midwest", age_band: "25_34",
+      fictional_occupation: "teacher", life_context: "plays after work", chat_style: "brief",
+      rp_intensity: 10, disclosure_label: "AI-controlled synthetic player",
+      population_tier: "hot", admission_reason: "near_human", priority_score: 800,
     }], []],
     [[{
       event_id: "11111111-1111-4111-8111-111111111111", occurred_at: "2026-08-17T01:00:00Z",
@@ -44,9 +48,12 @@ describe("Soul Inspector", () => {
     expect(body.counts["conversation.soul_reply"]).toBe(3);
     expect(body.souls[0].persona).toEqual({ temperament: "cautious" });
     expect(body.souls[0].program.pb_strategies).toEqual({ enable: ["quest"], disable: ["pvp"] });
+    expect(body.souls[0].player_profile).toMatchObject({ mode: "player_like", fictional_region: "US Midwest", rp_intensity: 10 });
+    expect(body.souls[0].population).toEqual({ tier: "hot", reason: "near_human", priority: 800 });
     expect(body.events[0].detail).toEqual({ model: "test" });
     expect(JSON.stringify(body)).not.toContain("player_guid");
     expect(JSON.stringify(body)).not.toContain("Bearer secret");
+    expect(JSON.stringify(body)).not.toContain("generation_seed");
     expect(queries.every(([sql]) => !String(sql).includes("INTERVAL ?"))).toBeTrue();
     expect(queries.slice(0, 4).every(([sql]) => String(sql).includes("TIMESTAMPADD(HOUR, ?, NOW())"))).toBeTrue();
     expect(String(queries[2]?.[0])).toContain("LIMIT 50");

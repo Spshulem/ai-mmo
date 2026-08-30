@@ -22,8 +22,9 @@ AI_MMO.RTS_SERVER_ID = os.getenv("AI_MMO_RTS_SERVER_ID") or "realm-01"
 -- Keep the old simulation helpers opt-in so they cannot fight the real bot
 -- engine after consolidation. Persona dings and proactive social contact are
 -- still useful and operate only on characters mapped in soul_playerbot.
-AI_MMO.ENABLE_PLAYERBOT_DINGS = true
-AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG = false
+AI_MMO.ENABLE_PLAYERBOT_DINGS = (os.getenv("AI_MMO_PLAYERBOT_DINGS") or "0") == "1"
+AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG = (os.getenv("AI_MMO_PLAYERBOT_PUBLIC_CHAT") or "0") == "1"
+AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT = (os.getenv("AI_MMO_PLAYERBOT_OVERNIGHT_CHAT") or "0") == "1"
 AI_MMO.ENABLE_PLAYERBOT_SOCIAL = true
 AI_MMO.ENABLE_LEGACY_PLAYERBOT_ZONE_ASSIST = false
 AI_MMO.ENABLE_LEGACY_INTERRUPTS = false

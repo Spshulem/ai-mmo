@@ -12,6 +12,10 @@ interface SoulRow extends RowDataPacket {
   persona_json: unknown; program_json: unknown; compiled_at: Date | string | null;
   model: string | null; character_name: string | null; level: number | null;
   online: number | null; last_activity: Date | string | null;
+  profile_mode: string | null; fictional_region: string | null; age_band: string | null;
+  fictional_occupation: string | null; life_context: string | null; chat_style: string | null;
+  rp_intensity: number | null; disclosure_label: string | null;
+  population_tier: string | null; admission_reason: string | null; priority_score: number | null;
 }
 interface EventRow extends RowDataPacket {
   event_id: string; occurred_at: Date | string; event_type: string; source: string;
@@ -44,6 +48,7 @@ const SAFE_DETAIL_KEYS = new Set([
   "model", "tokens_in", "tokens_out", "memory_used", "proactive", "event_kind",
   "observers_notified", "objective_kind", "trigger", "intent", "completion",
   "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
+  "channel", "zone_id", "tier", "admission_reason", "priority_score",
 ]);
 
 function safeDetail(value: unknown): Record<string, string | number | boolean | null> {
@@ -116,11 +121,16 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
               spg.program_json, spg.compiled_at, spg.model,
-              ch.name character_name, ch.level, ch.online, a.last_activity
+              ch.name character_name, ch.level, ch.online, a.last_activity,
+              spp.profile_mode, spp.fictional_region, spp.age_band, spp.fictional_occupation,
+              spp.life_context, spp.chat_style, spp.rp_intensity, spp.disclosure_label,
+              pop.tier population_tier, pop.admission_reason, pop.priority_score
        FROM soul s
        LEFT JOIN soul_program spg ON spg.soul_id = s.id
        LEFT JOIN soul_playerbot map ON map.soul_id = s.id
        LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+       LEFT JOIN soul_player_profile spp ON spp.soul_id = s.id
+       LEFT JOIN soul_population_state pop ON pop.soul_id = s.id
        LEFT JOIN (
          SELECT soul_id, MAX(occurred_at) last_activity
          FROM soul_activity_event WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
@@ -150,6 +160,17 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
         character_name: row.character_name, level: row.level, online: row.online === 1,
         last_activity: row.last_activity, compiled_at: row.compiled_at, model: row.model,
         persona: personaSummary(row.persona_json), program: programSummary(row.program_json),
+        player_profile: row.profile_mode ? {
+          mode: row.profile_mode, fictional_region: row.fictional_region, age_band: row.age_band,
+          fictional_occupation: row.fictional_occupation, life_context: row.life_context,
+          chat_style: row.chat_style, rp_intensity: row.rp_intensity,
+          disclosure: row.disclosure_label,
+        } : null,
+        population: {
+          tier: row.population_tier ?? (row.online === 1 ? "embodied" : "simulated"),
+          reason: row.admission_reason ?? "legacy_unclassified",
+          priority: Number(row.priority_score ?? 0),
+        },
       })),
       events: events.map((row) => ({
         id: row.event_id, occurred_at: row.occurred_at, type: row.event_type, source: row.source,

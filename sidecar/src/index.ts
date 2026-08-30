@@ -22,6 +22,7 @@ import { rtsAdapterRoute } from "./routes/rts-adapter.ts";
 import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
 import { inspectorRoute } from "./routes/inspector.ts";
+import { populationRoute } from "./routes/population.ts";
 import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
 
@@ -46,6 +47,7 @@ app.use("*", createSidecarAuthMiddleware(env.SIDECAR_INTERNAL_TOKEN));
 
 app.route("/healthz", healthRoute);
 app.route("/inspector", inspectorRoute);
+app.route("/population", populationRoute);
 app.route("/npc/say", npcSayRoute);
 app.route("/npc/dm", npcDmRoute);
 app.route("/npc/talk", npcTalkRoute);
