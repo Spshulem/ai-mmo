@@ -25,4 +25,10 @@ describe("living player population", () => {
     const hash = messageHash("  LFG   Deadmines ");
     expect(publicChatEligibility({ nowMs, humansOnline: 1, overnightSimulation: false, candidateMessage: "lfg deadmines", recentMessageHashes: [hash] }).reason).toBe("duplicate");
   });
+
+  test("ambient player chat budgets reasoning and fails closed on an empty model response", async () => {
+    const source = await Bun.file(new URL("./routes/playerbot.ts", import.meta.url)).text();
+    expect(source).toContain("maxTokens: 300");
+    expect(source).toContain('if (!reply) return c.json({ error: "model_empty_response" }, 503)');
+  });
 });

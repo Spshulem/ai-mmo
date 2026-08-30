@@ -395,9 +395,13 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     model: env.MODEL_CHATTER,
     system,
     user,
-    maxTokens: 120,
+    // Reasoning models count internal reasoning against this budget. Keep the
+    // result itself brief in the prompt, but leave enough room to reliably
+    // produce the one-line answer at medium reasoning effort.
+    maxTokens: 300,
   });
   const reply = text.trim().replace(/^["']|["']$/g, "");
+  if (!reply) return c.json({ error: "model_empty_response" }, 503);
   if (isPublic && authoritativeSoulId != null) {
     const hash = messageHash(reply);
     const [duplicates] = await db.execute<ChatStateRow[]>(
