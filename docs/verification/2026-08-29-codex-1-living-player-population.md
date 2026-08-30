@@ -1,8 +1,10 @@
 # Verification Report: Living player population
 
-**Date:** 2026-08-29  
-**Plan:** [`specs/1-living-player-population/plan.md`](../../specs/1-living-player-population/plan.md)  
-**PR:** [#3](https://github.com/Spshulem/ai-mmo/pull/3)  
+**Date:** 2026-08-29
+
+**Plan:** [`specs/1-living-player-population/plan.md`](../../specs/1-living-player-population/plan.md)
+
+**PR:** [#3](https://github.com/Spshulem/ai-mmo/pull/3)
 **Deployed SHA:** `18e69e3fa24e4e15f3380907391d3086dc40e197`
 
 ## Summary
