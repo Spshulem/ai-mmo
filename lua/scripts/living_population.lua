@@ -115,4 +115,3 @@ CreateLuaEvent(AdmissionTick, UPDATE_INTERVAL_MS, 0)
 CreateLuaEvent(AdmissionTick, 5000, 1)
 
 print("[ai-mmo] living_population.lua loaded; bounded live admission telemetry ready")
-

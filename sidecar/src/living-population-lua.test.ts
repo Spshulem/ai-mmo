@@ -20,4 +20,3 @@ describe("living population Lua bridge", () => {
     expect(source).toContain("LAST_REPORTED[guid] = fingerprint");
   });
 });
-
