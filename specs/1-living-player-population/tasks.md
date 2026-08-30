@@ -11,7 +11,8 @@
 - [x] T009 Add dry-run-first population seeding.
 - [x] T010 Add bounded 24-hour continuity probe and human acceptance checklist.
 - [x] T011 Document privacy/disclosure, scale model, rollout, rollback, and future economy.
-- [ ] T012 Run live migration/seed/deploy on the private target host after PR review.
-- [ ] T013 Complete one-hour human-online chat observation.
-- [ ] T014 Complete 24-hour soak and client-visible acceptance scenarios.
-- [ ] T015 Implement Soul Market Director and autonomous shopkeepers in a separate specification.
+- [x] T012 Wire bounded live Playerbot signals into auditable population admission state.
+- [ ] T013 Run live migration/seed/deploy on the private target host after PR review.
+- [ ] T014 Complete one-hour human-online chat observation.
+- [ ] T015 Complete 24-hour soak and client-visible acceptance scenarios.
+- [ ] T016 Implement Soul Market Director and autonomous shopkeepers in a separate specification.
