@@ -12,7 +12,7 @@
 - [x] T010 Add bounded 24-hour continuity probe and human acceptance checklist.
 - [x] T011 Document privacy/disclosure, scale model, rollout, rollback, and future economy.
 - [x] T012 Wire bounded live Playerbot signals into auditable population admission state.
-- [ ] T013 Run live migration/seed/deploy on the private target host after PR review.
+- [x] T013 Run live migration/seed/deploy on the private target host at exact SHA `18e69e3fa24e4e15f3380907391d3086dc40e197`.
 - [ ] T014 Complete one-hour human-online chat observation.
-- [ ] T015 Complete 24-hour soak and client-visible acceptance scenarios.
+- [ ] T015 Complete 24-hour soak and client-visible acceptance scenarios. Soak started `2026-08-30T05:39:57Z`; completion remains unclaimed.
 - [ ] T016 Implement Soul Market Director and autonomous shopkeepers in a separate specification.
