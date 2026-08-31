@@ -41,7 +41,7 @@ diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMet
 +            for (auto const& pair : manager->GetChannels())
 +            {
 +                Channel* channel = pair.second;
-+                if (channel && channel->GetChannelId() == channelId && channel->IsOn(player->GetGUID()))
++                if (channel && channel->GetChannelId() == channelId && channel->CanSay(player->GetGUID()))
 +                {
 +                    channel->Say(player->GetGUID(), message, LANG_UNIVERSAL);
 +                    ALE::Push(L, true);

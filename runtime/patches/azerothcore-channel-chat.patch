@@ -1,0 +1,11 @@
+diff --git a/src/server/game/Chat/Channels/Channel.h b/src/server/game/Chat/Channels/Channel.h
+--- a/src/server/game/Chat/Channels/Channel.h
++++ b/src/server/game/Chat/Channels/Channel.h
+@@ -187,2 +187,7 @@ public:
+     [[nodiscard]] uint32 GetNumPlayers() const { return playersStore.size(); }
++    [[nodiscard]] bool CanSay(ObjectGuid who) const
++    {
++        auto const member = playersStore.find(who);
++        return member != playersStore.end() && !member->second.IsMuted();
++    }
+     [[nodiscard]] uint8 GetFlags() const { return _flags; }

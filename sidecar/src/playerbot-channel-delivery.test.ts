@@ -1,15 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
 const lua = Bun.file(new URL("../../lua/scripts/bot_alive_chat.lua", import.meta.url));
+const corePatch = Bun.file(new URL("../../runtime/patches/azerothcore-channel-chat.patch", import.meta.url));
 const patch = Bun.file(new URL("../../runtime/patches/mod-ale-channel-chat.patch", import.meta.url));
 const setup = Bun.file(new URL("../../scripts/setup-playerbots-runtime.sh", import.meta.url));
 
 describe("Playerbot public channel delivery", () => {
   test("uses a reproducible ALE binding and acknowledges only a true delivery result", async () => {
-    const [luaSource, patchSource, setupSource] = await Promise.all([lua.text(), patch.text(), setup.text()]);
+    const [luaSource, corePatchSource, patchSource, setupSource] = await Promise.all([
+      lua.text(),
+      corePatch.text(),
+      patch.text(),
+      setup.text(),
+    ]);
+    expect(setupSource).toContain("azerothcore-channel-chat.patch");
     expect(setupSource).toContain("mod-ale-channel-chat.patch");
+    expect(corePatchSource).toContain("bool CanSay(ObjectGuid who) const");
+    expect(corePatchSource).toContain("!member->second.IsMuted()");
     expect(patchSource).toContain('"SendChatMessageToChannel", &LuaUnit::SendChatMessageToChannel');
-    expect(patchSource).toContain("channel->IsOn(player->GetGUID())");
+    expect(patchSource).toContain("channel->CanSay(player->GetGUID())");
     expect(patchSource).toContain("channel->Say(player->GetGUID(), message, LANG_UNIVERSAL)");
     expect(luaSource).toContain("return bot:SendChatMessageToChannel(1, line)");
     expect(luaSource).toContain("if invoked and delivered == true then");
