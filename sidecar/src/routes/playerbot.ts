@@ -25,6 +25,7 @@ import { pool } from "../db.ts";
 import { buildConversation, type ConversationSoul } from "../conversation.ts";
 import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
 import { recordSoulActivity } from "../activity.ts";
+import { modelUsageDetail } from "../model-usage.ts";
 import {
   SyntheticPlayerProfileSchema,
   generateSyntheticPlayerProfile,
@@ -418,7 +419,11 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
       eventType: "public_chat.posted", source: "public_chat", soulId: authoritativeSoulId,
       playerPresent: req.humans_online > 0,
       summary: `${speakerName} posted a bounded ${req.channel} message.`,
-      detail: { channel: req.channel, zone_id: req.zone_id ?? null, model: env.MODEL_CHATTER },
+      detail: {
+        channel: req.channel,
+        zone_id: req.zone_id ?? null,
+        ...modelUsageDetail(env.MODEL_CHATTER, tokensIn, tokensOut),
+      },
     });
   }
   return c.json({

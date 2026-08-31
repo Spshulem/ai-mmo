@@ -7,12 +7,11 @@
 5. Deploy sidecar and Lua, then verify `/population/status` and the Inspector privately.
 6. Enable `AI_MMO_PLAYERBOT_PUBLIC_CHAT=1`, keep overnight off, restart worldserver, and observe with a human online for one hour.
 7. Verify opposite profiles, reconnect memory, natural-language grouping, and a complete LFG dungeon run in the client.
-8. For the explicit overnight test, set `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=1` and run:
+8. For the explicit overnight test, set `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=1` and run the dedicated probe service:
 
 ```bash
-AI_MMO_INSPECTOR_URL=http://127.0.0.1:8787 \
-SIDECAR_INTERNAL_TOKEN="<private token>" \
-bun run population:soak -- --hours 24 > population-soak.json
+./scripts/compose.sh --profile soak run --rm --no-TTY \
+  ai-mmo-population-soak > population-soak.json
 ```
 
-The token must come from the environment and must not be committed or pasted into evidence. Probe success is not client-visible proof. After 24 hours, also inspect restarts/OOMs/fatal logs, world tick latency, chat spacing/duplicates, group outcomes, one dungeon completion, and Inspector activity growth.
+The token comes from the ignored root `.env`; do not paste it into commands or evidence. The dedicated service has no web-server health check, so its container state reflects the probe process rather than a nonexistent local sidecar. Probe success is not client-visible proof. After 24 hours, also inspect restarts/OOMs/fatal logs, world tick latency, chat spacing/duplicates, group outcomes, one dungeon completion, and Inspector activity growth.

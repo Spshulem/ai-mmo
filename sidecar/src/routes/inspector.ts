@@ -6,6 +6,11 @@ import { pool } from "../db.ts";
 
 interface CountRow extends RowDataPacket { event_type: string; count: number }
 interface HourRow extends RowDataPacket { hour: string; count: number }
+interface UsageRow extends RowDataPacket {
+  input_tokens: number | string | null;
+  output_tokens: number | string | null;
+  estimated_cost_usd: number | string | null;
+}
 interface EvidenceRow extends RowDataPacket { scenario: string; status: string; evidence_note: string | null; verified_at: Date | string | null }
 interface SoulRow extends RowDataPacket {
   id: number; name: string; spawn_zone: string; primary_goal: string | null;
@@ -49,6 +54,7 @@ const SAFE_DETAIL_KEYS = new Set([
   "observers_notified", "objective_kind", "trigger", "intent", "completion",
   "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
   "channel", "zone_id", "tier", "admission_reason", "priority_score",
+  "estimated_cost_usd", "pricing_version",
 ]);
 
 function safeDetail(value: unknown): Record<string, string | number | boolean | null> {
@@ -149,12 +155,27 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
        GROUP BY hour ORDER BY hour`, [-hours]);
     const [evidence] = await db.execute<EvidenceRow[]>(
       `SELECT scenario, status, evidence_note, verified_at FROM demo_acceptance_evidence ORDER BY scenario`);
+    const [usage] = await db.execute<UsageRow[]>(
+      `SELECT
+         COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.tokens_in')) AS UNSIGNED)), 0) input_tokens,
+         COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.tokens_out')) AS UNSIGNED)), 0) output_tokens,
+         COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.estimated_cost_usd')) AS DECIMAL(16,8))), 0) estimated_cost_usd
+       FROM soul_activity_event
+       WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
+         AND JSON_EXTRACT(detail_json, '$.tokens_in') IS NOT NULL`, [-hours]);
+    const usageRow = usage[0];
 
     return c.json({
       generated_at: new Date().toISOString(), window_hours: hours,
       counts: Object.fromEntries(counts.map((row) => [row.event_type, Number(row.count)])),
       hourly: hourly.map((row) => ({ hour: row.hour, count: Number(row.count) })),
       evidence: evidence.map((row) => ({ ...row, evidence_note: row.evidence_note?.slice(0, 500) ?? null })),
+      model_usage: {
+        input_tokens: Number(usageRow?.input_tokens ?? 0),
+        output_tokens: Number(usageRow?.output_tokens ?? 0),
+        estimated_cost_usd: Number(usageRow?.estimated_cost_usd ?? 0),
+        estimate_only: true,
+      },
       souls: souls.map((row) => ({
         id: row.id, name: row.name, zone: row.spawn_zone, goal: row.primary_goal,
         character_name: row.character_name, level: row.level, online: row.online === 1,

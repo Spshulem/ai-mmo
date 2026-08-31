@@ -15,6 +15,8 @@ local VERIFY_MAX_DELAY_MS = 8000
 local VERIFY_ATTEMPTS = 5
 local IDLE_SAMPLE_MS = 60 * 1000
 local STALLED_SECONDS = 5 * 60
+local RECOVERY_BASE_COOLDOWN_SECONDS = 30 * 60
+local RECOVERY_MAX_COOLDOWN_SECONDS = 4 * 60 * 60
 local APPLIED_VERSION = {}
 local DEATHS_SINCE_COMPILE = {}
 local PENDING_APPLICATION = {}
@@ -72,6 +74,26 @@ local function CommandIsAcknowledged(command, nonCombatState, combatState)
     return (sign == "+" and present) or (sign == "-" and not present)
 end
 
+local function CurrentStrategyState(characterGuid)
+    local stateResp = AI_MMO.sidecar_post("/playerbot/strategy-state", {
+        character_guid = characterGuid,
+    })
+    if not stateResp then return nil, nil end
+    return AI_MMO.json_get_string(stateResp, "non_combat_state"),
+        AI_MMO.json_get_string(stateResp, "combat_state")
+end
+
+local function PendingStrategyCommands(commands, nonCombatState, combatState)
+    if nonCombatState == nil or combatState == nil then return commands end
+    local pending = {}
+    for _, command in ipairs(commands) do
+        if not CommandIsAcknowledged(command, nonCombatState, combatState) then
+            pending[#pending + 1] = command
+        end
+    end
+    return pending
+end
+
 local function VerificationDelay(attempt)
     return math.min(VERIFY_BASE_DELAY_MS * (2 ^ math.max(0, attempt - 1)), VERIFY_MAX_DELAY_MS)
 end
@@ -93,11 +115,7 @@ VerifyPending = function(_event, _delay, _repeats, bot)
     local pending = PENDING_APPLICATION[guid]
     if not pending then return end
 
-    local stateResp = AI_MMO.sidecar_post("/playerbot/strategy-state", {
-        character_guid = guid,
-    })
-    local nonCombatState = stateResp and AI_MMO.json_get_string(stateResp, "non_combat_state") or nil
-    local combatState = stateResp and AI_MMO.json_get_string(stateResp, "combat_state") or nil
+    local nonCombatState, combatState = CurrentStrategyState(guid)
     local command = pending.commands[pending.index]
     local acknowledged = nonCombatState ~= nil and combatState ~= nil and
         CommandIsAcknowledged(command, nonCombatState, combatState)
@@ -144,11 +162,19 @@ local function ApplyResponse(bot, resp)
     for _, command in ipairs(SplitStrategyCommands(combat)) do commands[#commands + 1] = command end
     if #commands == 0 then return false end
     INTENTIONAL_REST[guid] = AI_MMO.json_get_string(resp, "objective_kind") == "rest_recover"
+    local version = AI_MMO.json_get_string(resp, "compiled_at") or tostring(os.time())
+    local nonCombatState, combatState = CurrentStrategyState(guid)
+    commands = PendingStrategyCommands(commands, nonCombatState, combatState)
+    if #commands == 0 then
+        APPLIED_VERSION[guid] = version
+        PENDING_APPLICATION[guid] = nil
+        return true
+    end
     local pending = {
         commands = commands,
         index = 1,
         attempts = 0,
-        version = AI_MMO.json_get_string(resp, "compiled_at") or tostring(os.time()),
+        version = version,
     }
     PENDING_APPLICATION[guid] = pending
     if not IssuePendingCommand(bot, pending) then
@@ -205,7 +231,10 @@ local function MonitorSoulBotIdle(_event, _delay, _repeats, bot)
     local guid = bot:GetGUIDLow()
     if not LookupSoul(guid) then return end
     local now = os.time()
-    local current = { x = bot:GetX(), y = bot:GetY(), map = bot:GetMapId(), movedAt = now }
+    local current = {
+        x = bot:GetX(), y = bot:GetY(), map = bot:GetMapId(), movedAt = now,
+        recoveryCount = 0, nextRecoveryAt = nil,
+    }
     local prior = IDLE_STATE[guid]
     if not prior then
         IDLE_STATE[guid] = current
@@ -216,10 +245,14 @@ local function MonitorSoulBotIdle(_event, _delay, _repeats, bot)
     local moved = current.map ~= prior.map or (dx * dx + dy * dy) >= 1
     if moved or IsBotBusy(bot) then
         current.movedAt = now
+        current.recoveryCount = 0
+        current.nextRecoveryAt = nil
         IDLE_STATE[guid] = current
         return
     end
     current.movedAt = prior.movedAt
+    current.recoveryCount = prior.recoveryCount or 0
+    current.nextRecoveryAt = prior.nextRecoveryAt
     IDLE_STATE[guid] = current
 
     if INTENTIONAL_REST[guid] then
@@ -230,12 +263,18 @@ local function MonitorSoulBotIdle(_event, _delay, _repeats, bot)
         end
         return
     end
-    if now - current.movedAt < STALLED_SECONDS or PENDING_APPLICATION[guid] then return end
+    if now - current.movedAt < STALLED_SECONDS or PENDING_APPLICATION[guid] or
+       (current.nextRecoveryAt and now < current.nextRecoveryAt) then return end
 
     print(string.format("[ai-mmo] idle recovery: %s (%d) stalled %ds; reapplying verified autonomous baseline",
         bot:GetName() or "?", guid, now - current.movedAt))
     APPLIED_VERSION[guid] = nil
     current.movedAt = now
+    current.recoveryCount = math.min(current.recoveryCount + 1, 8)
+    local cooldown = math.min(
+        RECOVERY_BASE_COOLDOWN_SECONDS * (2 ^ (current.recoveryCount - 1)),
+        RECOVERY_MAX_COOLDOWN_SECONDS)
+    current.nextRecoveryAt = now + cooldown
     ApplyStoredOrCompile(bot)
 end
 

@@ -61,3 +61,7 @@ The first permitted public-chat smoke returned HTTP 200 with an empty line. Luna
 ## Soak status
 
 The dedicated `ai-mmo-population-soak-18e69e3` container is running on the private host. This report intentionally does not mark the soak passed before the process finishes.
+
+## Follow-up fixes from the running soak
+
+The running soak exposed nonfatal control churn and observability gaps. A follow-up change narrows the model-visible strategy schema so the engine-owned `new rpg` baseline cannot be proposed, filters already-applied strategy changes, exponentially backs off repeated idle recovery, records token and estimated-cost provenance, and gives future soaks a dedicated Compose service without the sidecar health check. These changes require a new deployment and are not evidence from the still-running `18e69e3` soak.

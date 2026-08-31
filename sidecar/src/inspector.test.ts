@@ -23,6 +23,7 @@ function fakeDb() {
     }], []],
     [[{ hour: "2026-08-17T01:00:00Z", count: 3 }], []],
     [[{ scenario: "cross_session_memory", status: "pending", evidence_note: null, verified_at: null }], []],
+    [[{ input_tokens: "1200", output_tokens: "300", estimated_cost_usd: "0.00060000" }], []],
   ];
   return { execute: async () => results.shift() ?? [[], []] };
 }
@@ -51,11 +52,14 @@ describe("Soul Inspector", () => {
     expect(body.souls[0].player_profile).toMatchObject({ mode: "player_like", fictional_region: "US Midwest", rp_intensity: 10 });
     expect(body.souls[0].population).toEqual({ tier: "hot", reason: "near_human", priority: 800 });
     expect(body.events[0].detail).toEqual({ model: "test" });
+    expect(body.model_usage).toEqual({
+      input_tokens: 1200, output_tokens: 300, estimated_cost_usd: 0.0006, estimate_only: true,
+    });
     expect(JSON.stringify(body)).not.toContain("player_guid");
     expect(JSON.stringify(body)).not.toContain("Bearer secret");
     expect(JSON.stringify(body)).not.toContain("generation_seed");
     expect(queries.every(([sql]) => !String(sql).includes("INTERVAL ?"))).toBeTrue();
-    expect(queries.slice(0, 4).every(([sql]) => String(sql).includes("TIMESTAMPADD(HOUR, ?, NOW())"))).toBeTrue();
+    expect([...queries.slice(0, 4), queries[5]!].every(([sql]) => String(sql).includes("TIMESTAMPADD(HOUR, ?, NOW())"))).toBeTrue();
     expect(String(queries[2]?.[0])).toContain("LIMIT 50");
     expect(queries[2]?.[1]).toEqual([-24]);
   });

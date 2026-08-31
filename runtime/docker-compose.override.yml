@@ -136,5 +136,27 @@ services:
       retries: 12
       start_period: 10s
 
+  # One-shot continuity probe. This is intentionally a separate service so a
+  # Compose run does not inherit the sidecar web-server health check and report
+  # a healthy probe process as unhealthy.
+  ai-mmo-population-soak:
+    profiles: ["soak"]
+    build:
+      context: ../sidecar
+      dockerfile: Dockerfile
+    restart: "no"
+    env_file:
+      - ../.env
+    environment:
+      AI_MMO_INSPECTOR_URL: "http://ai-mmo-sidecar:8787"
+    networks:
+      - ac-network
+    depends_on:
+      ai-mmo-sidecar:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    command: ["bun", "run", "scripts/population-soak.ts", "--hours", "24"]
+
 volumes:
   ac-pb-database:

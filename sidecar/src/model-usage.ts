@@ -1,0 +1,33 @@
+export interface ModelUsageDetail {
+  model: string;
+  tokens_in: number;
+  tokens_out: number;
+  estimated_cost_usd: number;
+  pricing_version: string;
+}
+
+const STANDARD_PRICING_USD_PER_MILLION: Record<string, { input: number; output: number }> = {
+  "gpt-5.6-luna": { input: 0.20, output: 1.20 },
+  "gpt-5.6-terra": { input: 2.00, output: 12.00 },
+  "gpt-5.6-sol": { input: 4.00, output: 20.00 },
+};
+
+export function modelUsageDetail(
+  model: string,
+  tokensIn: number | undefined,
+  tokensOut: number | undefined,
+): ModelUsageDetail {
+  const input = Math.max(0, Math.trunc(tokensIn ?? 0));
+  const output = Math.max(0, Math.trunc(tokensOut ?? 0));
+  const pricing = STANDARD_PRICING_USD_PER_MILLION[model];
+  const estimatedCost = pricing
+    ? ((input * pricing.input) + (output * pricing.output)) / 1_000_000
+    : 0;
+  return {
+    model,
+    tokens_in: input,
+    tokens_out: output,
+    estimated_cost_usd: Number(estimatedCost.toFixed(8)),
+    pricing_version: "openai-standard-2026-08-30",
+  };
+}

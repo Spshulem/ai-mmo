@@ -26,6 +26,7 @@ import type { z } from "zod";
 import { runReflection } from "./routes/reflect.ts";
 import { randomUUID } from "node:crypto";
 import { recordSoulActivity } from "./activity.ts";
+import { modelUsageDetail } from "./model-usage.ts";
 
 export interface ConversationSoul {
   id: number;
@@ -410,9 +411,7 @@ export async function buildConversation(
     correlationId,
     summary: `${soul.name}: ${reply}`,
     detail: {
-      model: env.MODEL_CHATTER,
-      tokens_in: tokensIn ?? 0,
-      tokens_out: tokensOut ?? 0,
+      ...modelUsageDetail(env.MODEL_CHATTER, tokensIn, tokensOut),
       memory_used: recentMemory.length > 0,
       proactive: opts.proactive === true,
     },

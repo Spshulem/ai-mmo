@@ -23,6 +23,7 @@ import { env } from "../env.ts";
 import { pool } from "../db.ts";
 import { translateProgram } from "../playerbot-strategy.ts";
 import { recordSoulActivity } from "../activity.ts";
+import { modelUsageDetail } from "../model-usage.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -135,6 +136,8 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
     `choose which verified strategies to enable/disable, set persona-true aggression and bravery,`,
     `and choose only the supported attacked/low-health reactions. Let the`,
     `engine improvise the rest. Pick strategies and reactions ONLY from the allowed vocabulary.`,
+    `The engine always owns and enables the \"new rpg\" scheduling baseline. It is not a preference:`,
+    `never include it in either pb_strategies.enable or pb_strategies.disable.`,
     ``,
     `Make dispositions reflect the persona honestly — a timid scholar has low aggression/bravery;`,
     `a reckless mercenary has high. These weights drive how the character reacts when attacked or`,
@@ -191,11 +194,9 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
     soulId: soul.id,
     summary: `${soul.name} compiled a ${parsed.objective.kind} behavior program.`,
     detail: {
-      model: env.MODEL_CHATTER,
+      ...modelUsageDetail(env.MODEL_CHATTER, tokensIn, tokensOut),
       objective_kind: parsed.objective.kind,
       trigger: req.trigger ?? null,
-      tokens_in: tokensIn ?? 0,
-      tokens_out: tokensOut ?? 0,
     },
   });
 
