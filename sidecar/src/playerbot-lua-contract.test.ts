@@ -31,6 +31,10 @@ describe("Playerbot Lua production contracts", () => {
     expect(source).toContain('objective_kind") == "rest_recover"');
     expect(source).toContain("idle recovery:");
     expect(source).toContain("ApplyStoredOrCompile(bot)");
+    expect(source).toContain("PendingStrategyCommands");
+    expect(source).toContain("RECOVERY_BASE_COOLDOWN_SECONDS");
+    expect(source).toContain("RECOVERY_MAX_COOLDOWN_SECONDS");
+    expect(source).toContain("current.nextRecoveryAt = now + cooldown");
   });
 
   test("propagates authoritative bot/player identities for whispers and near-bot say", async () => {

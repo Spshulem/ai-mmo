@@ -6,12 +6,26 @@ import { pool } from "../db.ts";
 
 interface CountRow extends RowDataPacket { event_type: string; count: number }
 interface HourRow extends RowDataPacket { hour: string; count: number }
+interface UsageRow extends RowDataPacket {
+  input_tokens: number | string | null;
+  output_tokens: number | string | null;
+  estimated_cost_usd: number | string | null;
+}
+interface PopulationAggregateRow extends RowDataPacket {
+  total_souls: number | string; online_bodies: number | string;
+  simulated_count: number | string; embodied_count: number | string; hot_count: number | string;
+  player_like_count: number | string; mixed_count: number | string; character_rp_count: number | string;
+}
 interface EvidenceRow extends RowDataPacket { scenario: string; status: string; evidence_note: string | null; verified_at: Date | string | null }
 interface SoulRow extends RowDataPacket {
   id: number; name: string; spawn_zone: string; primary_goal: string | null;
   persona_json: unknown; program_json: unknown; compiled_at: Date | string | null;
   model: string | null; character_name: string | null; level: number | null;
   online: number | null; last_activity: Date | string | null;
+  profile_mode: string | null; fictional_region: string | null; age_band: string | null;
+  fictional_occupation: string | null; life_context: string | null; chat_style: string | null;
+  rp_intensity: number | null; disclosure_label: string | null;
+  population_tier: string | null; admission_reason: string | null; priority_score: number | null;
 }
 interface EventRow extends RowDataPacket {
   event_id: string; occurred_at: Date | string; event_type: string; source: string;
@@ -44,6 +58,8 @@ const SAFE_DETAIL_KEYS = new Set([
   "model", "tokens_in", "tokens_out", "memory_used", "proactive", "event_kind",
   "observers_notified", "objective_kind", "trigger", "intent", "completion",
   "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
+  "channel", "zone_id", "tier", "admission_reason", "priority_score",
+  "estimated_cost_usd", "pricing_version",
 ]);
 
 function safeDetail(value: unknown): Record<string, string | number | boolean | null> {
@@ -113,14 +129,33 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
     const [counts] = await db.execute<CountRow[]>(
       `SELECT event_type, COUNT(*) count FROM soul_activity_event
        WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW()) GROUP BY event_type ORDER BY event_type`, [-hours]);
+    const [populationRows] = await db.execute<PopulationAggregateRow[]>(
+      `SELECT COUNT(*) total_souls,
+              SUM(CASE WHEN ch.online = 1 THEN 1 ELSE 0 END) online_bodies,
+              SUM(CASE WHEN COALESCE(pop.tier, IF(ch.online=1,'embodied','simulated'))='simulated' THEN 1 ELSE 0 END) simulated_count,
+              SUM(CASE WHEN COALESCE(pop.tier, IF(ch.online=1,'embodied','simulated'))='embodied' THEN 1 ELSE 0 END) embodied_count,
+              SUM(CASE WHEN COALESCE(pop.tier, IF(ch.online=1,'embodied','simulated'))='hot' THEN 1 ELSE 0 END) hot_count,
+              SUM(CASE WHEN spp.profile_mode='player_like' THEN 1 ELSE 0 END) player_like_count,
+              SUM(CASE WHEN spp.profile_mode='mixed' THEN 1 ELSE 0 END) mixed_count,
+              SUM(CASE WHEN spp.profile_mode='character_rp' THEN 1 ELSE 0 END) character_rp_count
+       FROM soul s
+       LEFT JOIN soul_playerbot map ON map.soul_id=s.id
+       LEFT JOIN acore_characters.characters ch ON ch.guid=map.character_guid
+       LEFT JOIN soul_population_state pop ON pop.soul_id=s.id
+       LEFT JOIN soul_player_profile spp ON spp.soul_id=s.id`);
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
               spg.program_json, spg.compiled_at, spg.model,
-              ch.name character_name, ch.level, ch.online, a.last_activity
+              ch.name character_name, ch.level, ch.online, a.last_activity,
+              spp.profile_mode, spp.fictional_region, spp.age_band, spp.fictional_occupation,
+              spp.life_context, spp.chat_style, spp.rp_intensity, spp.disclosure_label,
+              pop.tier population_tier, pop.admission_reason, pop.priority_score
        FROM soul s
        LEFT JOIN soul_program spg ON spg.soul_id = s.id
        LEFT JOIN soul_playerbot map ON map.soul_id = s.id
        LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+       LEFT JOIN soul_player_profile spp ON spp.soul_id = s.id
+       LEFT JOIN soul_population_state pop ON pop.soul_id = s.id
        LEFT JOIN (
          SELECT soul_id, MAX(occurred_at) last_activity
          FROM soul_activity_event WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
@@ -139,17 +174,56 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
        GROUP BY hour ORDER BY hour`, [-hours]);
     const [evidence] = await db.execute<EvidenceRow[]>(
       `SELECT scenario, status, evidence_note, verified_at FROM demo_acceptance_evidence ORDER BY scenario`);
+    const [usage] = await db.execute<UsageRow[]>(
+      `SELECT
+         COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.tokens_in')) AS UNSIGNED)), 0) input_tokens,
+         COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.tokens_out')) AS UNSIGNED)), 0) output_tokens,
+         COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.estimated_cost_usd')) AS DECIMAL(16,8))), 0) estimated_cost_usd
+       FROM soul_activity_event
+       WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
+         AND JSON_EXTRACT(detail_json, '$.tokens_in') IS NOT NULL`, [-hours]);
+    const usageRow = usage[0];
+    const population = populationRows[0];
 
     return c.json({
       generated_at: new Date().toISOString(), window_hours: hours,
       counts: Object.fromEntries(counts.map((row) => [row.event_type, Number(row.count)])),
+      population: {
+        total_souls: Number(population?.total_souls ?? 0),
+        online_bodies: Number(population?.online_bodies ?? 0),
+        tiers: {
+          simulated: Number(population?.simulated_count ?? 0), embodied: Number(population?.embodied_count ?? 0),
+          hot: Number(population?.hot_count ?? 0),
+        },
+        profiles: {
+          player_like: Number(population?.player_like_count ?? 0), mixed: Number(population?.mixed_count ?? 0),
+          character_rp: Number(population?.character_rp_count ?? 0),
+        },
+      },
       hourly: hourly.map((row) => ({ hour: row.hour, count: Number(row.count) })),
       evidence: evidence.map((row) => ({ ...row, evidence_note: row.evidence_note?.slice(0, 500) ?? null })),
+      model_usage: {
+        input_tokens: Number(usageRow?.input_tokens ?? 0),
+        output_tokens: Number(usageRow?.output_tokens ?? 0),
+        estimated_cost_usd: Number(usageRow?.estimated_cost_usd ?? 0),
+        estimate_only: true,
+      },
       souls: souls.map((row) => ({
         id: row.id, name: row.name, zone: row.spawn_zone, goal: row.primary_goal,
         character_name: row.character_name, level: row.level, online: row.online === 1,
         last_activity: row.last_activity, compiled_at: row.compiled_at, model: row.model,
         persona: personaSummary(row.persona_json), program: programSummary(row.program_json),
+        player_profile: row.profile_mode ? {
+          mode: row.profile_mode, fictional_region: row.fictional_region, age_band: row.age_band,
+          fictional_occupation: row.fictional_occupation, life_context: row.life_context,
+          chat_style: row.chat_style, rp_intensity: row.rp_intensity,
+          disclosure: row.disclosure_label,
+        } : null,
+        population: {
+          tier: row.population_tier ?? (row.online === 1 ? "embodied" : "simulated"),
+          reason: row.admission_reason ?? "legacy_unclassified",
+          priority: Number(row.priority_score ?? 0),
+        },
       })),
       events: events.map((row) => ({
         id: row.event_id, occurred_at: row.occurred_at, type: row.event_type, source: row.source,

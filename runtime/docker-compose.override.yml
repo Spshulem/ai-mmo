@@ -60,6 +60,9 @@ services:
       AC_ALE_SCRIPT_PATH: "/azerothcore/env/dist/lua_scripts"
       AI_MMO_SIDECAR_URL: "http://ai-mmo-sidecar:8787"
       AI_MMO_SIDECAR_TOKEN: "${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}"
+      AI_MMO_PLAYERBOT_DINGS: "${AI_MMO_PLAYERBOT_DINGS:-0}"
+      AI_MMO_PLAYERBOT_PUBLIC_CHAT: "${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}"
+      AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: "${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}"
       AI_MMO_RTS_V2_ENABLED: "${RTS_V2_ENABLED:-0}"
       AI_MMO_ECONOMY_ENABLED: "${ECONOMY_ENABLED:-0}"
       AI_MMO_LEGACY_RTS_ENABLED: "0"
@@ -132,6 +135,28 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
+
+  # One-shot continuity probe. This is intentionally a separate service so a
+  # Compose run does not inherit the sidecar web-server health check and report
+  # a healthy probe process as unhealthy.
+  ai-mmo-population-soak:
+    profiles: ["soak"]
+    build:
+      context: ../sidecar
+      dockerfile: Dockerfile
+    restart: "no"
+    env_file:
+      - ../.env
+    environment:
+      AI_MMO_INSPECTOR_URL: "http://ai-mmo-sidecar:8787"
+    networks:
+      - ac-network
+    depends_on:
+      ai-mmo-sidecar:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    command: ["bun", "run", "scripts/population-soak.ts", "--hours", "24"]
 
 volumes:
   ac-pb-database:

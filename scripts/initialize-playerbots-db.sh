@@ -369,14 +369,19 @@ ai_mmo_ready() {
   table_exists ai_mmo schema_migration || return 1
   table_exists ai_mmo soul_activity_event || return 1
   table_exists ai_mmo demo_acceptance_evidence || return 1
-  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '021_soul_activity.sql';")" = "1" ] || return 1
+  table_exists ai_mmo soul_player_profile || return 1
+  table_exists ai_mmo soul_population_state || return 1
+  table_exists ai_mmo soul_public_chat_state || return 1
+  table_exists ai_mmo soul_public_chat_delivery || return 1
+  table_exists ai_mmo soul_public_chat_message || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '023_public_chat_delivery.sql';")" = "1" ] || return 1
 }
 
 ensure_ai_mmo() {
   echo "==> applying/verifying ordered ai_mmo migrations"
   DB_CONTAINER="$DB_CONTAINER" MYSQL_ROOT_PW="$MYSQL_ROOT_PW" \
     "$PROJECT_ROOT/scripts/apply-ai-mmo-migrations.sh"
-  ai_mmo_ready || die "ordered migration runner returned without schema revision 021"
+  ai_mmo_ready || die "ordered migration runner returned without schema revision 023"
 }
 
 print_dry_run() {

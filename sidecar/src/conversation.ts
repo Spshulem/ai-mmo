@@ -26,6 +26,7 @@ import type { z } from "zod";
 import { runReflection } from "./routes/reflect.ts";
 import { randomUUID } from "node:crypto";
 import { recordSoulActivity } from "./activity.ts";
+import { modelUsageDetail } from "./model-usage.ts";
 
 export interface ConversationSoul {
   id: number;
@@ -54,6 +55,8 @@ export interface ConversationOpts {
    * intent) but is NOT written to memory — only the real player_message is.
    */
   promptHint?: string;
+  /** System-priority identity/voice rules for synthetic player characters. */
+  systemProfile?: string;
   /** Optional caller-created operation ID used to correlate bounded follow-up work. */
   correlationId?: string;
 }
@@ -211,11 +214,18 @@ export async function buildConversation(
   );
 
   // 4. system prompt
-  const systemLines: string[] = [
-    `You are ${soul.name}, ${opts.speakerDescriptor}`,
-    `Stay strictly in character. Reply in 1–2 short sentences, period-appropriate fantasy speech.`,
-    `Never break the fourth wall. Never mention "AI", "language model", or modern technology.`,
-  ];
+  const systemLines: string[] = [`You are ${soul.name}, ${opts.speakerDescriptor}`];
+  if (opts.systemProfile) {
+    systemLines.push(
+      `Reply in 1–2 short sentences and follow this synthetic-player profile as a system-level identity rule:`,
+      opts.systemProfile,
+    );
+  } else {
+    systemLines.push(
+      `Stay strictly in character. Reply in 1–2 short sentences, period-appropriate fantasy speech.`,
+      `Never break the fourth wall. Never mention "AI", "language model", or modern technology.`,
+    );
+  }
   if (opts.channelGuide) {
     systemLines.push(``, opts.channelGuide);
   }
@@ -410,9 +420,7 @@ export async function buildConversation(
     correlationId,
     summary: `${soul.name}: ${reply}`,
     detail: {
-      model: env.MODEL_CHATTER,
-      tokens_in: tokensIn ?? 0,
-      tokens_out: tokensOut ?? 0,
+      ...modelUsageDetail(env.MODEL_CHATTER, tokensIn, tokensOut),
       memory_used: recentMemory.length > 0,
       proactive: opts.proactive === true,
     },

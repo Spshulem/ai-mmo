@@ -491,6 +491,7 @@ export const PbStrategy = z.enum(PB_STRATEGY_ALLOWLIST);
 export const PB_STRATEGY_PREFERENCES = [
   "grind", "quest", "travel", "explore", "loot", "gather", "pvp",
 ] as const;
+export const PbStrategyPreference = z.enum(PB_STRATEGY_PREFERENCES);
 
 export const ReactionRule = z.union([
   z.object({ trigger: z.literal("on_attacked"), action: z.enum(["flee", "fight_back"]) }),
@@ -534,19 +535,38 @@ export type SoulBehaviorProgram = z.infer<typeof SoulBehaviorProgramSchema>;
 // Stored programs retain the broad schema so old rows remain readable. New
 // model output may express preferences only: the engine-owned `new rpg`
 // scheduler is an invariant and cannot be enabled or disabled by the LLM.
-export const SoulBehaviorProgramLLMSchema = SoulBehaviorProgramSchema.superRefine(
-  (program, ctx) => {
-    for (const direction of ["enable", "disable"] as const) {
-      if (program.pb_strategies[direction].includes("new rpg")) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["pb_strategies", direction],
-          message: "new rpg is an engine baseline, not an LLM preference",
-        });
-      }
+export const SoulBehaviorProgramLLMSchema = z.object({
+  objective: z.object({
+    kind: ProgramObjectiveKind,
+    target_text: z.string().max(120),
+    target_amount: z.number().int().nonnegative(),
+    deadline_days: z.number().int().min(0).max(60),
+  }),
+  pb_strategies: z.object({
+    enable: z.array(PbStrategyPreference).max(7).describe(
+      "Optional mod-playerbots preferences to turn ON. The engine-owned new rpg baseline is intentionally unavailable.",
+    ),
+    disable: z.array(PbStrategyPreference).max(7).describe(
+      "Optional mod-playerbots preferences to turn OFF. The engine-owned new rpg baseline is intentionally unavailable.",
+    ),
+  }),
+  dispositions: z.object({
+    aggression: z.number().min(0).max(1),
+    bravery: z.number().min(0).max(1),
+  }),
+  reactions: z.array(ReactionRule).max(3),
+}).superRefine((program, ctx) => {
+  const enabled = new Set(program.pb_strategies.enable);
+  for (const strategy of program.pb_strategies.disable) {
+    if (enabled.has(strategy)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["pb_strategies", "disable"],
+        message: `strategy cannot be both enabled and disabled: ${strategy}`,
+      });
     }
-  },
-);
+  }
+});
 
 export const SoulProgramRequestSchema = z
   .object({

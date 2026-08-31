@@ -11,7 +11,7 @@ export function createHealthRoute(getDb: typeof pool = pool) {
         "SELECT filename FROM schema_migration ORDER BY filename DESC LIMIT 1",
       );
       const revision = rows[0]?.filename ?? null;
-      if (revision !== "021_soul_activity.sql") {
+      if (revision !== "023_public_chat_delivery.sql") {
         return c.json({
           ok: false,
           service: "ai-mmo-sidecar",

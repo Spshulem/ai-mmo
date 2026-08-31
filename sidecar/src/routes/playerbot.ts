@@ -19,12 +19,22 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { RowDataPacket } from "mysql2";
+import { randomUUID } from "node:crypto";
 import { complete } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
 import { buildConversation, type ConversationSoul } from "../conversation.ts";
 import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
 import { recordSoulActivity } from "../activity.ts";
+import { modelUsageDetail } from "../model-usage.ts";
+import {
+  SyntheticPlayerProfileSchema,
+  generateSyntheticPlayerProfile,
+  messageHash,
+  profilePrompt,
+  publicChatEligibility,
+  type SyntheticPlayerProfile,
+} from "../living-population.ts";
 
 interface MapRow extends RowDataPacket {
   soul_id: number;
@@ -40,6 +50,47 @@ interface SoulRow extends RowDataPacket, ConversationSoul {
   id: number;
   name: string;
   persona_json: unknown;
+}
+interface ProfileRow extends RowDataPacket {
+  profile_mode: string; fictional_region: string; timezone_name: string; age_band: string;
+  fictional_occupation: string; life_context: string; play_schedule_json: unknown;
+  preferred_content_json: unknown; preferred_roles_json: unknown; skill_level: string;
+  chat_style: string; chat_cadence: string; rp_intensity: number; social_openness: number;
+  helpfulness: number; competitiveness: number; disclosure_label: string;
+  generator_version: string; generation_seed: string;
+}
+interface ChatStateRow extends RowDataPacket { last_public_at: Date | string | null; last_message_hash: string | null }
+interface PendingDeliveryRow extends RowDataPacket {
+  delivery_id: string; soul_id: number; channel_name: string; zone_id: number | null;
+  speaker_name: string; humans_online: number; message_hash: string | null;
+  tokens_in: number | null; tokens_out: number | null;
+}
+
+function parsedJson(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return []; }
+}
+
+async function loadPlayerProfile(db: ReturnType<typeof pool>, soulId: number): Promise<SyntheticPlayerProfile> {
+  const [rows] = await db.execute<ProfileRow[]>(
+    `SELECT profile_mode, fictional_region, timezone_name, age_band, fictional_occupation,
+            life_context, play_schedule_json, preferred_content_json, preferred_roles_json,
+            skill_level, chat_style, chat_cadence, rp_intensity, social_openness,
+            helpfulness, competitiveness, disclosure_label, generator_version, generation_seed
+     FROM soul_player_profile WHERE soul_id = ? LIMIT 1`, [soulId]);
+  const row = rows[0];
+  if (!row) return generateSyntheticPlayerProfile(soulId, process.env.LIVING_POPULATION_SEED ?? "ai-mmo-public-v1");
+  return SyntheticPlayerProfileSchema.parse({
+    profile_mode: row.profile_mode, fictional_region: row.fictional_region,
+    timezone_name: row.timezone_name, age_band: row.age_band,
+    fictional_occupation: row.fictional_occupation, life_context: row.life_context,
+    play_schedule: parsedJson(row.play_schedule_json), preferred_content: parsedJson(row.preferred_content_json),
+    preferred_roles: parsedJson(row.preferred_roles_json), skill_level: row.skill_level,
+    chat_style: row.chat_style, chat_cadence: row.chat_cadence, rp_intensity: Number(row.rp_intensity),
+    social_openness: Number(row.social_openness), helpfulness: Number(row.helpfulness),
+    competitiveness: Number(row.competitiveness), disclosure_label: row.disclosure_label,
+    generator_version: row.generator_version, generation_seed: row.generation_seed,
+  });
 }
 
 export const playerbotRoute = new Hono();
@@ -159,6 +210,9 @@ const ChatSchema = z.object({
   channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "whisper"]).default("say"),
   group_intent: z.enum(["invite", "accept", "follow", "role", "queue", "leave", "status"]).optional(),
   group_correlation_id: z.string().uuid().optional(),
+  zone_id: z.number().int().nonnegative().optional(),
+  humans_online: z.number().int().nonnegative().max(10000).default(1),
+  overnight_simulation: z.boolean().default(false),
 }).superRefine((value, ctx) => {
   if (value.proactive &&
       (value.character_guid == null || value.player_guid == null || value.player_name == null)) {
@@ -213,12 +267,21 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
       canonicalReceiver = canonicalizePlayerbotLookupName(mapped.character_name);
     }
   }
-  const authoritativeSoulId = mappedSoulId ?? req.soul_id;
+  // When a body GUID is supplied, only the durable mapping may establish its
+  // Soul identity; never let a caller pair an unmapped body with an arbitrary id.
+  const authoritativeSoulId = req.character_guid != null ? mappedSoulId : req.soul_id;
+  const isPublic = req.channel === "general" || req.channel === "lfg" || req.channel === "trade";
+  if (isPublic && authoritativeSoulId == null) {
+    return c.json({ error: "unmapped_public_speaker" }, 404);
+  }
+  const playerProfile = authoritativeSoulId != null
+    ? await loadPlayerProfile(db, authoritativeSoulId)
+    : null;
 
   // === Memory-aware path: directed chat with a mapped soul ===
   // Requires both a soul_id and the addressing player's guid. This is the gap
   // the spec calls out — bots now remember players they talk to.
-  if (authoritativeSoulId != null && req.player_guid != null && (req.original_msg || req.proactive)) {
+  if (!isPublic && authoritativeSoulId != null && req.player_guid != null && (req.original_msg || req.proactive)) {
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT id, name, persona_json, spawn_zone FROM soul WHERE id = ? LIMIT 1`,
       [authoritativeSoulId],
@@ -232,6 +295,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         player_message: req.original_msg,
         proactive: req.proactive,
         promptHint: req.hint || undefined,
+        systemProfile: playerProfile ? profilePrompt(playerProfile) : undefined,
         actionMode: "none", // playerbots are driven by mod-playerbots, not creature actions
         speakerDescriptor: `a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
         channelGuide: CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
@@ -299,9 +363,47 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     });
   }
 
+  let deliveryId: string | undefined;
+  if (isPublic && authoritativeSoulId != null) {
+    await db.execute(`DELETE FROM soul_public_chat_delivery WHERE expires_at <= NOW(3)`);
+    const [pending] = await db.execute<ChatStateRow[]>(
+      `SELECT MAX(created_at) last_public_at, NULL last_message_hash FROM soul_public_chat_delivery`);
+    const [soulState] = await db.execute<ChatStateRow[]>(
+      `SELECT last_public_at, last_message_hash FROM soul_public_chat_state WHERE soul_id = ? LIMIT 1`,
+      [authoritativeSoulId]);
+    const zoneState = req.zone_id == null ? [] : (await db.execute<ChatStateRow[]>(
+      `SELECT MAX(last_public_at) last_public_at, NULL last_message_hash
+       FROM soul_public_chat_state WHERE last_zone_id = ?`, [req.zone_id]))[0];
+    const [globalState] = await db.execute<ChatStateRow[]>(
+      `SELECT MAX(last_public_at) last_public_at, NULL last_message_hash FROM soul_public_chat_state`);
+    const toMs = (value: Date | string | null | undefined) => value ? new Date(value).getTime() : undefined;
+    const gate = publicChatEligibility({
+      nowMs: Date.now(), humansOnline: req.humans_online,
+      overnightSimulation: req.overnight_simulation,
+      lastSoulPublicMs: toMs(soulState[0]?.last_public_at),
+      lastZonePublicMs: toMs(zoneState[0]?.last_public_at),
+      lastGlobalPublicMs: toMs(globalState[0]?.last_public_at),
+    });
+    if (!gate.allowed) return c.json({ error: "public_chat_suppressed", reason: gate.reason }, 429);
+    if (pending[0]?.last_public_at) return c.json({ error: "public_chat_suppressed", reason: "delivery_pending" }, 429);
+    deliveryId = randomUUID();
+    try {
+      await db.execute(
+        `INSERT INTO soul_public_chat_delivery
+          (delivery_id, reservation_slot, soul_id, channel_name, zone_id, speaker_name, humans_online, expires_at)
+         VALUES (?, 1, ?, ?, ?, ?, ?, TIMESTAMPADD(MINUTE, 2, NOW(3)))`,
+        [deliveryId, authoritativeSoulId, req.channel, req.zone_id ?? null, speakerName, req.humans_online]);
+    } catch (error) {
+      if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
+        return c.json({ error: "public_chat_suppressed", reason: "delivery_pending" }, 429);
+      }
+      throw error;
+    }
+  }
+
   const system = [
     `You are ${speakerName}, a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
-    `Stay strictly in character. Period-appropriate fantasy speech, no modern tech, no AI references.`,
+    playerProfile ? profilePrompt(playerProfile) : `Use concise, ordinary MMO player chat. Do not pretend to be an identifiable real person.`,
     `Respond to what was said to you. Don't open with "Hello" or "Greetings" unless the prior message demands it.`,
     CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
     ``,
@@ -311,15 +413,52 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
 
   const user = req.original_msg
     ? `Someone just said to you: "${req.original_msg}"\nReply in character.`
-    : `Speak briefly in the ${req.channel} channel.`;
+    : [
+        `Compose one brief ${req.channel} post that fits your stable profile and current character.`,
+        req.char_level ? `Character level: ${req.char_level}.` : "",
+        req.char_class ? `Class: ${CLASS_NAMES[req.char_class] ?? "adventurer"}.` : "",
+        req.zone_id != null ? `Current zone id: ${req.zone_id}.` : "",
+        req.hint ? `Current event context: ${req.hint}` : "",
+        `Prefer practical game talk, a question, a small achievement, group interest, or mild off-topic chat.`,
+        `Do not claim specific inventory, progress, or group members unless supplied in context.`,
+      ].filter(Boolean).join("\n");
 
-  const { text, tokensIn, tokensOut } = await complete({
-    model: env.MODEL_CHATTER,
-    system,
-    user,
-    maxTokens: 120,
-  });
+  let completion;
+  try {
+    completion = await complete({
+      model: env.MODEL_CHATTER, system, user,
+      // Reasoning models count internal reasoning against this budget. Keep the
+      // result itself brief in the prompt, but leave enough room to reliably
+      // produce the one-line answer at medium reasoning effort.
+      maxTokens: 300,
+    });
+  } catch (error) {
+    if (deliveryId) await db.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id = ?`, [deliveryId]);
+    throw error;
+  }
+  const { text, tokensIn, tokensOut } = completion;
   const reply = text.trim().replace(/^["']|["']$/g, "");
+  if (!reply) {
+    if (deliveryId) await db.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id = ?`, [deliveryId]);
+    return c.json({ error: "model_empty_response" }, 503);
+  }
+  if (isPublic && authoritativeSoulId != null) {
+    const hash = messageHash(reply);
+    const [duplicates] = await db.execute<ChatStateRow[]>(
+      `SELECT delivered_at last_public_at, message_hash last_message_hash
+       FROM soul_public_chat_message
+       WHERE message_hash = ? AND delivered_at >= TIMESTAMPADD(HOUR, -24, NOW()) LIMIT 1`, [hash]);
+    if (duplicates.length > 0) {
+      await db.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id = ?`, [deliveryId!]);
+      return c.json({ error: "public_chat_suppressed", reason: "duplicate" }, 429);
+    }
+    const [updated] = await db.execute(
+      `UPDATE soul_public_chat_delivery SET message_hash=?, tokens_in=?, tokens_out=?
+       WHERE delivery_id=? AND expires_at > NOW(3)`, [hash, tokensIn ?? null, tokensOut ?? null, deliveryId!]);
+    if (Number((updated as { affectedRows?: number }).affectedRows ?? 0) !== 1) {
+      return c.json({ error: "delivery_reservation_expired" }, 409);
+    }
+  }
   return c.json({
     say: reply,
     soul_name: speakerName,
@@ -329,5 +468,58 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     model: env.MODEL_CHATTER,
     tokens_in: tokensIn,
     tokens_out: tokensOut,
+    delivery_id: deliveryId,
   });
+});
+
+const ChatDeliverySchema = z.object({ delivery_id: z.string().uuid() });
+playerbotRoute.post("/chat-delivery", zValidator("json", ChatDeliverySchema), async (c) => {
+  const { delivery_id } = c.req.valid("json");
+  const db = pool();
+  const conn = await db.getConnection();
+  let delivered: PendingDeliveryRow | undefined;
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute<PendingDeliveryRow[]>(
+      `SELECT delivery_id, soul_id, channel_name, zone_id, speaker_name, humans_online,
+              message_hash, tokens_in, tokens_out
+       FROM soul_public_chat_delivery
+       WHERE delivery_id=? AND expires_at > NOW(3) FOR UPDATE`, [delivery_id]);
+    delivered = rows[0];
+    if (!delivered?.message_hash) {
+      await conn.rollback();
+      return c.json({ error: "delivery_not_found" }, 404);
+    }
+    await conn.execute(
+      `INSERT INTO soul_public_chat_message (soul_id, channel_name, zone_id, message_hash)
+       VALUES (?, ?, ?, ?)`,
+      [delivered.soul_id, delivered.channel_name, delivered.zone_id, delivered.message_hash]);
+    await conn.execute(
+      `INSERT INTO soul_public_chat_state (soul_id, last_public_at, last_channel, last_zone_id, last_message_hash)
+       VALUES (?, NOW(3), ?, ?, ?)
+       ON DUPLICATE KEY UPDATE last_public_at=VALUES(last_public_at), last_channel=VALUES(last_channel),
+         last_zone_id=VALUES(last_zone_id), last_message_hash=VALUES(last_message_hash)`,
+      [delivered.soul_id, delivered.channel_name, delivered.zone_id, delivered.message_hash]);
+    await conn.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id=?`, [delivery_id]);
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+  try {
+    await recordSoulActivity(db, {
+      eventType: "public_chat.posted", source: "public_chat", soulId: delivered.soul_id,
+      playerPresent: delivered.humans_online > 0,
+      summary: `${delivered.speaker_name} posted a bounded ${delivered.channel_name} message.`,
+      detail: {
+        channel: delivered.channel_name, zone_id: delivered.zone_id,
+        ...modelUsageDetail(env.MODEL_CHATTER, delivered.tokens_in ?? undefined, delivered.tokens_out ?? undefined),
+      },
+    });
+  } catch (error) {
+    console.warn("[playerbot] delivered chat activity write failed", error);
+  }
+  return c.json({ ok: true, delivery_id });
 });

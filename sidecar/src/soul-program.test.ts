@@ -39,11 +39,12 @@ describe("soul Playerbot strategy contract", () => {
     }));
   });
 
-  test("prevents the LLM from controlling the engine baseline", () => {
+  test("removes the engine baseline from the model-visible strategy vocabulary", () => {
     expect(() => SoulBehaviorProgramLLMSchema.parse({
       ...candidate(),
       pb_strategies: { enable: [], disable: ["new rpg"] },
-    })).toThrow("new rpg is an engine baseline");
+    })).toThrow();
+    expect(SoulBehaviorProgramLLMSchema.parse(candidate()).pb_strategies.disable).toEqual(["pvp"]);
   });
 
   test("acknowledges only persisted strategy state that matches every change", () => {
