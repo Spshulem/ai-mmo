@@ -10,6 +10,8 @@ local MAX_UPDATES_PER_TICK = 4
 local NEAR_HUMAN_RANGE = 150
 local LAST_REPORTED = {}
 local INFLIGHT = {}
+local QUEUED = {}
+local BOT_CURSOR = 1
 
 local function IsInWorld(unit)
     if not unit or not unit.IsInWorld then return false end
@@ -60,25 +62,49 @@ local function Fingerprint(signals)
     }, ":")
 end
 
+local function SendReport(guid, soulId, signals, fingerprint)
+    INFLIGHT[guid] = true
+    AI_MMO.sidecar_post_async("/population/admission", {
+        soul_id = soulId,
+        signals = signals,
+    }, nil, function(status)
+        INFLIGHT[guid] = nil
+        if status >= 200 and status < 300 then LAST_REPORTED[guid] = fingerprint end
+        local queued = QUEUED[guid]
+        QUEUED[guid] = nil
+        if queued and LAST_REPORTED[guid] ~= queued.fingerprint then
+            SendReport(guid, soulId, queued.signals, queued.fingerprint)
+        end
+    end)
+end
+
 local function Report(bot, humans, scheduledNow)
     if not bot then return false end
     local guid = bot:GetGUIDLow()
-    if not guid or INFLIGHT[guid] then return false end
+    if not guid then return false end
     local signals = Snapshot(bot, humans, scheduledNow)
     local fingerprint = Fingerprint(signals)
     if LAST_REPORTED[guid] == fingerprint then return false end
-    INFLIGHT[guid] = true
-    AI_MMO.find_playerbot_soul_async(guid, function(soulId)
-        if not soulId then INFLIGHT[guid] = nil return end
-        AI_MMO.sidecar_post_async("/population/admission", {
-            soul_id = soulId,
-            signals = signals,
-        }, nil, function(status)
-            INFLIGHT[guid] = nil
-            if status >= 200 and status < 300 then LAST_REPORTED[guid] = fingerprint end
-        end)
+    if INFLIGHT[guid] then
+        QUEUED[guid] = { signals = signals, fingerprint = fingerprint }
+        return false
+    end
+    local soulId = AI_MMO.cached_playerbot_soul(guid)
+    if soulId then
+        SendReport(guid, soulId, signals, fingerprint)
+        return true
+    end
+    QUEUED[guid] = { signals = signals, fingerprint = fingerprint }
+    AI_MMO.find_playerbot_soul_async(guid, function(mappedSoulId)
+        if mappedSoulId and not INFLIGHT[guid] then
+            local queued = QUEUED[guid]
+            QUEUED[guid] = nil
+            if queued and LAST_REPORTED[guid] ~= queued.fingerprint then
+                SendReport(guid, mappedSoulId, queued.signals, queued.fingerprint)
+            end
+        end
     end)
-    return true
+    return false
 end
 
 local function AdmissionTick()
@@ -92,10 +118,17 @@ local function AdmissionTick()
         end
     end
     local sent = 0
-    for _, bot in ipairs(bots) do
+    for offset = 0, #bots - 1 do
         if sent >= MAX_UPDATES_PER_TICK then break end
+        local index = ((BOT_CURSOR + offset - 1) % #bots) + 1
+        local bot = bots[index]
         if Report(bot, humans, true) then sent = sent + 1 end
     end
+    if #bots > 0 then BOT_CURSOR = (BOT_CURSOR % #bots) + 1 end
+end
+
+local function ReconcileTick()
+    AI_MMO.sidecar_post_async("/population/reconcile", {}, nil, function() end)
 end
 
 RegisterPlayerEvent(3, function(_event, player)
@@ -113,5 +146,7 @@ end)
 
 CreateLuaEvent(AdmissionTick, UPDATE_INTERVAL_MS, 0)
 CreateLuaEvent(AdmissionTick, 5000, 1)
+CreateLuaEvent(ReconcileTick, 60000, 0)
+CreateLuaEvent(ReconcileTick, 7000, 1)
 
 print("[ai-mmo] living_population.lua loaded; bounded live admission telemetry ready")

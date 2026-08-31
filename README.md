@@ -85,7 +85,7 @@ The living-population layer makes mapped Playerbots feel like a varied MMO commu
 
 All profiles are synthetic and operator-visible as **AI-controlled synthetic players**. They must never copy a private identity or claim a real address, employer, account, or biography. Playerbots still owns movement, combat, questing, groups, LFG, and dungeons. The model only composes bounded dialogue and high-level behavior programs.
 
-After applying migration `022_living_player_population.sql`:
+After applying migration `023_public_chat_delivery.sql`:
 
 ```bash
 cd sidecar

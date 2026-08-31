@@ -15,6 +15,8 @@ describe("Soul Inspector UI contracts", () => {
     expect(source).toContain('(strategies.enable||[]).map(v=>`+${v}`)');
     expect(source).toContain('(strategies.disable||[]).map(v=>`-${v}`)');
     expect(source).toContain('function renderPopulationMix()');
-    expect(source).toContain('soul.population?.tier');
+    expect(source).toContain('snapshot.population?.profiles');
+    expect(source).toContain('population.online_bodies');
+    expect(source).toContain('Object.entries(soul.persona||{})');
   });
 });

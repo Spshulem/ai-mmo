@@ -17,6 +17,7 @@ const AdmissionRequest = z.object({
 });
 interface ExistingRow extends RowDataPacket { tier: string; admission_reason: string }
 interface CountRow extends RowDataPacket { label: string; count: number }
+interface OfflineRow extends RowDataPacket { soul_id: number; tier: string; admission_reason: string }
 
 export function createPopulationRoute(getDb: typeof pool = pool) {
 const route = new Hono();
@@ -27,16 +28,17 @@ route.post("/admission", zValidator("json", AdmissionRequest), async (c) => {
   const db = getDb();
   const [priorRows] = await db.execute<ExistingRow[]>(
     `SELECT tier, admission_reason FROM soul_population_state WHERE soul_id = ? LIMIT 1`, [input.soul_id]);
+  const prior = priorRows[0];
+  const changed = !prior || prior.tier !== decision.tier || prior.admission_reason !== decision.reason;
   await db.execute(
     `INSERT INTO soul_population_state (soul_id, tier, admission_reason, priority_score, admitted_at)
      VALUES (?, ?, ?, ?, IF(? IN ('embodied','hot'), NOW(3), NULL))
-     ON DUPLICATE KEY UPDATE tier=VALUES(tier), admission_reason=VALUES(admission_reason),
+     ON DUPLICATE KEY UPDATE last_transition_at=IF(?, NOW(3), last_transition_at),
+       tier=VALUES(tier), admission_reason=VALUES(admission_reason),
        priority_score=VALUES(priority_score), admitted_at=IF(VALUES(tier) IN ('embodied','hot'),
-         COALESCE(admitted_at, NOW(3)), NULL),
-       last_transition_at=IF(tier <> VALUES(tier) OR admission_reason <> VALUES(admission_reason), NOW(3), last_transition_at)`,
-    [input.soul_id, decision.tier, decision.reason, decision.priority, decision.tier]);
-  const prior = priorRows[0];
-  if (!prior || prior.tier !== decision.tier || prior.admission_reason !== decision.reason) {
+         COALESCE(admitted_at, NOW(3)), NULL)`,
+    [input.soul_id, decision.tier, decision.reason, decision.priority, decision.tier, changed]);
+  if (changed) {
     await recordSoulActivity(db, {
       eventType: "population.transition", source: "population", soulId: input.soul_id,
       playerPresent: input.signals.nearHuman === true,
@@ -45,6 +47,33 @@ route.post("/admission", zValidator("json", AdmissionRequest), async (c) => {
     });
   }
   return c.json(decision);
+});
+
+route.post("/reconcile", async (c) => {
+  const db = getDb();
+  const [offline] = await db.execute<OfflineRow[]>(
+    `SELECT pop.soul_id, pop.tier, pop.admission_reason
+     FROM soul_population_state pop
+     JOIN soul_playerbot map ON map.soul_id = pop.soul_id
+     JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+     WHERE ch.online = 0 AND pop.tier <> 'simulated'
+     ORDER BY pop.priority_score DESC, pop.soul_id LIMIT 500`);
+  let reconciled = 0;
+  for (const row of offline) {
+    const [result] = await db.execute(
+      `UPDATE soul_population_state
+       SET last_transition_at=NOW(3), tier='simulated', admission_reason='offline_reconciliation',
+           priority_score=100, admitted_at=NULL
+       WHERE soul_id=? AND tier <> 'simulated'`, [row.soul_id]);
+    if (Number((result as { affectedRows?: number }).affectedRows ?? 0) < 1) continue;
+    reconciled += 1;
+    await recordSoulActivity(db, {
+      eventType: "population.transition", source: "population", soulId: row.soul_id,
+      playerPresent: false, summary: "Population tier reconciled to simulated after the body went offline.",
+      detail: { tier: "simulated", admission_reason: "offline_reconciliation", priority_score: 100 },
+    });
+  }
+  return c.json({ reconciled, bounded: offline.length === 500 });
 });
 
 route.get("/status", async (c) => {

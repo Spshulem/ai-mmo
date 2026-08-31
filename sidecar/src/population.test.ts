@@ -16,7 +16,25 @@ describe("population API", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ tier: "hot", reason: "lfg", priority: 850 });
     expect(queries.some((sql) => sql.includes("INSERT INTO soul_population_state"))).toBeTrue();
+    expect(queries.some((sql) => sql.includes("last_transition_at=IF(?,"))).toBeTrue();
     expect(queries.some((sql) => sql.includes("INSERT INTO soul_activity_event"))).toBeTrue();
+  });
+
+  test("reconciles offline mapped bodies back to simulated with bounded writes", async () => {
+    const queries: string[] = [];
+    let call = 0;
+    const db = { execute: async (sql: string) => {
+      queries.push(sql);
+      if (call++ === 0) return [[{ soul_id: 7, tier: "hot", admission_reason: "combat" }], []];
+      if (sql.includes("UPDATE soul_population_state")) return [{ affectedRows: 1 }, []];
+      return [[], []];
+    } };
+    const response = await createPopulationRoute(() => db as never).request("/reconcile", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ reconciled: 1, bounded: false });
+    expect(queries[0]).toContain("ch.online = 0");
+    expect(queries[0]).toContain("LIMIT 500");
+    expect(queries.some((sql) => sql.includes("offline_reconciliation"))).toBeTrue();
   });
 
   test("reports bounded aggregate counts only", async () => {

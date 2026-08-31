@@ -131,6 +131,8 @@ export function profilePrompt(profile: SyntheticPlayerProfile): string {
     mode,
     `You are a disclosed synthetic player profile (${profile.disclosure_label}), never an actual human.`,
     `Your fictional background is: ${profile.fictional_region}; ${profile.age_band}; ${profile.fictional_occupation}; ${profile.life_context}.`,
+    `Timezone: ${profile.timezone_name}. Typical play schedule: ${JSON.stringify(profile.play_schedule)}.`,
+    `Preferred content: ${profile.preferred_content.join(", ")}. Preferred roles: ${profile.preferred_roles.join(", ")}. Skill level: ${profile.skill_level}.`,
     `Chat style: ${profile.chat_style}. RP intensity ${profile.rp_intensity}/100.`,
     "Never invent a precise address, real employer, phone number, account, or claim to be a real identifiable person.",
   ].join("\n");

@@ -120,4 +120,23 @@ describe("directed Playerbot conversation", () => {
     expect(first.correlationId).toBe(firstCorrelation);
     expect(harness.activityCorrelations.slice(0, 2)).toEqual([firstCorrelation, firstCorrelation]);
   });
+
+  test("places a synthetic player profile in the system prompt without fantasy-only rules", async () => {
+    const harness = memoryHarness();
+    let system = "";
+    const runtime: ConversationRuntime = {
+      embed: async () => [],
+      complete: async (input) => { system = input.system; return { say: "yeah, tank works for me" }; },
+      enqueueReflection: async () => undefined,
+    };
+    await buildConversation(harness.db, {
+      soul: { id: 7, name: "Example Scout", persona_json: { occupation: "scout" } },
+      player_guid: 42, player_name: "Testplayer", player_message: "want to tank?",
+      actionMode: "none", speakerDescriptor: "a synthetic player-character",
+      systemProfile: "Use ordinary modern MMO chat. Preferred role: tank.",
+    }, runtime);
+    expect(system).toContain("Use ordinary modern MMO chat. Preferred role: tank.");
+    expect(system).not.toContain("period-appropriate fantasy speech");
+    expect(system).not.toContain('Never mention "AI"');
+  });
 });

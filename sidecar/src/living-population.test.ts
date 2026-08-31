@@ -9,6 +9,10 @@ describe("living player population", () => {
     expect(a.disclosure_label).toBe("AI-controlled synthetic player");
     expect(a.generation_seed).toBe("demo-seed:42");
     expect(profilePrompt(a)).toContain("never an actual human");
+    expect(profilePrompt(a)).toContain(a.timezone_name);
+    expect(profilePrompt(a)).toContain(a.preferred_content.join(", "));
+    expect(profilePrompt(a)).toContain(a.preferred_roles.join(", "));
+    expect(profilePrompt(a)).toContain(a.skill_level);
   });
 
   test("keeps deterministic engine priorities above background simulation", () => {
@@ -29,6 +33,11 @@ describe("living player population", () => {
   test("ambient player chat budgets reasoning and fails closed on an empty model response", async () => {
     const source = await Bun.file(new URL("./routes/playerbot.ts", import.meta.url)).text();
     expect(source).toContain("maxTokens: 300");
-    expect(source).toContain('if (!reply) return c.json({ error: "model_empty_response" }, 503)');
+    expect(source).toContain('error: "model_empty_response"');
+    expect(source).toContain('error: "unmapped_public_speaker"');
+    expect(source).toContain('playerbotRoute.post("/chat-delivery"');
+    expect(source).toContain("FROM soul_public_chat_message");
+    expect(source).toContain("Current event context: ${req.hint}");
+    expect(source.indexOf('playerbotRoute.post("/chat-delivery"')).toBeLessThan(source.indexOf('eventType: "public_chat.posted"'));
   });
 });

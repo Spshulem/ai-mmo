@@ -19,11 +19,37 @@ local function RealPlayerCount(players)
     return count
 end
 
+local function ComposeAndDeliver(bot, humans, hint)
+    if not IsInWorld(bot) then return end
+    local soulId = AI_MMO.cached_playerbot_soul(bot)
+    if not soulId then return end
+    local zoneId = 0
+    pcall(function() zoneId = bot:GetZoneId() or 0 end)
+    AI_MMO.sidecar_post_async("/playerbot/chat", {
+        soul_id = soulId, character_guid = bot:GetGUIDLow(), char_name = bot:GetName(),
+        char_race = bot:GetRace(), char_class = bot:GetClass(), char_level = bot:GetLevel(),
+        channel = "general", original_msg = "", hint = hint or "", zone_id = zoneId,
+        humans_online = humans, overnight_simulation = AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT,
+    }, nil, function(status, response)
+        if status < 200 or status >= 300 or not response or not IsInWorld(bot) then return end
+        local line = AI_MMO.json_get_string(response, "say")
+        local deliveryId = AI_MMO.json_get_string(response, "delivery_id")
+        if not line or line == "" or not deliveryId then return end
+        local delivered = pcall(function() bot:SendChatMessageToChannel(1, "General", line) end)
+        if delivered then
+            AI_MMO.sidecar_post_async("/playerbot/chat-delivery", {
+                delivery_id = deliveryId,
+            }, nil, function() end)
+        end
+    end)
+end
+
 if AI_MMO.ENABLE_PLAYERBOT_DINGS then
     RegisterPlayerEvent(13, function(_event, player, _oldLevel)
         if not player or not IsMappedBot(player) then return end
-        local level = player:GetLevel()
-        pcall(function() player:SendChatMessageToChannel(1, "General", string.format("ding %d!", level)) end)
+        local players = GetPlayersInWorld and GetPlayersInWorld() or {}
+        ComposeAndDeliver(player, RealPlayerCount(players),
+            string.format("You just reached level %d. Announce it naturally in one short MMO-style line.", player:GetLevel()))
     end)
 end
 
@@ -39,23 +65,7 @@ local function PublicChatTick()
     end
     if #candidates == 0 then return end
     local bot = candidates[math.random(#candidates)]
-    AI_MMO.find_playerbot_soul_async(bot, function(soulId)
-        if not soulId or not IsInWorld(bot) then return end
-        local zoneId = 0
-        pcall(function() zoneId = bot:GetZoneId() or 0 end)
-        AI_MMO.sidecar_post_async("/playerbot/chat", {
-            soul_id = soulId, character_guid = bot:GetGUIDLow(), char_name = bot:GetName(),
-            char_race = bot:GetRace(), char_class = bot:GetClass(), char_level = bot:GetLevel(),
-            channel = "general", original_msg = "", zone_id = zoneId,
-            humans_online = humans, overnight_simulation = AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT,
-        }, nil, function(status, response)
-            if status < 200 or status >= 300 or not response or not IsInWorld(bot) then return end
-            local line = AI_MMO.json_get_string(response, "say")
-            if line and line ~= "" then
-                pcall(function() bot:SendChatMessageToChannel(1, "General", line) end)
-            end
-        end)
-    end)
+    ComposeAndDeliver(bot, humans, "")
 end
 
 if AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG then

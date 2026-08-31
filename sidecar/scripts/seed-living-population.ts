@@ -1,12 +1,15 @@
+import { config } from "dotenv";
+import { resolve } from "node:path";
 import type { RowDataPacket } from "mysql2/promise";
-import { pool, closePool } from "../src/db.ts";
 import { generateSyntheticPlayerProfile } from "../src/living-population.ts";
+import { parsePopulationSeed } from "./cli.ts";
+
+config({ path: resolve(import.meta.dir, "../../.env") });
+const { pool, closePool } = await import("../src/db.ts");
 
 interface SoulIdRow extends RowDataPacket { id: number }
 const apply = process.argv.includes("--apply");
-const seedFlag = process.argv.indexOf("--seed");
-const populationSeed = seedFlag >= 0 ? process.argv[seedFlag + 1] : (process.env.LIVING_POPULATION_SEED ?? "ai-mmo-public-v1");
-if (!populationSeed) throw new Error("--seed requires a value");
+const populationSeed = parsePopulationSeed(process.argv.slice(2), process.env.LIVING_POPULATION_SEED ?? "ai-mmo-public-v1");
 
 const db = pool();
 try {

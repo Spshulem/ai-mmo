@@ -1,11 +1,12 @@
 export {};
 
+import { parseSoakHours } from "./cli.ts";
+
 const baseUrl = process.env.AI_MMO_INSPECTOR_URL ?? "http://127.0.0.1:8787";
 const token = process.env.SIDECAR_INTERNAL_TOKEN;
 if (!token) throw new Error("SIDECAR_INTERNAL_TOKEN is required");
-const hoursArg = process.argv.indexOf("--hours");
-const requestedHours = hoursArg >= 0 ? Number(process.argv[hoursArg + 1]) : 24;
-const durationMs = Math.max(1 / 60, Math.min(24, requestedHours)) * 60 * 60 * 1000;
+const requestedHours = parseSoakHours(process.argv.slice(2));
+const durationMs = requestedHours * 60 * 60 * 1000;
 const intervalMs = Math.min(60_000, Math.max(5_000, durationMs / 120));
 const startedAt = Date.now();
 const samples: Array<Record<string, unknown>> = [];

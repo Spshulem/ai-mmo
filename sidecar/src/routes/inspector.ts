@@ -11,6 +11,11 @@ interface UsageRow extends RowDataPacket {
   output_tokens: number | string | null;
   estimated_cost_usd: number | string | null;
 }
+interface PopulationAggregateRow extends RowDataPacket {
+  total_souls: number | string; online_bodies: number | string;
+  simulated_count: number | string; embodied_count: number | string; hot_count: number | string;
+  player_like_count: number | string; mixed_count: number | string; character_rp_count: number | string;
+}
 interface EvidenceRow extends RowDataPacket { scenario: string; status: string; evidence_note: string | null; verified_at: Date | string | null }
 interface SoulRow extends RowDataPacket {
   id: number; name: string; spawn_zone: string; primary_goal: string | null;
@@ -124,6 +129,20 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
     const [counts] = await db.execute<CountRow[]>(
       `SELECT event_type, COUNT(*) count FROM soul_activity_event
        WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW()) GROUP BY event_type ORDER BY event_type`, [-hours]);
+    const [populationRows] = await db.execute<PopulationAggregateRow[]>(
+      `SELECT COUNT(*) total_souls,
+              SUM(CASE WHEN ch.online = 1 THEN 1 ELSE 0 END) online_bodies,
+              SUM(CASE WHEN COALESCE(pop.tier, IF(ch.online=1,'embodied','simulated'))='simulated' THEN 1 ELSE 0 END) simulated_count,
+              SUM(CASE WHEN COALESCE(pop.tier, IF(ch.online=1,'embodied','simulated'))='embodied' THEN 1 ELSE 0 END) embodied_count,
+              SUM(CASE WHEN COALESCE(pop.tier, IF(ch.online=1,'embodied','simulated'))='hot' THEN 1 ELSE 0 END) hot_count,
+              SUM(CASE WHEN spp.profile_mode='player_like' THEN 1 ELSE 0 END) player_like_count,
+              SUM(CASE WHEN spp.profile_mode='mixed' THEN 1 ELSE 0 END) mixed_count,
+              SUM(CASE WHEN spp.profile_mode='character_rp' THEN 1 ELSE 0 END) character_rp_count
+       FROM soul s
+       LEFT JOIN soul_playerbot map ON map.soul_id=s.id
+       LEFT JOIN acore_characters.characters ch ON ch.guid=map.character_guid
+       LEFT JOIN soul_population_state pop ON pop.soul_id=s.id
+       LEFT JOIN soul_player_profile spp ON spp.soul_id=s.id`);
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT s.id, s.name, s.spawn_zone, s.primary_goal, s.persona_json,
               spg.program_json, spg.compiled_at, spg.model,
@@ -164,10 +183,23 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
        WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW())
          AND JSON_EXTRACT(detail_json, '$.tokens_in') IS NOT NULL`, [-hours]);
     const usageRow = usage[0];
+    const population = populationRows[0];
 
     return c.json({
       generated_at: new Date().toISOString(), window_hours: hours,
       counts: Object.fromEntries(counts.map((row) => [row.event_type, Number(row.count)])),
+      population: {
+        total_souls: Number(population?.total_souls ?? 0),
+        online_bodies: Number(population?.online_bodies ?? 0),
+        tiers: {
+          simulated: Number(population?.simulated_count ?? 0), embodied: Number(population?.embodied_count ?? 0),
+          hot: Number(population?.hot_count ?? 0),
+        },
+        profiles: {
+          player_like: Number(population?.player_like_count ?? 0), mixed: Number(population?.mixed_count ?? 0),
+          character_rp: Number(population?.character_rp_count ?? 0),
+        },
+      },
       hourly: hourly.map((row) => ({ hour: row.hour, count: Number(row.count) })),
       evidence: evidence.map((row) => ({ ...row, evidence_note: row.evidence_note?.slice(0, 500) ?? null })),
       model_usage: {
