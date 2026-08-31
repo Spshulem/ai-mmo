@@ -32,7 +32,13 @@ describe("Soul Inspector", () => {
   });
 
   test("returns bounded public fields and strips unsafe detail", async () => {
-    const response = await createInspectorRoute(() => fakeDb() as never).request("/api/snapshot?hours=24&limit=50");
+    const queries: unknown[][] = [];
+    const fixtureDb = fakeDb();
+    const db = { execute: async (...args: unknown[]) => {
+      queries.push(args);
+      return fixtureDb.execute();
+    } };
+    const response = await createInspectorRoute(() => db as never).request("/api/snapshot?hours=24&limit=50");
     expect(response.status).toBe(200);
     const body = await response.json() as any;
     expect(body.counts["conversation.soul_reply"]).toBe(3);
@@ -41,6 +47,10 @@ describe("Soul Inspector", () => {
     expect(body.events[0].detail).toEqual({ model: "test" });
     expect(JSON.stringify(body)).not.toContain("player_guid");
     expect(JSON.stringify(body)).not.toContain("Bearer secret");
+    expect(queries.every(([sql]) => !String(sql).includes("INTERVAL ?"))).toBeTrue();
+    expect(queries.slice(0, 4).every(([sql]) => String(sql).includes("TIMESTAMPADD(HOUR, ?, NOW())"))).toBeTrue();
+    expect(String(queries[2]?.[0])).toContain("LIMIT 50");
+    expect(queries[2]?.[1]).toEqual([-24]);
   });
 
   test("rejects unbounded query windows", async () => {
