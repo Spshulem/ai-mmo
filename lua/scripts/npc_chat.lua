@@ -73,7 +73,7 @@ local function FetchAndSay(creature, body, player)
             AI_MMO.json_get_string(resp, "say") or nil
         local action = resp and AI_MMO.json_get_string(resp, "action") or nil
         if not say or say == "" then say = "..." end
-        creature:SendUnitSay(say, 0) -- 0 = LANG_UNIVERSAL
+        creature:SendUnitSay(AI_MMO.client_text(say), 0) -- 0 = LANG_UNIVERSAL
         if action and action ~= "none" then
             ExecuteAction(creature, action, IsInWorld(player) and player or nil)
         end

@@ -1,0 +1,39 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -436,2 +436,3 @@ ALERegister<Unit> UnitMethods[] =
+     { "SendChatMessageToPlayer", &LuaUnit::SendChatMessageToPlayer },
++    { "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer },
+     { "PerformEmote", &LuaUnit::PerformEmote },
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -2004,2 +2004,29 @@ namespace LuaUnit
+     }
++
++    /**
++     * Sends a whisper packet directly to a [Player]. Unlike Player::Whisper,
++     * this delivery primitive does not re-enter chat script hooks. It returns
++     * true only after a live target session accepted the packet for sending.
++     *
++     * @param string msg
++     * @param [Player] target
++     * @return bool queued
++     */
++    int SendWhisperToPlayer(lua_State* L, Unit* unit)
++    {
++        std::string msg = ALE::CHECKVAL<std::string>(L, 2);
++        Player* target = ALE::CHECKOBJ<Player>(L, 3);
++
++        if (msg.empty() || !target->IsInWorld() || !target->GetSession())
++        {
++            ALE::Push(L, false);
++            return 1;
++        }
++
++        WorldPacket data;
++        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_UNIVERSAL, unit, target, msg);
++        target->SendDirectMessage(&data);
++        ALE::Push(L, true);
++        return 1;
++    }

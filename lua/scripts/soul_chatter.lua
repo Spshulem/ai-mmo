@@ -35,6 +35,7 @@ end
 
 -- Defer second-line speech via per-creature event.
 local function SpeakDeferred(line)
+    line = AI_MMO.client_text(line)
     return function(_eId, _d, _r, creature)
         if creature and creature:IsAlive() then
             creature:SendUnitSay(line, 0)
@@ -70,7 +71,7 @@ local function ApplyChatterResponse(a, b, resp)
         local lineA = AI_MMO.json_get_string(resp, "line_a")
         local lineB = AI_MMO.json_get_string(resp, "line_b")
         if not lineA or not lineB or lineA == "" then return end
-        pcall(function() a:SendUnitSay(lineA, 0) end)
+        pcall(function() a:SendUnitSay(AI_MMO.client_text(lineA), 0) end)
         pcall(function() b:RegisterEvent(SpeakDeferred(lineB), 4000, 1) end)
         return
     end
@@ -88,7 +89,7 @@ local function ApplyChatterResponse(a, b, resp)
         local delay = (idx == 1) and 0 or (3500 + math.random(2500)) -- 3.5-6s gaps
         if delay == 0 then
             if IsLiveCreature(creature) then
-                pcall(function() creature:SendUnitSay(t.text, 0) end)
+                pcall(function() creature:SendUnitSay(AI_MMO.client_text(t.text), 0) end)
             end
             -- Schedule remaining turns relative to this one.
             local cumulative = 0
@@ -96,7 +97,7 @@ local function ApplyChatterResponse(a, b, resp)
                 local nt = turns[k]
                 local nc = (nt.soul_id == aSoulId) and a or b
                 cumulative = cumulative + 3500 + math.random(2500)
-                local txt = nt.text
+                local txt = AI_MMO.client_text(nt.text)
                 if IsLiveCreature(nc) then
                     pcall(function()
                         nc:RegisterEvent(function(_e, _d, _r, x)

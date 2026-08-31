@@ -45,6 +45,26 @@ describe("Playerbot Lua production contracts", () => {
     expect(source).toContain("body.player_guid = addressingPlayer:GetGUIDLow()");
   });
 
+  test("uses an acknowledged native whisper boundary and ASCII-safe client text", async () => {
+    const bootstrap = await Bun.file(new URL("00_bootstrap.lua", luaRoot)).text();
+    const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    const alePatch = await Bun.file(new URL(
+      "../../runtime/patches/mod-ale-whisper-delivery.patch",
+      import.meta.url,
+    )).text();
+    expect(bootstrap).toContain("function AI_MMO.client_text(value)");
+    expect(bootstrap).toContain('{ "\\226\\128\\153", "\'" }');
+    expect(bootstrap).toContain('{ "\\226\\128\\166", "..." }');
+    expect(bootstrap).toContain('text = text:gsub("[\\194-\\244][\\128-\\191]*", "?")');
+    expect(bridge).toContain("SendWhisperToPlayer(safeText, target)");
+    expect(bridge).toContain('delivered ~= true');
+    expect(bridge).not.toContain("bot:Yell(text, 0)");
+    expect(alePatch).toContain("int SendWhisperToPlayer(lua_State* L, Unit* unit)");
+    expect(alePatch).toContain('{ "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer }');
+    expect(alePatch).toContain("target->SendDirectMessage(&data)");
+    expect(alePatch).toContain("ALE::Push(L, true)");
+  });
+
   test("keeps registered soul conversation hooks on ALE HttpRequest", async () => {
     for (const file of ["playerbot_bridge.lua", "npc_chat.lua", "soul_trade.lua", "soul_observe.lua"]) {
       const source = await Bun.file(new URL(file, luaRoot)).text();

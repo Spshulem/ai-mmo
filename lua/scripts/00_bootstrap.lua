@@ -29,6 +29,30 @@ AI_MMO.ENABLE_PLAYERBOT_SOCIAL = true
 AI_MMO.ENABLE_LEGACY_PLAYERBOT_ZONE_ASSIST = false
 AI_MMO.ENABLE_LEGACY_INTERRUPTS = false
 
+-- The 3.3.5a client chat renderer does not consistently decode UTF-8. Keep
+-- Unicode in model responses and persistence, but normalize it at the final
+-- game-client boundary so curly punctuation cannot render as mojibake.
+local CLIENT_TEXT_REPLACEMENTS = {
+    { "\226\128\152", "'" }, { "\226\128\153", "'" },
+    { "\226\128\156", '"' }, { "\226\128\157", '"' },
+    { "\226\128\147", "-" }, { "\226\128\148", "-" },
+    { "\226\128\166", "..." }, { "\194\160", " " },
+    { "\226\128\162", "*" }, { "\239\191\189", "?" },
+}
+
+function AI_MMO.client_text(value)
+    local text = tostring(value or "")
+    for _, replacement in ipairs(CLIENT_TEXT_REPLACEMENTS) do
+        text = text:gsub(replacement[1], replacement[2])
+    end
+    -- Collapse unsupported UTF-8 sequences to one marker, then catch stray
+    -- high bytes. Chat is single-line, so control whitespace becomes spaces.
+    text = text:gsub("[\194-\244][\128-\191]*", "?")
+    text = text:gsub("[\128-\255]", "?")
+    text = text:gsub("[\r\n\t]", " ")
+    return text
+end
+
 -- Tiny JSON encoder. Eluna's bundled Lua does not ship cjson; we write only
 -- what we need. Strings are escaped for the cases we hit (quote, backslash, control).
 local function encode_string(s)

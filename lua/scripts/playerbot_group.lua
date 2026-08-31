@@ -398,7 +398,9 @@ end
 local function send_followup(bot, sender, text)
     if not bot or not sender or not bot.IsInWorld or not sender.IsInWorld or
        not bot:IsInWorld() or not sender:IsInWorld() then return end
-    pcall(function() bot:Whisper("[Party] " .. text, 0, sender) end)
+    pcall(function()
+        bot:SendWhisperToPlayer(AI_MMO.client_text("[Party] " .. text), sender)
+    end)
 end
 
 -- Persist only observed outcomes. The callback captures primitive values so an

@@ -138,6 +138,7 @@ end
 
 local function ReemitSay(bot, message)
     if not IsInWorld(bot) or not message or message == "" then return end
+    message = AI_MMO.client_text(message)
     MarkSyntheticSay(bot, message)
     local ok, err = pcall(function() bot:Say(message, 0) end)
     if not ok then
@@ -207,13 +208,20 @@ local INTENT_PROMPTS = {
 }
 
 local function SendWhisperFromBot(bot, target, text)
-    local sent = false
-    pcall(function() bot:Whisper(text, 0, target); sent = true end)
-    if sent then return true end
-    pcall(function() bot:SendChatMessageToPlayer(7, 0, text, target); sent = true end)
-    if sent then return true end
-    pcall(function() bot:Yell(text, 0); sent = true end)
-    return sent
+    if not IsInWorld(bot) or not IsInWorld(target) then return false end
+    local safeText = AI_MMO.client_text(text)
+    local invoked, delivered = pcall(function()
+        return bot:SendWhisperToPlayer(safeText, target)
+    end)
+    if not invoked or delivered ~= true then
+        print(string.format("[ai-mmo] whisper delivery failed bot=%s target=%s error=%s",
+            bot:GetName() or "?", target:GetName() or "?",
+            invoked and "native_delivery_rejected" or tostring(delivered)))
+        return false
+    end
+    print(string.format("[ai-mmo] whisper delivery queued bot=%s target=%s",
+        bot:GetName() or "?", target:GetName() or "?"))
+    return true
 end
 
 local function DispatchGroupDecision(bot, groupDecision)
@@ -304,7 +312,9 @@ local function HandleGroupChat(_event, player, msg, _type, _lang, activeGroup)
             if not membersOk or not recipients then return end
             for _, recipient in ipairs(recipients) do
                 if IsInWorld(recipient) then
-                    pcall(function() bot:SendChatMessageToPlayer(2, 0, say, recipient) end)
+                    pcall(function()
+                        bot:SendChatMessageToPlayer(2, 0, AI_MMO.client_text(say), recipient)
+                    end)
                 end
             end
         end)

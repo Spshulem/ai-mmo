@@ -96,6 +96,7 @@ end
 
 -- Speak deferred (used for the "B speaks back 4s after A" pattern in start_conversation).
 local function SpeakDeferred(line)
+    line = AI_MMO.client_text(line)
     return function(_eId, _d, _r, c)
         if c and c:IsAlive() then c:SendUnitSay(line, 0) end
     end
@@ -121,7 +122,7 @@ local function StartConversationWith(speaker, target)
         local lineA = AI_MMO.json_get_string(resp, "line_a")
         local lineB = AI_MMO.json_get_string(resp, "line_b")
         if not lineA or lineA == "" then return end
-        pcall(function() speaker:SendUnitSay(lineA, 0) end)
+        pcall(function() speaker:SendUnitSay(AI_MMO.client_text(lineA), 0) end)
         if lineB and lineB ~= "" then
             pcall(function() target:RegisterEvent(SpeakDeferred(lineB), 4000, 1) end)
         end
@@ -189,7 +190,7 @@ local function ExecuteIntent(creature, intent, targetCreatureGuid, targetPlayerG
         local pool = lines[intent]
         if pool then
             local line = pool[math.random(#pool)]
-            pcall(function() creature:SendUnitSay(line, 0) end)
+            pcall(function() creature:SendUnitSay(AI_MMO.client_text(line), 0) end)
         end
 
         -- Once they arrive, allow wander so they don't lock-stand.
@@ -236,7 +237,7 @@ local function ExecuteIntent(creature, intent, targetCreatureGuid, targetPlayerG
                         if not IsLiveCreature(c) then return end
                         local say = AI_MMO.json_get_string(resp, "say")
                         if say and say ~= "" then
-                            pcall(function() c:SendUnitSay(say, 0) end)
+                            pcall(function() c:SendUnitSay(AI_MMO.client_text(say), 0) end)
                         end
                     end)
                 end, math.random(6000, 12000), 1)

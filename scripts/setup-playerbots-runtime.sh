@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reconstruct or validate the ignored Playerbots AzerothCore runtime at the
-# exact revisions used by AI MMO, apply the two local build fixes, and install
+# exact revisions used by AI MMO, apply the tracked runtime patches, and install
 # the canonical Compose/config overlay. Safe to rerun.
 
 set -euo pipefail
@@ -58,6 +58,7 @@ apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-lua-headers.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-channel-chat.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whisper-delivery.patch"
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"
