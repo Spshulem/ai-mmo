@@ -56,6 +56,7 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-lua52.patch"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-curl.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-lua-headers.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-channel-chat.patch"
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"

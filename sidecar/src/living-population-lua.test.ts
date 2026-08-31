@@ -18,7 +18,7 @@ describe("living population Lua bridge", () => {
   test("acknowledges public chat only after successful Lua delivery and routes dings through the same path", async () => {
     const source = await Bun.file(new URL("../../lua/scripts/bot_alive_chat.lua", import.meta.url)).text();
     expect(source).toContain('sidecar_post_async("/playerbot/chat-delivery"');
-    expect(source).toContain("if delivered then");
+    expect(source).toContain("if invoked and delivered == true then");
     expect(source).toContain("ComposeAndDeliver(player, RealPlayerCount(players)");
     expect(source).not.toContain('string.format("ding %d!"');
   });
