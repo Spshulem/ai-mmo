@@ -8,8 +8,10 @@ diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
 diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
 --- a/src/LuaEngine/methods/UnitMethods.h
 +++ b/src/LuaEngine/methods/UnitMethods.h
-@@ -2004,2 +2004,29 @@ namespace LuaUnit
+@@ -2040,4 +2040,31 @@ namespace LuaUnit
+         return 0;
      }
+-
 +
 +    /**
 +     * Sends a whisper packet directly to a [Player]. Unlike Player::Whisper,
@@ -37,3 +39,5 @@ diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMet
 +        ALE::Push(L, true);
 +        return 1;
 +    }
++
+     /*static void PrepareMove(Unit* unit)
