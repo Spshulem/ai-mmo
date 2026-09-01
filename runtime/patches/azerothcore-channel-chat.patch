@@ -1,11 +1,28 @@
+diff --git a/src/server/game/Chat/Channels/Channel.cpp b/src/server/game/Chat/Channels/Channel.cpp
+--- a/src/server/game/Chat/Channels/Channel.cpp
++++ b/src/server/game/Chat/Channels/Channel.cpp
+@@ -97,6 +97,16 @@ bool Channel::IsBanned(ObjectGuid guid) const
+ {
+     BannedContainer::const_iterator itr = bannedStore.find(guid);
+     return itr != bannedStore.end() && itr->second > GameTime::GetGameTime().count();
+ }
+-
++
++bool Channel::CanSay(ObjectGuid guid) const
++{
++    auto const member = playersStore.find(guid);
++    if (member == playersStore.end() || member->second.IsMuted())
++        return false;
++
++    Player const* player = member->second.plrPtr;
++    return player && player->CanSpeak();
++}
++
+ void Channel::UpdateChannelInDB() const
 diff --git a/src/server/game/Chat/Channels/Channel.h b/src/server/game/Chat/Channels/Channel.h
 --- a/src/server/game/Chat/Channels/Channel.h
 +++ b/src/server/game/Chat/Channels/Channel.h
-@@ -187,2 +187,7 @@ public:
+@@ -187,2 +187,3 @@ public:
      [[nodiscard]] uint32 GetNumPlayers() const { return playersStore.size(); }
-+    [[nodiscard]] bool CanSay(ObjectGuid who) const
-+    {
-+        auto const member = playersStore.find(who);
-+        return member != playersStore.end() && !member->second.IsMuted();
-+    }
++    [[nodiscard]] bool CanSay(ObjectGuid who) const;
      [[nodiscard]] uint8 GetFlags() const { return _flags; }

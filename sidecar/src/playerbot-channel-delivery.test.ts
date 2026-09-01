@@ -15,9 +15,12 @@ describe("Playerbot public channel delivery", () => {
     ]);
     expect(setupSource).toContain("azerothcore-channel-chat.patch");
     expect(setupSource).toContain("mod-ale-channel-chat.patch");
-    expect(corePatchSource).toContain("bool CanSay(ObjectGuid who) const");
-    expect(corePatchSource).toContain("!member->second.IsMuted()");
+    expect(corePatchSource).toContain("bool Channel::CanSay(ObjectGuid guid) const");
+    expect(corePatchSource).toContain("member->second.IsMuted()");
+    expect(corePatchSource).toContain("player && player->CanSpeak()");
     expect(patchSource).toContain('"SendChatMessageToChannel", &LuaUnit::SendChatMessageToChannel');
+    expect(patchSource).toContain("ChannelMgr::forTeam(player->GetTeamId())");
+    expect(patchSource).not.toContain("ChannelMgr::forTeam(player->GetTeam())");
     expect(patchSource).toContain("channel->CanSay(player->GetGUID())");
     expect(patchSource).toContain("channel->Say(player->GetGUID(), message, LANG_UNIVERSAL)");
     expect(luaSource).toContain("return bot:SendChatMessageToChannel(1, line)");
