@@ -199,6 +199,7 @@ describe("Luna-medium soul strategy compilation", () => {
   test.each([
     ["refusal", new StrategyModelFailure("refusal", "no"), "refusal"],
     ["rate limit", new StrategyModelFailure("rate_limited", "slow down"), "rate_limited"],
+    ["daily cost limit", new StrategyModelFailure("cost_limited", "budget"), "cost_limited"],
     ["malformed output", null, "invalid"],
   ] as const)("uses the rule bot immediately after %s", async (_label, failure, status) => {
     const fixture = makeSimulationFixture({ solo: true });

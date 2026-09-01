@@ -109,7 +109,7 @@ export interface StrategyPlanModelClient {
   compile(request: StrategyPlanModelRequest): Promise<StrategyPlanModelResponse>;
 }
 
-export type StrategyModelFailureKind = "refusal" | "rate_limited" | "model_error";
+export type StrategyModelFailureKind = "refusal" | "rate_limited" | "cost_limited" | "model_error";
 
 export class StrategyModelFailure extends Error {
   constructor(
@@ -125,47 +125,32 @@ export class StrategyModelFailure extends Error {
 /** Production GPT-5.6 Luna adapter. The import is lazy so deterministic tests need no API key. */
 export class LunaMediumStrategyPlanClient implements StrategyPlanModelClient {
   async compile(request: StrategyPlanModelRequest): Promise<StrategyPlanModelResponse> {
+    const [{ completeStructured }, { ModelBudgetExceededError }] = await Promise.all([
+      import("../llm.ts"),
+      import("../model-budget.ts"),
+    ]);
     try {
-      const [{ openai }, { zodResponseFormat }] = await Promise.all([
-        import("../llm.ts"),
-        import("openai/helpers/zod"),
-      ]);
-      const response = await openai.chat.completions.parse({
+      const response = await completeStructured({
         model: request.model,
-        reasoning_effort: request.reasoningEffort,
-        messages: [
-          { role: "system", content: request.system },
-          { role: "user", content: request.user },
-        ],
-        response_format: zodResponseFormat(RtsStrategyPlanV1Schema, "rts_strategy_plan_v1"),
-        max_completion_tokens: request.maxOutputTokens,
-      }, { signal: request.signal });
-      const message = response.choices[0]?.message;
-      if (message?.refusal) {
-        throw new StrategyModelFailure(
-          "refusal",
-          "model refused strategy compilation",
-          response.usage?.prompt_tokens,
-          response.usage?.completion_tokens,
-        );
-      }
-      if (!message?.parsed) {
-        throw new StrategyModelFailure(
-          "model_error",
-          "model returned no parsed strategy plan",
-          response.usage?.prompt_tokens,
-          response.usage?.completion_tokens,
-        );
-      }
+        system: request.system,
+        user: request.user,
+        schema: RtsStrategyPlanV1Schema,
+        schemaName: "rts_strategy_plan_v1",
+        maxTokens: request.maxOutputTokens,
+        signal: request.signal,
+      });
       return {
-        output: message.parsed,
-        tokensIn: response.usage?.prompt_tokens,
-        tokensOut: response.usage?.completion_tokens,
+        output: response.parsed,
+        tokensIn: response.tokensIn,
+        tokensOut: response.tokensOut,
       };
     } catch (error) {
       if (error instanceof StrategyModelFailure) throw error;
       if (request.signal.aborted) throw error;
       if (error instanceof Error && error.name === "ZodError") throw error;
+      if (error instanceof ModelBudgetExceededError) {
+        throw new StrategyModelFailure("cost_limited", "daily model budget reached");
+      }
       const status = typeof error === "object" && error !== null && "status" in error
         ? Number((error as { status?: unknown }).status)
         : 0;

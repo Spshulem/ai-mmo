@@ -1,0 +1,20 @@
+import { describe, expect, test } from "bun:test";
+import { scaledSoulName, scaledSoulPersona } from "../scripts/scale-living-population.ts";
+import { conservativePromptTokens, configuredDailyModelBudgetUsd } from "./model-budget.ts";
+import { estimatedModelCostUsd } from "./model-usage.ts";
+
+describe("1,000-person population scale", () => {
+  test("produces 1,000 stable unique human-readable names without a model", () => {
+    const names = Array.from({ length: 1000 }, (_, index) => scaledSoulName(index));
+    expect(new Set(names).size).toBe(1000);
+    expect(scaledSoulPersona(names[999]!, 999).generated_without_model).toBeTrue();
+  });
+
+  test("defaults below one dollar and conservatively reserves model calls", () => {
+    delete process.env.AI_MMO_DAILY_MODEL_BUDGET_USD;
+    expect(configuredDailyModelBudgetUsd()).toBe(0.95);
+    expect(conservativePromptTokens("a".repeat(100), "b".repeat(100), 2000)).toBe(2100);
+    expect(estimatedModelCostUsd("gpt-5.6-luna", 1_000_000, 1_000_000)).toBe(1.4);
+    expect(estimatedModelCostUsd("unknown", 1, 1)).toBeNull();
+  });
+});

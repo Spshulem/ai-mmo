@@ -18,6 +18,7 @@
     "test:rts:load": "bun test src/rts/load.test.ts",
     "compile:playerbots": "bun run scripts/compile-playerbot-programs.ts",
     "population:seed": "bun run scripts/seed-living-population.ts",
+    "population:scale": "bun run scripts/scale-living-population.ts",
     "population:soak": "bun run scripts/population-soak.ts"
   },
   "dependencies": {

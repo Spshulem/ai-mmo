@@ -31,5 +31,6 @@ export const env = {
   MODEL_CHATTER: process.env.OPENAI_MODEL_CHATTER ?? "gpt-5.6-luna",
   MODEL_DM: process.env.OPENAI_MODEL_DM ?? "gpt-5.6-luna",
   REASONING_EFFORT: reasoningEffort("OPENAI_REASONING_EFFORT", "medium"),
+  DAILY_MODEL_BUDGET_USD: Number(process.env.AI_MMO_DAILY_MODEL_BUDGET_USD ?? "0.95"),
   PORT: Number(process.env.SIDECAR_PORT ?? 8787),
 };

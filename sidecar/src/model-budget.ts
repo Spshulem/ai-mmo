@@ -1,0 +1,123 @@
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { pool } from "./db.ts";
+import { estimatedModelCostUsd } from "./model-usage.ts";
+
+export class ModelBudgetExceededError extends Error {
+  readonly code = "daily_model_budget_exhausted";
+  constructor(public readonly dailyBudgetUsd: number) {
+    super(`daily model budget exhausted ($${dailyBudgetUsd.toFixed(2)} UTC-day)`);
+  }
+}
+
+interface BudgetRow extends RowDataPacket {
+  budget_usd: number | string;
+  reserved_usd: number | string;
+  spent_usd: number | string;
+  calls_completed: number | string;
+  input_tokens: number | string;
+  output_tokens: number | string;
+}
+
+export interface ModelBudgetSnapshot {
+  budget_usd: number;
+  reserved_usd: number;
+  spent_usd: number;
+  remaining_usd: number;
+  calls_completed: number;
+  input_tokens: number;
+  output_tokens: number;
+  day_utc: string;
+}
+
+export function configuredDailyModelBudgetUsd(): number {
+  const value = Number(process.env.AI_MMO_DAILY_MODEL_BUDGET_USD ?? "0.95");
+  if (!Number.isFinite(value) || value < 0.01 || value > 100) {
+    throw new Error("AI_MMO_DAILY_MODEL_BUDGET_USD must be between 0.01 and 100");
+  }
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+export function conservativePromptTokens(system: string, user: string, schemaOverhead = 0): number {
+  // Two characters/token plus explicit schema overhead intentionally
+  // over-reserves. The default $0.95 ceiling leaves a further $0.05 buffer.
+  return Math.ceil((system.length + user.length) / 2) + schemaOverhead;
+}
+
+export interface ModelBudgetReservation {
+  reservedUsd: number;
+  dailyBudgetUsd: number;
+}
+
+export async function reserveModelBudget(
+  model: string,
+  estimatedInputTokens: number,
+  maximumOutputTokens: number,
+): Promise<ModelBudgetReservation> {
+  const dailyBudgetUsd = configuredDailyModelBudgetUsd();
+  const reservedUsd = estimatedModelCostUsd(model, estimatedInputTokens, maximumOutputTokens);
+  if (reservedUsd == null) throw new Error(`model has no configured price: ${model}`);
+  const db = pool();
+  await db.execute(
+    `INSERT INTO model_budget_daily (budget_day, budget_usd)
+     VALUES (UTC_DATE(), ?)
+     ON DUPLICATE KEY UPDATE budget_usd=VALUES(budget_usd)`,
+    [dailyBudgetUsd],
+  );
+  const [result] = await db.execute<ResultSetHeader>(
+    `UPDATE model_budget_daily
+     SET reserved_usd=reserved_usd+?
+     WHERE budget_day=UTC_DATE() AND spent_usd+reserved_usd+? <= budget_usd`,
+    [reservedUsd, reservedUsd],
+  );
+  if (result.affectedRows !== 1) throw new ModelBudgetExceededError(dailyBudgetUsd);
+  return { reservedUsd, dailyBudgetUsd };
+}
+
+export async function settleModelBudget(
+  reservation: ModelBudgetReservation,
+  model: string,
+  inputTokens: number | undefined,
+  outputTokens: number | undefined,
+): Promise<void> {
+  const input = Math.max(0, Math.trunc(inputTokens ?? 0));
+  const output = Math.max(0, Math.trunc(outputTokens ?? 0));
+  const actualUsd = estimatedModelCostUsd(model, input, output);
+  if (actualUsd == null) throw new Error(`model has no configured price: ${model}`);
+  await pool().execute(
+    `UPDATE model_budget_daily
+     SET reserved_usd=GREATEST(0, reserved_usd-?), spent_usd=spent_usd+?,
+         calls_completed=calls_completed+1, input_tokens=input_tokens+?, output_tokens=output_tokens+?
+     WHERE budget_day=UTC_DATE()`,
+    [reservation.reservedUsd, actualUsd, input, output],
+  );
+}
+
+export async function releaseModelBudget(reservation: ModelBudgetReservation): Promise<void> {
+  await pool().execute(
+    `UPDATE model_budget_daily SET reserved_usd=GREATEST(0, reserved_usd-?)
+     WHERE budget_day=UTC_DATE()`,
+    [reservation.reservedUsd],
+  );
+}
+
+export async function currentModelBudget(): Promise<ModelBudgetSnapshot> {
+  const budget = configuredDailyModelBudgetUsd();
+  const [rows] = await pool().execute<BudgetRow[]>(
+    `SELECT budget_usd, reserved_usd, spent_usd, calls_completed, input_tokens, output_tokens
+     FROM model_budget_daily WHERE budget_day=UTC_DATE() LIMIT 1`,
+  );
+  const row = rows[0];
+  const spent = Number(row?.spent_usd ?? 0);
+  const reserved = Number(row?.reserved_usd ?? 0);
+  const configured = Number(row?.budget_usd ?? budget);
+  return {
+    budget_usd: configured,
+    reserved_usd: reserved,
+    spent_usd: spent,
+    remaining_usd: Math.max(0, configured - spent - reserved),
+    calls_completed: Number(row?.calls_completed ?? 0),
+    input_tokens: Number(row?.input_tokens ?? 0),
+    output_tokens: Number(row?.output_tokens ?? 0),
+    day_utc: new Date().toISOString().slice(0, 10),
+  };
+}

@@ -374,7 +374,7 @@ ai_mmo_ready() {
   table_exists ai_mmo soul_public_chat_state || return 1
   table_exists ai_mmo soul_public_chat_delivery || return 1
   table_exists ai_mmo soul_public_chat_message || return 1
-  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '023_public_chat_delivery.sql';")" = "1" ] || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '024_population_scale_budget.sql';")" = "1" ] || return 1
 }
 
 ensure_ai_mmo() {

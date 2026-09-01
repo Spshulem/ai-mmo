@@ -10,11 +10,11 @@ function databaseAt(filename: string) {
 
 describe("sidecar schema health", () => {
   test("accepts the current migration revision", async () => {
-    const db = databaseAt("023_public_chat_delivery.sql");
+    const db = databaseAt("024_population_scale_budget.sql");
     const response = await createHealthRoute(() => db as never).request("/");
     expect(response.status).toBe(200);
     const body = await response.json() as { schema_revision: string };
-    expect(body.schema_revision).toBe("023_public_chat_delivery.sql");
+    expect(body.schema_revision).toBe("024_population_scale_budget.sql");
   });
 
   test("rejects the prior migration revision", async () => {
