@@ -52,6 +52,10 @@ describe("Playerbot Lua production contracts", () => {
       "../../runtime/patches/mod-ale-whisper-delivery.patch",
       import.meta.url,
     )).text();
+    const eligibilityPatch = await Bun.file(new URL(
+      "../../runtime/patches/mod-ale-whisper-eligibility.patch",
+      import.meta.url,
+    )).text();
     expect(bootstrap).toContain("function AI_MMO.client_text(value)");
     expect(bootstrap).toContain('{ "\\226\\128\\153", "\'" }');
     expect(bootstrap).toContain('{ "\\226\\128\\166", "..." }');
@@ -62,6 +66,10 @@ describe("Playerbot Lua production contracts", () => {
     expect(alePatch).toContain("int SendWhisperToPlayer(lua_State* L, Unit* unit)");
     expect(alePatch).toContain('{ "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer }');
     expect(alePatch).toContain("target->SendDirectMessage(&data)");
+    expect(eligibilityPatch).toContain("!target->isAcceptWhispers()");
+    expect(eligibilityPatch).toContain("target->GetSocial()->HasIgnore(sender->GetGUID())");
+    expect(eligibilityPatch).toContain('ALEIncludes.h');
+    expect(eligibilityPatch).toContain('#include "SocialMgr.h"');
     expect(alePatch).toContain("ALE::Push(L, true)");
   });
 

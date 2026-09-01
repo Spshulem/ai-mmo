@@ -2,14 +2,16 @@ import { describe, expect, test } from "bun:test";
 
 const lua = Bun.file(new URL("../../lua/scripts/bot_alive_chat.lua", import.meta.url));
 const corePatch = Bun.file(new URL("../../runtime/patches/azerothcore-channel-chat.patch", import.meta.url));
+const moderationPatch = Bun.file(new URL("../../runtime/patches/azerothcore-channel-moderation.patch", import.meta.url));
 const patch = Bun.file(new URL("../../runtime/patches/mod-ale-channel-chat.patch", import.meta.url));
 const setup = Bun.file(new URL("../../scripts/setup-playerbots-runtime.sh", import.meta.url));
 
 describe("Playerbot public channel delivery", () => {
   test("uses a reproducible ALE binding and acknowledges only a true delivery result", async () => {
-    const [luaSource, corePatchSource, patchSource, setupSource] = await Promise.all([
+    const [luaSource, corePatchSource, moderationSource, patchSource, setupSource] = await Promise.all([
       lua.text(),
       corePatch.text(),
+      moderationPatch.text(),
       patch.text(),
       setup.text(),
     ]);
@@ -17,6 +19,9 @@ describe("Playerbot public channel delivery", () => {
     expect(setupSource).toContain("mod-ale-channel-chat.patch");
     expect(corePatchSource).toContain("bool Channel::CanSay(ObjectGuid guid) const");
     expect(corePatchSource).toContain("member->second.IsMuted()");
+    expect(setupSource).toContain("azerothcore-channel-moderation.patch");
+    expect(moderationSource).toContain("_moderation && !member->second.IsModerator()");
+    expect(moderationSource).toContain("MEMBER_FLAG_VOICED");
     expect(corePatchSource).toContain("player && player->CanSpeak()");
     expect(patchSource).toContain('"SendChatMessageToChannel", &LuaUnit::SendChatMessageToChannel');
     expect(patchSource).toContain("ChannelMgr::forTeam(player->GetTeamId())");

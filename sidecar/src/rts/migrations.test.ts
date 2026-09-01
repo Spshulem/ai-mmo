@@ -309,6 +309,7 @@ describe("production migration schema readiness", () => {
     expect(initializer).toContain("024_population_scale_budget.sql");
     expect(initializer).toContain("soul_activity_event");
     expect(initializer).toContain("demo_acceptance_evidence");
+    expect(initializer).toContain("table_exists ai_mmo model_budget_daily");
     const health = readFileSync(join(REPOSITORY_ROOT, "sidecar/src/routes/health.ts"), "utf8");
     expect(health).toContain('revision !== "024_population_scale_budget.sql"');
     const budgetSql = readFileSync(join(SQL_DIRECTORY, "024_population_scale_budget.sql"), "utf8");

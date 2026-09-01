@@ -13,7 +13,7 @@ function required(key: string): string {
 }
 
 const REASONING_EFFORTS = ["low", "medium", "high"] as const;
-type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 function reasoningEffort(key: string, fallback: ReasoningEffort): ReasoningEffort {
   const value = process.env[key] ?? fallback;

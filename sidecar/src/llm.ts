@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
 import type { z } from "zod";
-import { env } from "./env.ts";
+import { env, type ReasoningEffort } from "./env.ts";
 import {
   conservativePromptTokens,
   releaseModelBudget,
@@ -11,16 +11,32 @@ import {
 
 export const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
 
+export class StructuredOutputRefusalError extends Error {
+  readonly code = "structured_output_refusal";
+  constructor(
+    public readonly refusal: string,
+    public readonly tokensIn?: number,
+    public readonly tokensOut?: number,
+  ) {
+    super(`structured-output refusal: ${refusal}`);
+  }
+}
+
 // 1536-dim text-embedding-3-small. ~$0.02/M tokens — ~$0.0001 per 100 rows.
 export async function embed(text: string): Promise<number[]> {
   const model = "text-embedding-3-small";
   const reservation = await reserveModelBudget(model, Math.ceil(text.length / 2), 0);
+  let providerResponded = false;
   try {
     const res = await openai.embeddings.create({ model, input: text });
+    providerResponded = true;
     await settleModelBudget(reservation, model, res.usage?.prompt_tokens ?? res.usage?.total_tokens, 0);
     return res.data[0]!.embedding;
   } catch (error) {
-    await releaseModelBudget(reservation);
+    // Once the provider has responded the call is billable. If settlement or
+    // parsing then fails, retain the conservative reservation rather than
+    // accidentally releasing a concurrent request's reservation.
+    if (!providerResponded) await releaseModelBudget(reservation);
     throw error;
   }
 }
@@ -45,6 +61,7 @@ export interface CompleteOpts {
   user: string;
   maxTokens?: number;
   signal?: AbortSignal;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export async function complete(opts: CompleteOpts): Promise<{
@@ -56,16 +73,18 @@ export async function complete(opts: CompleteOpts): Promise<{
   const reservation = await reserveModelBudget(
     opts.model, conservativePromptTokens(opts.system, opts.user), maxTokens,
   );
+  let providerResponded = false;
   try {
     const res = await openai.chat.completions.create({
       model: opts.model,
-      reasoning_effort: env.REASONING_EFFORT,
+      reasoning_effort: opts.reasoningEffort ?? env.REASONING_EFFORT,
       messages: [
         { role: "system", content: opts.system },
         { role: "user", content: opts.user },
       ],
       max_completion_tokens: maxTokens,
     }, opts.signal ? { signal: opts.signal } : undefined);
+    providerResponded = true;
     await settleModelBudget(reservation, opts.model, res.usage?.prompt_tokens, res.usage?.completion_tokens);
     return {
       text: res.choices[0]?.message?.content?.trim() ?? "",
@@ -73,7 +92,7 @@ export async function complete(opts: CompleteOpts): Promise<{
       tokensOut: res.usage?.completion_tokens,
     };
   } catch (error) {
-    await releaseModelBudget(reservation);
+    if (!providerResponded) await releaseModelBudget(reservation);
     throw error;
   }
 }
@@ -86,6 +105,7 @@ export async function completeStructured<T extends z.ZodTypeAny>(opts: {
   schemaName: string;
   maxTokens?: number;
   signal?: AbortSignal;
+  reasoningEffort?: ReasoningEffort;
 }): Promise<{
   parsed: z.infer<T>;
   tokensIn?: number;
@@ -95,10 +115,11 @@ export async function completeStructured<T extends z.ZodTypeAny>(opts: {
   const reservation = await reserveModelBudget(
     opts.model, conservativePromptTokens(opts.system, opts.user, 2_000), maxTokens,
   );
+  let providerResponded = false;
   try {
     const res = await openai.chat.completions.parse({
       model: opts.model,
-      reasoning_effort: env.REASONING_EFFORT,
+      reasoning_effort: opts.reasoningEffort ?? env.REASONING_EFFORT,
       messages: [
         { role: "system", content: opts.system },
         { role: "user", content: opts.user },
@@ -106,12 +127,17 @@ export async function completeStructured<T extends z.ZodTypeAny>(opts: {
       response_format: zodResponseFormat(opts.schema, opts.schemaName),
       max_completion_tokens: maxTokens,
     }, opts.signal ? { signal: opts.signal } : undefined);
+    providerResponded = true;
     await settleModelBudget(reservation, opts.model, res.usage?.prompt_tokens, res.usage?.completion_tokens);
     const parsed = res.choices[0]?.message?.parsed;
     if (!parsed) {
-      throw new Error(
-        `structured-output parse failed: ${res.choices[0]?.message?.refusal ?? "no parsed content"}`,
-      );
+      const refusal = res.choices[0]?.message?.refusal;
+      if (refusal) {
+        throw new StructuredOutputRefusalError(
+          refusal, res.usage?.prompt_tokens, res.usage?.completion_tokens,
+        );
+      }
+      throw new Error("structured-output parse failed: no parsed content");
     }
     return {
       parsed,
@@ -119,7 +145,7 @@ export async function completeStructured<T extends z.ZodTypeAny>(opts: {
       tokensOut: res.usage?.completion_tokens,
     };
   } catch (error) {
-    await releaseModelBudget(reservation);
+    if (!providerResponded) await releaseModelBudget(reservation);
     throw error;
   }
 }

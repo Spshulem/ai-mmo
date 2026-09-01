@@ -125,10 +125,10 @@ export class StrategyModelFailure extends Error {
 /** Production GPT-5.6 Luna adapter. The import is lazy so deterministic tests need no API key. */
 export class LunaMediumStrategyPlanClient implements StrategyPlanModelClient {
   async compile(request: StrategyPlanModelRequest): Promise<StrategyPlanModelResponse> {
-    const [{ completeStructured }, { ModelBudgetExceededError }] = await Promise.all([
-      import("../llm.ts"),
-      import("../model-budget.ts"),
-    ]);
+    const [
+      { completeStructured, StructuredOutputRefusalError },
+      { ModelBudgetExceededError },
+    ] = await Promise.all([import("../llm.ts"), import("../model-budget.ts")]);
     try {
       const response = await completeStructured({
         model: request.model,
@@ -138,6 +138,7 @@ export class LunaMediumStrategyPlanClient implements StrategyPlanModelClient {
         schemaName: "rts_strategy_plan_v1",
         maxTokens: request.maxOutputTokens,
         signal: request.signal,
+        reasoningEffort: request.reasoningEffort,
       });
       return {
         output: response.parsed,
@@ -150,6 +151,14 @@ export class LunaMediumStrategyPlanClient implements StrategyPlanModelClient {
       if (error instanceof Error && error.name === "ZodError") throw error;
       if (error instanceof ModelBudgetExceededError) {
         throw new StrategyModelFailure("cost_limited", "daily model budget reached");
+      }
+      if (error instanceof StructuredOutputRefusalError) {
+        throw new StrategyModelFailure(
+          "refusal",
+          "model refused strategy compilation",
+          error.tokensIn,
+          error.tokensOut,
+        );
       }
       const status = typeof error === "object" && error !== null && "status" in error
         ? Number((error as { status?: unknown }).status)
