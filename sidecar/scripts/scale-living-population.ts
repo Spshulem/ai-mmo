@@ -26,6 +26,15 @@ const LAST_NAMES = [
 const RACES = ["Human", "Dwarf", "NightElf", "Gnome", "Draenei", "Orc", "Troll", "Tauren", "Undead", "BloodElf"] as const;
 const CLASSES = ["warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"] as const;
 const ZONES = ["Elwynn Forest", "Westfall", "Dun Morogh", "Darkshore", "Durotar", "Mulgore", "Tirisfal Glades", "The Barrens"] as const;
+const POPULATION_SCALE_LOCK = "ai_mmo_population_scale_v1";
+
+interface PopulationCountRow extends RowDataPacket {
+  count: number | string;
+}
+
+interface AdvisoryLockRow extends RowDataPacket {
+  acquired: number | string | null;
+}
 
 export function scaledSoulName(index: number): string {
   if (!Number.isInteger(index) || index < 0 || index >= FIRST_NAMES.length * LAST_NAMES.length) {
@@ -61,17 +70,40 @@ async function main(): Promise<void> {
   const target = targetArg();
   const populationSeed = process.env.LIVING_POPULATION_SEED ?? "ai-mmo-public-v1";
   const db = pool();
-  const [countRows] = await db.execute<Array<RowDataPacket & { count: number }>>(`SELECT COUNT(*) count FROM soul`);
-  const existingCount = Number(countRows[0]?.count ?? 0);
-  const needed = Math.max(0, target - existingCount);
-  console.log(JSON.stringify({ mode: apply ? "apply" : "dry_run", target, existing: existingCount, to_create: needed, model_cost_usd: 0 }, null, 2));
-  if (!apply || needed === 0) return;
+  if (!apply) {
+    const [countRows] = await db.execute<PopulationCountRow[]>(`SELECT COUNT(*) count FROM soul`);
+    const existingCount = Number(countRows[0]?.count ?? 0);
+    const needed = Math.max(0, target - existingCount);
+    console.log(JSON.stringify({ mode: "dry_run", target, existing: existingCount, to_create: needed, model_cost_usd: 0 }, null, 2));
+    return;
+  }
 
-  const [nameRows] = await db.execute<Array<RowDataPacket & { name: string }>>(`SELECT name FROM soul`);
-  const existingNames = new Set(nameRows.map((row) => row.name.toLowerCase()));
   const connection = await db.getConnection();
+  let transactionOpen = false;
+  let lockHeld = false;
   try {
+    const [lockRows] = await connection.execute<AdvisoryLockRow[]>(
+      `SELECT GET_LOCK(?, 10) AS acquired`,
+      [POPULATION_SCALE_LOCK],
+    );
+    if (Number(lockRows[0]?.acquired) !== 1) {
+      throw new Error("another population scale operation is already running");
+    }
+    lockHeld = true;
     await connection.beginTransaction();
+    transactionOpen = true;
+    const [countRows] = await connection.execute<PopulationCountRow[]>(`SELECT COUNT(*) count FROM soul`);
+    const existingCount = Number(countRows[0]?.count ?? 0);
+    const needed = Math.max(0, target - existingCount);
+    console.log(JSON.stringify({ mode: "apply", target, existing: existingCount, to_create: needed, model_cost_usd: 0 }, null, 2));
+    if (needed === 0) {
+      await connection.commit();
+      transactionOpen = false;
+      return;
+    }
+
+    const [nameRows] = await connection.execute<Array<RowDataPacket & { name: string }>>(`SELECT name FROM soul`);
+    const existingNames = new Set(nameRows.map((row) => row.name.toLowerCase()));
     let made = 0;
     for (let index = 0; index < FIRST_NAMES.length * LAST_NAMES.length && made < needed; index++) {
       const name = scaledSoulName(index);
@@ -105,11 +137,15 @@ async function main(): Promise<void> {
     }
     if (made !== needed) throw new Error(`name pool exhausted after creating ${made} of ${needed}`);
     await connection.commit();
+    transactionOpen = false;
     console.log(`Applied ${made} zero-LLM simulated souls; durable population is now ${existingCount + made}.`);
   } catch (error) {
-    await connection.rollback();
+    if (transactionOpen) await connection.rollback();
     throw error;
   } finally {
+    if (lockHeld) {
+      await connection.execute(`SELECT RELEASE_LOCK(?)`, [POPULATION_SCALE_LOCK]);
+    }
     connection.release();
   }
 }

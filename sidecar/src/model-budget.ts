@@ -18,6 +18,10 @@ interface BudgetRow extends RowDataPacket {
   output_tokens: number | string;
 }
 
+interface BudgetDayRow extends RowDataPacket {
+  budget_day: string;
+}
+
 export interface ModelBudgetSnapshot {
   budget_usd: number;
   reserved_usd: number;
@@ -46,6 +50,7 @@ export function conservativePromptTokens(system: string, user: string, schemaOve
 export interface ModelBudgetReservation {
   reservedUsd: number;
   dailyBudgetUsd: number;
+  budgetDay: string;
 }
 
 export async function reserveModelBudget(
@@ -57,20 +62,25 @@ export async function reserveModelBudget(
   const reservedUsd = estimatedModelCostUsd(model, estimatedInputTokens, maximumOutputTokens);
   if (reservedUsd == null) throw new Error(`model has no configured price: ${model}`);
   const db = pool();
+  const [dayRows] = await db.execute<BudgetDayRow[]>(
+    `SELECT DATE_FORMAT(UTC_DATE(), '%Y-%m-%d') AS budget_day`,
+  );
+  const budgetDay = dayRows[0]?.budget_day;
+  if (!budgetDay) throw new Error("failed to resolve model budget UTC day");
   await db.execute(
     `INSERT INTO model_budget_daily (budget_day, budget_usd)
-     VALUES (UTC_DATE(), ?)
+     VALUES (?, ?)
      ON DUPLICATE KEY UPDATE budget_usd=VALUES(budget_usd)`,
-    [dailyBudgetUsd],
+    [budgetDay, dailyBudgetUsd],
   );
   const [result] = await db.execute<ResultSetHeader>(
     `UPDATE model_budget_daily
      SET reserved_usd=reserved_usd+?
-     WHERE budget_day=UTC_DATE() AND spent_usd+reserved_usd+? <= budget_usd`,
-    [reservedUsd, reservedUsd],
+     WHERE budget_day=? AND spent_usd+reserved_usd+? <= budget_usd`,
+    [reservedUsd, budgetDay, reservedUsd],
   );
   if (result.affectedRows !== 1) throw new ModelBudgetExceededError(dailyBudgetUsd);
-  return { reservedUsd, dailyBudgetUsd };
+  return { reservedUsd, dailyBudgetUsd, budgetDay };
 }
 
 export async function settleModelBudget(
@@ -87,16 +97,16 @@ export async function settleModelBudget(
     `UPDATE model_budget_daily
      SET reserved_usd=GREATEST(0, reserved_usd-?), spent_usd=spent_usd+?,
          calls_completed=calls_completed+1, input_tokens=input_tokens+?, output_tokens=output_tokens+?
-     WHERE budget_day=UTC_DATE()`,
-    [reservation.reservedUsd, actualUsd, input, output],
+     WHERE budget_day=?`,
+    [reservation.reservedUsd, actualUsd, input, output, reservation.budgetDay],
   );
 }
 
 export async function releaseModelBudget(reservation: ModelBudgetReservation): Promise<void> {
   await pool().execute(
     `UPDATE model_budget_daily SET reserved_usd=GREATEST(0, reserved_usd-?)
-     WHERE budget_day=UTC_DATE()`,
-    [reservation.reservedUsd],
+     WHERE budget_day=?`,
+    [reservation.reservedUsd, reservation.budgetDay],
   );
 }
 

@@ -6,12 +6,27 @@ export interface ModelUsageDetail {
   pricing_version: string;
 }
 
+export const SUPPORTED_CHAT_MODELS = [
+  "gpt-5.6-luna",
+  "gpt-5.6-terra",
+  "gpt-5.6-sol",
+] as const;
+export type SupportedChatModel = (typeof SUPPORTED_CHAT_MODELS)[number];
+
 const STANDARD_PRICING_USD_PER_MILLION: Record<string, { input: number; output: number }> = {
   "gpt-5.6-luna": { input: 0.20, output: 1.20 },
   "gpt-5.6-terra": { input: 2.00, output: 12.00 },
   "gpt-5.6-sol": { input: 4.00, output: 20.00 },
   "text-embedding-3-small": { input: 0.02, output: 0 },
 };
+
+export function configuredChatModel(key: string, fallback: SupportedChatModel): SupportedChatModel {
+  const value = process.env[key] ?? fallback;
+  if (!SUPPORTED_CHAT_MODELS.includes(value as SupportedChatModel)) {
+    throw new Error(`${key} must be one of: ${SUPPORTED_CHAT_MODELS.join(", ")}`);
+  }
+  return value as SupportedChatModel;
+}
 
 export function estimatedModelCostUsd(
   model: string,

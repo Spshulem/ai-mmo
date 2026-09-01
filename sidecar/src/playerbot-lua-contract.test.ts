@@ -56,6 +56,7 @@ describe("Playerbot Lua production contracts", () => {
       "../../runtime/patches/mod-ale-whisper-eligibility.patch",
       import.meta.url,
     )).text();
+    const setup = await Bun.file(new URL("../../scripts/setup-playerbots-runtime.sh", import.meta.url)).text();
     expect(bootstrap).toContain("function AI_MMO.client_text(value)");
     expect(bootstrap).toContain('{ "\\226\\128\\153", "\'" }');
     expect(bootstrap).toContain('{ "\\226\\128\\166", "..." }');
@@ -71,6 +72,8 @@ describe("Playerbot Lua production contracts", () => {
     expect(eligibilityPatch).toContain('ALEIncludes.h');
     expect(eligibilityPatch).toContain('#include "SocialMgr.h"');
     expect(alePatch).toContain("ALE::Push(L, true)");
+    expect(setup).toContain('"src/LuaEngine/LuaFunctions.cpp" \'"SendWhisperToPlayer"\'');
+    expect(setup).toContain('"src/LuaEngine/methods/UnitMethods.h" "!target->isAcceptWhispers()"');
   });
 
   test("keeps registered soul conversation hooks on ALE HttpRequest", async () => {

@@ -3,6 +3,8 @@ import { scaledSoulName, scaledSoulPersona } from "../scripts/scale-living-popul
 import { conservativePromptTokens, configuredDailyModelBudgetUsd } from "./model-budget.ts";
 import { estimatedModelCostUsd } from "./model-usage.ts";
 
+const scaler = Bun.file(new URL("../scripts/scale-living-population.ts", import.meta.url));
+
 describe("1,000-person population scale", () => {
   test("produces 1,000 stable unique human-readable names without a model", () => {
     const names = Array.from({ length: 1000 }, (_, index) => scaledSoulName(index));
@@ -16,5 +18,12 @@ describe("1,000-person population scale", () => {
     expect(conservativePromptTokens("a".repeat(100), "b".repeat(100), 2000)).toBe(2100);
     expect(estimatedModelCostUsd("gpt-5.6-luna", 1_000_000, 1_000_000)).toBe(1.4);
     expect(estimatedModelCostUsd("unknown", 1, 1)).toBeNull();
+  });
+
+  test("serializes apply-mode deficit calculation with a database advisory lock", async () => {
+    const source = await scaler.text();
+    expect(source).toContain("SELECT GET_LOCK(?, 10) AS acquired");
+    expect(source).toContain("SELECT RELEASE_LOCK(?)");
+    expect(source.indexOf("SELECT GET_LOCK")).toBeLessThan(source.lastIndexOf("SELECT COUNT(*) count FROM soul"));
   });
 });

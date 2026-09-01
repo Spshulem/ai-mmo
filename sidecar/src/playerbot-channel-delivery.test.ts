@@ -16,6 +16,8 @@ describe("Playerbot public channel delivery", () => {
       setup.text(),
     ]);
     expect(setupSource).toContain("azerothcore-channel-chat.patch");
+    expect(setupSource).toContain("marker_path");
+    expect(setupSource).toContain('grep -Fq -- "$marker"');
     expect(setupSource).toContain("mod-ale-channel-chat.patch");
     expect(corePatchSource).toContain("bool Channel::CanSay(ObjectGuid guid) const");
     expect(corePatchSource).toContain("member->second.IsMuted()");
