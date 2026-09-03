@@ -3,8 +3,8 @@
 Review date: 2026-09-02
 
 Reviewed target: pull request #4, `codex/live-channel-delivery`, based on
-`codex/inspector-mysql-interval`. The exact reviewed GitHub head before the
-final audit fixes was `2d973f1f271ed86d767e1b24fc6275515711f942`.
+`codex/inspector-mysql-interval`. The reviewed feature head was `2d973f1`; the
+final audit fixes were pushed as `c6929e1` and passed GitHub verification.
 
 Scope: the complete PR diff; sidecar authentication, input validation, model
 budgeting, database access, Inspector output, Lua bridges, native runtime
@@ -161,7 +161,8 @@ service needs qualified legal review and any required rights.
 
 ## Verification evidence
 
-- PR #4 was open and mergeable at `2d973f1`; its `verify` job was successful.
+- PR #4 remained open and mergeable; both `2d973f1` and audit fix `c6929e1`
+  passed the GitHub `verify` workflow.
 - All 12 GitHub review threads were resolved; none remained actionable.
 - Current-tree publication scan: passed after the final audit fixes.
 - Reachable-history publication scan for `HEAD`: passed.
@@ -175,8 +176,9 @@ service needs qualified legal review and any required rights.
 - Browser sink audit: no `innerHTML`, `insertAdjacentHTML`, `document.write`,
   `eval`, `new Function`, browser storage, or permissive CSP use in Inspector.
 - Shell syntax and `git diff --check`: passed locally after final audit fixes.
-- Focused Bun tests/typecheck require GitHub CI because Bun is not installed on
-  this laptop; the post-fix commit must pass the same `verify` job before merge.
+- Bun is not installed on this laptop; the post-fix GitHub job supplied the
+  frozen install, full tests, typecheck, dependency audit, and publication
+  verification.
 
 ## Safe release procedure
 
