@@ -25,6 +25,7 @@ import { inspectorRoute } from "./routes/inspector.ts";
 import { populationRoute } from "./routes/population.ts";
 import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
+import { ModelBudgetExceededError } from "./model-budget.ts";
 
 const app = new Hono();
 
@@ -125,6 +126,13 @@ purgeExpiredActivity().catch(() => undefined);
 setInterval(() => purgeExpiredActivity().catch(() => undefined), ACTIVITY_PURGE_INTERVAL_MS);
 
 app.onError((err, c) => {
+  if (err instanceof ModelBudgetExceededError) {
+    return c.json({
+      error: err.code,
+      message: "The UTC-day model budget is exhausted; deterministic Playerbot behavior remains active.",
+      daily_budget_usd: err.dailyBudgetUsd,
+    }, 429);
+  }
   console.error("[sidecar] error:", err);
   return c.json(
     { error: "internal_error", message: "internal server error" },

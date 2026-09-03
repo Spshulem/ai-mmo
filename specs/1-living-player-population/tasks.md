@@ -16,3 +16,6 @@
 - [ ] T014 Complete one-hour human-online chat observation.
 - [ ] T015 Complete 24-hour soak and client-visible acceptance scenarios. Soak started `2026-08-30T05:39:57Z`; completion remains unclaimed.
 - [ ] T016 Implement Soul Market Director and autonomous shopkeepers in a separate specification.
+- [x] T017 Add zero-LLM deterministic expansion to 1,000 durable Souls.
+- [x] T018 Add atomic UTC-day model reservations and a default $0.95 hard stop.
+- [ ] T019 Apply migration 024 and scale the private buildbot3 deployment to 1,000 durable Souls.

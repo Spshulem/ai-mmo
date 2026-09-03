@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reconstruct or validate the ignored Playerbots AzerothCore runtime at the
-# exact revisions used by AI MMO, apply the two local build fixes, and install
+# exact revisions used by AI MMO, apply the tracked runtime patches, and install
 # the canonical Compose/config overlay. Safe to rerun.
 
 set -euo pipefail
@@ -31,6 +31,10 @@ checkout_repo() {
 
 apply_once() {
   local repo="$1" patch="$2"
+  local marker_path="${3:-}" marker="${4:-}"
+  if [ -n "$marker_path" ] && grep -Fq -- "$marker" "$repo/$marker_path"; then
+    return
+  fi
   if git -C "$repo" apply --reverse --check "$patch" >/dev/null 2>&1; then
     return
   fi
@@ -55,7 +59,16 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-lua52.patch"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-curl.patch"
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.patch" \
+  "src/server/game/Chat/Channels/Channel.h" "bool CanSay(ObjectGuid who) const;"
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-moderation.patch" \
+  "src/server/game/Chat/Channels/Channel.cpp" "_moderation && !member->second.IsModerator()"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-lua-headers.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-channel-chat.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whisper-delivery.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '"SendWhisperToPlayer"'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whisper-eligibility.patch" \
+  "src/LuaEngine/methods/UnitMethods.h" "!target->isAcceptWhispers()"
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"

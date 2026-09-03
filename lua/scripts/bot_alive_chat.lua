@@ -35,8 +35,9 @@ local function ComposeAndDeliver(bot, humans, hint)
         local line = AI_MMO.json_get_string(response, "say")
         local deliveryId = AI_MMO.json_get_string(response, "delivery_id")
         if not line or line == "" or not deliveryId then return end
-        local delivered = pcall(function() bot:SendChatMessageToChannel(1, "General", line) end)
-        if delivered then
+        line = AI_MMO.client_text(line)
+        local invoked, delivered = pcall(function() return bot:SendChatMessageToChannel(1, line) end)
+        if invoked and delivered == true then
             AI_MMO.sidecar_post_async("/playerbot/chat-delivery", {
                 delivery_id = deliveryId,
             }, nil, function() end)

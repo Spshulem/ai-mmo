@@ -97,7 +97,7 @@ RegisterPlayerEvent(18, function(_event, player, msg)
                 AI_MMO.json_get_string(resp, "say") or nil
             local applied = resp and resp:match('"applied"%s*:%s*true') ~= nil
             if not say or say == "" then say = "..." end
-            c:SendUnitSay(say, 0)
+            c:SendUnitSay(AI_MMO.client_text(say), 0)
             if applied and IsInWorld(player) then
                 player:SendBroadcastMessage("[trade closed with " .. (c:GetName() or "soul") .. "]")
             end

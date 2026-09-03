@@ -163,7 +163,13 @@ local function FireAction(bot, human, scenario)
             local liveBot = ResolvePlayer(botName, bot)
             local liveHuman = ResolvePlayer(humanName, human)
             if not liveBot or not liveHuman then return end
-            pcall(function() liveBot:Whisper(say, 0, liveHuman) end)
+            local invoked, delivered = pcall(function()
+                return liveBot:SendWhisperToPlayer(AI_MMO.client_text(say), liveHuman)
+            end)
+            if not invoked or delivered ~= true then
+                print(string.format("[ai-mmo] proactive whisper delivery failed bot=%s target=%s",
+                    botName or "?", humanName or "?"))
+            end
         end)
     end)
 end

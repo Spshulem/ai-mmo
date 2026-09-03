@@ -9,7 +9,10 @@ describe("Playerbot Lua production contracts", () => {
     expect(source).toContain('requestHeaders.Authorization = "Bearer " .. AI_MMO.SIDECAR_TOKEN');
     expect(source).toContain('error = "internal_token_unavailable"');
     expect(source).toContain('function AI_MMO.sidecar_get(path)');
-    expect(source).toContain('-H "Authorization: Bearer %s"');
+    expect(source).toContain("local function write_private_temp(contents)");
+    expect(source).toContain('os.execute(string.format("chmod 600 %q", path))');
+    expect(source).toContain("--header @%q");
+    expect(source).not.toContain('-H "Authorization: Bearer %s"');
   });
 
   test("serializes strategy changes and verifies persisted acknowledgements", async () => {
@@ -43,6 +46,39 @@ describe("Playerbot Lua production contracts", () => {
     expect(source).toContain("FindNearestRealPlayer");
     expect(source).toContain("body.proactive = true");
     expect(source).toContain("body.player_guid = addressingPlayer:GetGUIDLow()");
+  });
+
+  test("uses an acknowledged native whisper boundary and ASCII-safe client text", async () => {
+    const bootstrap = await Bun.file(new URL("00_bootstrap.lua", luaRoot)).text();
+    const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    const alePatch = await Bun.file(new URL(
+      "../../runtime/patches/mod-ale-whisper-delivery.patch",
+      import.meta.url,
+    )).text();
+    const eligibilityPatch = await Bun.file(new URL(
+      "../../runtime/patches/mod-ale-whisper-eligibility.patch",
+      import.meta.url,
+    )).text();
+    const setup = await Bun.file(new URL("../../scripts/setup-playerbots-runtime.sh", import.meta.url)).text();
+    expect(bootstrap).toContain("function AI_MMO.client_text(value)");
+    expect(bootstrap).toContain('{ "\\226\\128\\153", "\'" }');
+    expect(bootstrap).toContain('{ "\\226\\128\\166", "..." }');
+    expect(bootstrap).toContain('text = text:gsub("[\\194-\\244][\\128-\\191]*", "?")');
+    expect(bridge).toContain("SendWhisperToPlayer(safeText, target)");
+    expect(bridge).toContain('delivered ~= true');
+    expect(bridge).toContain("mapped player whisper received bytes=%d");
+    expect(bridge).not.toContain("whisper from %s to %s: %s");
+    expect(bridge).not.toContain("bot:Yell(text, 0)");
+    expect(alePatch).toContain("int SendWhisperToPlayer(lua_State* L, Unit* unit)");
+    expect(alePatch).toContain('{ "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer }');
+    expect(alePatch).toContain("target->SendDirectMessage(&data)");
+    expect(eligibilityPatch).toContain("!target->isAcceptWhispers()");
+    expect(eligibilityPatch).toContain("target->GetSocial()->HasIgnore(sender->GetGUID())");
+    expect(eligibilityPatch).toContain('ALEIncludes.h');
+    expect(eligibilityPatch).toContain('#include "SocialMgr.h"');
+    expect(alePatch).toContain("ALE::Push(L, true)");
+    expect(setup).toContain('"src/LuaEngine/LuaFunctions.cpp" \'"SendWhisperToPlayer"\'');
+    expect(setup).toContain('"src/LuaEngine/methods/UnitMethods.h" "!target->isAcceptWhispers()"');
   });
 
   test("keeps registered soul conversation hooks on ALE HttpRequest", async () => {

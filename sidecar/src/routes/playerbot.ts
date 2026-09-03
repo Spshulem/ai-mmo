@@ -31,6 +31,7 @@ import {
   SyntheticPlayerProfileSchema,
   generateSyntheticPlayerProfile,
   messageHash,
+  normalizeClientText,
   profilePrompt,
   publicChatEligibility,
   type SyntheticPlayerProfile,
@@ -437,7 +438,8 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     throw error;
   }
   const { text, tokensIn, tokensOut } = completion;
-  const reply = text.trim().replace(/^["']|["']$/g, "");
+  const reply = normalizeClientText(text.trim().replace(/^["']|["']$/g, ""))
+    .replace(/^["']|["']$/g, "");
   if (!reply) {
     if (deliveryId) await db.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id = ?`, [deliveryId]);
     return c.json({ error: "model_empty_response" }, 503);

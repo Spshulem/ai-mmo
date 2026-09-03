@@ -5,6 +5,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
 import { populationAdmission } from "../living-population.ts";
 import { recordSoulActivity } from "../activity.ts";
+import { currentModelBudget } from "../model-budget.ts";
 
 const AdmissionRequest = z.object({
   soul_id: z.number().int().positive(),
@@ -88,6 +89,7 @@ route.get("/status", async (c) => {
     profiles: Object.fromEntries(profiles.map((row) => [row.label, Number(row.count)])),
   });
 });
+route.get("/budget", async (c) => c.json(await currentModelBudget()));
 return route;
 }
 

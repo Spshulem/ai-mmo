@@ -291,7 +291,7 @@ describe("ordered AI MMO migration runner", () => {
 });
 
 describe("production migration schema readiness", () => {
-  test("the checked-in runner is valid shell and migrations are a complete ordered 001-023 stream", () => {
+  test("the checked-in runner is valid shell and migrations are a complete ordered 001-024 stream", () => {
     const syntax = spawnSync("bash", ["-n", MIGRATION_RUNNER], { encoding: "utf8" });
     expect(syntax.status).toBe(0);
     const runner = readFileSync(MIGRATION_RUNNER, "utf8");
@@ -301,16 +301,20 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 23 }, (_, index) => index + 1),
+      Array.from({ length: 24 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("023_public_chat_delivery.sql");
+    expect(basename(names.at(-1)!)).toBe("024_population_scale_budget.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
     expect(initializer).toContain("apply-ai-mmo-migrations.sh");
-    expect(initializer).toContain("023_public_chat_delivery.sql");
+    expect(initializer).toContain("024_population_scale_budget.sql");
     expect(initializer).toContain("soul_activity_event");
     expect(initializer).toContain("demo_acceptance_evidence");
+    expect(initializer).toContain("table_exists ai_mmo model_budget_daily");
     const health = readFileSync(join(REPOSITORY_ROOT, "sidecar/src/routes/health.ts"), "utf8");
-    expect(health).toContain('revision !== "023_public_chat_delivery.sql"');
+    expect(health).toContain('revision !== "024_population_scale_budget.sql"');
+    const budgetSql = readFileSync(join(SQL_DIRECTORY, "024_population_scale_budget.sql"), "utf8");
+    expect(budgetSql).toMatch(/CREATE TABLE IF NOT EXISTS model_budget_daily/i);
+    expect(budgetSql).toMatch(/budget_day\s+DATE NOT NULL/i);
   });
 
   test("the ledger and RTS v2 schema expose every persistence surface used by the service", () => {

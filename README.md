@@ -85,13 +85,27 @@ The living-population layer makes mapped Playerbots feel like a varied MMO commu
 
 All profiles are synthetic and operator-visible as **AI-controlled synthetic players**. They must never copy a private identity or claim a real address, employer, account, or biography. Playerbots still owns movement, combat, questing, groups, LFG, and dungeons. The model only composes bounded dialogue and high-level behavior programs.
 
-After applying migration `023_public_chat_delivery.sql`:
+After applying migration `024_population_scale_budget.sql`, expand the durable
+population with zero model calls, then seed/review any pre-existing profiles:
 
 ```bash
 cd sidecar
+bun run population:scale                         # preview target=1000
+bun run population:scale -- --apply              # create simulated identities
 bun run population:seed                 # distribution preview only
 bun run population:seed -- --apply      # persist reviewed profiles
 ```
+
+The default cost envelope is deliberately conservative: 1,000 persistent
+Souls, no more than 50 embodied Playerbot characters on this single realm, and
+a hard `$0.95` UTC-day circuit breaker across conversation, structured output,
+embeddings, and optional RTS planning. When exhausted, LLM endpoints fail
+closed while deterministic Playerbot questing, combat, grouping, LFG, and
+dungeon behavior keeps running. This is a 1,000-person world, not 1,000
+simultaneous model sessions or 1,000 ticking Playerbots.
+
+Operators can inspect the current atomic ledger at `GET /population/budget`
+with the private sidecar bearer token.
 
 Public chatter is off by default. Enable it only after profiles are seeded and the private Inspector is reachable:
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { generateSyntheticPlayerProfile, messageHash, populationAdmission, profilePrompt, publicChatEligibility } from "./living-population.ts";
+import { generateSyntheticPlayerProfile, messageHash, normalizeClientText, populationAdmission, profilePrompt, publicChatEligibility } from "./living-population.ts";
 
 describe("living player population", () => {
   test("generates stable, disclosed, bounded fictional profiles", () => {
@@ -28,6 +28,8 @@ describe("living player population", () => {
     expect(publicChatEligibility({ nowMs, humansOnline: 1, overnightSimulation: false, lastSoulPublicMs: nowMs - 1000 }).reason).toBe("soul_cooldown");
     const hash = messageHash("  LFG   Deadmines ");
     expect(publicChatEligibility({ nowMs, humansOnline: 1, overnightSimulation: false, candidateMessage: "lfg deadmines", recentMessageHashes: [hash] }).reason).toBe("duplicate");
+    expect(messageHash(normalizeClientText("I’m ready…"))).toBe(messageHash("I'm ready..."));
+    expect(normalizeClientText("group\nnow 😀")).toBe("group now ?");
   });
 
   test("ambient player chat budgets reasoning and fails closed on an empty model response", async () => {
@@ -37,6 +39,7 @@ describe("living player population", () => {
     expect(source).toContain('error: "unmapped_public_speaker"');
     expect(source).toContain('playerbotRoute.post("/chat-delivery"');
     expect(source).toContain("FROM soul_public_chat_message");
+    expect(source.indexOf("normalizeClientText(text.trim()")).toBeLessThan(source.indexOf("messageHash(reply)"));
     expect(source).toContain("Current event context: ${req.hint}");
     expect(source.indexOf('playerbotRoute.post("/chat-delivery"')).toBeLessThan(source.indexOf('eventType: "public_chat.posted"'));
   });

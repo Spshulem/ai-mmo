@@ -121,6 +121,23 @@ export function messageHash(message: string): string {
   return createHash("sha256").update(message.trim().toLowerCase().replace(/\s+/g, " ")).digest("hex");
 }
 
+const CLIENT_TEXT_REPLACEMENTS = new Map<string, string>([
+  ["‘", "'"], ["’", "'"], ["“", '"'], ["”", '"'],
+  ["–", "-"], ["—", "-"], ["…", "..."], ["\u00a0", " "],
+  ["•", "*"], ["�", "?"],
+]);
+
+export function normalizeClientText(value: string): string {
+  return Array.from(value, (character) => {
+    const replacement = CLIENT_TEXT_REPLACEMENTS.get(character);
+    if (replacement != null) return replacement;
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (codePoint > 0x7f) return "?";
+    if (character === "\r" || character === "\n" || character === "\t") return " ";
+    return character;
+  }).join("");
+}
+
 export function profilePrompt(profile: SyntheticPlayerProfile): string {
   const mode = profile.profile_mode === "player_like"
     ? "Speak like the person behind a game character; use ordinary modern MMO chat, not fantasy tavern dialogue."

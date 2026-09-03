@@ -1,0 +1,56 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -443,2 +443,3 @@ ALERegister<Unit> UnitMethods[] =
+     { "Dismount", &LuaUnit::Dismount },
++    { "SendChatMessageToChannel", &LuaUnit::SendChatMessageToChannel },
+     { "Mount", &LuaUnit::Mount },
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -8,3 +8,4 @@
+ #define UNITMETHODS_H
+-
++#include "ChannelMgr.h"
++
+ /***
+@@ -1979,3 +1980,38 @@ namespace LuaUnit
+     }
+-
++
++    /**
++     * Sends a Player's message to a constant channel they have joined.
++     *
++     * @param uint32 channelId : ChatChannels.dbc channel id (General is 1)
++     * @param string message
++     * @return bool delivered
++     */
++    int SendChatMessageToChannel(lua_State* L, Unit* unit)
++    {
++        uint32 channelId = ALE::CHECKVAL<uint32>(L, 2);
++        std::string message = ALE::CHECKVAL<std::string>(L, 3);
++        Player* player = unit ? unit->ToPlayer() : nullptr;
++        if (!player || message.empty())
++        {
++            ALE::Push(L, false);
++            return 1;
++        }
++
++        if (ChannelMgr* manager = ChannelMgr::forTeam(player->GetTeamId()))
++        {
++            for (auto const& pair : manager->GetChannels())
++            {
++                Channel* channel = pair.second;
++                if (channel && channel->GetChannelId() == channelId && channel->CanSay(player->GetGUID()))
++                {
++                    channel->Say(player->GetGUID(), message, LANG_UNIVERSAL);
++                    ALE::Push(L, true);
++                    return 1;
++                }
++            }
++        }
++        ALE::Push(L, false);
++        return 1;
++    }
++
+     /**

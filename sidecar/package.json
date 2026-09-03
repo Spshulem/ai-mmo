@@ -18,13 +18,14 @@
     "test:rts:load": "bun test src/rts/load.test.ts",
     "compile:playerbots": "bun run scripts/compile-playerbot-programs.ts",
     "population:seed": "bun run scripts/seed-living-population.ts",
+    "population:scale": "bun run scripts/scale-living-population.ts",
     "population:soak": "bun run scripts/population-soak.ts"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.4.3",
     "dotenv": "^16.4.5",
     "hono": "^4.13.2",
-    "mysql2": "^3.22.3",
+    "mysql2": "^3.24.3",
     "openai": "^5.0.0",
     "zod": "^3.23.8"
   },
