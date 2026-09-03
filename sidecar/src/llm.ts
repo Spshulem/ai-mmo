@@ -25,7 +25,7 @@ export class StructuredOutputRefusalError extends Error {
 // 1536-dim text-embedding-3-small. ~$0.02/M tokens — ~$0.0001 per 100 rows.
 export async function embed(text: string): Promise<number[]> {
   const model = "text-embedding-3-small";
-  const reservation = await reserveModelBudget(model, Math.ceil(text.length / 2), 0);
+  const reservation = await reserveModelBudget(model, conservativePromptTokens("", text), 0);
   let providerResponded = false;
   try {
     const res = await openai.embeddings.create({ model, input: text });
@@ -112,8 +112,9 @@ export async function completeStructured<T extends z.ZodTypeAny>(opts: {
   tokensOut?: number;
 }> {
   const maxTokens = opts.maxTokens ?? 400;
+  const responseFormat = zodResponseFormat(opts.schema, opts.schemaName);
   const reservation = await reserveModelBudget(
-    opts.model, conservativePromptTokens(opts.system, opts.user, 2_000), maxTokens,
+    opts.model, conservativePromptTokens(opts.system, opts.user, responseFormat), maxTokens,
   );
   let providerResponded = false;
   try {
@@ -124,7 +125,7 @@ export async function completeStructured<T extends z.ZodTypeAny>(opts: {
         { role: "system", content: opts.system },
         { role: "user", content: opts.user },
       ],
-      response_format: zodResponseFormat(opts.schema, opts.schemaName),
+      response_format: responseFormat,
       max_completion_tokens: maxTokens,
     }, opts.signal ? { signal: opts.signal } : undefined);
     providerResponded = true;

@@ -41,10 +41,19 @@ export function configuredDailyModelBudgetUsd(): number {
   return Math.round(value * 1_000_000) / 1_000_000;
 }
 
-export function conservativePromptTokens(system: string, user: string, schemaOverhead = 0): number {
-  // Two characters/token plus explicit schema overhead intentionally
-  // over-reserves. The default $0.95 ceiling leaves a further $0.05 buffer.
-  return Math.ceil((system.length + user.length) / 2) + schemaOverhead;
+export function conservativePromptTokens(system: string, user: string, additionalInput?: unknown): number {
+  // A tokenizer cannot emit more tokens than the UTF-8 bytes supplied to it.
+  // Reserving the complete serialized request envelope, including the actual
+  // structured-output schema, gives us an input-token upper bound rather than
+  // a language-dependent characters/token estimate.
+  const envelope = JSON.stringify({
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    additional_input: additionalInput ?? null,
+  });
+  return new TextEncoder().encode(envelope).byteLength;
 }
 
 export interface ModelBudgetReservation {
@@ -93,13 +102,26 @@ export async function settleModelBudget(
   const output = Math.max(0, Math.trunc(outputTokens ?? 0));
   const actualUsd = estimatedModelCostUsd(model, input, output);
   if (actualUsd == null) throw new Error(`model has no configured price: ${model}`);
-  await pool().execute(
+  const [result] = await pool().execute<ResultSetHeader>(
     `UPDATE model_budget_daily
      SET reserved_usd=GREATEST(0, reserved_usd-?), spent_usd=spent_usd+?,
          calls_completed=calls_completed+1, input_tokens=input_tokens+?, output_tokens=output_tokens+?
-     WHERE budget_day=?`,
-    [reservation.reservedUsd, actualUsd, input, output, reservation.budgetDay],
+     WHERE budget_day=?
+       AND spent_usd + reserved_usd - ? + ? <= budget_usd`,
+    [reservation.reservedUsd, actualUsd, input, output, reservation.budgetDay,
+      reservation.reservedUsd, actualUsd],
   );
+  if (result.affectedRows !== 1) {
+    // A provider/accounting change must fail closed. Consume the day's entire
+    // remaining capacity so no later request can race past the hard ceiling.
+    await pool().execute(
+      `UPDATE model_budget_daily
+       SET reserved_usd=GREATEST(reserved_usd, budget_usd-spent_usd)
+       WHERE budget_day=?`,
+      [reservation.budgetDay],
+    );
+    throw new Error("actual model usage exceeded its reserved daily-budget capacity");
+  }
 }
 
 export async function releaseModelBudget(reservation: ModelBudgetReservation): Promise<void> {

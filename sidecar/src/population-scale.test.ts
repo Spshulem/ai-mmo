@@ -15,9 +15,17 @@ describe("1,000-person population scale", () => {
   test("defaults below one dollar and conservatively reserves model calls", () => {
     delete process.env.AI_MMO_DAILY_MODEL_BUDGET_USD;
     expect(configuredDailyModelBudgetUsd()).toBe(0.95);
-    expect(conservativePromptTokens("a".repeat(100), "b".repeat(100), 2000)).toBe(2100);
+    const asciiBound = conservativePromptTokens("a".repeat(100), "b".repeat(100));
+    const unicodeBound = conservativePromptTokens("😀".repeat(100), "界".repeat(100));
+    const schemaBound = conservativePromptTokens("a", "b", { schema: "x".repeat(2000) });
+    expect(asciiBound).toBeGreaterThanOrEqual(200);
+    expect(unicodeBound).toBeGreaterThan(asciiBound);
+    expect(schemaBound).toBeGreaterThan(2000);
     expect(estimatedModelCostUsd("gpt-5.6-luna", 1_000_000, 1_000_000)).toBe(1.4);
     expect(estimatedModelCostUsd("unknown", 1, 1)).toBeNull();
+    process.env.AI_MMO_DAILY_MODEL_BUDGET_USD = "NaN";
+    expect(() => configuredDailyModelBudgetUsd()).toThrow("must be between 0.01 and 100");
+    delete process.env.AI_MMO_DAILY_MODEL_BUDGET_USD;
   });
 
   test("serializes apply-mode deficit calculation with a database advisory lock", async () => {

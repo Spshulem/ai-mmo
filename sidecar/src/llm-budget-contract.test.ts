@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 const llm = Bun.file(new URL("./llm.ts", import.meta.url));
 const budget = Bun.file(new URL("./model-budget.ts", import.meta.url));
+const environment = Bun.file(new URL("./env.ts", import.meta.url));
 const commander = Bun.file(new URL("./rts/soul-commander.ts", import.meta.url));
 
 describe("shared LLM budget and provenance contracts", () => {
@@ -24,7 +25,20 @@ describe("shared LLM budget and provenance contracts", () => {
     const source = await budget.text();
     expect(source).toContain("budgetDay: string");
     expect(source).toContain("return { reservedUsd, dailyBudgetUsd, budgetDay }");
-    expect(source.match(/WHERE budget_day=\?/g)).toHaveLength(3);
+    expect(source.match(/WHERE budget_day=\?/g)).toHaveLength(4);
     expect(source).toContain("reservation.budgetDay");
+  });
+
+  test("reserves an input upper bound and fails settlement closed at the cap", async () => {
+    const [llmSource, budgetSource] = await Promise.all([llm.text(), budget.text()]);
+    expect(budgetSource).toContain("new TextEncoder().encode(envelope).byteLength");
+    expect(llmSource).toContain("conservativePromptTokens(opts.system, opts.user, responseFormat)");
+    expect(budgetSource).toContain("spent_usd + reserved_usd - ? + ? <= budget_usd");
+    expect(budgetSource).toContain("reserved_usd=GREATEST(reserved_usd, budget_usd-spent_usd)");
+  });
+
+  test("validates the daily model budget while constructing startup env", async () => {
+    const source = await environment.text();
+    expect(source).toContain("DAILY_MODEL_BUDGET_USD: configuredDailyModelBudgetUsd()");
   });
 });
