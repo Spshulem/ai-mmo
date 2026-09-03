@@ -100,8 +100,13 @@ export async function settleModelBudget(
 ): Promise<void> {
   const input = Math.max(0, Math.trunc(inputTokens ?? 0));
   const output = Math.max(0, Math.trunc(outputTokens ?? 0));
-  const actualUsd = estimatedModelCostUsd(model, input, output);
-  if (actualUsd == null) throw new Error(`model has no configured price: ${model}`);
+  const pricedUsd = estimatedModelCostUsd(model, input, output);
+  if (pricedUsd == null) throw new Error(`model has no configured price: ${model}`);
+  // Provider responses are billable even if an SDK/provider regression omits
+  // usage metadata. In that case settle the full conservative reservation;
+  // treating missing usage as zero would silently defeat the daily hard cap.
+  const usageAvailable = inputTokens != null && outputTokens != null;
+  const actualUsd = usageAvailable ? pricedUsd : reservation.reservedUsd;
   const [result] = await pool().execute<ResultSetHeader>(
     `UPDATE model_budget_daily
      SET reserved_usd=GREATEST(0, reserved_usd-?), spent_usd=spent_usd+?,

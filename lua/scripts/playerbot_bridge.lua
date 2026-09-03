@@ -214,13 +214,12 @@ local function SendWhisperFromBot(bot, target, text)
         return bot:SendWhisperToPlayer(safeText, target)
     end)
     if not invoked or delivered ~= true then
-        print(string.format("[ai-mmo] whisper delivery failed bot=%s target=%s error=%s",
-            bot:GetName() or "?", target:GetName() or "?",
+        print(string.format("[ai-mmo] whisper delivery failed bot=%s error=%s",
+            bot:GetName() or "?",
             invoked and "native_delivery_rejected" or tostring(delivered)))
         return false
     end
-    print(string.format("[ai-mmo] whisper delivery queued bot=%s target=%s",
-        bot:GetName() or "?", target:GetName() or "?"))
+    print(string.format("[ai-mmo] whisper delivery queued bot=%s", bot:GetName() or "?"))
     return true
 end
 
@@ -242,8 +241,7 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         if not soulId or not IsInWorld(sender) or not IsInWorld(receiver) then return end
         local groupDecision = AI_MMO.playerbot_group and
             AI_MMO.playerbot_group.handle_whisper(sender, receiver, msg) or nil
-        print(string.format("[ai-mmo] whisper from %s to %s: %s",
-            sender:GetName() or "?", receiver:GetName() or "?", msg or ""))
+        print(string.format("[ai-mmo] mapped player whisper received bytes=%d", #(msg or "")))
 
         local intent = ClassifyWhisperIntent(msg)
         local cls = ({[1]="warrior",[2]="paladin",[3]="hunter",[4]="rogue",

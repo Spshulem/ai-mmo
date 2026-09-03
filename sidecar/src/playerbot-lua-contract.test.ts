@@ -9,7 +9,10 @@ describe("Playerbot Lua production contracts", () => {
     expect(source).toContain('requestHeaders.Authorization = "Bearer " .. AI_MMO.SIDECAR_TOKEN');
     expect(source).toContain('error = "internal_token_unavailable"');
     expect(source).toContain('function AI_MMO.sidecar_get(path)');
-    expect(source).toContain('-H "Authorization: Bearer %s"');
+    expect(source).toContain("local function write_private_temp(contents)");
+    expect(source).toContain('os.execute(string.format("chmod 600 %q", path))');
+    expect(source).toContain("--header @%q");
+    expect(source).not.toContain('-H "Authorization: Bearer %s"');
   });
 
   test("serializes strategy changes and verifies persisted acknowledgements", async () => {
@@ -63,6 +66,8 @@ describe("Playerbot Lua production contracts", () => {
     expect(bootstrap).toContain('text = text:gsub("[\\194-\\244][\\128-\\191]*", "?")');
     expect(bridge).toContain("SendWhisperToPlayer(safeText, target)");
     expect(bridge).toContain('delivered ~= true');
+    expect(bridge).toContain("mapped player whisper received bytes=%d");
+    expect(bridge).not.toContain("whisper from %s to %s: %s");
     expect(bridge).not.toContain("bot:Yell(text, 0)");
     expect(alePatch).toContain("int SendWhisperToPlayer(lua_State* L, Unit* unit)");
     expect(alePatch).toContain('{ "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer }');

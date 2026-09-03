@@ -33,6 +33,8 @@ describe("shared LLM budget and provenance contracts", () => {
     const [llmSource, budgetSource] = await Promise.all([llm.text(), budget.text()]);
     expect(budgetSource).toContain("new TextEncoder().encode(envelope).byteLength");
     expect(llmSource).toContain("conservativePromptTokens(opts.system, opts.user, responseFormat)");
+    expect(budgetSource).toContain("const usageAvailable = inputTokens != null && outputTokens != null");
+    expect(budgetSource).toContain("usageAvailable ? pricedUsd : reservation.reservedUsd");
     expect(budgetSource).toContain("spent_usd + reserved_usd - ? + ? <= budget_usd");
     expect(budgetSource).toContain("reserved_usd=GREATEST(reserved_usd, budget_usd-spent_usd)");
   });

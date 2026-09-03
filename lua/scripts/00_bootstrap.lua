@@ -94,6 +94,20 @@ end
 
 AI_MMO.json_encode = encode
 
+local function write_private_temp(contents)
+    local path = os.tmpname()
+    local file = io.open(path, "w")
+    if not file then return nil end
+    file:write(contents)
+    file:close()
+    local chmod_ok = os.execute(string.format("chmod 600 %q", path))
+    if chmod_ok ~= true and chmod_ok ~= 0 then
+        os.remove(path)
+        return nil
+    end
+    return path
+end
+
 -- ALE exposes HttpRequest through a bounded worker queue. Use this for every
 -- world-tick/runtime path so sidecar latency never stalls AzerothCore. The
 -- legacy synchronous helper below remains only for low-frequency compatibility
@@ -202,25 +216,30 @@ function AI_MMO.sidecar_post(path, body)
     local json = AI_MMO.json_encode(body)
 
     -- Write body to a temp file to avoid shell-escaping the JSON.
-    local tmp = os.tmpname()
-    local f = io.open(tmp, "w")
-    if not f then return nil end
-    f:write(json)
-    f:close()
+    local bodyFile = write_private_temp(json)
+    local headerFile = write_private_temp(
+        "content-type: application/json\nAuthorization: Bearer " .. AI_MMO.SIDECAR_TOKEN .. "\n")
+    if not bodyFile or not headerFile then
+        if bodyFile then os.remove(bodyFile) end
+        if headerFile then os.remove(headerFile) end
+        return nil
+    end
 
     local cmd = string.format(
-        'curl -sS --max-time 8 -X POST -H "content-type: application/json" -H "Authorization: Bearer %s" --data-binary @%q %q',
-        AI_MMO.SIDECAR_TOKEN, tmp, url
+        'curl -sS --max-time 8 -X POST --header @%q --data-binary @%q %q',
+        headerFile, bodyFile, url
     )
 
     local handle = io.popen(cmd)
     if not handle then
-        os.remove(tmp)
+        os.remove(bodyFile)
+        os.remove(headerFile)
         return nil
     end
     local resp = handle:read("*a")
     handle:close()
-    os.remove(tmp)
+    os.remove(bodyFile)
+    os.remove(headerFile)
 
     return resp
 end
@@ -234,14 +253,20 @@ function AI_MMO.sidecar_get(path)
         return nil
     end
 
+    local headerFile = write_private_temp(
+        "Authorization: Bearer " .. AI_MMO.SIDECAR_TOKEN .. "\n")
+    if not headerFile then return nil end
     local cmd = string.format(
-        'curl -sS --max-time 8 -H "Authorization: Bearer %s" %q',
-        AI_MMO.SIDECAR_TOKEN, AI_MMO.SIDECAR_URL .. path
-    )
+        'curl -sS --max-time 8 --header @%q %q',
+        headerFile, AI_MMO.SIDECAR_URL .. path)
     local handle = io.popen(cmd)
-    if not handle then return nil end
+    if not handle then
+        os.remove(headerFile)
+        return nil
+    end
     local resp = handle:read("*a")
     handle:close()
+    os.remove(headerFile)
     return resp
 end
 
