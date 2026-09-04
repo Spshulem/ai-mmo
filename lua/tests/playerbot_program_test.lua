@@ -20,7 +20,10 @@ local function actor(id)
     function p:GetGUIDLow() return id end
     function p:GetName() return "Fixture" .. id end
     function p:GetLevel() return 20 end
-    function p:Whisper(command) self.commands[#self.commands + 1] = command end
+    function p:Whisper(command, _, target)
+        assert(target == self, "strategy command must target its own bot")
+        self.commands[#self.commands + 1] = command
+    end
     function p:RegisterEvent(fn, delay, count) self.timers[#self.timers + 1] = { fn, delay, count } end
     players[p:GetName()] = p
     return p
@@ -53,4 +56,22 @@ local replacement = actor(2)
 for _, fn in ipairs(handlers[3]) do fn(3, replacement) end
 request.callback(200, { non_combat_command = "nc +travel" })
 assert(#second.commands == 0 and #replacement.commands == 0, "stale program applied after relogin")
-print("PASS: async program application, per-command native-state acknowledgement, no reapply, relogin fencing")
+-- Preserve bounded exponential-retry coverage from the synchronous harness.
+local unresponsive = actor(3)
+assert(AI_MMO.apply_playerbot_program(unresponsive))
+requests[#requests].callback(200, { non_combat_command = "nc +new rpg,-pvp" })
+for i, delay in ipairs({ 1000, 2000, 4000, 8000, 8000 }) do
+    local timer = unresponsive.timers[i]
+    assert(timer[2] == delay and timer[3] == 1, "retry backoff is not bounded")
+    timer[1](0, delay, 1, unresponsive)
+    requests[#requests].callback(200, { non_combat_state = "chat", combat_state = "chat" })
+end
+assert(#unresponsive.commands == 5 and #unresponsive.timers == 5, "failed command left an unbounded retry")
+assert(AI_MMO.apply_playerbot_program(unresponsive))
+requests[#requests].callback(200, { non_combat_command = "nc -pvp", combat_command = "co +flee" })
+assert(unresponsive.commands[6] == "nc -pvp", "disable command lost serialization")
+unresponsive.timers[6][1](0, 1000, 1, unresponsive)
+requests[#requests].callback(200, { non_combat_state = "chat", combat_state = "chat" })
+assert(unresponsive.commands[7] == "co +flee", "acknowledged disable did not advance")
+assert(unresponsive.timers[7][2] == 1000, "new command did not reset backoff")
+print("PASS: async application, serial acknowledgements, bounded retry/backoff, disable, self-target, relogin fencing")

@@ -9,7 +9,25 @@ Implemented for verification:
 - Participant-only conversation persistence; native event-time witnesses replace saved-position observation inference. Legacy callers without witnesses notify nobody.
 - Bounded asynchronous program requests with actor-generation checks, duplicate callback settlement, and independently limited mapping/report attempts.
 - Additive migration 025 and a transactional action/receipt/outbox store; stale receipts, conflicting intents, and uncertain effects fail closed. No native action dispatch endpoint is exposed.
-- Unit, isolated MySQL, and Lua transport test harnesses. Verification results are pending until recorded below.
+- Unit, isolated MySQL, and executed Lua transport/program/perception test harnesses.
+
+## Verification evidence
+
+On buildbot3, isolated source checkout `8c1b157` passed 158 Bun tests across 42 files (969 assertions), TypeScript checking, syntax checks for every checked-in runtime Lua script, and three executable Lua 5.2 harnesses. These exercise generation changes, duplicate callbacks, request bounds, per-command acknowledgement, already-applied programs, event-time phase/instance/distance visibility, and private group exclusion. The subsequent test-only change restores explicit bounded retry/backoff and disable-command coverage; its final result is recorded in the PR.
+
+The isolated MySQL harness passed at `2fc5b4d` (database/store code unchanged at `8c1b157`): migration 025 replay, eight concurrent identical intents, conflicting terms, concurrent worker leases, stale generation rejection, late receipt reconciliation after process recreation, receipt deduplication, post-deadline retry, and transactional outbox counts. The harness created and removed only its own disposable test schema; the live schema was not migrated.
+
+Reproduce on a test host with Bun, dependencies, and Lua 5.2:
+
+```bash
+bash scripts/verify-living-world-foundation.sh
+```
+
+Optional `BUN_BIN`, `LUA_BIN`, and `LUAC_BIN` select existing runtimes. Database integration runs only when an explicit `LIVING_WORLD_TEST_DB=ai_mmo_test_<unique_suffix>` and test-server `MYSQL_*` credentials are supplied. It refuses existing schemas and removes only the schema it created. A skipped database check is not a pass. Do not include credential values or private test data in evidence.
+
+## Preview installation boundary
+
+Apply additive migration 025 through the existing ordered migration runner before starting this sidecar version; its health endpoint requires revision 025. Keep `LIVING_WORLD_ENABLED=0` and `LIVING_WORLD_EXECUTION_ENABLED=0` for ordinary operation. To inspect synthetic schedule/policy previews only, explicitly set `LIVING_WORLD_ENABLED=1` with a `LIVING_WORLD_COHORT` of 1–50 soul IDs. Authenticated `GET /living-world/status` and `GET /living-world/souls/:id/preview` never log characters in or execute actions. Execution enablement intentionally fails startup until native action capabilities are certified.
 
 ## Runtime baseline
 
