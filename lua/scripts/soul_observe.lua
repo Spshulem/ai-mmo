@@ -1,6 +1,6 @@
 --[[
   Soul observation — when the player does something nearby (kills a mob,
-  enters combat, groups, levels, dies, or reaches quest milestones), nearby
+  enters combat, levels, dies, or reaches quest milestones), nearby
   stationary souls and mapped Playerbots notice and remember it.
   The next time the player talks to one of them, the soul can reference
   what they saw.
@@ -170,17 +170,6 @@ RegisterPlayerEvent(63, function(_event, player, quest)
     ObserveNearby(player, "quest", "accepted " .. QuestLabel(quest), 25)
 end)
 
--- ON_PLAYER_CAN_GROUP_INVITE = 55. This is observational only and does not
--- return a value, so it never changes the engine's invite decision.
-RegisterPlayerEvent(55, function(_event, player, memberName)
-    if not player then return end
-    ObserveNearby(player, "group", "invited " .. tostring(memberName or "someone") .. " to a group", 25)
-end)
-
--- ON_PLAYER_GROUP_CHAT = 20 proves active participation after formation.
-RegisterPlayerEvent(20, function(_event, player, _message, _type, _lang, group)
-    if not player or not group then return end
-    ObserveNearby(player, "group", "spoke while adventuring with a group", nil)
-end)
-
-print("[ai-mmo] soul_observe.lua loaded; events: combat, group, level, death, first-login, quest")
+-- Invites and party chat are private, even when other souls stand nearby.
+-- Future group observations must use an authoritative participant audience.
+print("[ai-mmo] soul_observe.lua loaded; events: combat, level, death, first-login, quest")

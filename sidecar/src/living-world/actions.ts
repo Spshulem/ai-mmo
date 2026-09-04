@@ -52,7 +52,6 @@ export class ActionStore {
   async enqueue(raw: unknown, certifiedCapabilities: ReadonlySet<string>) {
     const input = ActionInputSchema.parse(raw), now = this.clock();
     if (!certifiedCapabilities.has(input.command.kind)) throw new WorkConflict("uncertified capability");
-    if (input.deadline_ms <= now || input.deadline_ms > now + 3_600_000) throw new WorkConflict("invalid action deadline");
     const hash = payloadHash(input);
     return this.transaction(async conn => {
       const candidate = randomUUID();
@@ -62,7 +61,12 @@ export class ActionStore {
       const [rows] = await conn.execute<ActionRow[]>("SELECT * FROM soul_action WHERE intent_id=? FOR UPDATE", [input.intent_id]);
       const row = rows[0];
       if (!row || row.payload_hash !== hash) throw new WorkConflict("intent reused with different terms");
-      if (row.action_id === candidate) await this.emit(conn, row.action_id, "action.queued", { soul_id: input.soul_id, kind: input.command.kind });
+      if (row.action_id === candidate) {
+        // Validate only a new intent. An exact retry must return its durable
+        // outcome even after its original deadline; invalid inserts roll back.
+        if (input.deadline_ms <= now || input.deadline_ms > now + 3_600_000) throw new WorkConflict("invalid action deadline");
+        await this.emit(conn, row.action_id, "action.queued", { soul_id: input.soul_id, kind: input.command.kind });
+      }
       return { action_id: row.action_id, state: row.state };
     });
   }
@@ -72,11 +76,16 @@ export class ActionStore {
     const now = this.clock();
     return this.transaction(async conn => {
       // A lost delivery is uncertain, never automatically redispatched.
-      await conn.execute("UPDATE soul_action SET state='indeterminate' WHERE state='dispatched' AND lease_until_ms<=? LIMIT 100", [now]);
-      await conn.execute("UPDATE soul_action SET state='expired' WHERE state='queued' AND deadline_ms<=? LIMIT 100", [now]);
+      const [stale] = await conn.execute<ActionRow[]>("SELECT * FROM soul_action WHERE (state='dispatched' AND lease_until_ms<=?) OR (state='queued' AND deadline_ms<=?) ORDER BY action_id LIMIT 100 FOR UPDATE SKIP LOCKED", [now, now]);
+      for (const row of stale) {
+        const state = row.state === "queued" ? "expired" : "indeterminate";
+        await conn.execute("UPDATE soul_action SET state=? WHERE action_id=?", [state, row.action_id]);
+        await this.emit(conn, row.action_id, `action.${state}`, { state });
+      }
       const [rows] = await conn.execute<ActionRow[]>(`SELECT * FROM soul_action WHERE state='queued' AND deadline_ms>? ORDER BY deadline_ms,action_id LIMIT ${limit} FOR UPDATE SKIP LOCKED`, [now]);
       for (const row of rows) {
-        await conn.execute("UPDATE soul_action SET state='dispatched',worker_id=?,fence=fence+1,lease_until_ms=? WHERE action_id=?", [worker, now + 30_000, row.action_id]);
+        const input = ActionInputSchema.parse(typeof row.payload_json === "string" ? JSON.parse(row.payload_json) : row.payload_json);
+        await conn.execute("UPDATE soul_action SET state='dispatched',worker_id=?,fence=fence+1,lease_until_ms=? WHERE action_id=?", [worker, Math.min(now + 30_000, input.deadline_ms), row.action_id]);
         await this.emit(conn, row.action_id, "action.dispatched", { fence: row.fence + 1 });
       }
       return rows.map(row => ({ action_id: row.action_id, fence: row.fence + 1,

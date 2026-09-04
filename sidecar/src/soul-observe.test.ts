@@ -7,7 +7,7 @@ test("legacy and stale observations do not query or write guessed witnesses", as
   for (const witnesses of [undefined, { captured_at_ms: 0, instance: 1, phase: 1, character_guids: [7], creature_guids: [] }]) {
     const response = await route.request("/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...base, witnesses }) });
     expect(response.status).toBe(200);
-    expect((await response.json()).observers_notified).toBe(0);
+    expect((await response.json<{ observers_notified: number }>()).observers_notified).toBe(0);
   }
 });
 test("only explicitly witnessed mapped actors receive memories", async () => {
@@ -21,7 +21,7 @@ test("only explicitly witnessed mapped actors receive memories", async () => {
   const response = await route.request("/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     ...base, witnesses: { captured_at_ms: 100_000, instance: 5, phase: 1, character_guids: [7, 7], creature_guids: [] },
   }) });
-  expect((await response.json()).observers_notified).toBe(1);
+  expect((await response.json<{ observers_notified: number }>()).observers_notified).toBe(1);
   expect(memories).toHaveLength(1);
   expect(memories[0]?.[1]).toBe(3);
 });

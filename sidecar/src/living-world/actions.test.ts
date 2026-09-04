@@ -19,5 +19,4 @@ test("arbitrary native commands and unverified capabilities fail before storage"
   expect(ActionInputSchema.safeParse({ ...input, command: { kind: "sql", text: "anything" } }).success).toBe(false);
   const store = new ActionStore({ getConnection: () => { throw new Error("database must not be touched"); } } as unknown as Pool, () => 1000);
   await expect(store.enqueue(input, new Set())).rejects.toThrow("uncertified capability");
-  await expect(store.enqueue({ ...input, deadline_ms: 900 }, new Set(["group.follow"]))).rejects.toThrow("invalid action deadline");
 });

@@ -14,6 +14,7 @@ try {
   await db.query(`CREATE DATABASE \`${name}\``);
   created = true;
   const sql = await Bun.file(new URL("../../sql/ai_mmo/025_living_world_work.sql", import.meta.url)).text();
+  assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi), ["USE ai_mmo;"], "unexpected migration database directive");
   const testDb = mysql.createPool({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT ?? 3306),
     user: process.env.MYSQL_USER ?? "root", password: process.env.MYSQL_PASSWORD, database: name,
     connectionLimit: 4, multipleStatements: true });
@@ -39,8 +40,11 @@ try {
     assert.equal((await new ActionStore(testDb, () => now).receipt(receipt)).state, "applied");
     assert.equal((await store.receipt(receipt)).duplicate, true);
     await assert.rejects(() => store.receipt({ ...receipt, status: "rejected" }));
+    now = 110_000;
+    assert.equal((await store.enqueue(input, capabilities)).state, "applied", "late retry lost its durable outcome");
+    await assert.rejects(() => store.enqueue({ ...input, intent_id: randomUUID() }, capabilities), /invalid action deadline/);
     const [counts] = await testDb.query<any[]>("SELECT (SELECT COUNT(*) FROM soul_action) actions, (SELECT COUNT(*) FROM soul_action_receipt) receipts, (SELECT COUNT(*) FROM soul_work_outbox) outbox");
-    assert.deepEqual([Number(counts[0].actions), Number(counts[0].receipts), Number(counts[0].outbox)], [1, 1, 3]);
+    assert.deepEqual([Number(counts[0].actions), Number(counts[0].receipts), Number(counts[0].outbox)], [1, 1, 4]);
     console.log("PASS: migration replay, concurrent intent/lease, receipt fencing/deduplication, restart and uncertain-effect reconciliation");
   } finally { await testDb.end(); }
 } finally {

@@ -34,7 +34,8 @@ describe("Playerbot Lua production contracts", () => {
     expect(source).toContain('objective_kind") == "rest_recover"');
     expect(source).toContain("idle recovery:");
     expect(source).toContain("ApplyStoredOrCompile(bot)");
-    expect(source).toContain("PendingStrategyCommands");
+    expect(source).toContain("AI_MMO.with_playerbot_request");
+    expect(source).not.toContain("AI_MMO.sidecar_post(");
     expect(source).toContain("RECOVERY_BASE_COOLDOWN_SECONDS");
     expect(source).toContain("RECOVERY_MAX_COOLDOWN_SECONDS");
     expect(source).toContain("current.nextRecoveryAt = now + cooldown");
@@ -123,7 +124,9 @@ describe("Playerbot Lua production contracts", () => {
 
   test("uses the pinned ALE event ids for every observation milestone", async () => {
     const source = await Bun.file(new URL("soul_observe.lua", luaRoot)).text();
-    for (const eventId of [33, 55, 20, 13, 8, 6, 54, 63]) {
+    expect(source).not.toContain("RegisterPlayerEvent(55,");
+    expect(source).not.toContain("RegisterPlayerEvent(20,");
+    for (const eventId of [33, 13, 8, 6, 54, 63]) {
       expect(source).toContain(`RegisterPlayerEvent(${eventId}`);
     }
     expect(source).not.toContain("RegisterPlayerEvent(12");
