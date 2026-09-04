@@ -1,0 +1,24 @@
+import { expect, test } from "bun:test";
+import { Hono } from "hono";
+import type { Pool } from "mysql2/promise";
+import { createLivingWorldRoute } from "../routes/living-world.ts";
+import { createSidecarAuthMiddleware } from "../security.ts";
+test("foundation routes stay authenticated, disabled by default, and non-executing", async () => {
+  const app = new Hono();
+  app.use("*", createSidecarAuthMiddleware("test-internal-token"));
+  app.route("/living-world", createLivingWorldRoute(() => { throw new Error("no database access"); }, { enabled: false, execution: false, cohort: [] }));
+  expect((await app.request("/living-world/status")).status).toBe(401);
+  const headers = { authorization: "Bearer test-internal-token" };
+  expect((await (await app.request("/living-world/status", { headers })).json()).execution_enabled).toBe(false);
+  expect((await app.request("/living-world/souls/7/preview", { headers })).status).toBe(404);
+  expect((await app.request("/living-world/actions/lease", { method: "POST", headers })).status).toBe(404);
+});
+test("preview is cohort-bound and returns intent rather than claiming a logged-in body", async () => {
+  const db = { execute: async () => [[], []] } as unknown as Pool;
+  const route = createLivingWorldRoute(() => db, { enabled: true, execution: false, cohort: [7] }, () => new Date("2026-09-04T20:00:00Z"));
+  expect((await route.request("/souls/8/preview")).status).toBe(404);
+  const result = await (await route.request("/souls/7/preview")).json();
+  expect(result.soul_id).toBe(7);
+  expect(result.policy.disclosure).toBe("AI-controlled synthetic player");
+  expect(result.execution_enabled).toBe(false);
+});

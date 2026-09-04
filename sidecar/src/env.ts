@@ -3,6 +3,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configuredChatModel } from "./model-usage.ts";
 import { configuredDailyModelBudgetUsd } from "./model-budget.ts";
+import { livingWorldConfig } from "./living-world/config.ts";
 
 // Load the project-root .env (one level up from sidecar/)
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,7 @@ function reasoningEffort(key: string, fallback: ReasoningEffort): ReasoningEffor
 }
 
 export const env = {
+  LIVING_WORLD: livingWorldConfig(),
   OPENAI_API_KEY: required("OPENAI_API_KEY"),
   SIDECAR_INTERNAL_TOKEN: required("SIDECAR_INTERNAL_TOKEN"),
   MODEL_CHATTER: configuredChatModel("OPENAI_MODEL_CHATTER", "gpt-5.6-luna"),

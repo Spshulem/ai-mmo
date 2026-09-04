@@ -17,6 +17,36 @@ local AI_MMO_ENTRY_MAX = 99999
 local OBSERVE_COOLDOWN = 10 -- seconds per player
 local lastObserve = {}      -- player_guid:event_kind -> next-allowed timestamp
 
+local function WitnessSnapshot(player)
+    local ok, result = pcall(function()
+        local instance, phase = player:GetInstanceId(), player:GetPhaseMask()
+        local characters, creatures = {}, {}
+        local function visible(unit)
+            return unit:IsInWorld() and unit:GetMapId() == player:GetMapId()
+                and unit:GetInstanceId() == instance
+                and bit32.band(unit:GetPhaseMask(), phase) ~= 0
+                and player:GetDistance(unit) <= 40
+        end
+        for _, unit in ipairs(player:GetPlayersInRange(40) or {}) do
+            if #characters >= 20 then break end
+            if visible(unit) and AI_MMO.is_playerbot_session(unit) then
+                characters[#characters + 1] = unit:GetGUIDLow()
+            end
+        end
+        for _, unit in ipairs(player:GetCreaturesInRange(40) or {}) do
+            if #creatures >= 20 then break end
+            if visible(unit) and unit:GetDBTableGUIDLow() >= AI_MMO_GUID_MIN then
+                creatures[#creatures + 1] = unit:GetDBTableGUIDLow()
+            end
+        end
+        return { captured_at_ms = os.time() * 1000, instance = instance, phase = phase,
+            character_guids = characters, creature_guids = creatures }
+    end)
+    -- Missing native visibility methods disable observation rather than
+    -- falling back to map-only inference.
+    return ok and result or nil
+end
+
 -- Animation IDs for visible reaction:
 --   11 ONESHOT_LAUGH (witness cheers a kill)
 --   13 ONESHOT_FLEE (witness reacts to player danger)
@@ -64,6 +94,7 @@ local function ObserveNearby(player, eventKind, observation, reactionAnim)
         y = player:GetY(),
         event_kind = eventKind,
         observation = observation,
+        witnesses = WitnessSnapshot(player),
     }
     AI_MMO.sidecar_post_async("/soul/observe", body, nil, function(status)
         if status < 200 or status >= 300 then

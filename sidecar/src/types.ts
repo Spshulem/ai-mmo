@@ -408,6 +408,13 @@ export const SoulObserveRequestSchema = z.object({
     "combat", "group", "level", "death", "quest", "first_login",
   ]),
   observation: z.string().min(1).max(200),
+  witnesses: z.object({
+    captured_at_ms: z.number().int().nonnegative().safe(),
+    instance: z.number().int().nonnegative(),
+    phase: z.number().int().min(1).max(0xffffffff),
+    character_guids: z.array(z.number().int().positive().safe()).max(20),
+    creature_guids: z.array(z.number().int().positive().safe()).max(20),
+  }).strict().optional(),
 });
 export type SoulObserveRequest = z.infer<typeof SoulObserveRequestSchema>;
 

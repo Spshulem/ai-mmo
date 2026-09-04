@@ -74,7 +74,7 @@ function memoryHarness() {
 }
 
 describe("directed Playerbot conversation", () => {
-  test("writes both turns, recalls them on turn two, gossips from character positions, and reflects", async () => {
+  test("writes both turns, recalls them on turn two, keeps directed speech private, and reflects", async () => {
     const harness = memoryHarness();
     const prompts: string[] = [];
     const reflections: Array<{ player_guid: number; soul_id: number; max_pairs: number }> = [];
@@ -114,9 +114,8 @@ describe("directed Playerbot conversation", () => {
       { player_guid: 42, soul_id: 7, max_pairs: 1 },
       { player_guid: 42, soul_id: 7, max_pairs: 1 },
     ]);
-    expect(harness.gossipQueries[0]).toContain("self_ch.position_x");
-    expect(harness.gossipQueries[0]).toContain("s2_ch.position_x");
-    expect(harness.memories.some((row) => row.soul_id === 9 && row.speaker === "overheard")).toBeTrue();
+    expect(harness.gossipQueries).toEqual([]);
+    expect(harness.memories.some((row) => row.soul_id === 9)).toBeFalse();
     expect(first.correlationId).toBe(firstCorrelation);
     expect(harness.activityCorrelations.slice(0, 2)).toEqual([firstCorrelation, firstCorrelation]);
   });

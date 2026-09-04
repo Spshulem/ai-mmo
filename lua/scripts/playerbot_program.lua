@@ -23,8 +23,17 @@ local PENDING_APPLICATION = {}
 local INTENTIONAL_REST = {}
 local IDLE_STATE = {}
 
+local LOOKUPS, LOOKUP_COUNT = {}, 0
 local function LookupSoul(characterGuid)
-    return AI_MMO.find_playerbot_soul(characterGuid)
+    local cached = AI_MMO.cached_playerbot_soul(characterGuid)
+    if cached then return cached end
+    if not LOOKUPS[characterGuid] and LOOKUP_COUNT < 4 then
+        LOOKUPS[characterGuid], LOOKUP_COUNT = true, LOOKUP_COUNT + 1
+        AI_MMO.find_playerbot_soul_async(characterGuid, function()
+            LOOKUPS[characterGuid], LOOKUP_COUNT = nil, math.max(0, LOOKUP_COUNT - 1)
+        end)
+    end
+    return nil
 end
 
 local function IssueStrategyCommand(bot, command)
@@ -74,26 +83,6 @@ local function CommandIsAcknowledged(command, nonCombatState, combatState)
     return (sign == "+" and present) or (sign == "-" and not present)
 end
 
-local function CurrentStrategyState(characterGuid)
-    local stateResp = AI_MMO.sidecar_post("/playerbot/strategy-state", {
-        character_guid = characterGuid,
-    })
-    if not stateResp then return nil, nil end
-    return AI_MMO.json_get_string(stateResp, "non_combat_state"),
-        AI_MMO.json_get_string(stateResp, "combat_state")
-end
-
-local function PendingStrategyCommands(commands, nonCombatState, combatState)
-    if nonCombatState == nil or combatState == nil then return commands end
-    local pending = {}
-    for _, command in ipairs(commands) do
-        if not CommandIsAcknowledged(command, nonCombatState, combatState) then
-            pending[#pending + 1] = command
-        end
-    end
-    return pending
-end
-
 local function VerificationDelay(attempt)
     return math.min(VERIFY_BASE_DELAY_MS * (2 ^ math.max(0, attempt - 1)), VERIFY_MAX_DELAY_MS)
 end
@@ -115,7 +104,13 @@ VerifyPending = function(_event, _delay, _repeats, bot)
     local pending = PENDING_APPLICATION[guid]
     if not pending then return end
 
-    local nonCombatState, combatState = CurrentStrategyState(guid)
+    local queued, completed = AI_MMO.with_playerbot_request(bot, "/playerbot/strategy-state", {
+        character_guid = guid,
+    }, function(fresh, response)
+    if PENDING_APPLICATION[guid] ~= pending then return end
+    local bot = fresh
+    local nonCombatState = response and AI_MMO.json_get_string(response, "non_combat_state")
+    local combatState = response and AI_MMO.json_get_string(response, "combat_state")
     local command = pending.commands[pending.index]
     local acknowledged = nonCombatState ~= nil and combatState ~= nil and
         CommandIsAcknowledged(command, nonCombatState, combatState)
@@ -149,6 +144,17 @@ VerifyPending = function(_event, _delay, _repeats, bot)
     if not IssuePendingCommand(bot, pending) then
         PENDING_APPLICATION[guid] = nil
     end
+    end)
+    -- Failed/busy transport retries on the existing bounded verification timer.
+    -- A successful asynchronous callback may also schedule the next command.
+    if not queued and not completed then
+        pending.attempts = pending.attempts + 1
+        if pending.attempts < VERIFY_ATTEMPTS then
+            bot:RegisterEvent(VerifyPending, VerificationDelay(pending.attempts), 1)
+        else
+            PENDING_APPLICATION[guid] = nil
+        end
+    end
 end
 
 local function ApplyResponse(bot, resp)
@@ -163,13 +169,6 @@ local function ApplyResponse(bot, resp)
     if #commands == 0 then return false end
     INTENTIONAL_REST[guid] = AI_MMO.json_get_string(resp, "objective_kind") == "rest_recover"
     local version = AI_MMO.json_get_string(resp, "compiled_at") or tostring(os.time())
-    local nonCombatState, combatState = CurrentStrategyState(guid)
-    commands = PendingStrategyCommands(commands, nonCombatState, combatState)
-    if #commands == 0 then
-        APPLIED_VERSION[guid] = version
-        PENDING_APPLICATION[guid] = nil
-        return true
-    end
     local pending = {
         commands = commands,
         index = 1,
@@ -195,8 +194,10 @@ local function CompileAndApply(bot, trigger)
         recent_events = {},
     }
     if trigger then body.trigger = trigger end
-    local resp = AI_MMO.sidecar_post("/soul/program", body)
-    return ApplyResponse(bot, resp)
+    if PENDING_APPLICATION[guid] then return false end
+    return AI_MMO.with_playerbot_request(bot, "/soul/program", body, function(fresh, response)
+        ApplyResponse(fresh, response)
+    end)
 end
 
 local function ApplyStoredOrCompile(bot)
@@ -205,15 +206,17 @@ local function ApplyStoredOrCompile(bot)
     if APPLIED_VERSION[guid] or PENDING_APPLICATION[guid] then return true end
     if not LookupSoul(guid) then return false end
 
-    local resp = AI_MMO.sidecar_post("/soul/program/current", {
+    return AI_MMO.with_playerbot_request(bot, "/soul/program/current", {
         character_guid = guid,
         recent_events = {},
-    })
-    if not resp then return false end
-    if AI_MMO.json_get_string(resp, "status") == "missing" then
-        return CompileAndApply(bot, nil)
-    end
-    return ApplyResponse(bot, resp)
+    }, function(fresh, response)
+        if not response then return end
+        if AI_MMO.json_get_string(response, "status") == "missing" then
+            CompileAndApply(fresh, nil)
+        else
+            ApplyResponse(fresh, response)
+        end
+    end)
 end
 
 local function IsBotBusy(bot)
@@ -295,6 +298,13 @@ RegisterPlayerEvent(3, function(_event, player)
         if LookupSoul(bot:GetGUIDLow()) then CompileAndApply(bot, "daily") end
     end, DAILY_MS + stagger, 0)
     player:RegisterEvent(MonitorSoulBotIdle, IDLE_SAMPLE_MS + stagger, 0)
+end)
+
+RegisterPlayerEvent(4, function(_, player)
+    if not player then return end
+    local guid = player:GetGUIDLow()
+    APPLIED_VERSION[guid], PENDING_APPLICATION[guid], INTENTIONAL_REST[guid] = nil, nil, nil
+    IDLE_STATE[guid], DEATHS_SINCE_COMPILE[guid] = nil, nil
 end)
 
 -- Recompile after each five-level boundary.
