@@ -81,6 +81,8 @@ repository.
 
 ## Living player population
 
+The next living-world layer is **under implementation**, not yet a complete autonomous MMO. Its default-off foundation adds policy/schedule previews, durable action receipts, asynchronous program delivery, and stricter observation privacy. See the [implementation backlog](specs/1-living-world/tasks.md) and [verified foundation/setup boundary](docs/verification/living-world-foundation.md). Full evening sessions, dungeon orchestration, guilds, native market loops, and a 1,000-body capacity certification remain open. New action execution cannot be enabled until native capabilities are certified.
+
 The living-population layer makes mapped Playerbots feel like a varied MMO community instead of a crowd of fantasy NPCs. Each Soul receives a stable, fictional player profile: broad region and timezone, age band, fictional occupation, play schedule, preferred content and roles, skill level, chat cadence, social traits, and a 0–100 RP intensity. Player-like voices are the default; smaller cohorts mix in light or full character RP.
 
 All profiles are synthetic and operator-visible as **AI-controlled synthetic players**. They must never copy a private identity or claim a real address, employer, account, or biography. Playerbots still owns movement, combat, questing, groups, LFG, and dungeons. The model only composes bounded dialogue and high-level behavior programs.

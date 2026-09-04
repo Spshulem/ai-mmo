@@ -1,6 +1,8 @@
 # Living-world implementation backlog
 
-Status: all implementation tasks pending. The scope package itself is complete; these boxes are not claims of delivered functionality.
+Status: foundation implementation in progress. T004, T005, and T011 are implemented and verified in isolation; no new native automation is deployed. See [foundation evidence](../../docs/verification/living-world-foundation.md). Unchecked tasks may contain partial code, but remain open until their full acceptance conditions pass.
+
+Partial work: T003 synthetic fixtures; T006 durable action/lease/receipt/outbox store and isolated recovery tests; T008 async program transport and bounded mapping/report dispatch; T009 strict audience event contract; T010 participant-only conversations and native witness capture; T017/T020 deterministic timezone/DST schedule evaluation. Native action effects, complete event ingest, historical-memory quarantine, persistent sessions, and per-call budget integration are still missing. These partial foundations are not complete gameplay stories.
 
 Read [spec.md](spec.md), [plan.md](plan.md), [data-model.md](data-model.md), [contracts](contracts/living-world.md), [research](research.md), and [acceptance protocol](quickstart.md) first. Paths below are repository-relative for portable installation; proposed paths are created by their tasks. Recheck migration numbering before writing. Test tasks are explicitly required by the specification.
 
@@ -9,19 +11,19 @@ Read [spec.md](spec.md), [plan.md](plan.md), [data-model.md](data-model.md), [co
 - [ ] T001 Record the exact integration SHA, runtime pins, effective feature flags, current mappings, and baseline evidence in `docs/verification/living-world-baseline.md`; source and deployment status must be separate.
 - [ ] T002 Build the S1–S5 capability matrix in `docs/verification/living-world-capabilities.md` using `runtime/playerbots.lock` and bounded buildbot3 spikes; record unsupported operations and required native patches.
 - [ ] T003 [P] Define isolated deterministic actors, goals, persona pairs, clocks, and adversarial event fixtures in `sidecar/src/living-world/fixtures.ts`; no real human data or game assets.
-- [ ] T004 [P] Add default-off living-world feature/cohort/limit configuration to `.env.example`, `sidecar/src/env.ts`, and `runtime/docker-compose.override.yml`; validate incompatible enablement and document safe defaults.
+- [x] T004 [P] Add default-off living-world feature/cohort/limit configuration to `.env.example`, `sidecar/src/env.ts`, and `runtime/docker-compose.override.yml`; validate incompatible enablement and document safe defaults.
 
 ## Phase 2 — Shared foundation
 
 Required before automation is enabled. Keep the existing world and manual group path functional with every new flag off.
 
-- [ ] T005 Add migration `sql/ai_mmo/025_living_world_work.sql` for durable events/actions/receipts/outbox and per-call model reservations; register and test migrations in the existing migration runner.
+- [x] T005 Add migration `sql/ai_mmo/025_living_world_work.sql` for durable events/actions/receipts/outbox and per-call model reservations; register and test migrations in the existing migration runner.
 - [ ] T006 Implement action state transitions, leases/fencing, transactional outbox, deduplication, deadlines, and indeterminate reconciliation in `sidecar/src/living-world/actions.ts` and `actions.test.ts` in the same directory.
 - [ ] T007 Add typed native action dispatch/receipt support in `runtime/patches/mod-ale-living-world-actions.patch` and reconstruct it through `scripts/setup-playerbots-runtime.sh`; certify actor ownership, generations, and unsupported-action rejection.
 - [ ] T008 Implement bounded async transport in `lua/scripts/living_world.lua` and convert remaining synchronous paths in `lua/scripts/playerbot_program.lua`; independently cap scans, mapping attempts, requests, retries, and queues.
 - [ ] T009 Implement audience-validated event ingest and native snapshots in `sidecar/src/living-world/events.ts`, `sidecar/src/routes/living-world.ts`, and `lua/scripts/living_world.lua`; require authenticated realm, instance/phase, scope, and freshness.
 - [ ] T010 Correct private-message eavesdropping and stale/map-only observation handling in `sidecar/src/conversation.ts` and `sidecar/src/routes/soul-observe.ts`; add executable whisper, cross-instance, and expired-membership tests in `sidecar/src/living-world/perception.test.ts`.
-- [ ] T011 Implement the shared normalized profile policy in `sidecar/src/living-world/policy.ts` and `policy.test.ts` in the same directory; derive behavior from explicit traits, preserve synthetic disclosure and mandatory native autonomy.
+- [x] T011 Implement the shared normalized profile policy in `sidecar/src/living-world/policy.ts`; tests are grouped in `foundation.test.ts` in the same directory. Derive behavior from explicit traits, preserve synthetic disclosure and mandatory native autonomy. Integration into all planning consumers remains T045.
 - [ ] T012 Persist/reconcile individual model-call reservations in `sidecar/src/model-budget.ts` and `sidecar/src/llm.ts`; test crash, provider timeout, parse failure, missing usage, duplicate settlement, and UTC rollover in `sidecar/src/living-world/budget-recovery.test.ts`.
 - [ ] T013 Add priority admission and protected human capacity in `sidecar/src/living-world/budget-priority.ts`; keep every model consumer, embedding, and optional RTS call inside the one global ledger with no-model fallback tests.
 - [ ] T014 Extend `sidecar/src/activity.ts` and `sidecar/src/routes/inspector.ts` with sanitized action/evidence projections and explicit stale/unknown states; prove projection failure cannot lose authoritative work or expose private text.
