@@ -116,6 +116,20 @@ AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=0
 
 The sidecar suppresses public chat when no humans are online unless the explicit overnight flag is enabled, and enforces global, zone, per-Soul, and duplicate-message controls. See [the living population quickstart](specs/1-living-player-population/quickstart.md) for staged rollout and 24-hour acceptance.
 
+## Living-world roadmap
+
+The next scope turns these foundations into seven connected experiences:
+real play sessions, action-grounded conversations, persistent friends and guilds,
+complete dungeon evenings, a native player economy, purposeful population
+distribution, and visibly different playstyles.
+
+Start with the [living-world scope](specs/1-living-world/spec.md),
+[implementation plan](specs/1-living-world/plan.md), and
+[tracked tasks](specs/1-living-world/tasks.md). The first milestone is a convincing
+Westfall/Deadmines evening and next-session reunion. The plan targets progressive
+validation up to 1,000 concurrent native bodies under the shared model budget;
+that capacity and these new experiences are **planned, not yet certified**.
+
 ## Optional RTS experiment
 
 The repository also contains a small RTS game and the optional `AIRTSHud` addon.
