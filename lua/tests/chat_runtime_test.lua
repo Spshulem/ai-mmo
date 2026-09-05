@@ -14,6 +14,9 @@ local function player(name, guid)
     function p:GetPhaseMask() return 1 end
     function p:GetZoneId() return self.zone end
     function p:GetTeam() return 0 end
+    function p:GetDistance() return 10 end
+    function p:GetGroup() return nil end
+    function p:GetLevel() return 2 end
     function p:SharesChatChannel(other, channel) return channel==1 and self.member and other.member and self.zone==other.zone end
     players[name]=p
     return p

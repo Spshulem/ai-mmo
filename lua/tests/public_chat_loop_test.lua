@@ -1,0 +1,56 @@
+local hooks,timers,requests,players,now = {},{},{},{},1000
+os.time=function() return now end
+function RegisterPlayerEvent(id,fn) hooks[id]=fn end
+function GetPlayerByName(name) for _,p in ipairs(players) do if p.name==name then return p end end end
+function GetPlayersInWorld() return players end
+function CreateLuaEvent(fn,ms,repeats) timers[#timers+1]={fn=fn,ms=ms,repeats=repeats} end
+AI_MMO={ENABLE_PLAYERBOT_AMBIENT_LFG=true,ENABLE_PLAYERBOT_OVERNIGHT_CHAT=true,
+ client_text=function(s) return s end,is_playerbot_session=function(p) return p.bot end,
+ cached_playerbot_soul=function(p) return p.bot and p.guid or nil end,
+ json_get_string=function(_,key) return key=='say' and 'yeah, heading that way too' or 'delivery-fixture' end,
+ sidecar_post_async=function(path,body,_,fn)
+   if path=='/playerbot/chat-delivery' then return true end
+   requests[#requests+1]={body=body,fn=fn};return true
+ end}
+local function actor(name,guid,bot,member)
+ local p={name=name,guid=guid,bot=bot,member=member,valid=true}
+ function p:IsInWorld() assert(self.valid);return true end
+ function p:GetName() assert(self.valid);return self.name end
+ function p:GetGUIDLow() assert(self.valid);return self.guid end
+ function p:GetClass() return 1 end
+ function p:GetLevel() return 2 end
+ function p:GetMapId() return 0 end
+ function p:GetInstanceId() return 0 end
+ function p:GetPhaseMask() return 1 end
+ function p:GetTeam() return 0 end
+ function p:GetZoneId() return 1 end
+ function p:GetGroup() return nil end
+ function p:SharesChatChannel(other,id) return self.member and other.member and id==1 end
+ function p:SendChatMessageToChannel() self.sent=(self.sent or 0)+1;return true end
+ players[#players+1]=p;return p
+end
+local human=actor('Human',1,false,true)
+local excluded=actor('Excluded',2,true,false)
+local a,b=actor('Alpha',3,true,true),actor('Beta',4,true,true)
+assert(loadfile('lua/scripts/01_chat_runtime.lua'))()
+assert(loadfile('lua/scripts/bot_alive_chat.lua'))()
+timers={}
+hooks[22](22,human,'anyone around?',0,0,2)
+assert(#requests==0,'Trade must not enter General context')
+hooks[22](22,human,'anyone around?',0,0,1)
+assert(#requests==1)
+assert(requests[1].body.character_guid==3,'non-member must not be selected')
+assert(requests[1].body.original_msg=='anyone around?')
+assert(#requests[1].body.context_lines==1)
+a.valid=false
+local fresh=actor('Alpha',3,true,true);players[3]=fresh;players[#players]=nil
+requests[1].fn(200,'{}')
+assert(fresh.sent==1,'must emit through fresh actor')
+assert(#timers==1)
+now=now+23;timers[1].fn()
+assert(#requests==2 and requests[2].body.character_guid==4)
+assert(#requests[2].body.context_lines==2,'second bot sees actual prior reply')
+timers={};requests[2].fn(200,'{}')
+assert(b.sent==1 and #timers==0,'two replies end chain')
+assert(excluded.sent==nil,'non-member never speaks or observes')
+print('public chat loop tests: PASS')

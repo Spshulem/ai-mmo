@@ -45,4 +45,10 @@ hooks[19](19,h,'timeout',0,0,b)
 requests[3].fn(0,nil)
 assert(b.delivered==2,'timeout must deliver an honest fallback')
 assert(outcomes[3].outcome=='fallback_accepted')
+local prior=#requests
+for i=1,5 do hooks[19](19,h,'queued '..i,0,0,b) end
+assert(#requests==prior+1,'one active request per conversation')
+assert(b.delivered==3,'overflow returns bounded fallback')
+for i=prior+1,prior+4 do requests[i].fn(200,'{}') end
+assert(#requests==prior+4,'queue drains its four admitted requests')
 print('whisper delivery tests: PASS')

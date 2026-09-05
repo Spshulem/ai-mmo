@@ -170,8 +170,10 @@ RegisterPlayerEvent(18, function(_event, player, msg, _type, _lang)
 
     -- Suppress now; an unmapped bot or failed request gets its original line
     -- re-emitted, so native Playerbots chatter is never silently lost.
-    AI_MMO.find_playerbot_soul_async(player, function(soulId)
-        if not IsInWorld(player) or not IsInWorld(nearbyPlayer) then return end
+    local playerRef, nearbyRef = Chat.capture(player), Chat.capture(nearbyPlayer)
+    AI_MMO.find_playerbot_soul_async(playerRef.guid, function(soulId)
+        local player, nearbyPlayer = Chat.resolve(playerRef), Chat.resolve(nearbyRef)
+        if not player or not nearbyPlayer or not Chat.near(player,nearbyPlayer,OVERRIDE_RANGE) then return end
         if not soulId then ReemitSay(player, msg or "") return end
         LAST_OVERRIDE[cguid] = os.time() + PER_BOT_COOLDOWN
         local body = BuildChatBody(player, soulId, "", "say", nearbyPlayer)
@@ -179,7 +181,8 @@ RegisterPlayerEvent(18, function(_event, player, msg, _type, _lang)
         body.hint = "You were about to say aloud: " .. (msg or "")
         local queued = EnqueueConversation(ConversationKey(player, nearbyPlayer), body,
             function(status, response)
-                if not IsInWorld(player) then return end
+                local player, nearbyPlayer = Chat.resolve(playerRef), Chat.resolve(nearbyRef)
+                if not player or not nearbyPlayer or not Chat.near(player,nearbyPlayer,OVERRIDE_RANGE) then return end
                 local newSay = status >= 200 and status < 300 and response and
                     AI_MMO.json_get_string(response, "say") or nil
                 ReemitSay(player, (newSay and newSay ~= "") and newSay or (msg or ""))
@@ -247,6 +250,7 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
     local senderRef, receiverRef = Chat.capture(sender), Chat.capture(receiver)
     local correlationId = NewGroupCorrelationId(sender, receiver)
     local function deliveryOutcome(soulId, outcome)
+        print(string.format('[ai-mmo] whisper outcome correlation=%s bot=%d outcome=%s',correlationId,receiverRef.guid,outcome))
         AI_MMO.sidecar_post_async('/playerbot/whisper-delivery', {
             character_guid=receiverRef.guid, correlation_id=correlationId, outcome=outcome,
         }, nil, function() end)
@@ -282,12 +286,13 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
             if not liveSender or not liveReceiver then deliveryOutcome(soulId, 'actor_unavailable'); return end
             local say = status >= 200 and status < 300 and response and
                 AI_MMO.json_get_string(response, "say") or nil
+            local generated = say and say ~= ''
             if not say or say == "" then
                 say = groupDecision and groupDecision.decision and
                     groupDecision.decision.acknowledgement or "sorry, missed that - try again?"
             end
             local delivered = SendWhisperFromBot(liveReceiver, liveSender, say)
-            deliveryOutcome(soulId, delivered and (status >= 200 and status < 300 and 'native_accepted' or 'fallback_accepted') or 'native_rejected')
+            deliveryOutcome(soulId, delivered and (generated and 'native_accepted' or 'fallback_accepted') or 'native_rejected')
             if delivered and groupDecision then
                 -- Re-plan against current native membership; never dispatch a
                 -- closure retaining the original event's userdata.

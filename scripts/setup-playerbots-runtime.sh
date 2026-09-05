@@ -111,7 +111,12 @@ set_conf "AiPlayerbot.SummonWhenGroup" "1"
 set_conf "AiPlayerbot.SyncQuestWithPlayer" "1"
 set_conf "AiPlayerbot.ApplyInstanceStrategies" "1"
 set_conf "AiPlayerbot.RandomBotJoinLfg" "1"
-set_conf "AiPlayerbot.RandomBotSuggestDungeons" "1"
+set_conf "AiPlayerbot.RandomBotSuggestDungeons" "0"
+# Soul context owns social advertisements; native combat, quests and group
+# mechanics remain enabled. No disconnected canned recruitment/toxic chatter.
+for setting in SuggestInstance SuggestQuest SuggestGrindMaterials SuggestGrindReputation SuggestSell SuggestSomething SuggestSomethingToxic SuggestToxicLinks SuggestThunderfury; do
+  set_conf "AiPlayerbot.BroadcastChance${setting}" "0"
+done
 set_conf "AiPlayerbot.EnablePeriodicOnlineOffline" "0"
 set_conf "AiPlayerbot.DisabledWithoutRealPlayer" "0"
 set_conf "AiPlayerbot.AutoDoQuests" "1"

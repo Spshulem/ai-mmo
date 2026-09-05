@@ -299,7 +299,9 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
   // === Memory-aware path: directed chat with a mapped soul ===
   // Requires both a soul_id and the addressing player's guid. This is the gap
   // the spec calls out — bots now remember players they talk to.
-  if (!isPublic && authoritativeSoulId != null && req.player_guid != null && (req.original_msg || req.proactive)) {
+  // Pair memory may contain whispers. Never reuse it for say/party/public
+  // output; those paths receive only explicit public native audience context.
+  if (req.channel === 'whisper' && authoritativeSoulId != null && req.player_guid != null && (req.original_msg || req.proactive)) {
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT id, name, persona_json, spawn_zone FROM soul WHERE id = ? LIMIT 1`,
       [authoritativeSoulId],

@@ -89,6 +89,10 @@ function R.accept(human,bot,message)
     if not ({['im down']=true,['i am down']=true,yes=true,yeah=true,yep=true,sure=true,['lets go']=true,['count me in']=true})[text] then return nil end
     local o=offers[bot:GetGUIDLow()]
     if not o or o.expires<os.time() or not R.resolve(o.actor) or not R.resolve(o.audience[human:GetGUIDLow()]) then return nil end
+    local eligible,ok=pcall(function()
+        return not bot:GetGroup() and not human:GetGroup() and math.abs(bot:GetLevel()-human:GetLevel())<=5 and R.near(bot,human,120)
+    end)
+    if not eligible or not ok then return nil end
     if o.channel=='general' and not R.shares(human,bot) then return nil end
     offers[bot:GetGUIDLow()]=nil
     return 'invite me'

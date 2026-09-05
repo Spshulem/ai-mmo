@@ -4,6 +4,7 @@ local Chat = AI_MMO.chat_runtime
 local INFLIGHT, NEXT_GLOBAL = false, 0
 local NEXT_BOT = {}
 local ReplyTo
+local pendingHuman, humanTimer = nil, false
 
 local function Players()
     local all = GetPlayersInWorld and GetPlayersInWorld() or {}
@@ -94,7 +95,18 @@ RegisterPlayerEvent(22,function(_,player,msg,_type,_lang,channel)
     if not AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG or channel~=1 or not IsInWorld(player) then return end
     if AI_MMO.is_playerbot_session(player) then return end
     local event=Chat.observe(player,AI_MMO.client_text(msg),Players(),false,0)
-    if event then ReplyTo(event) end
+    if not event then return end
+    if not INFLIGHT and os.time()>=NEXT_GLOBAL then ReplyTo(event); return end
+    -- One coalesced pending human turn, not one timer per incoming message.
+    pendingHuman=event
+    if not humanTimer then
+        humanTimer=true
+        CreateLuaEvent(function()
+            local latest=pendingHuman
+            pendingHuman,humanTimer=nil,false
+            ReplyTo(latest)
+        end,23000,1)
+    end
 end)
 
 if AI_MMO.ENABLE_PLAYERBOT_DINGS then
