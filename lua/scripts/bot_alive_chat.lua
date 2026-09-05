@@ -51,7 +51,10 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
         local bot = Chat.resolve(botRef)
         -- Metadata only: never log generated text or the response body.
         if status < 200 or status >= 300 or not response then
-            print(string.format('[ai-mmo] public chat outcome=http_unavailable status=%d',status))
+            local reason = response and AI_MMO.json_get_string(response,'reason') or nil
+            local safeReasons = {no_humans=true,global_cooldown=true,zone_cooldown=true,soul_cooldown=true,delivery_pending=true,duplicate=true}
+            print(string.format('[ai-mmo] public chat outcome=http_unavailable status=%d reason=%s',status,
+                safeReasons[reason] and reason or 'unknown'))
             return
         end
         if not bot or Chat.scope(bot)~=scope then
