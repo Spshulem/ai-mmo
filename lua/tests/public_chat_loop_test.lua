@@ -18,6 +18,7 @@ local function actor(name,guid,bot,member)
  function p:GetName() assert(self.valid);return self.name end
  function p:GetGUIDLow() assert(self.valid);return self.guid end
  function p:GetClass() return 1 end
+ function p:GetRace() return 1 end
  function p:GetLevel() return 2 end
  function p:GetMapId() return 0 end
  function p:GetInstanceId() return 0 end
