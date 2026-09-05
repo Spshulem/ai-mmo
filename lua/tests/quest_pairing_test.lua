@@ -1,0 +1,43 @@
+local now=1000
+os.time=function()return now end
+AI_MMO={chat_runtime={}}
+local C=AI_MMO.chat_runtime
+function C.actor_kind(p)return p and p.kind or 'unknown' end
+function AI_MMO.cached_playerbot_soul(p)return p.mapped and p.id end
+function C.near(a,b,range)return a.scope==b.scope and a.distance<=range and b.distance<=range end
+function C.capture(p)return {id=p.id,epoch=p.epoch} end
+local players={}
+function C.resolve(r)local p=players[r.id];return p and p.epoch==r.epoch and p or nil end
+local function actor(id)
+ local p={id=id,kind='playerbot',mapped=true,alive=true,scope=1,distance=10,level=4,quests={[0]=10},status=3,epoch=1,reads=0}
+ function p:GetGUIDLow()return self.id end
+ function p:IsInWorld()return true end
+ function p:IsAlive()return self.alive end
+ function p:IsInCombat()return self.combat end
+ function p:GetGroup()return self.group end
+ function p:GetGroupInvite()return self.invite end
+ function p:IsUsingLfg()return self.lfg end
+ function p:GetMap()return {IsDungeon=function()return self.dungeon end} end
+ function p:GetLevel()return self.level end
+ function p:GetQuestSlotQuestId(slot)assert(slot>=0 and slot<25);self.reads=self.reads+1;return self.quests[slot] or 0 end
+ function p:GetQuestStatus()return self.status end
+ function p:GetQuestRewardStatus()return self.rewarded end
+ players[id]=p;return p
+end
+assert(loadfile('lua/scripts/02_quest_pairing.lua'))()
+local P=AI_MMO.quest_pairing
+local a,b=actor(1),actor(2)
+local c=P.inspect(a,b);assert(c and c.quest_id==10 and a.reads+b.reads<=50)
+assert(P.revalidate(c))
+for _,entry in ipairs({{'kind','human'},{'mapped',false},{'alive',false},{'combat',true},{'group',true},{'invite',true},{'lfg',true},{'dungeon',true},{'distance',61},{'scope',2},{'level',8},{'status',1},{'rewarded',true}}) do
+ local key,value=entry[1],entry[2];local old=b[key];b[key]=value
+ assert(not P.inspect(a,b),'must reject '..key);b[key]=old
+end
+b.quests={[24]=11};a.reads=0;b.reads=0
+assert(not P.inspect(a,b) and a.reads+b.reads==50)
+b.quests={[24]=10};assert(P.inspect(a,b))
+assert(not P.inspect(a,a))
+b.epoch=2;assert(not P.revalidate(c));b.epoch=1
+now=1016;assert(not P.revalidate(c))
+b.GetQuestStatus=function()error('stale handle')end;assert(not P.inspect(a,b))
+print('quest pairing eligibility tests: PASS')

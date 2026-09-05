@@ -1,0 +1,37 @@
+-- Read-only candidate evidence, NOT authorization to invite or control a bot.
+-- No timers, HTTP/model calls or group/character mutations. Future execution
+-- must separately prove native ownership and record invite/follow receipts.
+AI_MMO.quest_pairing = {}
+local P,Chat=AI_MMO.quest_pairing,AI_MMO.chat_runtime
+local function eligible(p)
+    return Chat.actor_kind(p)=='playerbot' and AI_MMO.cached_playerbot_soul(p)~=nil
+        and p:IsInWorld() and p:IsAlive() and not p:IsInCombat()
+        and not p:GetGroup() and not p:GetGroupInvite()
+        and not p:IsUsingLfg() and not p:GetMap():IsDungeon()
+end
+function P.inspect(a,b)
+    local ok,result=pcall(function()
+        if not eligible(a) or not eligible(b) or a:GetGUIDLow()==b:GetGUIDLow()
+            or not Chat.near(a,b,60) or math.abs(a:GetLevel()-b:GetLevel())>3 then return nil end
+        local quests={}
+        -- WotLK's 25 quest slots are zero-indexed; never call slot 25.
+        for slot=0,24 do
+            local id=a:GetQuestSlotQuestId(slot)
+            if id and id>0 and a:GetQuestStatus(id)==3 and not a:GetQuestRewardStatus(id) then quests[id]=true end
+        end
+        for slot=0,24 do
+            local id=b:GetQuestSlotQuestId(slot)
+            if quests[id] and b:GetQuestStatus(id)==3 and not b:GetQuestRewardStatus(id) then
+                return {a=Chat.capture(a),b=Chat.capture(b),quest_id=id,expires_at=os.time()+15}
+            end
+        end
+    end)
+    if ok then return result end -- missing APIs or stale handles fail closed
+end
+function P.revalidate(candidate)
+    if not candidate or os.time()>candidate.expires_at then return nil end
+    local a,b=Chat.resolve(candidate.a),Chat.resolve(candidate.b)
+    if not a or not b then return nil end
+    local fresh=P.inspect(a,b)
+    if fresh and fresh.quest_id==candidate.quest_id then return fresh end
+end
