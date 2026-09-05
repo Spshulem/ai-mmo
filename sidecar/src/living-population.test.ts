@@ -32,6 +32,15 @@ describe("living player population", () => {
     expect(normalizeClientText("group\nnow 😀")).toBe("group now ?");
   });
 
+  test("return replies retain a hard pace while ambient keeps five minutes", () => {
+    const base={nowMs:1000000,humansOnline:0,overnightSimulation:true,lastSoulPublicMs:954000};
+    expect(publicChatEligibility(base).allowed).toBe(false);
+    expect(publicChatEligibility({...base,isReply:true}).allowed).toBe(true);
+    expect(publicChatEligibility({...base,isReply:true,lastSoulPublicMs:961000}).reason).toBe("soul_cooldown");
+    expect(publicChatEligibility({...base,isReply:true,lastGlobalPublicMs:999000}).reason).toBe("global_cooldown");
+    expect(publicChatEligibility({...base,isReply:true,overnightSimulation:false}).reason).toBe("no_humans");
+  });
+
   test("ambient player chat budgets reasoning and fails closed on an empty model response", async () => {
     const source = await Bun.file(new URL("./routes/playerbot.ts", import.meta.url)).text();
     expect(source).toContain("maxTokens: 300");

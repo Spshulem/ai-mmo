@@ -402,6 +402,8 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     const toMs = (value: Date | string | null | undefined) => value ? new Date(value).getTime() : undefined;
     const gate = publicChatEligibility({
       nowMs: Date.now(), humansOnline: req.humans_online,
+      // Internal native caller supplies only audience-eligible public context.
+      isReply: req.original_msg.trim().length > 0 && req.context_lines.length > 0,
       overnightSimulation: req.overnight_simulation,
       lastSoulPublicMs: toMs(soulState[0]?.last_public_at),
       lastZonePublicMs: toMs(zoneState[0]?.last_public_at),

@@ -41,6 +41,7 @@ assert(AI_MMO.chat_runtime.actor_kind({IsBot=function() return false end})=='hum
 assert(AI_MMO.chat_runtime.actor_kind({IsBot=function() error('stale') end})=='unknown')
 assert(AI_MMO.chat_runtime.actor_kind({IsBot=function() return nil end})=='unknown')
 assert(loadfile('lua/scripts/bot_alive_chat.lua'))()
+local ambientTick=timers[1].fn
 timers={}
 hooks[22](22,human,'anyone around?',0,0,2)
 assert(#requests==0,'Trade must not enter General context')
@@ -96,4 +97,18 @@ for i=1,3 do
 end
 assert(#timers==0,'busy reply retry limit must terminate')
 requests[before].fn(0,nil)
+-- A two-bot audience can finish A -> B -> A despite ambient cooldown.
+now=now+301;requests={};timers={};players={fresh,b}
+function fresh:SendChatMessageToChannel() self.sent=(self.sent or 0)+1;return true end
+math.random=function() return 1 end
+ambientTick();assert(#requests==1 and requests[1].body.character_guid==3)
+requests[1].fn(200,'{}')
+now=now+23;table.remove(timers,1).fn()
+assert(#requests==2 and requests[2].body.character_guid==4)
+requests[2].fn(200,'{}')
+now=now+23;table.remove(timers,1).fn()
+assert(#requests==3 and requests[3].body.character_guid==3,'original speaker gets one return turn')
+requests[3].fn(200,'{}')
+assert(#timers==0,'return reply must end chain')
+ambientTick();assert(#requests==3,'return reply must not weaken ambient cooldown')
 print('public chat loop tests: PASS')

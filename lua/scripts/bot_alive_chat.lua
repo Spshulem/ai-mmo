@@ -31,10 +31,21 @@ local function RealPlayerCount(players)
     return count
 end
 
+local function CanSpeak(bot, source)
+    local nextAt=NEXT_BOT[bot:GetGUIDLow()] or 0
+    if os.time()>=nextAt then return true end
+    -- A -> B -> A needs no third bystander. Only the live original speaker
+    -- may take this one return turn; ambient and unrelated replies stay limited.
+    return source and source.depth==1 and not source.return_used and source.root_speaker
+        and source.root_speaker.guid==bot:GetGUIDLow() and Chat.resolve(source.root_speaker)
+        and os.time()>=nextAt-300+40
+end
+
 local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
-    if not IsInWorld(bot) or not Chat.shares(bot,bot) or INFLIGHT or os.time()<NEXT_GLOBAL or os.time()<(NEXT_BOT[bot:GetGUIDLow()] or 0) then return end
+    if not IsInWorld(bot) or not Chat.shares(bot,bot) or INFLIGHT or os.time()<NEXT_GLOBAL or not CanSpeak(bot,source) then return end
     local soulId = AI_MMO.cached_playerbot_soul(bot)
     if not soulId then return end
+    if source then source.return_used=true end
     local botRef, scope = Chat.capture(bot), Chat.scope(bot)
     INFLIGHT, NEXT_GLOBAL = true, os.time()+22
     NEXT_BOT[botRef.guid]=os.time()+300
@@ -87,6 +98,7 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
             }, nil, function() end)
             local listeners=Players()
             local event=Chat.observe(bot,line,listeners,true,source and source.depth+1 or 0)
+            event.root_speaker=source and (source.root_speaker or source.speaker) or event.speaker
             if offerGroup then Chat.offer(bot,listeners,'general') end
             print(string.format('[ai-mmo] contextual public delivery bot=%d depth=%d offer=%s',botRef.guid,event.depth,tostring(offerGroup==true)))
             if Chat.may_reply(event.depth) then
@@ -117,7 +129,7 @@ ReplyTo = function(event, attempt)
     for _,bot in ipairs(players) do
         if bot:GetGUIDLow()~=event.speaker.guid and IsMappedBot(bot) and
            Chat.resolve(event.audience[bot:GetGUIDLow()]) and Chat.shares(speaker,bot) and
-           os.time()>=(NEXT_BOT[bot:GetGUIDLow()] or 0) then
+           CanSpeak(bot,event) then
             ComposeAndDeliver(bot,humans,'Reply to the last speaker, not a new topic. Do not promise group actions.',event,false)
             return
         end
