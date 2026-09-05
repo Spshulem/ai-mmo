@@ -9,6 +9,7 @@ local function eligible(p)
     return type(soul)=='number' and soul>0
         and p:IsInWorld() and p:IsAlive() and not p:IsInCombat()
         and not p:GetGroup() and not p:GetGroupInvite()
+        and not p:InBattleground() and not p:InBattlegroundQueue()
         and not p:IsUsingLfg() and not p:GetMap():IsDungeon()
 end
 function P.inspect(a,b)

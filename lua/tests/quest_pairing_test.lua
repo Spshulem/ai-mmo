@@ -17,6 +17,8 @@ local function actor(id)
  function p:GetGroup()return self.group end
  function p:GetGroupInvite()return self.invite end
  function p:IsUsingLfg()return self.lfg end
+ function p:InBattleground()return self.pvp end
+ function p:InBattlegroundQueue()return self.pvp_queue end
  function p:GetMap()return {IsDungeon=function()return self.dungeon end} end
  function p:GetLevel()return self.level end
  function p:GetQuestSlotQuestId(slot)assert(slot>=0 and slot<25);self.reads=self.reads+1;return self.quests[slot] or 0 end
@@ -36,6 +38,8 @@ end
 b.quests={[24]=11};a.reads=0;b.reads=0
 assert(not P.inspect(a,b) and a.reads+b.reads==50)
 b.quests={[24]=10};assert(P.inspect(a,b))
+b.pvp=true;assert(not P.inspect(a,b));b.pvp=false
+b.pvp_queue=true;assert(not P.inspect(a,b));b.pvp_queue=false
 assert(not P.inspect(a,a))
 b.epoch=2;assert(not P.revalidate(c));b.epoch=1
 now=1016;assert(not P.revalidate(c))
