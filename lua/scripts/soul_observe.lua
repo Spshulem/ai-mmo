@@ -89,6 +89,7 @@ local function ObserveNearby(player, eventKind, observation, reactionAnim)
     local body = {
         player_guid = pid,
         player_name = player:GetName(),
+        actor_kind = AI_MMO.chat_runtime.actor_kind(player),
         map = player:GetMapId(),
         x = player:GetX(),
         y = player:GetY(),

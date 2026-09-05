@@ -4,6 +4,12 @@ AI_MMO.chat_runtime = {}
 local R = AI_MMO.chat_runtime
 local epochs, history, offers = {}, {}, {}
 local MAX_HISTORY, TTL = 64, 180
+function R.actor_kind(p)
+    if not p or not p.IsBot then return 'unknown' end
+    local ok,value=pcall(function() return p:IsBot() end)
+    if not ok or type(value)~='boolean' then return 'unknown' end
+    return value and 'playerbot' or 'human'
+end
 local function live(p)
     if not p then return false end
     local ok,v=pcall(function() return p:IsInWorld() end)

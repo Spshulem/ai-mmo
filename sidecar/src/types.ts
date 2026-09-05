@@ -399,6 +399,7 @@ export interface SoulCheckinResponse {
 // ---------- /soul/observe (Eluna pushes player events) ----------------------
 
 export const SoulObserveRequestSchema = z.object({
+  actor_kind: z.enum(['human', 'playerbot', 'unknown']).default('unknown'),
   player_guid: z.number().int().positive(),
   player_name: z.string().min(1).max(32),
   map: z.number().int(),

@@ -30,8 +30,8 @@ export function createSoulObserveRoute(getDb: typeof pool = pool, clock = Date.n
       await db.execute("INSERT INTO memory (player_guid, soul_id, speaker, content) VALUES (?, ?, 'observed', ?)",
         [req.player_guid, soul.id, `(observed:${req.event_kind}) ${req.player_name} ${req.observation}`]);
       await recordSoulActivity(db, { eventType: "world.observed", source: "observation", soulId: soul.id,
-        playerPresent: true, summary: `A native witness observed a player ${req.event_kind}.`,
-        detail: { event_kind: req.event_kind, observers_notified: souls.length } });
+        playerPresent: req.actor_kind === 'human', summary: `A native witness observed a ${req.actor_kind === 'human' ? 'human' : req.actor_kind === 'playerbot' ? 'Playerbot' : 'character'} ${req.event_kind}.`,
+        detail: { event_kind: req.event_kind, actor_kind: req.actor_kind, observers_notified: souls.length } });
     }
     return c.json({ observers_notified: souls.length });
   });
