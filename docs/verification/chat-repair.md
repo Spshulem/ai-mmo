@@ -1,6 +1,6 @@
 # Conversational continuity repair
 
-Deployed to the existing BuildBot 3 realm on 2026-09-05 UTC, in PR #5. Runtime source is `5f7cfda224fc69678477d450b7b290533de3161a`; `e7b7e67` adds the standalone Lua test runner without further runtime changes.
+Deployed to the existing BuildBot 3 realm on 2026-09-05 UTC, in PR #5. Sidecar runtime source is `5f7cfda224fc69678477d450b7b290533de3161a`; live Lua source is `7d3098f`, adding metadata-only public delivery diagnostics. The standalone Lua runner and updated failure-recovery regression tests also passed on BuildBot 3 at `7d3098f`. The compiled native audience patch is unchanged from the verified native build.
 
 ## Implemented in priority order
 
@@ -17,6 +17,7 @@ Deployed to the existing BuildBot 3 realm on 2026-09-05 UTC, in PR #5. Runtime s
 - Pinned native core and ALE build passed with the new `SharesChatChannel` audience method. Sidecar image build passed. Both repaired images are running; previous images and a verified database/configuration backup are retained privately.
 - Public soul chat was found disabled during activation. The deployment now explicitly enables `AI_MMO_PLAYERBOT_PUBLIC_CHAT=1` and retains `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=1`; the live Lua startup confirms both are true. Source defaults remain opt-in.
 - At 04:15:17 UTC, the live database reported 300 online soul-linked native characters from a pool of 301. No human was connected. Sidecar health was ready and the daily model ceiling remained $10. The ledger reported $0.138185 spent and zero reserved for that UTC day; this is not a daily cost projection.
+- At 04:22:23 UTC, the recent native log counters showed one public delivery at each depth 0, 1 and 2: an initial post and two bounded synthetic responses. The same bounded window also contained one suppressed request and one native rejection; these were not counted as successful deliveries. This is native execution evidence, not a claim that every attempt succeeds or that a human client displayed the exchange. The final population remained 300 online souls; the budget ledger showed $0.139061 spent, zero reserved and a $10 ceiling.
 - GitHub verification passed for pushed source/tooling revision `e7b7e67`. The existing CI workflow was left unchanged because the GitHub token does not have workflow-edit permission; Lua suites were executed independently on BuildBot 3.
 
 ## Human-client acceptance still required
