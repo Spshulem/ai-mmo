@@ -29,6 +29,10 @@ jobs:
           bun audit
       - name: Shell and publication checks
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.2
+          lua5.2 lua/tests/chat_runtime_test.lua
+          lua5.2 lua/tests/whisper_delivery_test.lua
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD

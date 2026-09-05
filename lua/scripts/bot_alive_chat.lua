@@ -1,5 +1,16 @@
 -- Bounded public chatter for mapped Playerbots. The deterministic world owns
 -- eligibility and delivery; the sidecar composes one profile-grounded line.
+local Chat = AI_MMO.chat_runtime
+local INFLIGHT, NEXT_GLOBAL = false, 0
+local NEXT_BOT = {}
+local ReplyTo
+
+local function Players()
+    local all = GetPlayersInWorld and GetPlayersInWorld() or {}
+    local bounded = {}
+    for i=1,math.min(#all,400) do bounded[#bounded+1]=all[i] end
+    return bounded
+end
 
 local function IsMappedBot(player)
     return AI_MMO.is_playerbot_session(player) and AI_MMO.cached_playerbot_soul(player) ~= nil
@@ -19,19 +30,27 @@ local function RealPlayerCount(players)
     return count
 end
 
-local function ComposeAndDeliver(bot, humans, hint)
-    if not IsInWorld(bot) then return end
+local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
+    if not IsInWorld(bot) or INFLIGHT or os.time()<NEXT_GLOBAL or os.time()<(NEXT_BOT[bot:GetGUIDLow()] or 0) then return end
     local soulId = AI_MMO.cached_playerbot_soul(bot)
     if not soulId then return end
+    local botRef, scope = Chat.capture(bot), Chat.scope(bot)
+    INFLIGHT, NEXT_GLOBAL = true, os.time()+22
+    NEXT_BOT[botRef.guid]=os.time()+300
     local zoneId = 0
     pcall(function() zoneId = bot:GetZoneId() or 0 end)
     AI_MMO.sidecar_post_async("/playerbot/chat", {
         soul_id = soulId, character_guid = bot:GetGUIDLow(), char_name = bot:GetName(),
         char_race = bot:GetRace(), char_class = bot:GetClass(), char_level = bot:GetLevel(),
-        channel = "general", original_msg = "", hint = hint or "", zone_id = zoneId,
+        channel = "general", original_msg = source and source.text or "", hint = hint or "", zone_id = zoneId,
+        context_lines = Chat.context(bot), offer_group = offerGroup == true,
         humans_online = humans, overnight_simulation = AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT,
     }, nil, function(status, response)
-        if status < 200 or status >= 300 or not response or not IsInWorld(bot) then return end
+        INFLIGHT = false
+        local bot = Chat.resolve(botRef)
+        if status < 200 or status >= 300 or not response or not bot or Chat.scope(bot)~=scope then return end
+        if source and (os.time()-source.at>180 or not Chat.resolve(source.speaker) or not Chat.shares(bot,Chat.resolve(source.speaker))) then return end
+        if offerGroup and bot:GetGroup() then return end
         local line = AI_MMO.json_get_string(response, "say")
         local deliveryId = AI_MMO.json_get_string(response, "delivery_id")
         if not line or line == "" or not deliveryId then return end
@@ -41,9 +60,42 @@ local function ComposeAndDeliver(bot, humans, hint)
             AI_MMO.sidecar_post_async("/playerbot/chat-delivery", {
                 delivery_id = deliveryId,
             }, nil, function() end)
+            local listeners=Players()
+            local event=Chat.observe(bot,line,listeners,true,source and source.depth+1 or 0)
+            if offerGroup then Chat.offer(bot,listeners,'general') end
+            print(string.format('[ai-mmo] contextual public delivery bot=%d depth=%d offer=%s',botRef.guid,event.depth,tostring(offerGroup==true)))
+            if Chat.may_reply(event.depth) then
+                CreateLuaEvent(function() ReplyTo(event) end,23000,1)
+            end
         end
     end)
 end
+
+ReplyTo = function(event)
+    if not event or not Chat.may_reply(event.depth) or os.time()-event.at>180 then return end
+    local speaker=Chat.resolve(event.speaker)
+    if not speaker then return end
+    local players=Players()
+    local humans=RealPlayerCount(players)
+    if humans==0 and not AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT then return end
+    for _,bot in ipairs(players) do
+        if bot:GetGUIDLow()~=event.speaker.guid and IsMappedBot(bot) and
+           Chat.resolve(event.audience[bot:GetGUIDLow()]) and Chat.shares(speaker,bot) and
+           os.time()>=(NEXT_BOT[bot:GetGUIDLow()] or 0) then
+            ComposeAndDeliver(bot,humans,'Reply to the last speaker, not a new topic. Do not promise group actions.',event,false)
+            return
+        end
+    end
+end
+
+-- Only the real General channel. Native membership checks gate each listener;
+-- private/party/guild text is never copied into this public context.
+RegisterPlayerEvent(22,function(_,player,msg,_type,_lang,channel)
+    if not AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG or channel~=1 or not IsInWorld(player) then return end
+    if AI_MMO.is_playerbot_session(player) then return end
+    local event=Chat.observe(player,AI_MMO.client_text(msg),Players(),false,0)
+    if event then ReplyTo(event) end
+end)
 
 if AI_MMO.ENABLE_PLAYERBOT_DINGS then
     RegisterPlayerEvent(13, function(_event, player, _oldLevel)
@@ -66,7 +118,7 @@ local function PublicChatTick()
     end
     if #candidates == 0 then return end
     local bot = candidates[math.random(#candidates)]
-    ComposeAndDeliver(bot, humans, "")
+    ComposeAndDeliver(bot, humans, "", nil, not bot:GetGroup() and math.random(4)==1)
 end
 
 if AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG then

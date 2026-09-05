@@ -11,11 +11,14 @@ local OVERRIDE_RANGE = 35
 local OVERRIDE_PROB_SAY = 0.5
 local PER_BOT_COOLDOWN = 8
 local MAX_CHAT_QUEUE_DEPTH = 4
+local CHAT_QUEUE_TOTAL = 0
+local MAX_CHAT_QUEUED = 32
 
 local LAST_OVERRIDE = {}
 local SYNTHETIC_SAY = {}
 local CHAT_QUEUES = {}
 local GROUP_CORRELATION_SEQUENCE = 0
+local Chat = AI_MMO.chat_runtime
 
 local function NewGroupCorrelationId(sender, receiver)
     GROUP_CORRELATION_SEQUENCE = (GROUP_CORRELATION_SEQUENCE + 1) % 0x10000
@@ -55,6 +58,7 @@ local function BuildChatBody(speaker, soulId, originalMsg, channel, addressingPl
         body.player_guid = addressingPlayer:GetGUIDLow()
         body.player_name = addressingPlayer:GetName()
     end
+    body.context_lines = Chat.context(speaker)
     return body
 end
 
@@ -75,6 +79,7 @@ local function StartNextConversation(key)
             print(string.format("[ai-mmo] conversation callback failed key=%s: %s", key, tostring(err)))
         end
         table.remove(queue.items, 1)
+        CHAT_QUEUE_TOTAL = math.max(0,CHAT_QUEUE_TOTAL-1)
         queue.running = false
         if #queue.items == 0 then
             CHAT_QUEUES[key] = nil
@@ -86,6 +91,7 @@ local function StartNextConversation(key)
 end
 
 local function EnqueueConversation(key, body, callback)
+    if CHAT_QUEUE_TOTAL >= MAX_CHAT_QUEUED then return false,'conversation_backpressure' end
     local queue = CHAT_QUEUES[key]
     if not queue then
         queue = { running = false, items = {} }
@@ -93,6 +99,7 @@ local function EnqueueConversation(key, body, callback)
     end
     if #queue.items >= MAX_CHAT_QUEUE_DEPTH then return false, "conversation_backpressure" end
     queue.items[#queue.items + 1] = { body = body, callback = callback }
+    CHAT_QUEUE_TOTAL = CHAT_QUEUE_TOTAL+1
     StartNextConversation(key)
     return true, nil
 end
@@ -237,10 +244,19 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
     if AI_MMO.playerbot_group and AI_MMO.playerbot_group.is_synthetic(sender, receiver, msg) then return end
     if AI_MMO.is_playerbot_session(sender) then return end
 
-    AI_MMO.find_playerbot_soul_async(receiver, function(soulId)
-        if not soulId or not IsInWorld(sender) or not IsInWorld(receiver) then return end
+    local senderRef, receiverRef = Chat.capture(sender), Chat.capture(receiver)
+    local correlationId = NewGroupCorrelationId(sender, receiver)
+    local function deliveryOutcome(soulId, outcome)
+        AI_MMO.sidecar_post_async('/playerbot/whisper-delivery', {
+            character_guid=receiverRef.guid, correlation_id=correlationId, outcome=outcome,
+        }, nil, function() end)
+    end
+    AI_MMO.find_playerbot_soul_async(receiverRef.guid, function(soulId)
+        local sender, receiver = Chat.resolve(senderRef), Chat.resolve(receiverRef)
+        if not soulId or not sender or not receiver then return end
+        local accepted = Chat.accept(sender, receiver, msg)
         local groupDecision = AI_MMO.playerbot_group and
-            AI_MMO.playerbot_group.handle_whisper(sender, receiver, msg) or nil
+            AI_MMO.playerbot_group.handle_whisper(sender, receiver, accepted or msg) or nil
         print(string.format("[ai-mmo] mapped player whisper received bytes=%d", #(msg or "")))
 
         local intent = ClassifyWhisperIntent(msg)
@@ -251,9 +267,9 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         local promptTemplate = INTENT_PROMPTS[intent] or INTENT_PROMPTS.smalltalk
         local prompt = promptTemplate:gsub("%%s", cls):gsub("%%d", tostring(lvl))
         local body = BuildChatBody(receiver, soulId, msg, "whisper", sender)
+        body.conversation_id = correlationId
         body.hint = prompt
         if groupDecision and groupDecision.decision and groupDecision.decision.acknowledgement then
-            local correlationId = NewGroupCorrelationId(sender, receiver)
             groupDecision.decision.correlation_id = correlationId
             body.group_intent = groupDecision.intent and groupDecision.intent.kind or nil
             body.group_correlation_id = correlationId
@@ -262,15 +278,23 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         end
 
         local function replyAndDispatch(status, response)
-            if not IsInWorld(sender) or not IsInWorld(receiver) then return end
+            local liveSender, liveReceiver = Chat.resolve(senderRef), Chat.resolve(receiverRef)
+            if not liveSender or not liveReceiver then deliveryOutcome(soulId, 'actor_unavailable'); return end
             local say = status >= 200 and status < 300 and response and
                 AI_MMO.json_get_string(response, "say") or nil
             if not say or say == "" then
                 say = groupDecision and groupDecision.decision and
-                    groupDecision.decision.acknowledgement or "I could not form an answer just now."
+                    groupDecision.decision.acknowledgement or "sorry, missed that - try again?"
             end
-            SendWhisperFromBot(receiver, sender, say)
-            DispatchGroupDecision(receiver, groupDecision)
+            local delivered = SendWhisperFromBot(liveReceiver, liveSender, say)
+            deliveryOutcome(soulId, delivered and (status >= 200 and status < 300 and 'native_accepted' or 'fallback_accepted') or 'native_rejected')
+            if delivered and groupDecision then
+                -- Re-plan against current native membership; never dispatch a
+                -- closure retaining the original event's userdata.
+                local fresh = AI_MMO.playerbot_group.handle_whisper(liveSender, liveReceiver, accepted or msg)
+                if fresh and fresh.decision then fresh.decision.correlation_id=correlationId end
+                DispatchGroupDecision(liveReceiver, fresh)
+            end
         end
         local queued = EnqueueConversation(ConversationKey(receiver, sender), body, replyAndDispatch)
         if not queued then replyAndDispatch(0, nil) end

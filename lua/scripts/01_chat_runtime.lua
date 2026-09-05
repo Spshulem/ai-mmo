@@ -1,0 +1,96 @@
+-- Short-lived native audience evidence, never a global transcript. No whispers
+-- enter this buffer. Objects are resolved afresh after every asynchronous hop.
+AI_MMO.chat_runtime = {}
+local R = AI_MMO.chat_runtime
+local epochs, history, offers = {}, {}, {}
+local MAX_HISTORY, TTL = 64, 180
+local function live(p)
+    if not p then return false end
+    local ok,v=pcall(function() return p:IsInWorld() end)
+    return ok and v==true
+end
+function R.capture(p)
+    if not live(p) then return nil end
+    local guid=p:GetGUIDLow()
+    return {guid=guid,name=p:GetName(),epoch=epochs[guid] or 0}
+end
+function R.resolve(ref)
+    if not ref or (epochs[ref.guid] or 0)~=ref.epoch or not GetPlayerByName then return nil end
+    local ok,p=pcall(GetPlayerByName,ref.name)
+    if ok and live(p) and p:GetGUIDLow()==ref.guid then return p end
+end
+local function invalidate(_,p)
+    local guid=p:GetGUIDLow()
+    epochs[guid]=(epochs[guid] or 0)+1
+    offers[guid]=nil
+end
+RegisterPlayerEvent(3,invalidate)
+RegisterPlayerEvent(4,invalidate)
+function R.scope(p)
+    return table.concat({p:GetTeam(),p:GetMapId(),p:GetInstanceId(),p:GetPhaseMask(),p:GetZoneId()},':')
+end
+function R.shares(a,b)
+    if not live(a) or not live(b) then return false end
+    local ok,v=pcall(function()
+        return R.scope(a)==R.scope(b) and a:SharesChatChannel(b,1)
+    end)
+    return ok and v==true
+end
+function R.near(a,b,range)
+    if not live(a) or not live(b) then return false end
+    local ok,v=pcall(function()
+        return R.scope(a)==R.scope(b) and a:GetDistance(b)<=range
+    end)
+    return ok and v==true
+end
+function R.observe(speaker,text,listeners,synthetic,depth)
+    local ref=R.capture(speaker)
+    if not ref then return nil end
+    local e={speaker=ref,text=text:sub(1,500),scope=R.scope(speaker),at=os.time(),audience={},synthetic=synthetic,depth=depth or 0}
+    e.audience[ref.guid]=ref
+    for i=1,math.min(#listeners,400) do
+        local p=listeners[i]
+        if R.shares(speaker,p) then e.audience[p:GetGUIDLow()]=R.capture(p) end
+    end
+    history[#history+1]=e
+    while #history>MAX_HISTORY do table.remove(history,1) end
+    return e
+end
+function R.context(p)
+    local result={}
+    local guid,scope=p:GetGUIDLow(),R.scope(p)
+    for i=#history,1,-1 do
+        local e=history[i]
+        if os.time()-e.at<=TTL and e.scope==scope and R.resolve(e.audience[guid]) and
+           R.resolve(e.speaker) and R.shares(p,R.resolve(e.speaker)) then
+            table.insert(result,1,{speaker=e.speaker.name,text=e.text})
+            if #result>=8 then break end
+        end
+    end
+    return result
+end
+function R.offer(bot,listeners,channel)
+    local ref=R.capture(bot)
+    if not ref then return end
+    local count=0
+    for guid,offer in pairs(offers) do
+        if offer.expires<os.time() then offers[guid]=nil else count=count+1 end
+    end
+    if count>=400 and not offers[ref.guid] then return end
+    local o={actor=ref,expires=os.time()+TTL,audience={},channel=channel}
+    for i=1,math.min(#listeners,400) do
+        local p=listeners[i]
+        if channel=='whisper' or R.shares(bot,p) then o.audience[p:GetGUIDLow()]=R.capture(p) end
+    end
+    offers[ref.guid]=o
+end
+function R.accept(human,bot,message)
+    local text=message:lower():gsub('[%p]',''):gsub('^%s+',''):gsub('%s+$','')
+    if not ({['im down']=true,['i am down']=true,yes=true,yeah=true,yep=true,sure=true,['lets go']=true,['count me in']=true})[text] then return nil end
+    local o=offers[bot:GetGUIDLow()]
+    if not o or o.expires<os.time() or not R.resolve(o.actor) or not R.resolve(o.audience[human:GetGUIDLow()]) then return nil end
+    if o.channel=='general' and not R.shares(human,bot) then return nil end
+    offers[bot:GetGUIDLow()]=nil
+    return 'invite me'
+end
+function R.may_reply(depth) return depth<2 end

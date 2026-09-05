@@ -4,6 +4,7 @@ import type { Pool } from "mysql2/promise";
 export const SOUL_ACTIVITY_TYPES = [
   "conversation.player_turn",
   "conversation.soul_reply",
+  "conversation.delivery",
   "world.observed",
   "program.compiled",
   "group.intent",

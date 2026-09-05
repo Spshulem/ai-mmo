@@ -134,7 +134,11 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
         callback(0, nil, { error = "http_request_unavailable" })
         return false, "http_request_unavailable"
     end
-    if AI_MMO.HTTP_INFLIGHT >= AI_MMO.HTTP_MAX_INFLIGHT then
+    -- Reserve two slots for directed replies. Background work cannot occupy
+    -- the entire transport during a busy population/program refresh.
+    local directed = path == '/playerbot/chat' and body and body.player_guid and not body.proactive
+    local limit = directed and AI_MMO.HTTP_MAX_INFLIGHT or (AI_MMO.HTTP_MAX_INFLIGHT - 2)
+    if AI_MMO.HTTP_INFLIGHT >= limit then
         callback(0, nil, { error = "local_backpressure" })
         return false, "local_backpressure"
     end
@@ -177,7 +181,7 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
             if not request.done then
                 finish_async_request(request, 0, nil, { error = "timeout" })
             end
-        end, AI_MMO.HTTP_TIMEOUT_MS, 1)
+        end, directed and 20000 or AI_MMO.HTTP_TIMEOUT_MS, 1)
     end
     return true, request.id
 end
