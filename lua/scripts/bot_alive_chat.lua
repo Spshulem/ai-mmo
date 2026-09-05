@@ -32,7 +32,7 @@ local function RealPlayerCount(players)
 end
 
 local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
-    if not IsInWorld(bot) or INFLIGHT or os.time()<NEXT_GLOBAL or os.time()<(NEXT_BOT[bot:GetGUIDLow()] or 0) then return end
+    if not IsInWorld(bot) or not Chat.shares(bot,bot) or INFLIGHT or os.time()<NEXT_GLOBAL or os.time()<(NEXT_BOT[bot:GetGUIDLow()] or 0) then return end
     local soulId = AI_MMO.cached_playerbot_soul(bot)
     if not soulId then return end
     local botRef, scope = Chat.capture(bot), Chat.scope(bot)
@@ -57,15 +57,25 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
                 safeReasons[reason] and reason or 'unknown'))
             return
         end
-        if not bot or Chat.scope(bot)~=scope then
+        local deliveryId = AI_MMO.json_get_string(response, "delivery_id")
+        local function cancel(attempt)
+            if not deliveryId then return end
+            AI_MMO.sidecar_post_async('/playerbot/chat-cancel',{delivery_id=deliveryId},nil,function(code)
+                if (code<200 or code>=300) and attempt<2 then
+                    CreateLuaEvent(function() cancel(attempt+1) end,1000,1)
+                end
+            end)
+        end
+        if not bot or Chat.scope(bot)~=scope or not Chat.shares(bot,bot) then
+            cancel(1)
             print('[ai-mmo] public chat outcome=actor_changed')
             return
         end
-        if source and (os.time()-source.at>180 or not Chat.resolve(source.speaker) or not Chat.shares(bot,Chat.resolve(source.speaker))) then return end
-        if offerGroup and bot:GetGroup() then return end
+        if source and (os.time()-source.at>180 or not Chat.resolve(source.speaker) or not Chat.shares(bot,Chat.resolve(source.speaker))) then cancel(1); return end
+        if offerGroup and bot:GetGroup() then cancel(1); return end
         local line = AI_MMO.json_get_string(response, "say")
-        local deliveryId = AI_MMO.json_get_string(response, "delivery_id")
         if not line or line == "" or not deliveryId then
+            cancel(1)
             print('[ai-mmo] public chat outcome=invalid_response')
             return
         end
@@ -83,6 +93,7 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
                 CreateLuaEvent(function() ReplyTo(event) end,23000,1)
             end
         else
+            cancel(1)
             print('[ai-mmo] public chat outcome=native_rejected')
         end
     end)
@@ -140,7 +151,8 @@ local function PublicChatTick()
     if humans == 0 and not AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT then return end
     local candidates = {}
     for _, player in ipairs(players) do
-        if IsInWorld(player) and IsMappedBot(player) and player:GetLevel() and player:GetLevel() > 0 then
+        if IsInWorld(player) and IsMappedBot(player) and Chat.shares(player,player) and
+           os.time()>=(NEXT_BOT[player:GetGUIDLow()] or 0) and player:GetLevel() and player:GetLevel() > 0 then
             candidates[#candidates + 1] = player
         end
     end

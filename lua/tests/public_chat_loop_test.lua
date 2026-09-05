@@ -1,4 +1,4 @@
-local hooks,timers,requests,players,now = {},{},{},{},1000
+local hooks,timers,requests,players,now,cancels = {},{},{},{},1000,0
 os.time=function() return now end
 function RegisterPlayerEvent(id,fn) hooks[id]=fn end
 function GetPlayerByName(name) for _,p in ipairs(players) do if p.name==name then return p end end end
@@ -9,6 +9,7 @@ AI_MMO={ENABLE_PLAYERBOT_AMBIENT_LFG=true,ENABLE_PLAYERBOT_OVERNIGHT_CHAT=true,
  cached_playerbot_soul=function(p) return p.bot and p.guid or nil end,
  json_get_string=function(_,key) return key=='say' and 'yeah, heading that way too' or 'delivery-fixture' end,
  sidecar_post_async=function(path,body,_,fn)
+   if path=='/playerbot/chat-cancel' then cancels=cancels+1;fn(200);return true end
    if path=='/playerbot/chat-delivery' then return true end
    requests[#requests+1]={body=body,fn=fn};return true
  end}
@@ -64,4 +65,16 @@ hooks[22](22,human,'trying again',0,0,1)
 assert(#requests==4,'failed public generation must release in-flight slot')
 requests[4].fn(0,nil)
 assert(fresh.sent==1 and b.sent==1,'transport failure must not cause native output')
+now=now+301
+hooks[22](22,human,'group?',0,0,1)
+fresh.member=false
+requests[5].fn(200,'{}')
+assert(cancels==1,'lost channel membership must release reservation')
+fresh.member=true
+now=now+301
+hooks[22](22,human,'another question',0,0,1)
+function fresh:SendChatMessageToChannel() return false end
+requests[6].fn(200,'{}')
+assert(cancels==2,'native rejection must release reservation')
+assert(#timers==0,'failed sends must not start synthetic reply chains')
 print('public chat loop tests: PASS')

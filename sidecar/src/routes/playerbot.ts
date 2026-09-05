@@ -28,6 +28,7 @@ import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
 import { PLAYER_CHAT_STYLE } from "../player-chat-style.ts";
+import { publicChatCancellationRoute } from '../public-chat-cancellation.ts';
 import {
   SyntheticPlayerProfileSchema,
   generateSyntheticPlayerProfile,
@@ -96,6 +97,7 @@ async function loadPlayerProfile(db: ReturnType<typeof pool>, soulId: number): P
 }
 
 export const playerbotRoute = new Hono();
+playerbotRoute.route('/', publicChatCancellationRoute(pool));
 
 playerbotRoute.post('/whisper-delivery', zValidator('json', z.object({
   character_guid: z.number().int().positive(), correlation_id: z.string().uuid(),
