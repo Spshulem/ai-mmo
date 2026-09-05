@@ -99,8 +99,16 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
     end)
 end
 
-ReplyTo = function(event)
+ReplyTo = function(event, attempt)
     if not event or not Chat.may_reply(event.depth) or os.time()-event.at>180 then return end
+    attempt=attempt or 0
+    if INFLIGHT or os.time()<NEXT_GLOBAL then
+        if attempt<2 then
+            local delay=math.max(1000,(NEXT_GLOBAL-os.time()+1)*1000)
+            CreateLuaEvent(function() ReplyTo(event,attempt+1) end,delay,1)
+        end
+        return
+    end
     local speaker=Chat.resolve(event.speaker)
     if not speaker then return end
     local players=Players()

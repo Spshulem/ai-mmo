@@ -82,4 +82,18 @@ function fresh:SendChatMessageToChannel() return false end
 requests[6].fn(200,'{}')
 assert(cancels==2,'native rejection must release reservation')
 assert(#timers==0,'failed sends must not start synthetic reply chains')
+-- A held global generation must defer a queued human reply, then stop after
+-- two retries rather than accumulating timers or emitting an ungrounded line.
+now=now+301
+hooks[22](22,human,'first queued question',0,0,1)
+local before=#requests
+hooks[22](22,human,'followup while busy',0,0,1)
+assert(#timers==1)
+for i=1,3 do
+ local t=table.remove(timers,1);assert(t)
+ now=now+math.ceil(t.ms/1000);t.fn()
+ assert(#requests==before,'busy retries must not call the model')
+end
+assert(#timers==0,'busy reply retry limit must terminate')
+requests[before].fn(0,nil)
 print('public chat loop tests: PASS')
