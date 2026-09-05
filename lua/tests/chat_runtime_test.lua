@@ -49,5 +49,16 @@ assert(#r.context(b)==0, 'context expires')
 assert(r.accept(c,a,'sure')==nil, 'no unobserved consent')
 assert(not r.may_reply(2), 'two-reply chain ends')
 assert(r.may_reply(1))
+local crowd={}
+for i=1,1201 do crowd[i]=player('Crowd'..i,100+i) end
+r.observe(a,'public fixture',crowd,true,0)
+assert(#r.context(crowd[1000])==1,'thousandth listener must receive shared context')
+assert(#r.context(crowd[1200])==1,'human headroom must remain covered')
+assert(#r.context(crowd[1201])==0,'audience memory remains bounded')
+r.offer(a,crowd,'general')
+assert(r.accept(crowd[1000],a,'yes')=='invite me','late-index listener can accept observed offer')
+crowd[1000].member=false
+r.observe(a,'private fixture must not leak',crowd,true,0)
+assert(#r.context(crowd[1000])==0,'population scaling must not bypass membership')
 os.time=realTime
 print('chat runtime tests: PASS')

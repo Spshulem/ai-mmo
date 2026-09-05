@@ -9,7 +9,7 @@ local pendingHuman, humanTimer = nil, false
 local function Players()
     local all = GetPlayersInWorld and GetPlayersInWorld() or {}
     local bounded = {}
-    for i=1,math.min(#all,400) do bounded[#bounded+1]=all[i] end
+    for i=1,math.min(#all,Chat.MAX_PLAYERS) do bounded[#bounded+1]=all[i] end
     return bounded
 end
 

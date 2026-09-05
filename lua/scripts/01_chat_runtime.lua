@@ -2,6 +2,9 @@
 -- enter this buffer. Objects are resolved afresh after every asynchronous hop.
 AI_MMO.chat_runtime = {}
 local R = AI_MMO.chat_runtime
+-- Cover the intended realm population plus human headroom. Keep all callers
+-- on the same bound so a listener is not discarded before eligibility checks.
+R.MAX_PLAYERS = 1200
 local epochs, history, offers = {}, {}, {}
 local MAX_HISTORY, TTL = 64, 180
 function R.actor_kind(p)
@@ -54,7 +57,7 @@ function R.observe(speaker,text,listeners,synthetic,depth)
     if not ref then return nil end
     local e={speaker=ref,text=text:sub(1,500),scope=R.scope(speaker),at=os.time(),audience={},synthetic=synthetic,depth=depth or 0}
     e.audience[ref.guid]=ref
-    for i=1,math.min(#listeners,400) do
+    for i=1,math.min(#listeners,R.MAX_PLAYERS) do
         local p=listeners[i]
         if R.shares(speaker,p) then e.audience[p:GetGUIDLow()]=R.capture(p) end
     end
@@ -84,7 +87,7 @@ function R.offer(bot,listeners,channel)
     end
     if count>=400 and not offers[ref.guid] then return end
     local o={actor=ref,expires=os.time()+TTL,audience={},channel=channel}
-    for i=1,math.min(#listeners,400) do
+    for i=1,math.min(#listeners,R.MAX_PLAYERS) do
         local p=listeners[i]
         if channel=='whisper' or R.shares(bot,p) then o.audience[p:GetGUIDLow()]=R.capture(p) end
     end
