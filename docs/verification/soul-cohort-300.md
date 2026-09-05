@@ -1,14 +1,20 @@
 # 300-soul cohort rollout
 
-Status: implementation and native verification in progress; no 300-body capacity claim yet.
+Status: **300 soul-linked native characters verified online** on the existing realm on 2026-09-05 UTC. This is a deployment result, not a completed load certification.
 
 ## Current evidence
 
-At implementation revision `ecd5c45`, buildbot3 passed TypeScript checking and all 161 sidecar tests (43 files, 991 assertions). The read-only live linker preview identified nine owned, unmapped native characters and nine unused synthetic identities; it performed zero database writes and zero model calls. The native patch applies cleanly to the pinned source. Its image build is still pending dependency downloads, so compilation and runtime behavior are not certified. No live mappings, account limits or feature flags have been changed by this rollout.
+At implementation revision `ecd5c45`, buildbot3 passed TypeScript checking and all 161 sidecar tests (43 files, 991 assertions). The native patch compiled successfully and the resulting worldserver image was deployed with source revision `c4ea188` on 2026-09-05 UTC. Before maintenance, the soul, character, authentication and Playerbot databases were backed up together; the prior native image and configuration were retained privately.
 
-The next live gate is the nine-character binding trial after the progress-preserving native build passes. Only then provision the additional native account pool, bind its characters, and increase observed concurrency in stages. Native creation can leave a small spare pool beyond the concurrent target; report linked pool size separately from actual online soul count.
+The first nine bindings succeeded, and all nine programs received native strategy acknowledgements. Playerbots then created 250 additional characters through its native factory. Those were bound to unused generated souls with deterministic starter programs. Both binding reruns found zero unmapped candidates. The linked pool is now 301 characters across 30 owned accounts, retaining the original 42 mappings. Binding made zero model calls and no native character writes.
 
-The request is for soul-enabled characters, not merely synthetic database identities or anonymous Playerbots. Reuse the existing realm, profile store, soul mappings and $0.95 UTC-day model ceiling. Do not use the legacy direct-SQL character creation path for this expansion.
+Observed short samples: 50 online souls at p95/p99 16/18 ms; 100 online souls initially 64/68 ms during startup, settling to 19/22 ms after approximately 86 seconds; 200 online souls at 18/21 ms. The final 300-online setting was independently verified by joining native online character rows to soul mappings, not inferred from configuration. There are 301 linked characters in the pool, with one spare. These samples are not the specified 15-minute warm-up plus one-hour human-load certification. All 301 native characters have persisted skills; only 76 have persisted spell rows in the initial query, so complete class spell availability is not certified by this deployment check.
+
+The final sidecar health check passed with schema `025_living_world_work.sql` and a $10 daily budget. At 02:57:48 UTC, the budget ledger reported $0.063955 spent, $0 reserved and $9.936045 remaining. That is actual recorded spend for the UTC day, not a projected daily cost at 300 souls. No human was connected in the final population sample; client login, whispers and dungeon play remain explicit human verification tasks.
+
+At 300 online souls, early native p95/p99 samples were 23/26 ms and 24/28 ms, with a maximum of 44 ms in the latter 500-tick window. Worldserver used approximately one CPU core and 3.6 GiB RAM, with a healthy sidecar around 90 MiB. These samples meet the absolute 100/200 ms candidate targets but **do not meet the plan's stricter relative-to-50-body target**; leave this cohort explicitly experimental, not production-certified. Program application is staggered: 177 distinct native acknowledgements and zero failed verifications were observed during the early final-startup sample. The deployed character count must not be presented as proof that every soul program has already acknowledged or that every class/gameplay path works.
+
+The request is for soul-enabled characters, not merely synthetic database identities or anonymous Playerbots. Reuse the existing realm, profile store and soul mappings. The operator explicitly raised this deployment's shared model ceiling to **$10 per UTC day**, verified through the live health and budget endpoints; repository defaults are unchanged. Do not use the legacy direct-SQL character creation path for this expansion.
 
 ## Native creation and persistence
 
