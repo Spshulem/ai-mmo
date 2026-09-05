@@ -72,6 +72,7 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whi
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-chat-audience.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-activity-diagnostics.patch"
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"

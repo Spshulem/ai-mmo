@@ -1,0 +1,26 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -5156,2 +5156,22 @@ std::string const PlayerbotAI::HandleRemoteCommand(std::string const command)
++    else if (command == "activity")
++    {
++        // Observe existing cached gates only; never force AllowActivity or
++        // select an action from this diagnostic request. Zero timer = unknown.
++        std::ostringstream out;
++        for (int i = 0; i < MAX_ACTIVITY_TYPE; ++i)
++        {
++            out << "gate_" << i << "=";
++            if (!allowActiveCheckTimer[i])
++                out << "unknown";
++            else
++                out << (allowActive[i] ? "allowed" : "blocked");
++            out << " ";
++        }
++        out << "travel_index=" << TRAVEL_ACTIVITY
++            << " detailed_move_index=" << DETAILED_MOVE_ACTIVITY
++            << " party_index=" << PARTY_ACTIVITY;
++        return out.str();
++    }
++
+     else if (command == "position")
+     {
