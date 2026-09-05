@@ -195,6 +195,23 @@ local function PublicChatTick()
         end
     end
     if #candidates == 0 then return end
+    -- Prefer an actual shared native audience over an isolated monologue.
+    -- Scope buckets avoid comparing every bot with the whole realm.
+    local buckets,social={},{}
+    for _,candidate in ipairs(candidates) do
+        local scope=Chat.scope(candidate)
+        buckets[scope]=buckets[scope] or {}
+        table.insert(buckets[scope],candidate)
+    end
+    for _,candidate in ipairs(candidates) do
+        for _,peer in ipairs(buckets[Chat.scope(candidate)]) do
+            if peer:GetGUIDLow()~=candidate:GetGUIDLow() and Chat.shares(candidate,peer) then
+                social[#social+1]=candidate
+                break
+            end
+        end
+    end
+    if #social>0 then candidates=social end
     local bot = candidates[math.random(#candidates)]
     ComposeAndDeliver(bot, humans, "", nil, not bot:GetGroup() and math.random(4)==1)
 end

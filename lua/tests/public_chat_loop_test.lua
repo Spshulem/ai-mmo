@@ -124,3 +124,9 @@ print=realPrint
 assert(#requests==1 and #timers==0)
 assert(diagnostic=='[ai-mmo] public reply skipped reason=no_mapped_peer depth=0 mapped=0 audience=0 shared=0')
 print('public reply diagnostic tests: PASS')
+now=now+301;requests={};timers={}
+local isolated=actor('Isolated',99,true,true)
+function isolated:GetZoneId() return 99 end
+players={isolated,fresh,b}
+ambientTick()
+assert(requests[1].body.character_guid==3,'prefer shared audience over first isolated candidate')
