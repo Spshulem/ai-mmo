@@ -4,6 +4,8 @@ Status: foundation implementation in progress. T004, T005, and T011 are implemen
 
 Partial work: T003 synthetic fixtures; T006 durable action/lease/receipt/outbox store and isolated recovery tests; T008 async program transport and bounded mapping/report dispatch; T009 strict audience event contract; T010 participant-only conversations and native witness capture; T017/T020 deterministic timezone/DST schedule evaluation. Native action effects, complete event ingest, historical-memory quarantine, persistent sessions, and per-call budget integration are still missing. These partial foundations are not complete gameplay stories.
 
+T022/T056 now also have an offline, dry-run-first native binding adapter in `sidecar/scripts/link-native-souls.ts`, deliberately avoiding the legacy bare-row character creator. Native persistence protection and the 300-soul rollout are still awaiting native build and live verification; see [cohort evidence](../../docs/verification/soul-cohort-300.md).
+
 Read [spec.md](spec.md), [plan.md](plan.md), [data-model.md](data-model.md), [contracts](contracts/living-world.md), [research](research.md), and [acceptance protocol](quickstart.md) first. Paths below are repository-relative for portable installation; proposed paths are created by their tasks. Recheck migration numbering before writing. Test tasks are explicitly required by the specification.
 
 ## Phase 1 — Setup and capability evidence

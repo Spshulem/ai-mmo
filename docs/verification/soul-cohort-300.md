@@ -2,6 +2,12 @@
 
 Status: implementation and native verification in progress; no 300-body capacity claim yet.
 
+## Current evidence
+
+At implementation revision `ecd5c45`, buildbot3 passed TypeScript checking and all 161 sidecar tests (43 files, 991 assertions). The read-only live linker preview identified nine owned, unmapped native characters and nine unused synthetic identities; it performed zero database writes and zero model calls. The native patch applies cleanly to the pinned source. Its image build is still pending dependency downloads, so compilation and runtime behavior are not certified. No live mappings, account limits or feature flags have been changed by this rollout.
+
+The next live gate is the nine-character binding trial after the progress-preserving native build passes. Only then provision the additional native account pool, bind its characters, and increase observed concurrency in stages. Native creation can leave a small spare pool beyond the concurrent target; report linked pool size separately from actual online soul count.
+
 The request is for soul-enabled characters, not merely synthetic database identities or anonymous Playerbots. Reuse the existing realm, profile store, soul mappings and $0.95 UTC-day model ceiling. Do not use the legacy direct-SQL character creation path for this expansion.
 
 ## Native creation and persistence
