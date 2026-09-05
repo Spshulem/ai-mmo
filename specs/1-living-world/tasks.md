@@ -14,11 +14,13 @@ Read [spec.md](spec.md), [plan.md](plan.md), [data-model.md](data-model.md), [co
 
 The operator requested these four repairs in order; this slice does not close the broader dungeon, market, or durable-session roadmap.
 
-- [ ] C001 Add executable stale-userdata, logout/relogin, queue, timeout and delivery-outcome tests; fix directed whisper callbacks with fresh session-checked actors.
-- [ ] C002 Add bounded audience-checked General context and expiring delivered group offers; contextual acceptance must revalidate native eligibility and retain existing ownership checks.
-- [ ] C003 Add at most two synthetic replies per conversation, global/per-actor cooldowns, and no private-to-public history propagation; replace disconnected canned advertisements in the deployed cohort.
-- [ ] C004 Apply ordinary player-style voice and capability grounding, remove invented loot/portal offers, and test profile precedence and context boundaries.
-- [ ] C005 Verify the exact committed slice on BuildBot 3, publish to the existing PR, and record native versus client verification separately. Preserve 300 souls and the $10 daily cap.
+- [x] C001 Add executable stale-userdata, logout/relogin, queue, timeout and delivery-outcome tests; fix directed whisper callbacks with fresh session-checked actors.
+- [x] C002 Add bounded audience-checked General context and expiring delivered group offers; contextual acceptance must revalidate native eligibility and retain existing ownership checks.
+- [x] C003 Add at most two synthetic replies per conversation, global/per-actor cooldowns, and no private-to-public history propagation; replace disconnected canned advertisements in the deployed cohort.
+- [x] C004 Apply ordinary player-style voice and capability grounding, remove invented loot/portal offers, and test profile precedence and context boundaries.
+- [x] C005 Verify the exact committed slice on BuildBot 3, publish to the existing PR, and record native versus client verification separately. Preserve 300 souls and the $10 daily cap.
+
+Evidence and remaining human-client acceptance: [conversational repair deployment](../../docs/verification/chat-repair.md). These checks certify this bounded repair slice, not the broader gameplay stories below.
 
 - [ ] T001 Record the exact integration SHA, runtime pins, effective feature flags, current mappings, and baseline evidence in `docs/verification/living-world-baseline.md`; source and deployment status must be separate.
 - [ ] T002 Build the S1–S5 capability matrix in `docs/verification/living-world-capabilities.md` using `runtime/playerbots.lock` and bounded buildbot3 spikes; record unsupported operations and required native patches.

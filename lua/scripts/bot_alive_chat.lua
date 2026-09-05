@@ -49,12 +49,23 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
     }, nil, function(status, response)
         INFLIGHT = false
         local bot = Chat.resolve(botRef)
-        if status < 200 or status >= 300 or not response or not bot or Chat.scope(bot)~=scope then return end
+        -- Metadata only: never log generated text or the response body.
+        if status < 200 or status >= 300 or not response then
+            print(string.format('[ai-mmo] public chat outcome=http_unavailable status=%d',status))
+            return
+        end
+        if not bot or Chat.scope(bot)~=scope then
+            print('[ai-mmo] public chat outcome=actor_changed')
+            return
+        end
         if source and (os.time()-source.at>180 or not Chat.resolve(source.speaker) or not Chat.shares(bot,Chat.resolve(source.speaker))) then return end
         if offerGroup and bot:GetGroup() then return end
         local line = AI_MMO.json_get_string(response, "say")
         local deliveryId = AI_MMO.json_get_string(response, "delivery_id")
-        if not line or line == "" or not deliveryId then return end
+        if not line or line == "" or not deliveryId then
+            print('[ai-mmo] public chat outcome=invalid_response')
+            return
+        end
         line = AI_MMO.client_text(line)
         local invoked, delivered = pcall(function() return bot:SendChatMessageToChannel(1, line) end)
         if invoked and delivered == true then
@@ -68,6 +79,8 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
             if Chat.may_reply(event.depth) then
                 CreateLuaEvent(function() ReplyTo(event) end,23000,1)
             end
+        else
+            print('[ai-mmo] public chat outcome=native_rejected')
         end
     end)
 end
