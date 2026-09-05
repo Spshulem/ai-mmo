@@ -4,7 +4,9 @@
 AI_MMO.quest_pairing = {}
 local P,Chat=AI_MMO.quest_pairing,AI_MMO.chat_runtime
 local function eligible(p)
-    return Chat.actor_kind(p)=='playerbot' and AI_MMO.cached_playerbot_soul(p)~=nil
+    if Chat.actor_kind(p)~='playerbot' then return false end
+    local soul=AI_MMO.cached_playerbot_soul(p)
+    return type(soul)=='number' and soul>0
         and p:IsInWorld() and p:IsAlive() and not p:IsInCombat()
         and not p:GetGroup() and not p:GetGroupInvite()
         and not p:IsUsingLfg() and not p:GetMap():IsDungeon()
