@@ -112,28 +112,46 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
 end
 
 ReplyTo = function(event, attempt)
-    if not event or not Chat.may_reply(event.depth) or os.time()-event.at>180 then return end
+    if not event or not Chat.may_reply(event.depth) then return end
+    local function skipped(reason, mapped, audience, shared)
+        -- Fixed reason vocabulary and counts only; no actor names or chat text.
+        print(string.format('[ai-mmo] public reply skipped reason=%s depth=%d mapped=%d audience=%d shared=%d',
+            reason,event.depth,mapped or 0,audience or 0,shared or 0))
+    end
+    if os.time()-event.at>180 then skipped('expired'); return end
     attempt=attempt or 0
     if INFLIGHT or os.time()<NEXT_GLOBAL then
         if attempt<2 then
             local delay=math.max(1000,(NEXT_GLOBAL-os.time()+1)*1000)
             CreateLuaEvent(function() ReplyTo(event,attempt+1) end,delay,1)
+        else
+            skipped('busy')
         end
         return
     end
     local speaker=Chat.resolve(event.speaker)
-    if not speaker then return end
+    if not speaker then skipped('speaker_unavailable'); return end
     local players=Players()
     local humans=RealPlayerCount(players)
-    if humans==0 and not AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT then return end
+    if humans==0 and not AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT then skipped('overnight_disabled'); return end
+    local mapped,audience,shared=0,0,0
     for _,bot in ipairs(players) do
-        if bot:GetGUIDLow()~=event.speaker.guid and IsMappedBot(bot) and
-           Chat.resolve(event.audience[bot:GetGUIDLow()]) and Chat.shares(speaker,bot) and
-           CanSpeak(bot,event) then
-            ComposeAndDeliver(bot,humans,'Reply to the last speaker, not a new topic. Do not promise group actions.',event,false)
-            return
+        if bot:GetGUIDLow()~=event.speaker.guid and IsMappedBot(bot) then
+            mapped=mapped+1
+            if Chat.resolve(event.audience[bot:GetGUIDLow()]) then
+                audience=audience+1
+                if Chat.shares(speaker,bot) then
+                    shared=shared+1
+                    if CanSpeak(bot,event) then
+                        ComposeAndDeliver(bot,humans,'Reply to the last speaker, not a new topic. Do not promise group actions.',event,false)
+                        return
+                    end
+                end
+            end
         end
     end
+    skipped(mapped==0 and 'no_mapped_peer' or audience==0 and 'no_live_audience' or
+        shared==0 and 'audience_changed' or 'peer_cooldown',mapped,audience,shared)
 end
 
 -- Only the real General channel. Native membership checks gate each listener;

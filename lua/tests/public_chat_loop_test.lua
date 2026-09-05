@@ -112,3 +112,15 @@ requests[3].fn(200,'{}')
 assert(#timers==0,'return reply must end chain')
 ambientTick();assert(#requests==3,'return reply must not weaken ambient cooldown')
 print('public chat loop tests: PASS')
+-- A lone speaker cannot manufacture a reply. Diagnose the missing peer without
+-- leaking names or message bodies, and without adding timers/model calls.
+now=now+301;requests={};timers={};players={fresh}
+ambientTick();assert(#requests==1)
+requests[1].fn(200,'{}')
+local realPrint,diagnostic=print,nil
+print=function(line) diagnostic=line end
+now=now+23;table.remove(timers,1).fn()
+print=realPrint
+assert(#requests==1 and #timers==0)
+assert(diagnostic=='[ai-mmo] public reply skipped reason=no_mapped_peer depth=0 mapped=0 audience=0 shared=0')
+print('public reply diagnostic tests: PASS')
