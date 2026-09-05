@@ -7,3 +7,4 @@ lua5.2 lua/tests/whisper_delivery_test.lua
 lua5.2 lua/tests/public_chat_loop_test.lua
 lua5.2 lua/tests/playerbot_group_test.lua
 lua5.2 lua/tests/quest_pairing_test.lua
+lua5.2 lua/tests/quest_pair_trial_test.lua
