@@ -30,6 +30,8 @@ local function fresh()assert(loadfile('lua/scripts/05_soul_duel.lua'))();return 
 local D=fresh()
 for _,s in ipairs({'duel','duel me','DUEL ME HERE','duel me now','can we duel?'}) do assert(D.is_request(s)) end
 for _,s in ipairs({"don't duel me",'no duel','duel someone else','I won a duel','can we trade?'}) do assert(not D.is_request(s)) end
+assert(D.handle(player,bot,'duel me at the gate','ambiguous') and cast==0)
+assert(D.handle(player,bot,"don't duel me",'negative') and cast==0)
 enabled=false;assert(D.handle(player,bot,'duel','a') and cast==0);enabled=true
 near=false;assert(D.handle(player,bot,'duel','b') and cast==0);near=true
 assert(D.handle(player,bot,'DUEL ME HERE','c') and cast==1)

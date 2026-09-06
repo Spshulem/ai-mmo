@@ -8,6 +8,9 @@ function D.is_request(text)
     return s=='duel' or s=='duel me' or s=='duel me here' or s=='duel me now'
         or s=='can we duel' or s=='can you duel me' or s=='lets duel' or s=="let's duel"
 end
+function D.is_related(text)
+    return (text or ''):lower():find('%f[%a]duel%a*%f[%A]')~=nil
+end
 local function say(bot,player,text)
     pcall(function()bot:SendChatMessageToPlayer(7,0,AI_MMO.client_text(text),player)end)
 end
@@ -41,8 +44,12 @@ local function receipt(job,state)
     if not job.receiptFailed then drain() end
 end
 function D.handle(player,bot,text,id)
-    if not D.is_request(text) then return false end
+    if not D.is_related(text) then return false end
     Chat.attend(bot,120)
+    if not D.is_request(text) then
+        say(bot,player,"if you want to challenge me here, use /duel or say 'duel me here'; no new challenge sent")
+        return true
+    end
     if os.getenv('AI_MMO_SOUL_DUEL_ENABLED')~='1' then
         say(bot,player,"can't start a duel from chat yet - challenge me directly");return true
     end

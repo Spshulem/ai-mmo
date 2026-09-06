@@ -317,15 +317,17 @@ local function FindMappedPartyBotAsync(player, members, index, callback)
         FindMappedPartyBotAsync(player, members, index + 1, callback)
         return
     end
+    local memberRef=Chat.capture(member)
     AI_MMO.find_playerbot_soul_async(member, function(soulId)
-        if soulId and IsInWorld(member) then callback(member, soulId) return end
+        local liveMember=Chat.resolve(memberRef)
+        if soulId and liveMember then callback(liveMember, soulId) return end
         FindMappedPartyBotAsync(player, members, index + 1, callback)
     end)
 end
 
 local function HandleGroupChat(_event, player, msg, _type, _lang, activeGroup)
     if not IsInWorld(player) or AI_MMO.is_playerbot_session(player) then return end
-    local duel=AI_MMO.soul_duel and AI_MMO.soul_duel.is_request(msg)
+    local duel=AI_MMO.soul_duel and AI_MMO.soul_duel.is_related(msg)
     if (not duel and not (msg or ""):find("%?")) or not activeGroup or not activeGroup.GetMembers then return end
     local ok, members = pcall(function() return activeGroup:GetMembers() end)
     if not ok or not members then return end
@@ -339,8 +341,12 @@ local function HandleGroupChat(_event, player, msg, _type, _lang, activeGroup)
         end
     end
 
+    local playerRef=Chat.capture(player)
     FindMappedPartyBotAsync(player, members, 1, function(bot, soulId)
-        if not bot or not IsInWorld(player) or not IsInWorld(bot) then return end
+        local player=Chat.resolve(playerRef)
+        if not bot or not player then return end
+        local sameGroup,currentGroup=pcall(function()return player:GetGroup() end)
+        if not sameGroup or not currentGroup or bot:GetGroup()~=currentGroup then return end
         Chat.attend(bot,120)
         if duel then AI_MMO.soul_duel.handle(player,bot,msg,NewGroupCorrelationId(player,bot));return end
         local body = BuildChatBody(bot, soulId, msg, "party", player)
