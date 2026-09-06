@@ -2,6 +2,7 @@
 local handlers, sent = {}, {}
 AI_MMO = {
     is_playerbot_session = function(p) return p.bot == true end,
+    chat_runtime = {actor_kind = function(p) return p.bot and 'soul' or 'human' end},
     sidecar_post_async = function(_, body) sent[#sent + 1] = body; return true end,
 }
 function RegisterPlayerEvent(id, fn) handlers[id] = fn end
@@ -32,8 +33,10 @@ handlers[13](13, human, 19)
 assert(#sent == 1 and #sent[1].witnesses.character_guids == 1)
 assert(sent[1].witnesses.character_guids[1] == 2, "cross-instance, phase, or distant witness leaked")
 assert(sent[1].witnesses.instance == 7 and sent[1].witnesses.phase == 1)
+assert(sent[1].actor_kind == 'human', 'observer must preserve native actor classification')
 local unavailable = actor(6, 7, 1)
 unavailable.GetPlayersInRange = function() error("native API unavailable") end
 handlers[13](13, unavailable, 19)
 assert(sent[2].witnesses == nil, "missing native method guessed an audience")
+assert(sent[2].actor_kind == 'soul', 'bot observation must not be classified as human')
 print("PASS: native witness boundary, phase/instance/distance isolation, private group exclusion, missing API")
