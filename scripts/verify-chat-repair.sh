@@ -11,4 +11,5 @@ lua5.2 lua/tests/playerbot_group_test.lua
 lua5.2 lua/tests/quest_pairing_test.lua
 lua5.2 lua/tests/quest_pair_trial_test.lua
 lua5.2 lua/tests/owned_auction_trial_test.lua
+lua5.2 lua/tests/native_activity_audit_test.lua
 lua5.2 lua/tests/soul_duel_test.lua

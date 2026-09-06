@@ -1,0 +1,43 @@
+local timer,logs
+AI_MMO={chat_runtime={actor_kind=function(p)return p.kind or 'playerbot' end},
+    cached_playerbot_soul=function(p)return p.soul end}
+function CreateLuaEvent(fn,ms,repeats)assert(ms==60000 and repeats==0);timer=fn end
+local function bot(soul,fields)
+    local p=fields or {};p.soul=soul
+    function p:IsInWorld()return true end
+    function p:IsAlive()return not self.dead end
+    function p:IsMoving()return self.moving end
+    function p:IsInCombat()return self.combat end
+    function p:GetGroup()return self.group end
+    function p:IsUsingLfg()return self.lfg end
+    function p:InBattlegroundQueue()return self.queue end
+    function p:GetMapId()return self.map or 0 end
+    function p:GetBattlegroundId()return self.bg or 0 end
+    function p:GetBattlegroundTypeId()return self.bgtype or 0 end
+    function p:GetTeam()return self.team or 0 end
+    function p:GetLevel()return self.level or 55 end
+    return p
+end
+assert(loadfile('lua/scripts/06_native_activity_audit.lua'))()
+local A=AI_MMO.native_activity_audit
+local c=A.sample({bot(1,{queue=true,moving=true}),
+    bot(2,{map=489,bg=4,bgtype=2,combat=true,group={}}),
+    bot(3,{map=489,bg=4,bgtype=2,team=1}),bot(nil),{kind='human'},{kind='unknown'}})
+assert(c.souls==3 and c.queued==1 and c.in_pvp==2 and c.ws_instances==1)
+assert(c.ws_alliance==1 and c.ws_horde==1 and c.grouped==1)
+assert(c.humans==1 and c.unknown==1 and c.bots_uncached==1)
+assert(c.bracket_alliance==2 and c.bracket_horde==1)
+c=A.sample({bot(1,{bg=4,bgtype=2}),bot(2,{map=489}),bot(3,{map=559,bg=5,bgtype=6})})
+assert(c.in_pvp==1 and c.ws_instances==0,'queued/assigned identifiers alone do not prove map entry')
+local broken=bot(4);broken.GetMapId=function()error('stale')end
+c=A.sample({broken});assert(c.read_errors==1 and c.souls==1)
+local many={};for i=1,401 do many[i]=bot(i)end
+c=A.sample(many);assert(c.sampled==400 and c.truncated==1)
+local originalPrint=print
+print=function(line)logs=line end
+function GetPlayersInWorld()return {}end
+timer();assert(logs:find('native_activity_sample') and logs:find('sampled=0'))
+function GetPlayersInWorld()error('private native error')end
+timer();assert(logs=='[ai-mmo] native_activity_sample sample_failed=1','never print private exceptions')
+print=originalPrint
+print('native activity audit bounds and PvP evidence tests: PASS')

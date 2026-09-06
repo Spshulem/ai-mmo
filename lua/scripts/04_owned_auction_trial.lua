@@ -2,6 +2,7 @@
 -- travel, money, purchases or automatic retry. Native code owns the transaction.
 local T={done=false,seen={}}
 AI_MMO.owned_auction_trial=T
+local Chat=AI_MMO.chat_runtime
 local professions={129,164,165,171,182,186,197,202,333,393,755,773}
 local function eligible(p)
     if not AI_MMO.is_playerbot_session(p) or not p:IsAlive() or p:IsInCombat() then return false end
@@ -18,7 +19,9 @@ function T.observe(p,item,count,now)
         if now-r.at>3600 then T.seen[key]=nil else n=n+1 end
     end
     if n>=400 and not T.seen[id] then return false end
-    T.seen[id]={owner=id,item=item:GetGUIDLow(),count=count,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
+    local actor=Chat.capture(p)
+    if not actor then return false end
+    T.seen[id]={owner=id,actor=actor,item=item:GetGUIDLow(),count=count,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
     return true
 end
 local function claim(r)
@@ -37,6 +40,8 @@ function T.attempt(p,auctioneer,now,claimOnce)
     if T.done or not eligible(p) then return false end
     local r=T.seen[p:GetGUIDLow()]
     if not r or now-r.at>3600 then return false end
+    -- Evidence belongs to the session that looted the stack, not just its GUID.
+    if not Chat.resolve(r.actor) then T.seen[r.owner]=nil;return false end
     local item=p:GetItemByPos(r.bag,r.slot)
     if not item or item:GetGUIDLow()~=r.item or item:GetEntry()~=2589
         or item:GetCount()~=r.count or item:GetOwnerGUID()~=p:GetGUID() then
@@ -54,31 +59,29 @@ function T.attempt(p,auctioneer,now,claimOnce)
     print('[ai-mmo] owned_auction_trial outcome='..(ok and submitted==true and 'submitted_unconfirmed' or 'rejected_or_indeterminate'))
     return ok and submitted==true
 end
+function T.poll(now,claimOnce)
+    if T.done then return end
+    for id,r in pairs(T.seen) do
+        local p=now-r.at<=3600 and Chat.resolve(r.actor) or nil
+        if not p then T.seen[id]=nil
+        else
+            local ok=pcall(function()
+                if not eligible(p) then return end
+                local nearby=p:GetCreaturesInRange(5) or {}
+                for i=1,math.min(#nearby,12) do
+                    T.attempt(p,nearby[i],now,claimOnce)
+                    if T.done then return end
+                end
+            end)
+            if not ok then print('[ai-mmo] owned_auction_trial candidate_failed') end
+        end
+        if T.done then return end
+    end
+end
 if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
     RegisterPlayerEvent(32,function(_,p,item,count)
         local ok=pcall(T.observe,p,item,count,os.time())
         if not ok then print('[ai-mmo] owned_auction_trial observation_failed') end
     end)
-    CreateLuaEvent(function()
-        if T.done then return end
-        local now=os.time()
-        for id,r in pairs(T.seen) do
-            if now-r.at>3600 then T.seen[id]=nil
-            else
-                local p=AI_MMO.chat_runtime.resolve(id)
-                if p then
-                    local ok=pcall(function()
-                        if not eligible(p) then return end
-                        local nearby=p:GetCreaturesInRange(5) or {}
-                        for i=1,math.min(#nearby,12) do
-                            T.attempt(p,nearby[i],now)
-                            if T.done then return end
-                        end
-                    end)
-                    if not ok then print('[ai-mmo] owned_auction_trial candidate_failed') end
-                end
-            end
-            if T.done then return end
-        end
-    end,30000,0)
+    CreateLuaEvent(function()T.poll(os.time())end,30000,0)
 end
