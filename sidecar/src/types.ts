@@ -506,7 +506,7 @@ export const ReactionRule = z.union([
   z.object({ trigger: z.literal("on_low_hp"), action: z.literal("flee_if_low_hp") }),
 ]);
 
-export const RecompileTrigger = z.enum(["died_3x", "leveled_5", "daily"]);
+export const RecompileTrigger = z.enum(["died_3x", "leveled_5", "daily", "progress_stalled"]);
 
 export const SoulBehaviorProgramSchema = z.object({
   objective: z.object({

@@ -31,8 +31,8 @@ c=A.sample({bot(1,{bg=4,bgtype=2}),bot(2,{map=489}),bot(3,{map=559,bg=5,bgtype=6
 assert(c.in_pvp==1 and c.ws_instances==0,'queued/assigned identifiers alone do not prove map entry')
 local broken=bot(4);broken.GetMapId=function()error('stale')end
 c=A.sample({broken});assert(c.read_errors==1 and c.souls==1)
-local many={};for i=1,401 do many[i]=bot(i)end
-c=A.sample(many);assert(c.sampled==400 and c.truncated==1)
+local many={};for i=1,1201 do many[i]=bot(i)end
+c=A.sample(many);assert(c.sampled==1200 and c.truncated==1)
 local originalPrint=print
 print=function(line)logs=line end
 function GetPlayersInWorld()return {}end

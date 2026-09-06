@@ -28,7 +28,7 @@ The default native maintenance loop can re-randomize level/gear and disband bot-
 
 Each new soul receives a schema-validated zero-model starter program preserving native autonomy. Later conversations and eligible recompiles use the existing shared model budget. No promise of 300 simultaneous LLM conversations under that budget is made.
 
-Apply only during verified worldserver downtime, with a fresh backup and `SOUL_LINK_MAINTENANCE=world-stopped`. The online count is rechecked. Set `PLAYERBOT_ACCOUNT_PREFIX`, `PLAYERBOT_ACCOUNT_COUNT` (maximum 40) and `SOUL_LINK_MAX_NEW` (maximum 300). Review the dry run, start with 5–10 bindings, and verify native login, stable mappings, spell/skill initialization, strategy acknowledgements and progress before continuing. An idempotent rerun excludes already-linked characters.
+Apply only during verified worldserver downtime, with a fresh backup and `SOUL_LINK_MAINTENANCE=world-stopped`. The online count is rechecked. Set `PLAYERBOT_ACCOUNT_PREFIX`, `PLAYERBOT_ACCOUNT_COUNT` (maximum 120) and `SOUL_LINK_MAX_NEW` (maximum 300 per batch). Review the dry run, start with 5–10 bindings, and verify native login, stable mappings, spell/skill initialization, strategy acknowledgements and progress before continuing. An idempotent rerun excludes already-linked characters.
 
 ## Acceptance boundary
 

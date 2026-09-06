@@ -1,6 +1,6 @@
 -- Read-only, bounded native samples. Counts are not objective/completion
 -- receipts. Never logs identities, chat, inventory or human positions.
-local A={limit=400}
+local A={limit=1200}
 AI_MMO.native_activity_audit=A
 local pvpMaps={[489]=true,[529]=true,[30]=true,[566]=true,[628]=true,
     [559]=true,[562]=true,[572]=true,[617]=true,[618]=true}

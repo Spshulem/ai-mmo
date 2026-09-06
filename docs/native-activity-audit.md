@@ -1,6 +1,6 @@
 # Native activity audit
 
-`06_native_activity_audit.lua` emits one `native_activity_sample` aggregate per minute. It reads at most 400 current players and does not call the model, database, movement or gameplay controls. No names, GUIDs, chat or human locations are logged.
+`06_native_activity_audit.lua` emits one `native_activity_sample` aggregate per minute. It reads at most 1200 current players and does not call the model, database, movement or gameplay controls. No names, GUIDs, chat or human locations are logged.
 
 `souls` means cached mapped Playerbots, `bots_uncached` includes both unmapped and not-yet-cached bots. `humans` comes from native bot classification, not the unreliable world.observed player_present field. Read failures and truncated samples are explicit; do not interpret missing coverage as zero.
 

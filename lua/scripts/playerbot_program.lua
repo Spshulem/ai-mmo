@@ -121,12 +121,14 @@ VerifyPending = function(_event, _delay, _repeats, bot)
         if pending.index <= #pending.commands then
             if not IssuePendingCommand(bot, pending) then
                 PENDING_APPLICATION[guid] = nil
+                if AI_MMO.soul_progress then AI_MMO.soul_progress.failed(bot) end
             end
             return
         end
 
         APPLIED_VERSION[guid] = pending.version
         PENDING_APPLICATION[guid] = nil
+        if AI_MMO.soul_progress then AI_MMO.soul_progress.acknowledge(bot,pending.objective,os.time()) end
         print(string.format("[ai-mmo] verified soul program for %s (%d); nc=%s | co=%s",
             bot:GetName() or "?", guid, nonCombatState or "", combatState or ""))
         return
@@ -134,6 +136,7 @@ VerifyPending = function(_event, _delay, _repeats, bot)
 
     if pending.attempts >= VERIFY_ATTEMPTS then
         PENDING_APPLICATION[guid] = nil
+        if AI_MMO.soul_progress then AI_MMO.soul_progress.failed(bot) end
         print(string.format("[ai-mmo] soul program NOT verified for %s (%d) after %d attempts; missing=%s",
             bot:GetName() or "?", guid, pending.attempts, command or "unknown"))
         return
@@ -143,6 +146,7 @@ VerifyPending = function(_event, _delay, _repeats, bot)
         bot:GetName() or "?", pending.attempts + 1, VERIFY_ATTEMPTS, command or "unknown"))
     if not IssuePendingCommand(bot, pending) then
         PENDING_APPLICATION[guid] = nil
+        if AI_MMO.soul_progress then AI_MMO.soul_progress.failed(bot) end
     end
     end)
     -- Failed/busy transport retries on the existing bounded verification timer.
@@ -153,6 +157,7 @@ VerifyPending = function(_event, _delay, _repeats, bot)
             bot:RegisterEvent(VerifyPending, VerificationDelay(pending.attempts), 1)
         else
             PENDING_APPLICATION[guid] = nil
+            if AI_MMO.soul_progress then AI_MMO.soul_progress.failed(bot) end
         end
     end
 end
@@ -174,6 +179,7 @@ local function ApplyResponse(bot, resp)
         index = 1,
         attempts = 0,
         version = version,
+        objective = AI_MMO.json_get_string(resp, "objective_kind"),
     }
     PENDING_APPLICATION[guid] = pending
     if not IssuePendingCommand(bot, pending) then
@@ -183,7 +189,7 @@ local function ApplyResponse(bot, resp)
     return true
 end
 
-local function CompileAndApply(bot, trigger)
+local function CompileAndApply(bot, trigger, recentEvent)
     if not bot or not bot:IsInWorld() then return false end
     local guid = bot:GetGUIDLow()
     if not LookupSoul(guid) then return false end
@@ -191,12 +197,12 @@ local function CompileAndApply(bot, trigger)
     local body = {
         character_guid = guid,
         level = bot:GetLevel(),
-        recent_events = {},
+        recent_events = recentEvent and {recentEvent} or {},
     }
     if trigger then body.trigger = trigger end
     if PENDING_APPLICATION[guid] then return false end
     return AI_MMO.with_playerbot_request(bot, "/soul/program", body, function(fresh, response)
-        ApplyResponse(fresh, response)
+        if not ApplyResponse(fresh, response) and AI_MMO.soul_progress then AI_MMO.soul_progress.failed(fresh) end
     end)
 end
 
@@ -234,6 +240,18 @@ local function MonitorSoulBotIdle(_event, _delay, _repeats, bot)
     local guid = bot:GetGUIDLow()
     if not LookupSoul(guid) then return end
     local now = os.time()
+    if AI_MMO.soul_progress then
+        local reason=AI_MMO.soul_progress.sample(bot,now)
+        if reason then
+            if PENDING_APPLICATION[guid] or not CompileAndApply(bot,'progress_stalled',reason) then
+                AI_MMO.soul_progress.failed(bot)
+            end
+            return
+        end
+        -- Measured leveling goals use XP/reward progress, never movement.
+        local task=AI_MMO.soul_progress.tasks[guid]
+        if task and task.tracked then return end
+    end
     local current = {
         x = bot:GetX(), y = bot:GetY(), map = bot:GetMapId(), movedAt = now,
         recoveryCount = 0, nextRecoveryAt = nil,

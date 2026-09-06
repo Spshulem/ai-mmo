@@ -20,6 +20,12 @@ local function actor(id)
     function p:GetGUIDLow() return id end
     function p:GetName() return "Fixture" .. id end
     function p:GetLevel() return 20 end
+    function p:GetXP() return 5 end
+    function p:IsAlive() return true end
+    function p:IsInCombat() return false end
+    function p:GetGroup() return nil end
+    function p:InBattlegroundQueue() return false end
+    function p:GetMap() return {IsDungeon=function() return false end} end
     function p:Whisper(command, _, target)
         assert(target == self, "strategy command must target its own bot")
         self.commands[#self.commands + 1] = command
@@ -29,11 +35,14 @@ local function actor(id)
     return p
 end
 dofile("lua/scripts/living_world.lua")
+AI_MMO.chat_runtime={attending=function()return false end}
+dofile("lua/scripts/07_soul_progress.lua")
 dofile("lua/scripts/playerbot_program.lua")
 local bot = actor(1)
 assert(AI_MMO.apply_playerbot_program(bot))
 assert(requests[1].path == "/soul/program/current")
-requests[1].callback(200, { non_combat_command = "nc +travel,+quest", combat_command = "co +flee", compiled_at = "fixture-v1" })
+requests[1].callback(200, { non_combat_command = "nc +travel,+quest", combat_command = "co +flee", compiled_at = "fixture-v1", objective_kind = "level_up" })
+assert(not AI_MMO.soul_progress.tasks[1], "dispatch alone must not confirm a goal")
 assert(#bot.commands == 1 and bot.commands[1] == "nc +travel")
 for i, state in ipairs({
     { non_combat_state = "travel", combat_state = "" },
@@ -45,6 +54,7 @@ for i, state in ipairs({
     requests[i + 1].callback(200, state)
 end
 assert(#bot.commands == 3 and bot.commands[2] == "nc +quest" and bot.commands[3] == "co +flee")
+assert(AI_MMO.soul_progress.tasks[1].target==21, "verified native strategies must ground the goal")
 local count = #requests
 assert(AI_MMO.apply_playerbot_program(bot))
 assert(#requests == count, "already acknowledged program was reapplied")
@@ -58,6 +68,8 @@ request.callback(200, { non_combat_command = "nc +travel" })
 assert(#second.commands == 0 and #replacement.commands == 0, "stale program applied after relogin")
 -- Preserve bounded exponential-retry coverage from the synchronous harness.
 local unresponsive = actor(3)
+AI_MMO.soul_progress.acknowledge(unresponsive,'level_up',0)
+assert(AI_MMO.soul_progress.sample(unresponsive,901))
 assert(AI_MMO.apply_playerbot_program(unresponsive))
 requests[#requests].callback(200, { non_combat_command = "nc +new rpg,-pvp" })
 for i, delay in ipairs({ 1000, 2000, 4000, 8000, 8000 }) do
@@ -67,6 +79,7 @@ for i, delay in ipairs({ 1000, 2000, 4000, 8000, 8000 }) do
     requests[#requests].callback(200, { non_combat_state = "chat", combat_state = "chat" })
 end
 assert(#unresponsive.commands == 5 and #unresponsive.timers == 5, "failed command left an unbounded retry")
+assert(AI_MMO.soul_progress.tasks[3].state=='replan_failed', "unacknowledged plan must remain a failure")
 assert(AI_MMO.apply_playerbot_program(unresponsive))
 requests[#requests].callback(200, { non_combat_command = "nc -pvp", combat_command = "co +flee" })
 assert(unresponsive.commands[6] == "nc -pvp", "disable command lost serialization")

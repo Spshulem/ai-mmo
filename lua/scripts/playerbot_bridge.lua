@@ -60,6 +60,11 @@ local function BuildChatBody(speaker, soulId, originalMsg, channel, addressingPl
         body.player_name = addressingPlayer:GetName()
     end
     body.context_lines = Chat.context(speaker)
+    if AI_MMO.soul_progress then
+        body.hint=AI_MMO.soul_progress.describe(speaker)
+        if #body.context_lines>=8 then table.remove(body.context_lines,1) end
+        body.context_lines[#body.context_lines+1]={speaker='Native activity',text=body.hint}
+    end
     return body
 end
 
@@ -161,6 +166,7 @@ end
 local function ActivityReply(bot,msg)
     local text=(msg or ''):lower():gsub('[%?!%.]',''):gsub('^%s+',''):gsub('%s+$',''):gsub('%s+',' ')
     if text~='what are you doing' and text~="what're you doing" and text~='what are you up to' then return nil end
+    if AI_MMO.soul_progress then return AI_MMO.soul_progress.describe(bot) end
     local ok,reply=pcall(function()
         if not bot:IsAlive() then return "I'm dead right now." end
         if bot:IsInCombat() then return "I'm in a fight right now." end
