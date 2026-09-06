@@ -2,7 +2,7 @@
 local handlers, sent = {}, {}
 AI_MMO = {
     is_playerbot_session = function(p) return p.bot == true end,
-    chat_runtime = {actor_kind = function(p) return p.bot and 'soul' or 'human' end},
+    chat_runtime = {actor_kind = function(p) return p.bot and 'playerbot' or 'human' end},
     sidecar_post_async = function(_, body) sent[#sent + 1] = body; return true end,
 }
 function RegisterPlayerEvent(id, fn) handlers[id] = fn end
@@ -38,5 +38,5 @@ local unavailable = actor(6, 7, 1)
 unavailable.GetPlayersInRange = function() error("native API unavailable") end
 handlers[13](13, unavailable, 19)
 assert(sent[2].witnesses == nil, "missing native method guessed an audience")
-assert(sent[2].actor_kind == 'soul', 'bot observation must not be classified as human')
+assert(sent[2].actor_kind == 'playerbot', 'bot observation must not be classified as human')
 print("PASS: native witness boundary, phase/instance/distance isolation, private group exclusion, missing API")
