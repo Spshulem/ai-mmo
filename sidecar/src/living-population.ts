@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import {repairChatPunctuation} from './chat-encoding.ts';
 
 export const ProfileModeSchema = z.enum(["player_like", "mixed", "character_rp"]);
 export const PopulationTierSchema = z.enum(["simulated", "embodied", "hot"]);
@@ -129,7 +130,7 @@ const CLIENT_TEXT_REPLACEMENTS = new Map<string, string>([
 ]);
 
 export function normalizeClientText(value: string): string {
-  return Array.from(value, (character) => {
+  return Array.from(repairChatPunctuation(value), (character) => {
     const replacement = CLIENT_TEXT_REPLACEMENTS.get(character);
     if (replacement != null) return replacement;
     const codePoint = character.codePointAt(0) ?? 0;

@@ -49,7 +49,7 @@ fi
 
 mysql_exec() {
   docker exec -e MYSQL_PWD="$MYSQL_ROOT_PW" -i "$DB_CONTAINER" \
-    mysql --protocol=TCP -uroot --batch --skip-column-names "$@"
+    mysql --default-character-set=utf8mb4 --protocol=TCP -uroot --batch --skip-column-names "$@"
 }
 
 checksum_file() {

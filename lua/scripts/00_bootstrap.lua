@@ -33,6 +33,14 @@ AI_MMO.ENABLE_LEGACY_INTERRUPTS = false
 -- Unicode in model responses and persistence, but normalize it at the final
 -- game-client boundary so curly punctuation cannot render as mojibake.
 local CLIENT_TEXT_REPLACEMENTS = {
+    -- Already-misdecoded Windows-1252 punctuation, before normal UTF-8 folding.
+    { "\195\162\226\130\172\226\132\162", "'" },
+    { "\195\162\226\130\172\203\156", "'" },
+    { "\195\162\226\130\172\197\147", '"' },
+    { "\195\162\226\130\172\194\157", '"' },
+    { "\195\162\226\130\172\226\128\156", "-" },
+    { "\195\162\226\130\172\226\128\157", "-" },
+    { "\195\162\226\130\172\194\166", "..." },
     { "\226\128\152", "'" }, { "\226\128\153", "'" },
     { "\226\128\156", '"' }, { "\226\128\157", '"' },
     { "\226\128\147", "-" }, { "\226\128\148", "-" },

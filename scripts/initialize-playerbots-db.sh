@@ -101,13 +101,13 @@ container_running() {
 
 mysql_server_query() {
   docker exec -e MYSQL_PWD="$MYSQL_ROOT_PW" "$DB_CONTAINER" \
-    mysql -uroot --batch --skip-column-names --execute="$1"
+    mysql --default-character-set=utf8mb4 -uroot --batch --skip-column-names --execute="$1"
 }
 
 mysql_db_query() {
   local db="$1" sql="$2"
   docker exec -e MYSQL_PWD="$MYSQL_ROOT_PW" "$DB_CONTAINER" \
-    mysql -uroot --batch --skip-column-names --database="$db" --execute="$sql"
+    mysql --default-character-set=utf8mb4 -uroot --batch --skip-column-names --database="$db" --execute="$sql"
 }
 
 wait_for_database() {
@@ -209,7 +209,7 @@ import_directory() {
     [ -f "$file" ] || continue
     echo "    -> $db/$(basename "$file")"
     docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PW" "$DB_CONTAINER" \
-      mysql -uroot --database="$db" < "$file"
+      mysql --default-character-set=utf8mb4 -uroot --database="$db" < "$file"
     if [ "$record" = "yes" ]; then
       record_file "$db" "$file" "$state"
     fi
