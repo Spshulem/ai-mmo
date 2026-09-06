@@ -26,3 +26,11 @@ restart, and a post-start health check. Never delete a consumed marker. If a tri
 stalls, retain evidence and diagnose its first missing transition; do not repeatedly
 rearm it or widen brackets. The preparation utility is configuration only, not a
 server controller or proof of an actual game.
+
+Quest-pair trials now observe the accepted group for up to 30 minutes, instead
+of stopping at membership. Both members must still share that exact two-person
+group and be nearby with the selected quest complete before emitting shared
+completion evidence. Failure, changed membership and timeout are distinct. This
+does not establish which member contributed which kill or prove conversational
+recruitment. A separately authorized operator ID in the persistent log directory
+can select a new one-shot trial without deleting the earlier claim.

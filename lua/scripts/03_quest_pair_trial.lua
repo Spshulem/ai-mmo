@@ -7,7 +7,17 @@ local function emit(outcome) print('[ai-mmo] quest_pair_trial outcome='..outcome
 local function claim()
     -- Atomic mkdir on the existing persistent logs bind mount. No deletion or
     -- automatic reset: even an indeterminate send consumes this trial forever.
-    local ok=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-quest-pair-trial.once 2>/dev/null')
+    local marker='ai-mmo-quest-pair-trial.once'
+    -- Operator-written, separately authorized trial ID; never auto-increment or
+    -- remove an earlier marker. Invalid control files fail closed.
+    local control=io.open('/azerothcore/env/dist/logs/ai-mmo-quest-pair-trial.id','r')
+    if control then
+        local id=control:read(65);control:close()
+        id=id and id:match('^%s*(.-)%s*$')
+        if not id or #id<1 or #id>48 or id:find('[^a-z0-9-]') then return false end
+        marker='ai-mmo-quest-pair-'..id..'.once'
+    end
+    local ok=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/'..marker..' 2>/dev/null')
     return ok==true or ok==0
 end
 function T.invite(candidate,claimOnce)
@@ -21,7 +31,7 @@ function T.invite(candidate,claimOnce)
     local ok,invited=pcall(function()return a:GroupInvite(b)end)
     if not ok or invited~=true then emit('native_rejected_or_indeterminate');return false end
     emit('invite_queued')
-    local attempts,finished=0,false
+    local attempts,finished,observed=0,false,false
     CreateLuaEvent(function()
         if finished then return end
         attempts=attempts+1
@@ -31,9 +41,17 @@ function T.invite(candidate,claimOnce)
             local g=a:GetGroup()
             return g~=nil and g==b:GetGroup() and g:GetMembersCount()==2 and g:IsLeader(a:GetGUID())
         end)
-        if valid and grouped then finished=true;emit('native_group_observed')
-        elseif attempts==6 then finished=true;emit('acceptance_unconfirmed') end
-    end,5000,6)
+        if valid and grouped then
+            if not observed then observed=true;emit('native_group_observed') end
+            local ok,complete=pcall(function()
+                return C.near(a,b,60) and a:GetQuestStatus(fresh.quest_id)==1
+                    and b:GetQuestStatus(fresh.quest_id)==1
+            end)
+            if ok and complete then finished=true;emit('shared_quest_complete_observed') end
+        elseif observed then finished=true;emit('group_lost_or_changed')
+        elseif attempts>=12 then finished=true;emit('acceptance_unconfirmed') end
+        if not finished and attempts==180 then finished=true;emit('shared_progress_unconfirmed') end
+    end,10000,180)
     return true
 end
 if os.getenv('AI_MMO_QUEST_PAIR_TRIAL')=='1' then
