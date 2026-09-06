@@ -12,6 +12,25 @@ Before one native submission, an atomic persistent directory claim records the e
 
 Still required: durable listing receipt reconciliation, demand-driven buyers, purchase and expiration mail verification, gathering/crafting goals, resource-aware prices and the acceptance tests in `specs/1-living-world/features/05-player-economy.md`. Administrative character grants are external funding, not earned economic revenue.
 
+## Read-only native reconciliation
+
+`bun run scripts/reconcile-owned-auction.ts --intent <private-intent.json>` reads
+the native trial intent and verifies the exact auction/item/owner/count/quote,
+inventory removal and recorded deposit. Save its output privately. On later
+checks, pass that initial output with `--receipt <private-listing-probe.json>`.
+The probe uses a bounded read-only consistent database snapshot and never retries
+an auction action. Retain the original listing receipt even after the listing is
+gone; a prior receipt is trusted operator evidence, not a public API credential.
+
+Native mail subjects identify the auction, item entry and count. A sale requires
+matching native auction-won and successful-sale mail, counterparties, exact item
+delivery, sale/deposit/fee arithmetic and available seller proceeds. Delayed mail,
+already-collected proceeds, missing evidence, duplicate mail and mismatches stay
+unconfirmed or conflicting. An expired return is not a sale. Mail evidence does
+not prove buyer demand or seller wallet collection. No active listing means
+unknown, not successful sale. This reconciler is not yet an autonomous seller,
+buyer, durable action dispatcher or complete economic loop.
+
 The method accepts an entire owned trade-goods stack in inventory, requires a living bot outside combat/instances with a nearby, spawned auctioneer, and rejects active quest requirements. Prices must satisfy `0 < bid <= buyout <= 10000` copper. The deposit must be at most 1000 copper and leave at least 100 copper on the character. The normal server auction handler charges the deposit and moves the existing item into a 12-hour listing.
 
 `false` means adapter preflight failed. `true` means the native handler was invoked; it is not proof of a committed listing or sale. Never retry merely because a database receipt is delayed. Before a trial, record item GUID, owner, full stack count, and money privately. Verify the auction row, inventory removal, owner/count, and deposit delta before considering submission accepted. Later verify actual sale/mail settlement rather than inferring a sale from a missing listing.
