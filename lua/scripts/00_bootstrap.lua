@@ -145,6 +145,11 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- Reserve two slots for directed replies. Background work cannot occupy
     -- the entire transport during a busy population/program refresh.
     local directed = path == '/playerbot/chat' and body and body.player_guid and not body.proactive
+    -- Compiling a behavior program waits for a structured model response.
+    -- Keep reads/strategy acknowledgements short, without cutting off valid
+    -- planner responses at the ordinary 6.5-second lookup deadline.
+    local planning = method == 'POST' and path == '/soul/program'
+    local timeoutMs = (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
     local limit = directed and AI_MMO.HTTP_MAX_INFLIGHT or (AI_MMO.HTTP_MAX_INFLIGHT - 2)
     if AI_MMO.HTTP_INFLIGHT >= limit then
         callback(0, nil, { error = "local_backpressure" })
@@ -189,7 +194,7 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
             if not request.done then
                 finish_async_request(request, 0, nil, { error = "timeout" })
             end
-        end, directed and 20000 or AI_MMO.HTTP_TIMEOUT_MS, 1)
+        end, timeoutMs, 1)
     end
     return true, request.id
 end
