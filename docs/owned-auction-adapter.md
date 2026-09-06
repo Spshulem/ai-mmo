@@ -1,6 +1,14 @@
 # Earned-item auction adapter
 
-`Player:SubmitOwnedAuction(auctioneer, item, bidCopper, buyoutCopper)` is an opt-in native Lua method. It has no automatic caller. `AiMmo.OwnedAuctionEnabled` defaults to false; enable it only for a controlled trial.
+`Player:SubmitOwnedAuction(auctioneer, item, bidCopper, buyoutCopper)` is an opt-in native Lua method. `AiMmo.OwnedAuctionEnabled` defaults to false; enable it only for a controlled trial.
+
+## Earned-loot trial (not a deployed market)
+
+`04_owned_auction_trial.lua` is separately gated by `AI_MMO_OWNED_AUCTION_TRIAL=1`. It observes native loot event 32, accepts only a complete newly looted linen stack, excludes characters with material-using professions or active quest needs, and expires observations after one hour. Inventory imported or generated before that event is not eligible. Movement, splitting, merging or losing the recorded stack invalidates it. The bot must naturally reach an auctioneer; this does not yet plan travel or purchases.
+
+Before one native submission, an atomic persistent directory claim records the exact owner, item GUID, count, quote, pre-submit money and timestamps in `logs/ai-mmo-owned-auction-trial.once/intent.json`. Failed receipt writes prohibit submission. Rejection, uncertainty and restarts never automatically rearm the trial. Do not delete this marker. Treat any submitted result as unconfirmed until native inventory, auction, fee and mail evidence reconciles it. The fixed small trial quote is not an economic pricing model.
+
+Still required: durable listing receipt reconciliation, demand-driven buyers, purchase and expiration mail verification, gathering/crafting goals, resource-aware prices and the acceptance tests in `specs/1-living-world/features/05-player-economy.md`. Administrative character grants are external funding, not earned economic revenue.
 
 The method accepts an entire owned trade-goods stack in inventory, requires a living bot outside combat/instances with a nearby, spawned auctioneer, and rejects active quest requirements. Prices must satisfy `0 < bid <= buyout <= 10000` copper. The deposit must be at most 1000 copper and leave at least 100 copper on the character. The normal server auction handler charges the deposit and moves the existing item into a 12-hour listing.
 

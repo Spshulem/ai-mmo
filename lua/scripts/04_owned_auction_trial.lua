@@ -1,0 +1,84 @@
+-- One earned-loot listing attempt per realm. Disabled by default. No stock,
+-- travel, money, purchases or automatic retry. Native code owns the transaction.
+local T={done=false,seen={}}
+AI_MMO.owned_auction_trial=T
+local professions={129,164,165,171,182,186,197,202,333,393,755,773}
+local function eligible(p)
+    if not AI_MMO.is_playerbot_session(p) or not p:IsAlive() or p:IsInCombat() then return false end
+    for _,skill in ipairs(professions) do if p:HasSkill(skill) then return false end end
+    return not p:HasQuestForItem(2589)
+end
+function T.observe(p,item,count,now)
+    -- Only a complete newly looted linen stack; never bootstrap from inventory.
+    if T.done or not eligible(p) or item:GetEntry()~=2589 or count~=item:GetCount()
+        or count<1 or count>20 then return false end
+    local id=p:GetGUIDLow()
+    local n=0
+    for key,r in pairs(T.seen) do
+        if now-r.at>3600 then T.seen[key]=nil else n=n+1 end
+    end
+    if n>=400 and not T.seen[id] then return false end
+    T.seen[id]={owner=id,item=item:GetGUIDLow(),count=count,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
+    return true
+end
+local function claim(r)
+    local path='/azerothcore/env/dist/logs/ai-mmo-owned-auction-trial.once'
+    local ok=os.execute('mkdir -m 700 '..path..' 2>/dev/null')
+    if ok~=true and ok~=0 then return false end
+    local file=io.open(path..'/intent.json','w')
+    if not file then return false end
+    local written=file:write(string.format(
+        '{"source":"native_loot_event","owner":%d,"item":%d,"entry":2589,"count":%d,"money_before":%d,"bid":%d,"buyout":%d,"observed_at":%d,"attempt_at":%d}\n',
+        r.owner,r.item,r.count,r.money,r.bid,r.buyout,r.at,r.attempt))
+    local closed=file:close()
+    return written~=nil and closed~=nil
+end
+function T.attempt(p,auctioneer,now,claimOnce)
+    if T.done or not eligible(p) then return false end
+    local r=T.seen[p:GetGUIDLow()]
+    if not r or now-r.at>3600 then return false end
+    local item=p:GetItemByPos(r.bag,r.slot)
+    if not item or item:GetGUIDLow()~=r.item or item:GetEntry()~=2589
+        or item:GetCount()~=r.count or item:GetOwnerGUID()~=p:GetGUID() then
+        T.seen[r.owner]=nil;return false
+    end
+    -- Fixed trial quote only, not a market-clearing price model.
+    r.bid=math.max(1,item:GetSellPrice()*r.count*2)
+    r.buyout=r.bid*2
+    if r.buyout>10000 or p:GetCoinage()<1100 then return false end
+    if bit32.band(auctioneer:GetNPCFlags(),128)==0 then return false end
+    r.money=p:GetCoinage();r.attempt=now
+    T.done=true
+    if not (claimOnce or claim)(r) then return false end
+    local ok,submitted=pcall(function()return p:SubmitOwnedAuction(auctioneer,item,r.bid,r.buyout)end)
+    print('[ai-mmo] owned_auction_trial outcome='..(ok and submitted==true and 'submitted_unconfirmed' or 'rejected_or_indeterminate'))
+    return ok and submitted==true
+end
+if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
+    RegisterPlayerEvent(32,function(_,p,item,count)
+        local ok=pcall(T.observe,p,item,count,os.time())
+        if not ok then print('[ai-mmo] owned_auction_trial observation_failed') end
+    end)
+    CreateLuaEvent(function()
+        if T.done then return end
+        local now=os.time()
+        for id,r in pairs(T.seen) do
+            if now-r.at>3600 then T.seen[id]=nil
+            else
+                local p=AI_MMO.chat_runtime.resolve(id)
+                if p then
+                    local ok=pcall(function()
+                        if not eligible(p) then return end
+                        local nearby=p:GetCreaturesInRange(5) or {}
+                        for i=1,math.min(#nearby,12) do
+                            T.attempt(p,nearby[i],now)
+                            if T.done then return end
+                        end
+                    end)
+                    if not ok then print('[ai-mmo] owned_auction_trial candidate_failed') end
+                end
+            end
+            if T.done then return end
+        end
+    end,30000,0)
+end
