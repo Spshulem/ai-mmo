@@ -7,6 +7,8 @@
 - [x] S1d Test on BuildBot3; publication review and PR update.
 - [ ] S1e Deploy gated slice; verify consent, duel start/end and cross-session recall live.
 - [ ] S2 Generalize shared attention/commitment arbiter and authenticated Inspector.
+  - [x] Targeted human /say ingestion and native present-state activity replies (no objective or farming claims).
+  - [ ] Persistent cross-channel obligations, actual objective/progress snapshots and Inspector UI.
 - [ ] S3 Three-tier memory lifecycle, provenance, protected corrections and migration.
 - [ ] S4 Adaptive scrutiny, needs/preferences and outcome-quality feedback.
 - [ ] S5 Bounded specialization/retirement plus1000-identity replay and budget proof.

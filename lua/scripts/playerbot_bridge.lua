@@ -18,6 +18,7 @@ local LAST_OVERRIDE = {}
 local SYNTHETIC_SAY = {}
 local CHAT_QUEUES = {}
 local GROUP_CORRELATION_SEQUENCE = 0
+local DIRECTED_SAY_NEXT = {}
 local Chat = AI_MMO.chat_runtime
 
 local function NewGroupCorrelationId(sender, receiver)
@@ -143,8 +144,8 @@ local function ConsumeSyntheticSay(bot, message)
     return true
 end
 
-local function ReemitSay(bot, message)
-    if Chat.attending and Chat.attending(bot) then return end
+local function ReemitSay(bot, message, directed)
+    if not directed and Chat.attending and Chat.attending(bot) then return end
     if not IsInWorld(bot) or not message or message == "" then return end
     message = AI_MMO.client_text(message)
     MarkSyntheticSay(bot, message)
@@ -155,12 +156,79 @@ local function ReemitSay(bot, message)
     end
 end
 
+-- Report only observable present state. A profession/persona is not an active
+-- job, and movement does not establish farming or progress toward a goal.
+local function ActivityReply(bot,msg)
+    local text=(msg or ''):lower():gsub('[%?!%.]',''):gsub('^%s+',''):gsub('%s+$',''):gsub('%s+',' ')
+    if text~='what are you doing' and text~="what're you doing" and text~='what are you up to' then return nil end
+    local ok,reply=pcall(function()
+        if not bot:IsAlive() then return "I'm dead right now." end
+        if bot:IsInCombat() then return "I'm in a fight right now." end
+        if bot:IsMoving() then return "I'm moving around. I can't confirm a specific job right now." end
+        return "I'm not fighting right now. I can't confirm a specific job."
+    end)
+    return ok and reply or "I can't reliably tell you my current task yet."
+end
+
+local function SelectedSayBot(player)
+    local ok,target=pcall(function()
+        local selected=player:GetSelection()
+        return selected and selected:ToPlayer()
+    end)
+    if not ok or not target or not AI_MMO.is_playerbot_session(target) or not Chat.near(player,target,25) then return nil end
+    return target
+end
+
+local function StillSelected(player,bot)
+    local target=SelectedSayBot(player)
+    -- Native APIs can wrap the same player in different Lua userdata objects.
+    return target and target:GetGUIDLow()==bot:GetGUIDLow()
+end
+
+local function HandleHumanSay(player,msg,chatType,language)
+    -- Public /say only. Never interpret addon, yell, or emote payloads as chat.
+    if chatType~=0 or language==0xFFFFFFFF or type(msg)~='string' or #msg==0 or #msg>500 then return end
+    local bot=SelectedSayBot(player)
+    if not bot then return end
+    local now=os.time()
+    for guid,deadline in pairs(DIRECTED_SAY_NEXT) do if deadline<=now then DIRECTED_SAY_NEXT[guid]=nil end end
+    if (DIRECTED_SAY_NEXT[player:GetGUIDLow()] or 0)>now then return end
+    DIRECTED_SAY_NEXT[player:GetGUIDLow()]=now+8
+    local playerRef,botRef=Chat.capture(player),Chat.capture(bot)
+    local correlation=NewGroupCorrelationId(player,bot)
+    AI_MMO.find_playerbot_soul_async(botRef.guid,function(soulId)
+        local player,bot=Chat.resolve(playerRef),Chat.resolve(botRef)
+        if not soulId or not player or not bot or not StillSelected(player,bot) then return end
+        Chat.attend(bot,120)
+        print(string.format('[ai-mmo] directed say received correlation=%s bot=%d bytes=%d',correlation,botRef.guid,#msg))
+        if AI_MMO.soul_duel and AI_MMO.soul_duel.handle(player,bot,msg,correlation) then return end
+        local statusReply=ActivityReply(bot,msg)
+        if statusReply then ReemitSay(bot,statusReply,true);return end
+        local body=BuildChatBody(bot,soulId,msg,'say',player)
+        body.conversation_id=correlation
+        -- /say must stay on the public-context route, never private pair recall.
+        local queued=EnqueueConversation(ConversationKey(bot,player),body,function(code,response)
+            local p,b=Chat.resolve(playerRef),Chat.resolve(botRef)
+            if not p or not b or not StillSelected(p,b) then
+                print('[ai-mmo] directed say cancelled actor_or_target_changed');return
+            end
+            local line=code>=200 and code<300 and response and AI_MMO.json_get_string(response,'say') or nil
+            ReemitSay(b,line and line~='' and line or 'sorry, missed that - try again?',true)
+            print('[ai-mmo] directed say native_send_attempted')
+        end)
+        if not queued then ReemitSay(bot,'one sec, catching up',true) end
+    end)
+end
+
 -- ALE event 18 is /say, /yell, or emote chat in this fork. A mapped bot line
 -- is suppressed synchronously and re-emitted after the asynchronous request.
 RegisterPlayerEvent(18, function(_event, player, msg, _type, _lang)
     if not IsInWorld(player) then return end
     if ConsumeSyntheticSay(player, msg or "") then return end
-    if not AI_MMO.is_playerbot_session(player) then return end
+    if not AI_MMO.is_playerbot_session(player) then
+        HandleHumanSay(player,msg,_type,_lang)
+        return -- never suppress the human's original /say
+    end
     if Chat.attending and Chat.attending(player) then return false end
 
     local nearbyPlayer = FindNearestRealPlayer(player)
@@ -262,6 +330,11 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         if not soulId or not sender or not receiver then return end
         Chat.attend(receiver,120)
         if AI_MMO.soul_duel and AI_MMO.soul_duel.handle(sender,receiver,msg,correlationId) then return end
+        local statusReply=ActivityReply(receiver,msg)
+        if statusReply then
+            local delivered=SendWhisperFromBot(receiver,sender,statusReply)
+            deliveryOutcome(soulId,delivered and 'fallback_accepted' or 'native_rejected');return
+        end
         local accepted = Chat.accept(sender, receiver, msg)
         local groupDecision = AI_MMO.playerbot_group and
             AI_MMO.playerbot_group.handle_whisper(sender, receiver, accepted or msg) or nil
