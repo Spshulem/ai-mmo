@@ -19,6 +19,20 @@ queue flag is set. Empty paths, existing files/directories and filesystem errors
 fail closed. Restarting does not rearm it; a failed queue still consumes it.
 Never automatically remove the marker. Host power-loss durability is not proven.
 
+The claimed process retains a ten-minute recruitment window outside the native
+queue snapshot (which is reconstructed every check). Repeated checks can keep
+the same trial open without claiming again. Observing a Warsong 50–59 instance,
+reaching the deadline, changing marker paths, or a backward clock value closes
+it permanently for that process. Timing uses the monotonic clock. The first
+claim waits for the configured bot population; after claiming, instance closure
+is still checked if bots disconnect. Restarting always fails closed against the
+existing marker; installing this fix does not revive a consumed trial.
+
+The deadline closes this automatic recruitment path only: it does not eject
+already queued players or suppress other native/human queue paths. Proving a
+match and its completion still requires native evidence. A new trial after the
+previous marker was consumed needs explicit operator approval, not marker deletion.
+
 Before activation record eligible factions/roles, zero existing trial instances,
 and native queue state privately. Afterwards verify admission, instance entry,
 balanced participation, objectives, completion and recovery separately. A marker

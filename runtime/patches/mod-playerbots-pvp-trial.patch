@@ -1,12 +1,13 @@
 diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 --- a/src/Bot/RandomPlayerbotMgr.cpp
 +++ b/src/Bot/RandomPlayerbotMgr.cpp
-@@ -15,3 +15,4 @@
+@@ -15,3 +15,5 @@
  #include <random>
 +#include <filesystem>
++#include <chrono>
  
  #include "AiFactory.h"
-@@ -55,1 +56,12 @@
+@@ -55,1 +57,46 @@
 +// Atomic one-shot admission marker. Never remove it automatically, including
 +// after a failed queue or restart. This is not a match-completion receipt.
 +static bool ClaimPvpTrialAdmission(std::string const& marker)
@@ -17,14 +18,58 @@ diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 +    return std::filesystem::create_directory(marker, error) && !error;
 +}
 +
++// CheckBgQueue reconstructs BattlegroundInfo each pass. Keep the admission
++// lease outside that snapshot, but never restore it from disk after restart.
++class PvpTrialRecruitment
++{
++public:
++    bool Allows(std::string const& marker, long long now, bool instanceObserved, bool ready = true)
++    {
++        if (!attempted && !ready)
++            return false;
++        if (!attempted)
++        {
++            attempted = true;
++            claimedMarker = marker;
++            started = now;
++            closed = !ClaimPvpTrialAdmission(marker);
++        }
++        if (marker != claimedMarker || instanceObserved || now < started || now - started >= 600)
++            closed = true;
++        return !closed;
++    }
++private:
++    bool attempted = false;
++    bool closed = true;
++    long long started = 0;
++    std::string claimedMarker;
++};
++
++static bool PvpTrialCanRecruit(std::string const& marker, bool instanceObserved, bool ready)
++{
++    static PvpTrialRecruitment recruitment;
++    auto now = std::chrono::duration_cast<std::chrono::seconds>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++    return recruitment.Allows(marker, now, instanceObserved, ready);
++}
 +
  struct GuidClassRaceInfo
+@@ -1114,2 +1160,9 @@
+     // If enabled, wait for all bots to have logged in before queueing for Arena's / BG's
++    bool trialCanRecruit = false;
++    if (sConfigMgr->GetOption<bool>("AiMmo.PvpTrialEnabled", false))
++        trialCanRecruit = PvpTrialCanRecruit(
++            sConfigMgr->GetOption<std::string>("AiMmo.PvpTrialMarker", ""),
++            BattlegroundData[BATTLEGROUND_QUEUE_WS][4].bgInstanceCount > 0
++                || !BattlegroundData[BATTLEGROUND_QUEUE_WS][4].bgInstances.empty(),
++            sPlayerbotAIConfig.randomBotAutoJoinBG && playerBots.size() >= GetMaxAllowedBotCount());
+     if (sPlayerbotAIConfig.randomBotAutoJoinBG && playerBots.size() >= GetMaxAllowedBotCount())
 @@ -1137,2 +1149,4 @@
          {
 +            if (sConfigMgr->GetOption<bool>("AiMmo.PvpTrialEnabled", false))
 +                return; // Trial mode never automatically arms rated arenas.
              if (BattlegroundData[queueType][bracket].activeRatedArenaQueue == 0 &&
-@@ -1149,4 +1163,14 @@
+@@ -1149,4 +1202,13 @@
                      BattlegroundData[queueType][bracket].bgInstanceCount < minCount &&
                      BattlegroundData[queueType][bracket].bgInstances.size() < minCount)
 -                    BattlegroundData[queueType][bracket].activeBgQueue = 1;
@@ -33,8 +78,7 @@ diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 +                    {
 +                        if (queueType != BATTLEGROUND_QUEUE_WS || bracket != 4 || minCount != 1)
 +                            continue;
-+                        if (!ClaimPvpTrialAdmission(sConfigMgr->GetOption<std::string>(
-+                                "AiMmo.PvpTrialMarker", "")))
++                        if (!trialCanRecruit)
 +                            continue;
 +                    }
 +                    BattlegroundData[queueType][bracket].activeBgQueue = 1;
