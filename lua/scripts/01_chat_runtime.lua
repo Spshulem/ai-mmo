@@ -11,10 +11,13 @@ local attention={}
 function R.attend(bot,seconds)
     local now=os.time()
     for id,untilAt in pairs(attention) do if untilAt<=now then attention[id]=nil end end
-    attention[bot:GetGUIDLow()]=now+math.min(seconds or 120,600)
+    attention[bot:GetGUIDLow()]=math.max(attention[bot:GetGUIDLow()] or 0,now+math.min(seconds or 120,600))
 end
 function R.attending(bot)
     return (attention[bot:GetGUIDLow()] or 0)>os.time()
+end
+function R.release_attention(bot)
+    attention[bot:GetGUIDLow()]=nil
 end
 function R.actor_kind(p)
     if not p or not p.IsBot then return 'unknown' end

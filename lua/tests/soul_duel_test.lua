@@ -23,7 +23,7 @@ AI_MMO={client_text=function(s)return s end,chat_runtime={
  if path:find('/claim') then
   if claimMode=='lost' then cb(0,nil)
   elseif claimMode=='duplicate' then cb(200,'{"dispatch":false}')
-  else cb(200,'{"dispatch":true}') end
+  else cb(200,'{"dispatch":true}');cb(200,'{"dispatch":true}') end
  else receipts[#receipts+1]=body.state;cb(200,'{}') end
 end}
 local function fresh()assert(loadfile('lua/scripts/05_soul_duel.lua'))();return AI_MMO.soul_duel end

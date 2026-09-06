@@ -19,6 +19,10 @@ local function actors(job)
     if not player or not bot then return end
     return player,bot
 end
+local function release(bot)
+    if Chat.release_attention then Chat.release_attention(bot) end
+    Chat.attend(bot,30)
+end
 local function eligible(player,bot)
     return Chat.near(player,bot,15) and player:IsAlive() and bot:IsAlive()
         and not player:IsInCombat() and not bot:IsInCombat()
@@ -63,13 +67,14 @@ function D.handle(player,bot,text,id)
     CreateLuaEvent(function()
         if D.active[job.bot.guid]~=job then return end
         D.active[job.bot.guid]=nil
+        local _,b=actors(job);if b then release(b) end
         if job.state~='claiming' then receipt(job,'indeterminate') end
     end,600000,1)
     AI_MMO.sidecar_post_async('/playerbot/duel/claim',{
         intent_id=id,character_guid=job.bot.guid,player_guid=job.player.guid,
     },nil,function(code,response)
         local livePlayer,liveBot=actors(job)
-        if D.active[job.bot.guid]~=job then return end
+        if D.active[job.bot.guid]~=job or job.state~='claiming' then return end
         if code<200 or code>=300 or not response or not response:find('"dispatch"%s*:%s*true') then
             D.active[job.bot.guid]=nil
             if livePlayer then say(liveBot,livePlayer,"can't confirm a new challenge right now - try challenging me directly") end
@@ -79,6 +84,7 @@ function D.handle(player,bot,text,id)
         if not livePlayer or not eligible(livePlayer,liveBot) then
             receipt(job,'indeterminate');D.active[job.bot.guid]=nil;return
         end
+        Chat.attend(liveBot,600)
         -- Native spell performs area/duel checks and asks the human to accept.
         -- Its return value is NOT a request receipt; event9 below is.
         pcall(function()liveBot:CastSpell(livePlayer,7266,false)end)
@@ -86,7 +92,7 @@ function D.handle(player,bot,text,id)
             if D.active[job.bot.guid]~=job or job.state~='claimed' then return end
             receipt(job,'indeterminate');D.active[job.bot.guid]=nil
             local p,b=actors(job)
-            if p then say(b,p,"couldn't start a duel here - try challenging me directly") end
+            if p then release(b);say(b,p,"couldn't start a duel here - try challenging me directly") end
         end,5000,1)
     end)
     return true
@@ -111,6 +117,6 @@ RegisterPlayerEvent(11,function(_,winner,loser,kind)
     local job,p,bot=match(winner,loser)
     if not job then return end
     local state=(job.state=='started' and (kind==1 or kind==2)) and 'completed' or 'interrupted'
-    receipt(job,state);D.active[job.bot.guid]=nil;Chat.attend(bot,30)
+    receipt(job,state);D.active[job.bot.guid]=nil;release(bot)
     say(bot,p,state=='completed' and 'gg' or 'looks like that duel got cancelled')
 end)
