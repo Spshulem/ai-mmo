@@ -32,6 +32,7 @@ local function RealPlayerCount(players)
 end
 
 local function CanSpeak(bot, source)
+    if Chat.attending and Chat.attending(bot) then return false end
     local nextAt=NEXT_BOT[bot:GetGUIDLow()] or 0
     if os.time()>=nextAt then return true end
     -- A -> B -> A needs no third bystander. Only the live original speaker
@@ -77,7 +78,7 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
                 end
             end)
         end
-        if not bot or Chat.scope(bot)~=scope or not Chat.shares(bot,bot) then
+        if not bot or (Chat.attending and Chat.attending(bot)) or Chat.scope(bot)~=scope or not Chat.shares(bot,bot) then
             cancel(1)
             print('[ai-mmo] public chat outcome=actor_changed')
             return

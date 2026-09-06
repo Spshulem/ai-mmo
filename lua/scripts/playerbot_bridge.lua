@@ -144,6 +144,7 @@ local function ConsumeSyntheticSay(bot, message)
 end
 
 local function ReemitSay(bot, message)
+    if Chat.attending and Chat.attending(bot) then return end
     if not IsInWorld(bot) or not message or message == "" then return end
     message = AI_MMO.client_text(message)
     MarkSyntheticSay(bot, message)
@@ -160,6 +161,7 @@ RegisterPlayerEvent(18, function(_event, player, msg, _type, _lang)
     if not IsInWorld(player) then return end
     if ConsumeSyntheticSay(player, msg or "") then return end
     if not AI_MMO.is_playerbot_session(player) then return end
+    if Chat.attending and Chat.attending(player) then return false end
 
     local nearbyPlayer = FindNearestRealPlayer(player)
     if not nearbyPlayer then return end
@@ -258,6 +260,8 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
     AI_MMO.find_playerbot_soul_async(receiverRef.guid, function(soulId)
         local sender, receiver = Chat.resolve(senderRef), Chat.resolve(receiverRef)
         if not soulId or not sender or not receiver then return end
+        Chat.attend(receiver,120)
+        if AI_MMO.soul_duel and AI_MMO.soul_duel.handle(sender,receiver,msg,correlationId) then return end
         local accepted = Chat.accept(sender, receiver, msg)
         local groupDecision = AI_MMO.playerbot_group and
             AI_MMO.playerbot_group.handle_whisper(sender, receiver, accepted or msg) or nil
@@ -321,12 +325,24 @@ end
 
 local function HandleGroupChat(_event, player, msg, _type, _lang, activeGroup)
     if not IsInWorld(player) or AI_MMO.is_playerbot_session(player) then return end
-    if not (msg or ""):find("%?") or not activeGroup or not activeGroup.GetMembers then return end
+    local duel=AI_MMO.soul_duel and AI_MMO.soul_duel.is_request(msg)
+    if (not duel and not (msg or ""):find("%?")) or not activeGroup or not activeGroup.GetMembers then return end
     local ok, members = pcall(function() return activeGroup:GetMembers() end)
     if not ok or not members then return end
+    if duel then
+        local bots={}
+        for _,member in ipairs(members) do
+            if IsInWorld(member) and AI_MMO.is_playerbot_session(member) then bots[#bots+1]=member end
+        end
+        if #bots~=1 then
+            player:SendBroadcastMessage('Whisper the player you want to duel so the target is clear.');return
+        end
+    end
 
     FindMappedPartyBotAsync(player, members, 1, function(bot, soulId)
         if not bot or not IsInWorld(player) or not IsInWorld(bot) then return end
+        Chat.attend(bot,120)
+        if duel then AI_MMO.soul_duel.handle(player,bot,msg,NewGroupCorrelationId(player,bot));return end
         local body = BuildChatBody(bot, soulId, msg, "party", player)
         EnqueueConversation(ConversationKey(bot, player), body, function(status, response)
             if status < 200 or status >= 300 or not response or not IsInWorld(player) or not IsInWorld(bot) then return end

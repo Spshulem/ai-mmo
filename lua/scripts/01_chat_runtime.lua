@@ -7,6 +7,15 @@ local R = AI_MMO.chat_runtime
 R.MAX_PLAYERS = 1200
 local epochs, history, offers = {}, {}, {}
 local MAX_HISTORY, TTL = 64, 180
+local attention={}
+function R.attend(bot,seconds)
+    local now=os.time()
+    for id,untilAt in pairs(attention) do if untilAt<=now then attention[id]=nil end end
+    attention[bot:GetGUIDLow()]=now+math.min(seconds or 120,600)
+end
+function R.attending(bot)
+    return (attention[bot:GetGUIDLow()] or 0)>os.time()
+end
 function R.actor_kind(p)
     if not p or not p.IsBot then return 'unknown' end
     local ok,value=pcall(function() return p:IsBot() end)
@@ -32,6 +41,7 @@ local function invalidate(_,p)
     local guid=p:GetGUIDLow()
     epochs[guid]=(epochs[guid] or 0)+1
     offers[guid]=nil
+    attention[guid]=nil
 end
 RegisterPlayerEvent(3,invalidate)
 RegisterPlayerEvent(4,invalidate)

@@ -29,6 +29,7 @@ import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
 import { PLAYER_CHAT_STYLE } from "../player-chat-style.ts";
 import { publicChatCancellationRoute } from '../public-chat-cancellation.ts';
+import {createDuelRoute} from '../soul-runtime/duel.ts';
 import {
   SyntheticPlayerProfileSchema,
   generateSyntheticPlayerProfile,
@@ -97,6 +98,7 @@ async function loadPlayerProfile(db: ReturnType<typeof pool>, soulId: number): P
 }
 
 export const playerbotRoute = new Hono();
+playerbotRoute.route('/duel',createDuelRoute());
 playerbotRoute.route('/', publicChatCancellationRoute(pool));
 
 playerbotRoute.post('/whisper-delivery', zValidator('json', z.object({
