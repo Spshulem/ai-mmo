@@ -18,11 +18,12 @@ try {
  const migration=readFileSync(new URL('../../sql/ai_mmo/026_soul_duel_commitments.sql',import.meta.url),'utf8').replace('USE ai_mmo;','');
  await db.query(migration);
  const route=createDuelRoute(()=>db!,()=>true);
- const post=(path:string,body:unknown)=>route.request(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ const post=async(path:string,body:unknown)=>route.request(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ const result=async(response:Response)=>await response.json() as {dispatch?:boolean};
  const body={intent_id:randomUUID(),character_guid:70,player_guid:80};
- const results=await Promise.all(Array.from({length:100},()=>post('/claim',body).then(r=>r.json())));
+ const results=await Promise.all(Array.from({length:100},()=>post('/claim',body).then(result)));
  assert.equal(results.filter(r=>r.dispatch).length,1,'100 duplicate claims permit exactly one dispatch');
- const competitors=await Promise.all(Array.from({length:20},()=>post('/claim',{...body,intent_id:randomUUID()} ).then(r=>r.json())));
+ const competitors=await Promise.all(Array.from({length:20},()=>post('/claim',{...body,intent_id:randomUUID()} ).then(result)));
  assert.equal(competitors.filter(r=>r.dispatch).length,0,'active soul cannot accept competing intents');
  for(const state of ['requested','started','completed']){
   const response=await post('/receipt',{...body,state});assert.equal(response.status,200);
@@ -31,7 +32,7 @@ try {
  const [rows]=await db.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM memory');assert.equal(rows[0]?.n,1);
  const restarted=createDuelRoute(()=>db!,()=>true);
  const after=await restarted.request('/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- assert.equal((await after.json()).dispatch,false,'fresh route cannot replay prior dispatch');
+ assert.equal((await result(after)).dispatch,false,'fresh route cannot replay prior dispatch');
  console.log('Isolated MySQL duel concurrency, receipt and restart tests: PASS');
 }finally {
  if(db)await db.end();
