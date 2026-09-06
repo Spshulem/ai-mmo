@@ -89,7 +89,17 @@ end
 
 local VerifyPending
 
+local function RecoveryStillCurrent(bot,task)
+    if not task then return true end
+    local progress=AI_MMO.soul_progress
+    if progress and progress.recovery_current(bot,task) then return true end
+    if progress and progress.tasks[bot:GetGUIDLow()]==task then progress.failed(bot) end
+    print(string.format('[ai-mmo] soul_task state=replan_discarded_stale bot=%d',bot:GetGUIDLow()))
+    return false
+end
+
 local function IssuePendingCommand(bot, pending)
+    if not RecoveryStillCurrent(bot,pending.recoveryTask) then return false end
     local command = pending.commands[pending.index]
     if not command then return false end
     if not IssueStrategyCommand(bot, command) then return false end
@@ -109,6 +119,10 @@ VerifyPending = function(_event, _delay, _repeats, bot)
     }, function(fresh, response)
     if PENDING_APPLICATION[guid] ~= pending then return end
     local bot = fresh
+    if not RecoveryStillCurrent(bot,pending.recoveryTask) then
+        PENDING_APPLICATION[guid]=nil
+        return
+    end
     local nonCombatState = response and AI_MMO.json_get_string(response, "non_combat_state")
     local combatState = response and AI_MMO.json_get_string(response, "combat_state")
     local command = pending.commands[pending.index]
@@ -162,7 +176,7 @@ VerifyPending = function(_event, _delay, _repeats, bot)
     end
 end
 
-local function ApplyResponse(bot, resp)
+local function ApplyResponse(bot, resp, recoveryTask)
     if not resp then return false end
     local nonCombat = AI_MMO.json_get_string(resp, "non_combat_command")
     local combat = AI_MMO.json_get_string(resp, "combat_command")
@@ -180,6 +194,7 @@ local function ApplyResponse(bot, resp)
         attempts = 0,
         version = version,
         objective = AI_MMO.json_get_string(resp, "objective_kind"),
+        recoveryTask = recoveryTask,
     }
     PENDING_APPLICATION[guid] = pending
     if not IssuePendingCommand(bot, pending) then
@@ -201,8 +216,12 @@ local function CompileAndApply(bot, trigger, recentEvent)
     }
     if trigger then body.trigger = trigger end
     if PENDING_APPLICATION[guid] then return false end
+    local recoveryTask=trigger=='progress_stalled' and AI_MMO.soul_progress and
+        AI_MMO.soul_progress.tasks[guid] or nil
+    if trigger=='progress_stalled' and not recoveryTask then return false end
     return AI_MMO.with_playerbot_request(bot, "/soul/program", body, function(fresh, response)
-        if not ApplyResponse(fresh, response) and AI_MMO.soul_progress then AI_MMO.soul_progress.failed(fresh) end
+        if not RecoveryStillCurrent(fresh,recoveryTask) then return end
+        if not ApplyResponse(fresh, response, recoveryTask) and AI_MMO.soul_progress then AI_MMO.soul_progress.failed(fresh) end
     end)
 end
 

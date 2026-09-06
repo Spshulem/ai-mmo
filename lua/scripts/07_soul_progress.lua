@@ -12,6 +12,21 @@ local function snapshot(p)
         inInstance=p:GetMap():IsDungeon(),rewards=R.rewards[p:GetGUIDLow()] or 0}end)
     return ok and s or nil
 end
+local function progressed(s,prior)
+    return s.level>prior.level or (s.level==prior.level and s.xp>prior.xp) or s.rewards>prior.rewards
+end
+local function protected(p,s)
+    return not s.alive or s.combat or s.grouped or s.queued or s.inInstance or
+        (AI_MMO.chat_runtime.attending and AI_MMO.chat_runtime.attending(p))
+end
+-- A compiled response is only a proposal. Recheck the same pending obligation
+-- against native facts at delivery and between every serialized strategy edit.
+function R.recovery_current(p,expected)
+    local t=R.tasks[p:GetGUIDLow()]
+    local s=snapshot(p)
+    return expected~=nil and t==expected and t.state=='replan_pending' and s~=nil
+        and not progressed(s,t.last) and not protected(p,s)
+end
 function R.acknowledge(p,kind,now)
     local s=snapshot(p)
     if not s then return end
@@ -27,7 +42,7 @@ function R.sample(p,now)
     local s=snapshot(p)
     if not t or not s then return nil end
     if t.state=='replan_pending' and now-(t.pendingAt or now)>=120 then R.failed(p) end
-    if s.level>t.last.level or (s.level==t.last.level and s.xp>t.last.xp) or s.rewards>t.last.rewards then
+    if progressed(s,t.last) then
         t.lastProgress=now;t.attempts=0;t.nextRecovery=0
         t.state=t.tracked and 'active' or 'untracked'
         emit(p,'progress_observed')
@@ -40,8 +55,7 @@ function R.sample(p,now)
     if not t.tracked or now-t.lastProgress<STALL then return nil end
     if t.state~='stalled' and t.state~='replan_pending' and t.state~='replan_failed' then t.state='stalled';emit(p,'stalled') end
     -- Never displace combat, groups, PvP, instances, death or directed attention.
-    if not s.alive or s.combat or s.grouped or s.queued or s.inInstance or
-        (AI_MMO.chat_runtime.attending and AI_MMO.chat_runtime.attending(p)) then return nil end
+    if protected(p,s) then return nil end
     if t.state=='replan_pending' or now<t.nextRecovery then return nil end
     if now-R.window>=3600 then R.window=now;R.replans=0 end
     if now<R.nextReplan or R.replans>=6 then return nil end
