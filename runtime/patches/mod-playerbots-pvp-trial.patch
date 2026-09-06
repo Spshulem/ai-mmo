@@ -1,9 +1,11 @@
 diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 --- a/src/Bot/RandomPlayerbotMgr.cpp
 +++ b/src/Bot/RandomPlayerbotMgr.cpp
-@@ -15,1 +15,2 @@
+@@ -15,3 +15,4 @@
  #include <random>
 +#include <filesystem>
+ 
+ #include "AiFactory.h"
 @@ -55,1 +56,12 @@
 +// Atomic one-shot admission marker. Never remove it automatically, including
 +// after a failed queue or restart. This is not a match-completion receipt.
@@ -22,7 +24,9 @@ diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 +            if (sConfigMgr->GetOption<bool>("AiMmo.PvpTrialEnabled", false))
 +                return; // Trial mode never automatically arms rated arenas.
              if (BattlegroundData[queueType][bracket].activeRatedArenaQueue == 0 &&
-@@ -1151,1 +1165,11 @@
+@@ -1149,4 +1163,14 @@
+                     BattlegroundData[queueType][bracket].bgInstanceCount < minCount &&
+                     BattlegroundData[queueType][bracket].bgInstances.size() < minCount)
 -                    BattlegroundData[queueType][bracket].activeBgQueue = 1;
 +                {
 +                    if (sConfigMgr->GetOption<bool>("AiMmo.PvpTrialEnabled", false))
@@ -35,3 +39,4 @@ diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 +                    }
 +                    BattlegroundData[queueType][bracket].activeBgQueue = 1;
 +                }
+             }
