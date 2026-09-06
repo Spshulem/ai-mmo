@@ -75,6 +75,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-activity-diagnostics.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-party-login.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-pvp-trial.patch"
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"

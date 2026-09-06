@@ -1,0 +1,37 @@
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -15,1 +15,2 @@
+ #include <random>
++#include <filesystem>
+@@ -55,1 +56,12 @@
++// Atomic one-shot admission marker. Never remove it automatically, including
++// after a failed queue or restart. This is not a match-completion receipt.
++static bool ClaimPvpTrialAdmission(std::string const& marker)
++{
++    if (marker.empty())
++        return false;
++    std::error_code error;
++    return std::filesystem::create_directory(marker, error) && !error;
++}
++
++
+ struct GuidClassRaceInfo
+@@ -1137,2 +1149,4 @@
+         {
++            if (sConfigMgr->GetOption<bool>("AiMmo.PvpTrialEnabled", false))
++                return; // Trial mode never automatically arms rated arenas.
+             if (BattlegroundData[queueType][bracket].activeRatedArenaQueue == 0 &&
+@@ -1151,1 +1165,11 @@
+-                    BattlegroundData[queueType][bracket].activeBgQueue = 1;
++                {
++                    if (sConfigMgr->GetOption<bool>("AiMmo.PvpTrialEnabled", false))
++                    {
++                        if (queueType != BATTLEGROUND_QUEUE_WS || bracket != 4 || minCount != 1)
++                            continue;
++                        if (!ClaimPvpTrialAdmission(sConfigMgr->GetOption<std::string>(
++                                "AiMmo.PvpTrialMarker", "")))
++                            continue;
++                    }
++                    BattlegroundData[queueType][bracket].activeBgQueue = 1;
++                }
