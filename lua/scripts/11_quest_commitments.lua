@@ -34,6 +34,11 @@ function J.begin(input,candidate,response)
     local deadline=number(response,'deadline_ms')
     if not deadline or deadline<=os.time()*1000 or deadline~=input.observed_ms+900000 then return false end
     J.done=true
+    -- A distinct operator-provided UUID caps the entire trial across boots,
+    -- before any acceptance/reservation. No automatic trial ID generation.
+    if not claim(os.getenv('LIVING_WORLD_QUEST_TRIAL_ID')) then
+        J.outcome='trial_claim_unavailable';return false
+    end
     local version=0
     local function stop(reason)J.outcome=reason;print('[ai-mmo] quest_commitment outcome='..reason)end
     local function actors(grouped)

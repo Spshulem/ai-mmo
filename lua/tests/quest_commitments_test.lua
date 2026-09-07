@@ -2,7 +2,10 @@ local originalOpen=io.open
 local now,serial,requests,sends,claims,mode=1000,0,{},0,0,'ok'
 local timers,group={},nil
 os.time=function()return now end
-os.getenv=function()return mode=='disabled' and '0' or '1' end
+os.getenv=function(key)
+    if key=='LIVING_WORLD_QUEST_TRIAL_ID' then return '99999999-9999-4999-8999-999999999999' end
+    return mode=='disabled' and '0' or '1'
+end
 os.execute=function()claims=claims+1;return mode~='claimed' end
 io.open=function(path,kind)
     if path=='/proc/sys/kernel/random/uuid' then
@@ -48,7 +51,7 @@ local function setup(which)
     assert(loadfile('lua/scripts/11_quest_commitments.lua'))()
     return AI_MMO.quest_commitments
 end
-local J=setup('ok');assert(J.begin(input,candidate,response));assert(sends==1 and claims==1)
+local J=setup('ok');assert(J.begin(input,candidate,response));assert(sends==1 and claims==2)
 assert(#requests==6 and requests[1].body.members[1].decision=='accept' and requests[1].body.members[2].decision=='none')
 assert(requests[3].body.members[1].decision=='none' and requests[3].body.members[2].decision=='accept')
 assert(requests[6].body.action=='dispatch' and J.outcome=='invite_queued')

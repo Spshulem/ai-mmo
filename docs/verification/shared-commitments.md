@@ -163,3 +163,8 @@ otherwise, without releasing uncertain reservations or sending another invitatio
 The flag remains default-off and should not be enabled for unattended play yet.
 Failure reconciliation and contribution tracking remain required before this
 adapter is certified.
+
+Activation also requires an operator-selected `LIVING_WORLD_QUEST_TRIAL_ID` UUID.
+Its persistent marker is consumed before the first acceptance and caps the whole
+trial across server restarts. Missing, invalid or consumed IDs fail closed. Never
+remove that marker to replay an uncertain run; inspect/reconcile its commitment.
