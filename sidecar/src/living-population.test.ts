@@ -49,7 +49,13 @@ describe("living player population", () => {
     expect(source).toContain('playerbotRoute.post("/chat-delivery"');
     expect(source).toContain("FROM soul_public_chat_message");
     expect(source.indexOf("normalizeClientText(text.trim()")).toBeLessThan(source.indexOf("messageHash(reply)"));
-    expect(source).toContain("Current event context: ${req.hint}");
+    expect(source).toContain("publicChatPrompt(req, CLASS_NAMES)");
+    const {publicChatPrompt}=await import("./playerbot-public-context.ts");
+    for(const original_msg of ["", "where are you?"]){
+      const prompt=publicChatPrompt({channel:"general",original_msg,context_lines:[],hint:"native event fixture",zone_id:12},{});
+      expect(prompt).toContain("native event fixture");
+      expect(prompt).toContain("Current zone id: 12");
+    }
     expect(source.indexOf('playerbotRoute.post("/chat-delivery"')).toBeLessThan(source.indexOf('eventType: "public_chat.posted"'));
   });
 });
