@@ -9,6 +9,10 @@ function databaseAt(filename: string) {
 }
 
 describe("sidecar schema health", () => {
+  test("accepts the additive native session schema", async () => {
+    const db=databaseAt("028_native_actor_sessions.sql");
+    expect((await createHealthRoute(()=>db as never).request("/")).status).toBe(200);
+  });
   test("accepts the additive commitment schema", async () => {
     const db=databaseAt("027_living_world_commitments.sql");
     const response=await createHealthRoute(()=>db as never).request("/");

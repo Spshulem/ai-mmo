@@ -23,3 +23,14 @@ test("preview is cohort-bound and returns intent rather than claiming a logged-i
   expect(result.policy.disclosure).toBe("AI-controlled synthetic player");
   expect(result.execution_enabled).toBe(false);
 });
+test("native writers need authentication and independent opt-in",async()=>{
+  for(const nativeEvidence of [false,true]){
+    const app=new Hono();app.use("*",createSidecarAuthMiddleware("test-internal-token"));
+    app.route("/living-world",createLivingWorldRoute(()=>{throw Error("database must not be reached");},{enabled:true,execution:false,cohort:[7],nativeEvidence}));
+    for(const path of ["native/boot","native/session","native/quest-evidence","commitments/propose","commitments/transition"]){
+      expect((await app.request(`/living-world/${path}`,{method:"POST",body:"{}"})).status).toBe(401);
+      const response=await app.request(`/living-world/${path}`,{method:"POST",headers:{authorization:"Bearer test-internal-token","content-type":"application/json"},body:"not json"});
+      expect(response.status).toBe(nativeEvidence?400:404);
+    }
+  }
+});

@@ -13,7 +13,7 @@ export function createHealthRoute(getDb: typeof pool = pool) {
       const revision = rows[0]?.filename ?? null;
       // 027 is additive; no commitment writer is exposed before native authority
       // integration. Preserve compatibility while rolling out the new schema.
-      if (revision !== "026_soul_duel_commitments.sql" && revision !== "027_living_world_commitments.sql") {
+      if (revision !== "026_soul_duel_commitments.sql" && revision !== "027_living_world_commitments.sql" && revision !== "028_native_actor_sessions.sql") {
         return c.json({
           ok: false,
           service: "ai-mmo-sidecar",

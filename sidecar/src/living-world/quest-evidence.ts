@@ -49,7 +49,7 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
   return e;
 }
 
-export function nativeQuestAuthority(options:{bootId:()=>string;cohort:ReadonlySet<number>;clock?:()=>number;
+export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>string|Promise<string>;cohort:ReadonlySet<number>;clock?:()=>number;
   // Must resolve current native generation, not echo the submitted evidence.
   currentActor:(conn:PoolConnection,soulId:number)=>Promise<{character_guid:number;generation:number;boot_id:string}|null>;
 }):CommitmentAuthority{
@@ -59,7 +59,7 @@ export function nativeQuestAuthority(options:{bootId:()=>string;cohort:ReadonlyS
     if(!rows[0])throw new WorkConflict("native evidence unavailable");
     const raw=typeof rows[0].payload_json==="string"?JSON.parse(rows[0].payload_json):rows[0].payload_json;
     if(payloadHash(raw)!==rows[0].payload_hash)throw new WorkConflict("native evidence integrity mismatch");
-    const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),options.bootId(),options.cohort);
+    const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),await options.bootId(conn),options.cohort);
     await verifyMappings(conn,e);
     for(const member of e.members){
       const current=await options.currentActor(conn,member.soul_id);

@@ -1,0 +1,83 @@
+-- Private native session observations. No model calls or game mutations.
+local N={enabled=false,ready=false,pending={},known={},epochs={},sequence=0,waiting={},order=0}
+AI_MMO.native_sessions=N
+if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' then return end
+local cohort,count={},0
+for token in (os.getenv('LIVING_WORLD_COHORT') or ''):gmatch('[^,]+') do
+    local id=tonumber(token)
+    if not id or id<=0 or id%1~=0 then return end
+    if not cohort[id] then cohort[id]=true;count=count+1 end
+end
+if count<1 or count>50 then return end
+local uuidFile=io.open('/proc/sys/kernel/random/uuid','r')
+if not uuidFile then return end
+local boot=uuidFile:read('*l');uuidFile:close()
+if not boot or #boot~=36 or boot:find('[^0-9a-f%-]') then return end
+N.enabled=true;N.boot_id=boot
+local started=os.time()*1000
+local active,nextTry,retries,lastScan=false,0,0,0
+local function enqueue(soul,guid,online)
+    N.sequence=N.sequence+1
+    if not N.waiting[soul] then N.order=N.order+1;N.waiting[soul]=N.order end
+    N.pending[soul]={boot_id=boot,soul_id=soul,character_guid=guid,
+        generation=N.epochs[guid] or 0,sequence_number=N.sequence,
+        online=online,is_bot=true,observed_ms=os.time()*1000}
+end
+local function mapped(p)
+    if AI_MMO.chat_runtime.actor_kind(p)~='playerbot' then return nil end
+    local soul=AI_MMO.cached_playerbot_soul(p)
+    if soul and cohort[soul] then return soul end
+end
+local function lifecycle(_,p,online)
+    local guid=p:GetGUIDLow()
+    local soul=mapped(p) or N.known[guid]
+    if not soul then return end
+    N.epochs[guid]=(N.epochs[guid] or 0)+1;N.known[guid]=soul
+    -- A human can log into a formerly bot-controlled body. Retire its bot
+    -- session; a remembered mapping must never promote that human to a bot.
+    enqueue(soul,guid,online and AI_MMO.chat_runtime.actor_kind(p)=='playerbot')
+end
+RegisterPlayerEvent(3,function(e,p)lifecycle(e,p,true)end)
+RegisterPlayerEvent(4,function(e,p)lifecycle(e,p,false)end)
+function N.generation(p)return N.epochs[p:GetGUIDLow()] or 0 end
+local function send(path,body,done)
+    active=true
+    local finished=false
+    local function finish(status)
+        if finished then return end
+        finished=true;active=false
+        if status>=200 and status<300 then retries=0;nextTry=0;done(true)
+        else retries=math.min(retries+1,6);nextTry=os.time()+math.min(2^retries,60);done(false) end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,function(status)finish(status)end)
+    if not ok or not queued then finish(0) end
+    CreateLuaEvent(function()finish(0)end,10000,1)
+end
+CreateLuaEvent(function()
+    local now=os.time()
+    if active or now<nextTry then return end
+    if not N.ready then send('/living-world/native/boot',{boot_id=boot,started_ms=started},function(ok)N.ready=ok end);return end
+    if now-lastScan>=10 then
+        lastScan=now
+        local players=GetPlayersInWorld() or {}
+        for i=1,math.min(#players,1200) do
+            local p=players[i]
+            local ok,soul=pcall(mapped,p)
+            if ok and soul and p:IsInWorld() then
+                local guid=p:GetGUIDLow();N.known[guid]=soul;enqueue(soul,guid,true)
+            end
+        end
+    end
+    -- Oldest pending actor first, not fixed numeric ID order. A new heartbeat
+    -- supersedes queued data but never a newer generation with an older one.
+    local selected
+    for soul,e in pairs(N.pending) do
+        if not selected or N.waiting[soul]<N.waiting[selected] then selected=soul end
+    end
+    if not selected then return end
+    local event=N.pending[selected]
+    if now*1000-event.observed_ms>25000 then N.pending[selected]=nil;N.waiting[selected]=nil;return end
+    send('/living-world/native/session',event,function(ok)
+        if ok and N.pending[selected]==event then N.pending[selected]=nil;N.waiting[selected]=nil end
+    end)
+end,250,0)

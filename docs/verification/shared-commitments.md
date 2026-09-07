@@ -57,6 +57,38 @@ No generated dialogue or generic success boolean substitutes for those facts.
 The current-session resolver is mandatory and must read authoritative native
 state, never echo the submitted event. The extended isolated database test proves
 event collision rejection, evidence lookup, changed-map binding rejection and
-relogin rejection using a synthetic producer. HTTP ingest, a native session
-registry/emitter, offline expiry, certified failure reconciliation and measured
-group execution still need wiring. No writer route is exposed by this module.
+relogin rejection using a synthetic producer. HTTP ingest and native session
+tracking are described below. Offline expiry, certified failure reconciliation,
+a quest-evidence emitter and measured group execution still need wiring.
+
+## Native session and ingest integration
+
+Migration `028_native_actor_sessions.sql` persists one runtime boot and per-soul
+session generations/sequence numbers. The Lua `09_native_sessions.lua` reporter
+uses a fresh runtime UUID, login/logout events and bounded cached-mapping samples.
+It excludes humans and unenrolled actors, keeps at most 50 pending observations,
+allows one HTTP request in flight, retains newer logout/relogin observations over
+older callbacks, and uses bounded exponential backoff. Native Linux runtime UUID
+support is required; missing UUID support leaves the reporter disabled.
+
+Enable `LIVING_WORLD_NATIVE_EVIDENCE_ENABLED=1` only after deploying the compatible
+sidecar, applying migrations through 028, and selecting an explicit 1–50 soul
+`LIVING_WORLD_COHORT` with `LIVING_WORLD_ENABLED=1`. The overlay forwards the
+evidence flag and cohort to both services. Execution remains off. Do not run the
+runtime setup installer over a tuned deployment just to change these settings.
+
+Authenticated routes under `/living-world` now support `/native/boot`,
+`/native/session`, `/native/quest-evidence`, `/commitments/propose`, and
+`/commitments/transition`. These routes store observations/plans only; none issue
+native commands. They have a separate default-off gate and 16-KiB body limit.
+The authority adapter resolves current boot/generation from the stored native
+registry. Session observations expire after 30 seconds; absence is unknown, not
+proof of offline state or completed work. Retired boots and reordered observations
+cannot restore old sessions. Confirmed database deadlocks retry at most twice;
+uncertain commits or external effects are never automatically replayed.
+
+Verification includes route/authentication tests, native-session transition tests,
+the isolated database harness and `lua/tests/native_sessions_test.lua`. The
+database harness exercises the actual ingest-to-commitment route with a synthetic
+producer and verifies logout, relog, retired boots, duplicate samples, and old-
+generation rejection. This is integration evidence, not live quest certification.
