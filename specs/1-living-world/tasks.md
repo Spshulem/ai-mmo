@@ -64,6 +64,11 @@ Independent test: the same character starts a real goal, makes progress, survive
 
 ## Phase 4 — US2: Conversations causing actions (P1)
 
+Partial implementation: [shared commitment storage](../../docs/verification/shared-commitments.md)
+adds migration 027, versioned participant reservations, evidence-gated transitions
+and isolated concurrency/restart tests. T025–T027 remain open for native authority,
+role/resource terms and integration; persistence alone is not useful cooperation.
+
 Independent test: a human request becomes one grounded commitment and an observed result, or an honest refusal, with audience isolation intact.
 
 - [ ] T025 [US2] Add consent, ambiguity, conflicting-invite, impossible-offer, cancellation, and duplicate tests in `sidecar/src/living-world/commitments.test.ts` before enabling execution.

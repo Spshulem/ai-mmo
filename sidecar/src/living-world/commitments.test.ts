@@ -1,0 +1,27 @@
+import { expect, test } from "bun:test";
+import { ProposalSchema, nextCommitmentState } from "./commitments.ts";
+
+test("agreement never implies native execution or completion", () => {
+  expect(nextCommitmentState("proposed", "accept", false)).toBe("proposed");
+  expect(nextCommitmentState("proposed", "accept", true)).toBe("accepted");
+  expect(() => nextCommitmentState("accepted", "fulfill", true)).toThrow();
+  expect(nextCommitmentState("accepted", "start", true)).toBe("executing");
+  expect(nextCommitmentState("executing", "fulfill", true)).toBe("fulfilled");
+});
+test("uncertain execution retains reservation until native resolution", () => {
+  expect(nextCommitmentState("executing", "uncertain", true)).toBe("indeterminate");
+  for (const action of ["cancel", "expire", "accept", "start", "decline"] as const)
+    expect(() => nextCommitmentState("indeterminate", action, true)).toThrow();
+  expect(nextCommitmentState("indeterminate", "fail", true)).toBe("failed");
+  expect(nextCommitmentState("indeterminate", "fulfill", true)).toBe("fulfilled");
+});
+test("terminal commitments cannot reopen", () => {
+  for (const state of ["fulfilled", "failed", "cancelled", "declined", "expired"] as const)
+    expect(() => nextCommitmentState(state, "accept", true)).toThrow();
+});
+test("bounded explicit terms reject ambiguous and duplicated participants", () => {
+  const proposal = {commitment_id:"11111111-1111-4111-8111-111111111111", source_event_id:"22222222-2222-4222-8222-222222222222", participants:[7,8], terms:{kind:"quest",quest_id:12}, deadline_ms:3000};
+  expect(ProposalSchema.safeParse(proposal).success).toBe(true);
+  for (const change of [{participants:[7,7]}, {participants:[7]}, {terms:{kind:"quest"}}, {terms:{kind:"run_command",command:"anything"}}])
+    expect(ProposalSchema.safeParse({...proposal,...change}).success).toBe(false);
+});

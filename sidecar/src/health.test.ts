@@ -9,6 +9,11 @@ function databaseAt(filename: string) {
 }
 
 describe("sidecar schema health", () => {
+  test("accepts the additive commitment schema", async () => {
+    const db=databaseAt("027_living_world_commitments.sql");
+    const response=await createHealthRoute(()=>db as never).request("/");
+    expect(response.status).toBe(200);
+  });
   test("accepts the current migration revision", async () => {
     const db = databaseAt("026_soul_duel_commitments.sql");
     const response = await createHealthRoute(() => db as never).request("/");
