@@ -4,7 +4,7 @@ Status: **300 soul-linked native characters verified online** on the existing re
 
 ## Current evidence
 
-At implementation revision `ecd5c45`, buildbot3 passed TypeScript checking and all 161 sidecar tests (43 files, 991 assertions). The native patch compiled successfully and the resulting worldserver image was deployed with source revision `c4ea188` on 2026-09-05 UTC. Before maintenance, the soul, character, authentication and Playerbot databases were backed up together; the prior native image and configuration were retained privately.
+At implementation revision `ecd5c45`, operator test host passed TypeScript checking and all 161 sidecar tests (43 files, 991 assertions). The native patch compiled successfully and the resulting worldserver image was deployed with source revision `c4ea188` on 2026-09-05 UTC. Before maintenance, the soul, character, authentication and Playerbot databases were backed up together; the prior native image and configuration were retained privately.
 
 The first nine bindings succeeded, and all nine programs received native strategy acknowledgements. Playerbots then created 250 additional characters through its native factory. Those were bound to unused generated souls with deterministic starter programs. Both binding reruns found zero unmapped candidates. The linked pool is now 301 characters across 30 owned accounts, retaining the original 42 mappings. Binding made zero model calls and no native character writes.
 

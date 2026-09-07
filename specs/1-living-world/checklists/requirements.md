@@ -27,7 +27,7 @@ Created: 2026-09-04 · Feature: [spec.md](../spec.md).
 - [x] Shared authority, durable state, native receipts, interfaces, and migration order are defined.
 - [x] Story dependencies, early vertical slices, parallel opportunities, and the first evening MVP are identified.
 - [x] Tasks have unique sequential IDs, required story labels, explicit paths, and appropriate tests.
-- [x] Installation/feature flags, progressive buildbot3 verification, overnight evidence, and safe rollback are included.
+- [x] Installation/feature flags, progressive operator test host verification, overnight evidence, and safe rollback are included.
 - [x] Local document link/task-format checks and source-publication checks pass for the scoped files.
 
 ## Validation notes

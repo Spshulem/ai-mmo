@@ -88,7 +88,7 @@ Conflicting invitations; a healer who is unavailable or wrongly equipped; instan
 
 ## Scope boundaries and dependencies
 
-Included: seven stories, shared safety/recovery work, private Inspector extensions, installation/migration/rollback instructions, exact-version runtime capability verification, and progressive buildbot3 acceptance.
+Included: seven stories, shared safety/recovery work, private Inspector extensions, installation/migration/rollback instructions, exact-version runtime capability verification, and progressive operator test host acceptance.
 
 The [community outcome extension](community-outcomes.md) adds bounded chat auditing,
 profession/service collaboration, useful gear progression, one certified raid and

@@ -148,19 +148,20 @@ docker logs ac-pb-worldserver 2>&1 | \
   rg -i 'playerbot|eluna|ale|ai-mmo|error|fatal'
 ```
 
-Set the realm address when the Parallels host IP is known:
+Replace `<reachable-server-address>` below with your server address reachable
+from the game client (native, compatibility layer or virtual machine):
 
 ```bash
 docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" ac-pb-database mysql -uroot -e \
   "UPDATE acore_auth.realmlist
-   SET address='10.211.55.2', localAddress='127.0.0.1', port=8086
+   SET address='<reachable-server-address>', localAddress='127.0.0.1', port=8086
    WHERE id=1;"
 ```
 
 Client `realmlist.wtf`:
 
 ```text
-set realmlist 10.211.55.2:3725
+set realmlist <reachable-server-address>:3725
 ```
 
 ## 8. Acceptance gate

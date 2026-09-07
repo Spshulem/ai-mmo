@@ -33,7 +33,7 @@ inventing cooperation. The new health contract requires migration026; use the
 checked-in migration runner and coordinate the sidecar update. Do not apply
 the general runtime setup script over tuned production configuration.
 
-Verify on BuildBot3:
+Verify on operator test host:
 
 1. `bash scripts/verify-chat-repair.sh` and the sidecar test/typecheck suite.
 2. Run `sidecar/scripts/test-soul-duel-db.ts` with an explicitly unique

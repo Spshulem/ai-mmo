@@ -3,7 +3,7 @@
 ## Verified baseline
 
 - The unified Playerbot stack and soul system are separate from RTS control today.
-- Buildbot3 contains no recorded RTS matches, so the deployed RTS has not passed an end-to-end gameplay gate.
+- operator test host contains no recorded RTS matches, so the deployed RTS has not passed an end-to-end gameplay gate.
 - Lua polls the sidecar synchronously and can issue additional HTTP requests per entity.
 - The sidecar and database carry most intended state, while Lua also owns critical volatile registries and native world objects.
 - Solo AI is a fixed free-wave rotation; no soul, Playerbot, or model controls it.

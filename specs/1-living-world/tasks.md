@@ -23,12 +23,12 @@ The operator requested these four repairs in order; this slice does not close th
 - [x] C002 Add bounded audience-checked General context and expiring delivered group offers; contextual acceptance must revalidate native eligibility and retain existing ownership checks.
 - [x] C003 Add at most two synthetic replies per conversation, global/per-actor cooldowns, and no private-to-public history propagation; replace disconnected canned advertisements in the deployed cohort.
 - [x] C004 Apply ordinary player-style voice and capability grounding, remove invented loot/portal offers, and test profile precedence and context boundaries.
-- [x] C005 Verify the exact committed slice on BuildBot 3, publish to the existing PR, and record native versus client verification separately. Preserve 300 souls and the $10 daily cap.
+- [x] C005 Verify the exact committed slice on operator test host, publish to the existing PR, and record native versus client verification separately. Preserve 300 souls and the $10 daily cap.
 
 Evidence and remaining human-client acceptance: [conversational repair deployment](../../docs/verification/chat-repair.md). These checks certify this bounded repair slice, not the broader gameplay stories below.
 
 - [ ] T001 Record the exact integration SHA, runtime pins, effective feature flags, current mappings, and baseline evidence in `docs/verification/living-world-baseline.md`; source and deployment status must be separate.
-- [ ] T002 Build the S1–S5 capability matrix in `docs/verification/living-world-capabilities.md` using `runtime/playerbots.lock` and bounded buildbot3 spikes; record unsupported operations and required native patches.
+- [ ] T002 Build the S1–S5 capability matrix in `docs/verification/living-world-capabilities.md` using `runtime/playerbots.lock` and bounded operator test host spikes; record unsupported operations and required native patches.
 - [ ] T003 [P] Define isolated deterministic actors, goals, persona pairs, clocks, and adversarial event fixtures in `sidecar/src/living-world/fixtures.ts`; no real human data or game assets.
 - [x] T004 [P] Add default-off living-world feature/cohort/limit configuration to `.env.example`, `sidecar/src/env.ts`, and `runtime/docker-compose.override.yml`; validate incompatible enablement and document safe defaults.
 
@@ -47,7 +47,7 @@ Required before automation is enabled. Keep the existing world and manual group 
 - [ ] T013 Add priority admission and protected human capacity in `sidecar/src/living-world/budget-priority.ts`; keep every model consumer, embedding, and optional RTS call inside the one global ledger with no-model fallback tests.
 - [ ] T014 Extend `sidecar/src/activity.ts` and `sidecar/src/routes/inspector.ts` with sanitized action/evidence projections and explicit stale/unknown states; prove projection failure cannot lose authoritative work or expose private text.
 - [ ] T015 Exercise reordered events, duplicate dispatch, stale leases, native restart, and lost acknowledgements in `sidecar/src/living-world/recovery.test.ts`; require persistent native deduplication before enabling irreversible action kinds.
-- [ ] T016 Verify the foundation on buildbot3 at an exact committed SHA and record async/audience/action/budget evidence in `docs/verification/living-world-foundation.md`; leave uncertified capability flags off.
+- [ ] T016 Verify the foundation on operator test host at an exact committed SHA and record async/audience/action/budget evidence in `docs/verification/living-world-foundation.md`; leave uncertified capability flags off.
 
 ## Phase 3 — US1: Actual play sessions (P1)
 
@@ -114,7 +114,7 @@ Independent test: desired schedules cause real, stable online bodies and purpose
 - [ ] T055 [US6] Classify planned rest, queue/assembly/travel, useful progress, and unintended stalls in `sidecar/src/living-world/events.ts`; make recovery bounded and observable.
 - [ ] T056 [US6] Add staged provisioning/cohort previews to `sidecar/scripts/scale-living-population.ts` and `sidecar/scripts/materialize-adventurers.ts`; prevent duplicate bodies and distinguish identity count from target concurrency.
 - [ ] T057 [US6] Replace paginated-list online inference and enrich `sidecar/scripts/population-soak.ts` with native counts, queue age, progress, idle categories, accepted/completed work, delivered chat, and per-day cost uncertainty.
-- [ ] T058 [US6] Implement a bounded buildbot3 load scenario driver in `scripts/verify-living-world.sh` with warm-up/sample windows and the plan's stop gates; never auto-increase beyond a failing tier.
+- [ ] T058 [US6] Implement a bounded operator test host load scenario driver in `scripts/verify-living-world.sh` with warm-up/sample windows and the plan's stop gates; never auto-increase beyond a failing tier.
 - [ ] T059 [US6] Add requested/actual presence, region/activity counts, queue/load trends, and certified-tier labels to `sidecar/src/inspector/app.js`, `index.html`, and `styles.css`.
 - [ ] T060 [US6] Verify control/distribution/protected-party behavior at the initial 50-body tier and record the baseline in `docs/verification/living-world-population.md`; reserve larger-scale and 24-hour claims for T082–T083.
 
@@ -151,7 +151,7 @@ Independent test: 20 native gather/craft/sell/deliver loops reconcile, and 100 c
 ## Phase 10 — Cross-feature release and operations
 
 - [ ] T081 Run the Westfall evening and next-session reunion protocol in `specs/1-living-world/quickstart.md`; record integrated source/native/client evidence in `docs/verification/living-world-evening.md` before extending the demo claims.
-- [ ] T082 Run 50/100/250/500/1,000 concurrent-body gates on buildbot3 through `scripts/verify-living-world.sh`; record each tier's actual count, content mix, tick percentiles, player latency, and failure reasons in `docs/verification/living-world-capacity.md`.
+- [ ] T082 Run 50/100/250/500/1,000 concurrent-body gates on operator test host through `scripts/verify-living-world.sh`; record each tier's actual count, content mix, tick percentiles, player latency, and failure reasons in `docs/verification/living-world-capacity.md`.
 - [ ] T083 Complete the final 24-hour highest-passed-tier soak via `sidecar/scripts/population-soak.ts`, spanning midnight/restart/no-model tests; reconcile provider spending and produce the Inspector overnight report and `docs/verification/living-world-soak.md`.
 - [ ] T084 Update `docs/INSTALL.md`, runtime setup scripts, `.env.example`, and `specs/1-living-world/quickstart.md` with implemented migrations/flags, first-cohort setup, client acceptance, and exact supported capabilities; remove any future-only invocation examples as they become real.
 - [ ] T085 Verify feature-off rollback, in-flight reconciliation, safe drain, and old/new-version compatibility on the test cohort; write `docs/living-world-runbook.md` without deleting state or dropping active human parties.

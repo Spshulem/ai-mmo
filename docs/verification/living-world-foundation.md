@@ -13,7 +13,7 @@ Implemented for verification:
 
 ## Verification evidence
 
-On buildbot3, isolated source checkout `0cab87b` passed 158 Bun tests across 42 files (969 assertions), TypeScript checking, syntax checks for every checked-in runtime Lua script, and three executable Lua 5.2 harnesses. These exercise generation changes, duplicate callbacks, request bounds, per-command acknowledgement, already-applied programs, bounded retry/backoff, disable commands, self-target authority, event-time phase/instance/distance visibility, and private group exclusion. Subsequent documentation-only changes record the result and backlog status.
+On operator test host, isolated source checkout `0cab87b` passed 158 Bun tests across 42 files (969 assertions), TypeScript checking, syntax checks for every checked-in runtime Lua script, and three executable Lua 5.2 harnesses. These exercise generation changes, duplicate callbacks, request bounds, per-command acknowledgement, already-applied programs, bounded retry/backoff, disable commands, self-target authority, event-time phase/instance/distance visibility, and private group exclusion. Subsequent documentation-only changes record the result and backlog status.
 
 The isolated MySQL harness passed at `2fc5b4d` (database/store code unchanged at `8c1b157`): migration 025 replay, eight concurrent identical intents, conflicting terms, concurrent worker leases, stale generation rejection, late receipt reconciliation after process recreation, receipt deduplication, post-deadline retry, and transactional outbox counts. The harness created and removed only its own disposable test schema; the live schema was not migrated.
 
@@ -31,7 +31,7 @@ Apply additive migration 025 through the existing ordered migration runner befor
 
 ## Runtime baseline
 
-Read-only buildbot3 checks found the existing world/auth/database containers running and the sidecar healthy. The deployment checkout reports `5378485aca9c0e7c5883c3d0f0d8c377814bb5c3`; this is not the implementation revision and has not been overwritten.
+Read-only operator test host checks found the existing world/auth/database containers running and the sidecar healthy. The deployment checkout reports `5378485aca9c0e7c5883c3d0f0d8c377814bb5c3`; this is not the implementation revision and has not been overwritten.
 
 Native core `3258e4c78284076445843fd85e21e506dc10dd38` and Playerbots `da3237fa78549685c2531a5723503883da1b45b1` match the lockfile. The pinned ALE source exposes `GetInstanceId`, `GetPhaseMask`, and `GetPlayersInRange`, required for native witness capture.
 

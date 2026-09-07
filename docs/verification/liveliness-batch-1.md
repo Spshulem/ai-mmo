@@ -10,7 +10,7 @@ Runtime revision `eedcc2f` deployed to the existing realm on September 5, 2026 U
 
 ## Verification and rollout
 
-BuildBot 3 passed TypeScript checking, 162 sidecar tests (1,001 assertions), and four executable Lua suites. Added regression coverage for cancellation authentication, invalid identifiers, duplicate/late cancellation, lost membership and rejected native sends. The sidecar image built successfully; the native binary did not change. Previous sidecar image retained as `pre-batch1`; no migrations, character resets, population changes or budget changes.
+operator test host passed TypeScript checking, 162 sidecar tests (1,001 assertions), and four executable Lua suites. Added regression coverage for cancellation authentication, invalid identifiers, duplicate/late cancellation, lost membership and rejected native sends. The sidecar image built successfully; the native binary did not change. Previous sidecar image retained as `pre-batch1`; no migrations, character resets, population changes or budget changes.
 
 Live route checks: unauthenticated cancellation returned 401; two authenticated requests for a new, nonexistent UUID returned 200. These tests generated no chat and spent no game-model budget. At 05:04:13 UTC, health was ready, 300 mapped souls were online, no humans were connected, and the daily ledger showed $0.145111 spent, zero reserved and a $10 ceiling.
 
