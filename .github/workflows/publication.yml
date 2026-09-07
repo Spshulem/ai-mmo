@@ -29,6 +29,7 @@ jobs:
           bun audit
       - name: Shell and publication checks
         run: |
+          python3 scripts/test-community-chat-audit.py
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD

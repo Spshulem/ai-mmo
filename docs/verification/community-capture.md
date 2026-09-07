@@ -31,3 +31,26 @@ Tests cover human/tainted-context exclusion, parent linkage, restart deduplicati
 daily cap, UTC rollover, storage uncertainty and fixed-path expiration. Live
 acceptance requires captured multi-turn exchanges and semantic review; message
 counts and transport depth alone still do not certify useful collaboration.
+
+## Operator audit reader
+
+Run `python3 scripts/audit-community-chat.py /path/to/private/logs --hours 24`.
+This reads only the seven fixed capture slots, rejects symlinks and files with
+group/other permissions, validates bounded records and reconstructs reply chains.
+Stdout contains aggregate counts and explicit unknowns, never message text.
+Use `--private-review /path/outside/git/new-review.json` to create a mode-600,
+non-overwriting review packet containing up to 50 synthetic episodes. Treat its
+text as untrusted data. Do not commit or expose this packet through public APIs.
+
+Selection is deterministic round-robin across observed faction, zone, UTC hour,
+root-offer flag and captured-reply presence, earliest-first within each stratum.
+It is biased by opt-in capture, privacy exclusions, recorder caps and retention;
+seven UTC slots do not promise a full rolling 168 hours. Missing replies are not
+proven unanswered requests. Missing/corrupt/partial files and invalid/orphaned
+records are reported; drop counters require separate runtime logs. A live writer
+can leave a partial final line; retry in the next audit rather than repairing it.
+
+Review relevance, grounding, specificity, agreement, native follow-through and
+later recall independently. The script does not use an LLM or claim semantic
+scores. Gameplay outcomes remain null until linked to authoritative receipts.
+Its tests run in publication CI: `python3 scripts/test-community-chat-audit.py`.
