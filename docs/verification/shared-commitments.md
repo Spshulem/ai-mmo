@@ -92,3 +92,24 @@ the isolated database harness and `lua/tests/native_sessions_test.lua`. The
 database harness exercises the actual ingest-to-commitment route with a synthetic
 producer and verifies logout, relog, retired boots, duplicate samples, and old-
 generation rejection. This is integration evidence, not live quest certification.
+
+## Native shared-quest opportunities
+
+With `LIVING_WORLD_QUEST_OPPORTUNITIES_ENABLED=1`, the additional Lua reporter
+examines bounded cached mappings/nearby actors and reuses `quest_pairing` to find
+two currently eligible enrolled bots with the same incomplete quest. It sends
+at most one proposal per runtime boot, with at most three attempts sharing the
+same ID, snapshot and deadline. Missing/uncertain responses do not mint another
+proposal. It never records consent or sends a native invitation.
+
+`POST /living-world/native/quest-opportunity` derives the exact proposal and term
+hash, persists native evidence, and checks the current session registry before
+creating the commitment. Invalid or stale actors cannot create a valid proposal.
+The evidence insert and proposal creation are separate transactions; orphaned
+evidence is possible on a failed authority check and is not reserved work.
+
+Tests cover stable retry identity, no inferred consent, source-field restrictions,
+Lua retry bounds, and authenticated/gated routes. The isolated database harness
+verifies that a native opportunity becomes one durable proposed commitment with
+zero accepted participants and zero reservations. Native consent, invitations,
+observed group progress and outcomes are still separate unfinished steps.

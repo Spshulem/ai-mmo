@@ -115,6 +115,16 @@ try{
     assert.equal((await post("/native/quest-evidence",freshSecond)).status,200);
     const response=await post("/commitments/transition",{...secondOp,evidence_id:freshSecond.event_id});
     assert.equal(response.status,200);assert.equal((await response.json() as {state:string}).state,"accepted");
+    const opportunity={opportunity_id:randomUUID(),boot_id:boot,observed_ms:now,quest_id:12,
+      members:freshSecond.members.map(m=>({...m,decision:"none"}))};
+    const planned=await post("/native/quest-opportunity",opportunity);
+    assert.equal(planned.status,200);
+    const planBody=await planned.json() as {commitment_id:string;state:string;terms_hash:string};
+    assert.equal(planBody.commitment_id,opportunity.opportunity_id);assert.equal(planBody.state,"proposed");
+    const replayed=await post("/native/quest-opportunity",opportunity);
+    assert.deepEqual(await replayed.json(),planBody,"lost response retry keeps the exact proposal");
+    const [proposalMembers]=await db.query<mysql.RowDataPacket[]>("SELECT SUM(accepted) accepted,SUM(reserved_soul_id IS NOT NULL) reserved FROM soul_commitment_participant WHERE commitment_id=?",[planBody.commitment_id]);
+    assert.equal(Number(proposalMembers[0]!.accepted),0);assert.equal(Number(proposalMembers[0]!.reserved),0);
     const newBoot=randomUUID();now+=1000;await sessions.boot({boot_id:newBoot,started_ms:now});
     await assert.rejects(()=>sessions.boot({boot_id:boot,started_ms:now-1000}));
     await assert.rejects(()=>sessions.observe(sample(30)),"retired boot cannot restore session");

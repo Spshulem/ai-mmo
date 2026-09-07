@@ -27,7 +27,7 @@ test("native writers need authentication and independent opt-in",async()=>{
   for(const nativeEvidence of [false,true]){
     const app=new Hono();app.use("*",createSidecarAuthMiddleware("test-internal-token"));
     app.route("/living-world",createLivingWorldRoute(()=>{throw Error("database must not be reached");},{enabled:true,execution:false,cohort:[7],nativeEvidence}));
-    for(const path of ["native/boot","native/session","native/quest-evidence","commitments/propose","commitments/transition"]){
+    for(const path of ["native/boot","native/session","native/quest-evidence","native/quest-opportunity","commitments/propose","commitments/transition"]){
       expect((await app.request(`/living-world/${path}`,{method:"POST",body:"{}"})).status).toBe(401);
       const response=await app.request(`/living-world/${path}`,{method:"POST",headers:{authorization:"Bearer test-internal-token","content-type":"application/json"},body:"not json"});
       expect(response.status).toBe(nativeEvidence?400:404);

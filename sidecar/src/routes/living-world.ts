@@ -10,6 +10,7 @@ import {NativeSessionStore} from "../living-world/native-sessions.ts";
 import {CommitmentStore} from "../living-world/commitments.ts";
 import {nativeQuestAuthority,recordQuestEvidence} from "../living-world/quest-evidence.ts";
 import {WorkConflict} from "../living-world/actions.ts";
+import {recordQuestOpportunity} from "../living-world/quest-opportunities.ts";
 
 export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date()) {
   const app = new Hono();
@@ -36,6 +37,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
   const handlers:Record<string,(body:unknown)=>Promise<unknown>>={
     "/native/boot":body=>native().boot(body),
     "/native/session":body=>native().observe(body),
+    "/native/quest-opportunity":body=>recordQuestOpportunity(getDb(),new Set(config.cohort),body,()=>clock().getTime()),
     "/native/quest-evidence":async body=>{
       const conn=await getDb().getConnection();
       try{await conn.beginTransaction();const boot=await native().currentBoot(conn);
