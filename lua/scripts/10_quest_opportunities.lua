@@ -1,5 +1,6 @@
 -- At most one shared-quest proposal per runtime boot. No consent, invitation,
--- movement, native commands, resource changes or model calls are produced here.
+-- movement, native commands, resource changes or model calls are produced by
+-- observation alone. A separately gated adapter may consume the proposal.
 local O={done=false,active=false,enabled=os.getenv('LIVING_WORLD_QUEST_OPPORTUNITIES_ENABLED')=='1'}
 AI_MMO.quest_opportunities=O
 local function uuid()
@@ -34,7 +35,9 @@ function O.propose(candidate)
             if finished then return end;finished=true
             if status>=200 and status<300 and response and AI_MMO.json_get_string(response,'commitment_id')==id then
                 O.active=false;O.commitment_id=id
-                print('[ai-mmo] quest_opportunity outcome=proposal_recorded');return
+                print('[ai-mmo] quest_opportunity outcome=proposal_recorded')
+                if AI_MMO.quest_commitments then AI_MMO.quest_commitments.begin(body,fresh,response) end
+                return
             end
             if tries<3 and os.time()*1000-body.observed_ms<20000 then CreateLuaEvent(send,2000,1)
             else O.active=false;print('[ai-mmo] quest_opportunity outcome=unconfirmed') end

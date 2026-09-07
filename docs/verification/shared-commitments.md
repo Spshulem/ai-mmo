@@ -141,3 +141,25 @@ The database tests cover lost acknowledgements, process restart, duplicate/new-I
 redispatch attempts, expired deadlines and retained reservations. This barrier is
 not a dispatch worker: the native adapter must still enforce a persistent send-once
 claim, revalidate actors immediately before sending, and reconcile native results.
+
+## Bounded native cooperation adapter
+
+`LIVING_WORLD_QUEST_COOPERATION_ENABLED=1` opts the existing native cohort into
+the common-quest assistance policy. Both bots must already hold the same incomplete
+quest, remain nearby, ungrouped and natively eligible, and keep their original
+body/session generation. Each bot separately records acceptance of those exact
+terms. This is deterministic policy consent, not LLM deliberation or human consent.
+
+After both acceptances, the adapter persists `dispatch`, requires its fresh
+nonduplicate acknowledgement, atomically claims a UUID-scoped directory on the
+persistent logs mount, revalidates both actors, and calls `GroupInvite` once.
+It does not force group acceptance, change a master, or issue follow commands.
+Missing/ambiguous responses stop without retrying; reservations can remain held
+until native reconciliation is implemented. A queued invitation is not a group,
+progress or completion receipt. A bounded two-minute observer records `start`
+only after the same two native bots share the actual two-member group, original
+leader, nearby location, generations and incomplete quest. It reports unconfirmed
+otherwise, without releasing uncertain reservations or sending another invitation.
+The flag remains default-off and should not be enabled for unattended play yet.
+Failure reconciliation and contribution tracking remain required before this
+adapter is certified.
