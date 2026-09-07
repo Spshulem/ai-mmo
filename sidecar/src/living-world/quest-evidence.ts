@@ -1,0 +1,91 @@
+import {z} from "zod";
+import type {PoolConnection, RowDataPacket} from "mysql2/promise";
+import {payloadHash, WorkConflict} from "./actions.ts";
+import {ProposalSchema, type CommitmentAuthority, type Proposal} from "./commitments.ts";
+
+const id=z.number().int().positive().safe();
+export const QuestEvidenceSchema=z.object({
+  format:z.literal("native-quest-commitment-v1"),event_id:z.string().uuid(),
+  boot_id:z.string().uuid(),commitment_id:z.string().uuid(),
+  terms_hash:z.string().regex(/^[0-9a-f]{64}$/),
+  expected_version:z.number().int().nonnegative(),actor_soul_id:id,
+  occurred_at_ms:z.number().int().positive().safe(),quest_id:id,
+  kind:z.enum(["proposal","accept","decline","cancel","expire","start","uncertain","fulfill","fail"]),
+  members:z.array(z.object({
+    soul_id:id,character_guid:id,generation:z.number().int().nonnegative().safe(),
+    is_bot:z.literal(true),in_world:z.literal(true),
+    map:z.number().int().nonnegative(),instance:z.number().int().nonnegative(),
+    phase:z.number().int().positive().max(0xffffffff),x:z.number().finite(),y:z.number().finite(),z:z.number().finite(),
+    group_id:z.number().int().nonnegative(),
+    quest_status:z.enum(["incomplete","complete","rewarded","absent"]),
+    // Consent is a native policy decision for this exact proposal/version, not
+    // inferred from generated "happy to help" text or group membership alone.
+    decision:z.enum(["accept","decline","cancel","none"]),
+  }).strict()).length(2),
+}).strict();
+export type QuestEvidence=z.infer<typeof QuestEvidenceSchema>;
+export function questTermsHash(proposal:Proposal){
+  return payloadHash({commitment_id:proposal.commitment_id,participants:[...proposal.participants].sort((a,b)=>a-b),terms:proposal.terms,deadline_ms:proposal.deadline_ms});
+}
+export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:QuestEvidence["kind"],actor:number,version:number,now:number,bootId:string,cohort:ReadonlySet<number>){
+  const e=QuestEvidenceSchema.parse(raw),p=ProposalSchema.parse(proposalInput);
+  if(p.terms.kind!=="quest"||p.participants.length!==2||p.terms.quest_id!==e.quest_id)throw new WorkConflict("unsupported or different quest terms");
+  if(e.commitment_id!==p.commitment_id||e.terms_hash!==questTermsHash(p)||e.expected_version!==version||e.actor_soul_id!==actor||e.kind!==kind)throw new WorkConflict("evidence does not identify this transition");
+  if(e.boot_id!==bootId||now-e.occurred_at_ms>30000||e.occurred_at_ms-now>5000)throw new WorkConflict("stale native evidence");
+  const ids=e.members.map(m=>m.soul_id);
+  if(new Set(ids).size!==2||new Set(e.members.map(m=>m.character_guid)).size!==2||!ids.includes(actor)||ids.some(s=>!p.participants.includes(s)||!cohort.has(s)))throw new WorkConflict("invalid evidence participants");
+  const [a,b]=e.members;
+  const requiresSharedLocation=["proposal","accept","start","fulfill"].includes(kind);
+  if(requiresSharedLocation&&(a!.map!==b!.map||a!.instance!==b!.instance||(a!.phase&b!.phase)===0))throw new WorkConflict("participants cannot share this objective");
+  const near=Math.hypot(a!.x-b!.x,a!.y-b!.y,a!.z-b!.z)<=60;
+  if(requiresSharedLocation&&!near)throw new WorkConflict("participants are not nearby");
+  if(["proposal","accept","start"].includes(kind)&&e.members.some(m=>m.quest_status!=="incomplete"))throw new WorkConflict("no shared incomplete quest");
+  if(["start","fulfill"].includes(kind)&&(!a!.group_id||a!.group_id!==b!.group_id))throw new WorkConflict("native group not observed");
+  if(kind==="fulfill"&&e.members.some(m=>m.quest_status!=="complete"&&m.quest_status!=="rewarded"))throw new WorkConflict("quest completion not observed for both participants");
+  if(["accept","decline","cancel"].includes(kind)&&e.members.find(m=>m.soul_id===actor)!.decision!==kind)throw new WorkConflict("explicit participant decision missing");
+  // Failure needs a dedicated native failure reason/receipt in the next adapter;
+  // absence, separation or a model's statement is not sufficient to release work.
+  if(kind==="fail")throw new WorkConflict("quest failure reconciliation is not certified");
+  return e;
+}
+
+export function nativeQuestAuthority(options:{bootId:()=>string;cohort:ReadonlySet<number>;clock?:()=>number;
+  // Must resolve current native generation, not echo the submitted evidence.
+  currentActor:(conn:PoolConnection,soulId:number)=>Promise<{character_guid:number;generation:number;boot_id:string}|null>;
+}):CommitmentAuthority{
+  return async(conn,proposal,op)=>{
+    const evidenceId=op?.evidence_id??proposal.source_event_id;
+    const [rows]=await conn.execute<RowDataPacket[]>("SELECT payload_json,payload_hash FROM soul_world_event WHERE event_id=? FOR SHARE",[evidenceId]);
+    if(!rows[0])throw new WorkConflict("native evidence unavailable");
+    const raw=typeof rows[0].payload_json==="string"?JSON.parse(rows[0].payload_json):rows[0].payload_json;
+    if(payloadHash(raw)!==rows[0].payload_hash)throw new WorkConflict("native evidence integrity mismatch");
+    const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),options.bootId(),options.cohort);
+    await verifyMappings(conn,e);
+    for(const member of e.members){
+      const current=await options.currentActor(conn,member.soul_id);
+      if(!current||current.boot_id!==e.boot_id||current.generation!==member.generation||current.character_guid!==member.character_guid)throw new WorkConflict("native actor session changed");
+    }
+  };
+}
+async function verifyMappings(conn:PoolConnection,e:QuestEvidence){
+  // Source order is irrelevant; persistent soul/body mappings remain authority.
+  for(const m of [...e.members].sort((a,b)=>a.soul_id-b.soul_id)){
+    const [rows]=await conn.execute<RowDataPacket[]>("SELECT character_guid FROM soul_playerbot WHERE soul_id=? FOR SHARE",[m.soul_id]);
+    if(rows.length!==1||Number(rows[0]!.character_guid)!==m.character_guid)throw new WorkConflict("native body mapping changed");
+  }
+}
+// Only an authenticated native producer may invoke this internal function. It
+// persists bounded structured facts, never model output or raw chat. HTTP/native
+// wiring is deliberately separate so there is no unauthenticated writer route.
+export async function recordQuestEvidence(conn:PoolConnection,raw:unknown,bootId:string,cohort:ReadonlySet<number>,now=Date.now()){
+  const e=QuestEvidenceSchema.parse(raw);
+  if(new Set(e.members.map(m=>m.soul_id)).size!==2||new Set(e.members.map(m=>m.character_guid)).size!==2||!e.members.some(m=>m.soul_id===e.actor_soul_id))throw new WorkConflict("invalid native evidence participants");
+  if(e.boot_id!==bootId||now-e.occurred_at_ms>30000||e.occurred_at_ms-now>5000||e.members.some(m=>!cohort.has(m.soul_id)))throw new WorkConflict("native evidence outside current cohort or boot");
+  await verifyMappings(conn,e);
+  const hash=payloadHash(e);
+  await conn.execute(`INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json)
+    VALUES(?,?,?,?,CAST(? AS JSON)) ON DUPLICATE KEY UPDATE event_id=event_id`,[e.event_id,e.actor_soul_id,e.occurred_at_ms,hash,JSON.stringify(e)]);
+  const [rows]=await conn.execute<RowDataPacket[]>("SELECT payload_hash FROM soul_world_event WHERE event_id=? FOR SHARE",[e.event_id]);
+  if(rows[0]?.payload_hash!==hash)throw new WorkConflict("native event identity reused");
+  return e.event_id;
+}

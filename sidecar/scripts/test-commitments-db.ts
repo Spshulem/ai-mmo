@@ -3,6 +3,7 @@ import mysql from "mysql2/promise";
 import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {CommitmentStore, type CommitmentAuthority} from "../src/living-world/commitments.ts";
+import {nativeQuestAuthority,recordQuestEvidence,questTermsHash,type QuestEvidence} from "../src/living-world/quest-evidence.ts";
 const name=process.env.LIVING_WORLD_TEST_DB??"";
 if(!/^ai_mmo_commitment_test_[a-z0-9_]{8,40}$/.test(name))throw Error("explicit isolated LIVING_WORLD_TEST_DB required");
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -55,6 +56,38 @@ try{
     await store.transition(operation(winner.commitment_id,20,1,"cancel"));
     const [journal]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_event WHERE commitment_id=?",[winner.commitment_id]);
     assert.equal(Number(journal[0]!.n),2,"accept and cancel journal are durable");
+    const eventsSql=await Bun.file(new URL("../../sql/ai_mmo/025_living_world_work.sql",import.meta.url)).text();
+    assert.deepEqual(eventsSql.match(/\bUSE\s+[^;]+;/gi),["USE ai_mmo;"]);
+    await db.query(eventsSql.replace("USE ai_mmo;",""));
+    await db.query("CREATE TABLE soul_playerbot(soul_id BIGINT PRIMARY KEY,character_guid INT NOT NULL); INSERT INTO soul_playerbot VALUES(30,300),(31,310)");
+    const boot=randomUUID(),nativePlan={...proposal([30,31]),terms:{kind:"quest" as const,quest_id:12}};
+    let generation=1;
+    const nativeAuthority=nativeQuestAuthority({bootId:()=>boot,cohort:new Set([30,31]),clock:()=>now,
+      currentActor:async(_,soul)=>({character_guid:soul*10,generation,boot_id:boot})});
+    const nativeStore=new CommitmentStore(db,nativeAuthority,()=>now);
+    const event:QuestEvidence={format:"native-quest-commitment-v1",event_id:nativePlan.source_event_id,boot_id:boot,
+      commitment_id:nativePlan.commitment_id,terms_hash:questTermsHash(nativePlan),expected_version:0,
+      actor_soul_id:30,occurred_at_ms:now,quest_id:12,kind:"proposal",members:[30,31].map(soul_id=>({soul_id,character_guid:soul_id*10,generation:1,is_bot:true,in_world:true,map:0,instance:0,phase:1,x:0,y:0,z:0,group_id:0,quest_status:"incomplete",decision:"none"}))};
+    const record=async(e:QuestEvidence)=>{
+      const conn=await db.getConnection();
+      try{await conn.beginTransaction();await recordQuestEvidence(conn,e,boot,new Set([30,31]),now);await conn.commit();}
+      catch(error){await conn.rollback();throw error;}finally{conn.release();}
+    };
+    await assert.rejects(()=>nativeStore.propose(nativePlan),"missing persisted source");
+    await record(event);await record(event);
+    await assert.rejects(()=>record({...event,quest_id:13}),"event ID cannot change payload");
+    assert.equal((await nativeStore.propose(nativePlan)).state,"proposed");
+    const consent={...event,event_id:randomUUID(),kind:"accept" as const,members:event.members.map(m=>({...m,decision:m.soul_id===30?"accept" as const:"none" as const}))};
+    await record(consent);
+    const nativeAccept={...operation(nativePlan.commitment_id,30,0,"accept"),evidence_id:consent.event_id};
+    generation=2;
+    await assert.rejects(()=>nativeStore.transition(nativeAccept),"relogged actor cannot reuse old consent");
+    generation=1;
+    await db.query("UPDATE soul_playerbot SET character_guid=301 WHERE soul_id=30");
+    await assert.rejects(()=>nativeStore.transition(nativeAccept),"changed mapping cannot use old evidence");
+    await db.query("UPDATE soul_playerbot SET character_guid=300 WHERE soul_id=30");
+    assert.equal((await nativeStore.transition(nativeAccept)).version,1);
+    console.log("PASS: persisted native quest evidence, collision rejection, current-session authority and mapping revalidation (synthetic fixture producer)");
     console.log("PASS: 100 duplicate proposals/acceptances, competing booking, native-evidence rejection, stale version, uncertainty, restart and reservation release");
   }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}

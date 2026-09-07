@@ -43,3 +43,20 @@ shared quest progress, resource/role-aware reservations, participant-scoped memo
 projection and private Inspector integration. No live completion gate is closed
 by these storage tests. Deploy the compatible sidecar before applying migration
 027; older sidecars with an exact-026 health check reject the newer revision.
+
+## Quest evidence authority
+
+`quest-evidence.ts` adds an internal structured-evidence recorder and authority
+adapter for two-soul shared quests. Persisted event hashes, exact plan/version,
+current boot and actor generations, stable body mappings, enrollment, location,
+explicit native consent and both quest outcomes are checked before a transition.
+Completion requires observed group membership and both quests complete/rewarded;
+this still does not establish causality or each actor's meaningful contribution.
+No generated dialogue or generic success boolean substitutes for those facts.
+
+The current-session resolver is mandatory and must read authoritative native
+state, never echo the submitted event. The extended isolated database test proves
+event collision rejection, evidence lookup, changed-map binding rejection and
+relogin rejection using a synthetic producer. HTTP ingest, a native session
+registry/emitter, offline expiry, certified failure reconciliation and measured
+group execution still need wiring. No writer route is exposed by this module.
