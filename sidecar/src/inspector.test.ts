@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createInspectorRoute } from "./routes/inspector.ts";
+import { Hono } from "hono";
+import { createSidecarAuthMiddleware } from "./security.ts";
 
 function fakeDb() {
   const results = [
@@ -31,6 +33,40 @@ function fakeDb() {
 }
 
 describe("Soul Inspector", () => {
+  test("commitment projection is authenticated, bounded and excludes source payloads", async () => {
+    const queries: unknown[][] = [];
+    const app = new Hono();
+    app.use("*", createSidecarAuthMiddleware("test-internal-token"));
+    app.route("/inspector", createInspectorRoute(() => ({execute: async (...args: unknown[]) => {
+      queries.push(args);
+      return [Array.from({length: 11}, (_, i) => ({commitment_id: String(i), state: "proposed", version: 0,
+        deadline_ms: "900000", updated_at: "2026-09-07T00:00:00Z", participants: "2", accepted: "0", reserved: "0",
+        proposal_json: {private_text: "must not leak"}, character_guid: 12})), []];
+    }}) as never));
+    expect((await app.request("/inspector/api/commitments")).status).toBe(401);
+    expect(queries).toHaveLength(0);
+    const headers = {authorization: "Bearer test-internal-token"};
+    const response = await app.request("/inspector/api/commitments?limit=10&hours=24", {headers});
+    const body = await response.json() as any;
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(body.available).toBe(true); expect(body.truncated).toBe(true);
+    expect(body.commitments).toHaveLength(10);
+    expect(body.commitments[0]).toMatchObject({state: "proposed", participants: 2, accepted_participants: 0, reserved_participants: 0});
+    expect(JSON.stringify(body)).not.toContain("must not leak");
+    expect(JSON.stringify(body)).not.toContain("character_guid");
+    expect(String(queries[0]![0])).toContain("LIMIT 11");
+    expect(queries[0]![1]).toEqual([-24]);
+    expect((await app.request("/inspector/api/commitments?limit=999999", {headers})).status).toBe(400);
+    expect(queries).toHaveLength(1);
+  });
+
+  test("missing commitment evidence is unavailable, never a fabricated empty success", async () => {
+    const route = createInspectorRoute(() => ({execute: async () => {throw Error("private database configuration");}}) as never);
+    const response = await route.request("/api/commitments");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({available: false, error: "commitment_evidence_unavailable"});
+  });
+
   test("serves a data-free static shell", async () => {
     const response = await createInspectorRoute(() => fakeDb() as never).request("/");
     expect(response.status).toBe(200);

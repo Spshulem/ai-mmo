@@ -113,3 +113,16 @@ Lua retry bounds, and authenticated/gated routes. The isolated database harness
 verifies that a native opportunity becomes one durable proposed commitment with
 zero accepted participants and zero reservations. Native consent, invitations,
 observed group progress and outcomes are still separate unfinished steps.
+
+## Private Inspector commitment projection
+
+`GET /inspector/api/commitments?hours=24&limit=100` requires the private sidecar
+token. It returns up to 500 recently updated commitments with their recorded
+state, version, deadline, participant count, accepted count and reservations.
+It does not return raw proposals, chat, body identifiers or native positions.
+Responses disable caching. Missing storage returns 503 and `available: false`,
+not a fabricated empty result. The `truncated` flag identifies capped samples.
+
+This is an operator API, not a soul memory input or a dashboard panel yet.
+Its update-window sample is not a realm-wide completion denominator, and even
+`fulfilled` does not independently certify contribution, loot or a dungeon clear.

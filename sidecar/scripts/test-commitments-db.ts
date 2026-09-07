@@ -6,6 +6,7 @@ import {CommitmentStore, type CommitmentAuthority} from "../src/living-world/com
 import {nativeQuestAuthority,recordQuestEvidence,questTermsHash,type QuestEvidence} from "../src/living-world/quest-evidence.ts";
 import {NativeSessionStore} from "../src/living-world/native-sessions.ts";
 import {createLivingWorldRoute} from "../src/routes/living-world.ts";
+import {createInspectorRoute} from "../src/routes/inspector.ts";
 const name=process.env.LIVING_WORLD_TEST_DB??"";
 if(!/^ai_mmo_commitment_test_[a-z0-9_]{8,40}$/.test(name))throw Error("explicit isolated LIVING_WORLD_TEST_DB required");
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -125,6 +126,13 @@ try{
     assert.deepEqual(await replayed.json(),planBody,"lost response retry keeps the exact proposal");
     const [proposalMembers]=await db.query<mysql.RowDataPacket[]>("SELECT SUM(accepted) accepted,SUM(reserved_soul_id IS NOT NULL) reserved FROM soul_commitment_participant WHERE commitment_id=?",[planBody.commitment_id]);
     assert.equal(Number(proposalMembers[0]!.accepted),0);assert.equal(Number(proposalMembers[0]!.reserved),0);
+    const inspected=await createInspectorRoute(()=>db).request("/api/commitments?hours=24&limit=100");
+    assert.equal(inspected.status,200);
+    const projection=await inspected.json() as {available:boolean;commitments:{id:string;state:string;accepted_participants:number;reserved_participants:number}[]};
+    assert.equal(projection.available,true);
+    assert.deepEqual(projection.commitments.find(c=>c.id===planBody.commitment_id)?.state,"proposed");
+    assert.equal(projection.commitments.find(c=>c.id===planBody.commitment_id)?.accepted_participants,0);
+    assert.equal(projection.commitments.find(c=>c.id===planBody.commitment_id)?.reserved_participants,0);
     const newBoot=randomUUID();now+=1000;await sessions.boot({boot_id:newBoot,started_ms:now});
     await assert.rejects(()=>sessions.boot({boot_id:boot,started_ms:now-1000}));
     await assert.rejects(()=>sessions.observe(sample(30)),"retired boot cannot restore session");

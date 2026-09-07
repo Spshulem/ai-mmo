@@ -123,6 +123,35 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
   route.get("/app.js", asset("app.js", "text/javascript; charset=utf-8"));
   route.get("/styles.css", asset("styles.css", "text/css; charset=utf-8"));
 
+  // Operator-only projection, protected by the same global authentication as
+  // snapshot. Never feed this cross-participant view into a soul's memory.
+  route.get("/api/commitments", zValidator("query", SnapshotQuery), async (c) => {
+    const { hours, limit } = c.req.valid("query");
+    c.header("Cache-Control", "no-store");
+    try {
+      const [rows] = await getDb().execute<RowDataPacket[]>(
+        `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at,
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id) participants,
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.accepted=TRUE) accepted,
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.reserved_soul_id IS NOT NULL) reserved
+         FROM soul_commitment c WHERE c.updated_at >= TIMESTAMPADD(HOUR, ?, NOW())
+         ORDER BY c.updated_at DESC, c.commitment_id DESC LIMIT ${limit + 1}`, [-hours]);
+      return c.json({
+        available: true, window_hours: hours, limit, truncated: rows.length > limit,
+        scope: "commitments updated in this window; bounded sample, not realm-wide completion rate",
+        certification: "Recorded state is not proof of contribution, earned loot, or successful gameplay certification.",
+        commitments: rows.slice(0, limit).map(row => ({
+          id: row.commitment_id, state: row.state, version: Number(row.version),
+          deadline_ms: Number(row.deadline_ms), updated_at: row.updated_at,
+          participants: Number(row.participants), accepted_participants: Number(row.accepted),
+          reserved_participants: Number(row.reserved),
+        })),
+      });
+    } catch {
+      return c.json({available: false, error: "commitment_evidence_unavailable"}, 503);
+    }
+  });
+
   route.get("/api/snapshot", zValidator("query", SnapshotQuery), async (c) => {
     const { hours, limit } = c.req.valid("query");
     const db = getDb();
