@@ -6,6 +6,7 @@ function GetPlayerByName(name) for _,p in ipairs(players) do if p.name==name the
 function GetPlayersInWorld() return players end
 function CreateLuaEvent(fn,ms,repeats) timers[#timers+1]={fn=fn,ms=ms,repeats=repeats} end
 AI_MMO={ENABLE_PLAYERBOT_AMBIENT_LFG=true,ENABLE_PLAYERBOT_OVERNIGHT_CHAT=true,
+ soul_progress={describe=function()return 'No measurable objective yet.' end},
  community_audit={record=function(e)audited[#audited+1]=e end},
  client_text=function(s) return s end,is_playerbot_session=function(p) return p.bot end,
  cached_playerbot_soul=function(p) return p.bot and p.guid or nil end,
@@ -51,6 +52,7 @@ hooks[22](22,human,'anyone around?',0,0,1)
 assert(#requests==1)
 assert(requests[1].body.character_guid==3,'non-member must not be selected')
 assert(requests[1].body.original_msg=='anyone around?')
+assert(requests[1].body.activity_context=='No measurable objective yet.','replies carry native activity')
 assert(#requests[1].body.context_lines==1)
 a.valid=false
 local fresh=actor('Alpha',3,true,true);players[3]=fresh;players[#players]=nil

@@ -54,11 +54,17 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
     NEXT_BOT[botRef.guid]=os.time()+300
     local zoneId = 0
     pcall(function() zoneId = bot:GetZoneId() or 0 end)
+    local activity
+    if AI_MMO.soul_progress and AI_MMO.soul_progress.describe then
+        local ok,value=pcall(AI_MMO.soul_progress.describe,bot)
+        if ok and type(value)=='string' and #value<=800 then activity=value end
+    end
     AI_MMO.sidecar_post_async("/playerbot/chat", {
         soul_id = soulId, character_guid = bot:GetGUIDLow(), char_name = bot:GetName(),
         char_race = bot:GetRace(), char_class = bot:GetClass(), char_level = bot:GetLevel(),
         channel = "general", original_msg = source and source.text or "", hint = hint or "", zone_id = zoneId,
         context_lines = Chat.context(bot), offer_group = offerGroup == true,
+        activity_context = activity,
         humans_online = humans, overnight_simulation = AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT,
     }, nil, function(status, response)
         INFLIGHT = false
