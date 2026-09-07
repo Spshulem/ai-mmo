@@ -42,3 +42,37 @@ local pending=bot(15);R.sample(pending,11100)
 assert(R.tasks[15].state=='replan_failed','lost callback must time out, not hang forever')
 hooks[4](4,p);assert(not R.tasks[1] and not R.rewards[1])
 print('soul progress: circling, truthful goals, completion, failure/backoff, protections and budget bounds PASS')
+
+-- Scale capacity without letting a fast timer bypass an older eligible actor.
+assert(loadfile('lua/scripts/07_soul_progress.lua'))()
+R=AI_MMO.soul_progress
+local population={}
+local savedPrint=print;print=function()end
+for id=1,1000 do population[id]=bot(id);R.acknowledge(population[id],'level_up',0) end
+print=savedPrint
+assert(R.metrics(901).hourly_limit==120)
+assert(R.sample(population[1],901))
+assert(not R.sample(population[2],902))
+assert(not R.sample(population[3],932),'newer timer cannot overtake queued bot')
+assert(R.sample(population[2],932))
+assert(not R.sample(population[3],963),'two inflight requests cap')
+R.failed(population[1]);assert(R.sample(population[3],964))
+assert(not R.sample(population[4],965));population[4].combat=true
+assert(not R.sample(population[4],966) and not R.waiting[4],'protected actor releases queue position')
+R.failed(population[2]);assert(R.sample(population[5],995))
+assert(not R.sample(population[6],996));hooks[4](4,population[6])
+R.failed(population[3]);assert(R.sample(population[7],1026),'logout cannot block queue')
+assert(not R.sample(population[8],1027))
+population[8].xp=1;R.sample(population[8],1028)
+assert(not R.waiting[8],'actual progress removes obsolete work')
+assert(not R.sample(population[9],1029))
+assert(R.sample(population[10],1210),'stale head expires and timed-out work releases concurrency')
+R.replans=120
+assert(not R.sample(population[11],1250),'bounded hourly admission even at 1000')
+assert(R.metrics(1250).queued==1 and R.metrics(1250).oldest_wait_seconds==0)
+-- Replacement plans invalidate the old queue task identity.
+R.acknowledge(population[11],'level_up',1251)
+assert(not R.waiting[11])
+assert(not R.sample(population[12],1252));R.acknowledge(population[12],'explore',1253)
+assert(not R.waiting[12])
+print('fair recovery: population scaling, FIFO, concurrency, expiry, progress and protections PASS')

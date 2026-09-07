@@ -36,6 +36,7 @@ assert(r.shares(a,b))
 b.zone=2; assert(not r.shares(a,b)); b.zone=1
 b.member=false; assert(not r.shares(a,b)); b.member=true
 local entry=r.observe(a,'anyone questing?',{b},false,0)
+assert(not r.audit_safe(b),'human context must not enter synthetic audit')
 assert(#r.context(b)==1)
 local c=player('Gamma',3)
 assert(#r.context(c)==0, 'latecomer did not hear historical speech')
@@ -46,6 +47,11 @@ assert(r.accept(b,a,'im down')==nil, 'offer consumed once')
 r.offer(a,{b},'general'); now=now+181
 assert(r.accept(b,a,'yes')==nil, 'expired offer')
 assert(#r.context(b)==0, 'context expires')
+assert(r.audit_safe(b),'expired unrelated human context no longer supplied')
+local safe=r.observe(a,'synthetic fixture',{b},true,0);safe.audit_safe=true
+assert(r.audit_safe(b))
+local tainted=r.observe(a,'reply derived from human text',{b},true,1);tainted.audit_safe=false
+assert(not r.audit_safe(b),'synthetic replies can carry human-derived content')
 assert(r.accept(c,a,'sure')==nil, 'no unobserved consent')
 assert(not r.may_reply(2), 'two-reply chain ends')
 assert(r.may_reply(1))

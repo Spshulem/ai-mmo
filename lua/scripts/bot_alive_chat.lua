@@ -48,6 +48,8 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
     if not soulId then return end
     if source then source.return_used=true end
     local botRef, scope = Chat.capture(bot), Chat.scope(bot)
+    local auditSafe=humans==0 and Chat.audit_safe and Chat.audit_safe(bot) and
+        (not source or source.audit_safe==true)
     INFLIGHT, NEXT_GLOBAL = true, os.time()+22
     NEXT_BOT[botRef.guid]=os.time()+300
     local zoneId = 0
@@ -99,6 +101,16 @@ local function ComposeAndDeliver(bot, humans, hint, source, offerGroup)
             }, nil, function() end)
             local listeners=Players()
             local event=Chat.observe(bot,line,listeners,true,source and source.depth+1 or 0)
+            event.delivery_id=deliveryId
+            event.root_delivery_id=source and (source.root_delivery_id or source.delivery_id) or deliveryId
+            event.audit_safe=auditSafe==true and RealPlayerCount(listeners)==0
+            if AI_MMO.community_audit then
+                local ok=pcall(AI_MMO.community_audit.record,{
+                    delivery_id=deliveryId,root_id=event.root_delivery_id,parent_id=source and source.delivery_id or '',
+                    actor=botRef.guid,depth=event.depth,scope=scope,text=line,at=os.time(),
+                    safe=event.audit_safe,offer=offerGroup==true})
+                if not ok then print('[ai-mmo] community_audit outcome=write_failed') end
+            end
             event.root_speaker=source and (source.root_speaker or source.speaker) or event.speaker
             if offerGroup then Chat.offer(bot,listeners,'general') end
             print(string.format('[ai-mmo] contextual public delivery bot=%d depth=%d offer=%s',botRef.guid,event.depth,tostring(offerGroup==true)))

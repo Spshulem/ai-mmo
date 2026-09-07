@@ -1,8 +1,10 @@
 -- Measurable first slice: acknowledged leveling goals and native quest completion
 -- milestones. Movement and generated dialogue never count as progress.
-local R={tasks={},rewards={},seenQuests={},nextReplan=0,window=0,replans=0}
+local R={tasks={},rewards={},seenQuests={},nextReplan=0,window=0,replans=0,
+    waiting={},queue={},head=1,tail=0}
 AI_MMO.soul_progress=R
 local STALL=15*60
+local QUEUE_FRESH_SECONDS=180 -- native samplers run every 65–123 seconds
 local function emit(p,state)
     print(string.format('[ai-mmo] soul_task state=%s bot=%d',state,p:GetGUIDLow()))
 end
@@ -31,11 +33,66 @@ function R.acknowledge(p,kind,now)
     local s=snapshot(p)
     if not s then return end
     local old=R.tasks[p:GetGUIDLow()]
+    R.waiting[p:GetGUIDLow()]=nil
     local tracked=kind=='level_up' and s.level<80
     R.tasks[p:GetGUIDLow()]={kind=kind,tracked=tracked,target=tracked and s.level+1 or nil,
         base=s,last=s,lastProgress=now,state=tracked and 'active' or 'untracked',
         attempts=old and old.attempts or 0,nextRecovery=old and old.nextRecovery or 0}
     emit(p,tracked and 'goal_verified' or 'goal_untracked')
+end
+local function queueHead(now)
+    while R.head<=R.tail do
+        local e=R.queue[R.head]
+        if e and R.waiting[e.id]==e and R.tasks[e.id]==e.task and now-e.seen<=QUEUE_FRESH_SECONDS then return e end
+        if e and R.waiting[e.id]==e then R.waiting[e.id]=nil end
+        R.queue[R.head]=nil;R.head=R.head+1
+    end
+    R.queue={};R.head=1;R.tail=0
+end
+function R.metrics(now)
+    local active,pending,queued,oldest=0,0,0,0
+    for _,t in pairs(R.tasks) do
+        if t.tracked then active=active+1 end
+        if t.state=='replan_pending' and now-(t.pendingAt or now)<120 then pending=pending+1 end
+    end
+    for id,e in pairs(R.waiting) do
+        if R.tasks[id]==e.task and now-e.seen<=QUEUE_FRESH_SECONDS then
+            queued=queued+1;oldest=math.max(oldest,now-e.at)
+        end
+    end
+    return {tracked=active,pending=pending,queued=queued,oldest_wait_seconds=oldest,
+        hourly_limit=math.min(120,math.max(6,math.ceil(active/8)))}
+end
+local function admit(p,t,now)
+    local id=p:GetGUIDLow()
+    queueHead(now)
+    local e=R.waiting[id]
+    if not e then
+        if R.tail>=1200 then
+            local compact={}
+            for i=R.head,R.tail do
+                local prior=R.queue[i]
+                if prior and R.waiting[prior.id]==prior and R.tasks[prior.id]==prior.task and now-prior.seen<=QUEUE_FRESH_SECONDS then
+                    compact[#compact+1]=prior
+                elseif prior and R.waiting[prior.id]==prior then R.waiting[prior.id]=nil end
+            end
+            R.queue=compact;R.head=1;R.tail=#compact
+            if R.tail>=1200 then return false end
+        end
+        e={id=id,task=t,at=now,seen=now};R.waiting[id]=e
+        R.tail=R.tail+1;R.queue[R.tail]=e
+    else e.seen=now end
+    if now<R.nextReplan or queueHead(now)~=e then return false end
+    local m=R.metrics(now)
+    if now-R.window>=3600 then R.window=now;R.replans=0 end
+    if R.replans>=m.hourly_limit or m.pending>=2 then return false end
+    -- Fair FIFO admission, native revalidation and two outstanding requests max.
+    -- The sidecar's shared daily model ledger remains the spending authority.
+    R.waiting[id]=nil;queueHead(now)
+    R.nextReplan=now+30;R.replans=R.replans+1
+    print(string.format('[ai-mmo] recovery_admission queued=%d oldest_wait_seconds=%d hourly_limit=%d admitted=%d pending=%d',
+        math.max(0,m.queued-1),m.oldest_wait_seconds,m.hourly_limit,R.replans,m.pending+1))
+    return true
 end
 function R.sample(p,now)
     local t=R.tasks[p:GetGUIDLow()]
@@ -43,6 +100,7 @@ function R.sample(p,now)
     if not t or not s then return nil end
     if t.state=='replan_pending' and now-(t.pendingAt or now)>=120 then R.failed(p) end
     if progressed(s,t.last) then
+        R.waiting[p:GetGUIDLow()]=nil
         t.lastProgress=now;t.attempts=0;t.nextRecovery=0
         t.state=t.tracked and 'active' or 'untracked'
         emit(p,'progress_observed')
@@ -52,14 +110,12 @@ function R.sample(p,now)
         emit(p,'level_completed');t.target=s.level<80 and s.level+1 or nil
         t.tracked=t.target~=nil;t.state=t.tracked and 'active' or 'completed';t.base=s
     end
-    if not t.tracked or now-t.lastProgress<STALL then return nil end
+    if not t.tracked or now-t.lastProgress<STALL then R.waiting[p:GetGUIDLow()]=nil;return nil end
     if t.state~='stalled' and t.state~='replan_pending' and t.state~='replan_failed' then t.state='stalled';emit(p,'stalled') end
     -- Never displace combat, groups, PvP, instances, death or directed attention.
-    if protected(p,s) then return nil end
-    if t.state=='replan_pending' or now<t.nextRecovery then return nil end
-    if now-R.window>=3600 then R.window=now;R.replans=0 end
-    if now<R.nextReplan or R.replans>=6 then return nil end
-    R.nextReplan=now+60;R.replans=R.replans+1
+    if protected(p,s) then R.waiting[p:GetGUIDLow()]=nil;return nil end
+    if t.state=='replan_pending' or now<t.nextRecovery then R.waiting[p:GetGUIDLow()]=nil;return nil end
+    if not admit(p,t,now) then return nil end
     t.attempts=t.attempts+1;t.nextRecovery=now+math.min(1800*2^(t.attempts-1),14400)
     t.state='replan_pending';t.pendingAt=now;emit(p,'replan_requested')
     return 'No XP, level, or quest completion progress for at least 15 minutes. Movement is not progress. Choose a safe alternative leveling plan; do not claim it has executed.'
@@ -92,4 +148,4 @@ RegisterPlayerEvent(54,function(_,p,questId)
         R.rewards[id]=(R.rewards[id] or 0)+1;emit(p,'quest_completed')
     end
 end)
-RegisterPlayerEvent(4,function(_,p) local id=p:GetGUIDLow();R.tasks[id]=nil;R.rewards[id]=nil;R.seenQuests[id]=nil end)
+RegisterPlayerEvent(4,function(_,p) local id=p:GetGUIDLow();R.tasks[id]=nil;R.waiting[id]=nil;R.rewards[id]=nil;R.seenQuests[id]=nil end)

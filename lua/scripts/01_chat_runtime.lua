@@ -91,6 +91,18 @@ function R.context(p)
     end
     return result
 end
+-- Audit provenance is stricter than gameplay hearing. Any recent eligible
+-- human/unknown/tainted context excludes the generated reply from text capture.
+function R.audit_safe(p)
+    local guid,scope=p:GetGUIDLow(),R.scope(p)
+    for i=#history,1,-1 do
+        local e=history[i]
+        if os.time()-e.at<=TTL and e.scope==scope and R.resolve(e.audience[guid]) and
+            R.resolve(e.speaker) and R.shares(p,R.resolve(e.speaker)) and
+            (e.synthetic~=true or e.audit_safe~=true) then return false end
+    end
+    return true
+end
 function R.offer(bot,listeners,channel)
     local ref=R.capture(bot)
     if not ref then return end

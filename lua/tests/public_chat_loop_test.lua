@@ -1,10 +1,12 @@
 local hooks,timers,requests,players,now,cancels = {},{},{},{},1000,0
+local audited={}
 os.time=function() return now end
 function RegisterPlayerEvent(id,fn) hooks[id]=fn end
 function GetPlayerByName(name) for _,p in ipairs(players) do if p.name==name then return p end end end
 function GetPlayersInWorld() return players end
 function CreateLuaEvent(fn,ms,repeats) timers[#timers+1]={fn=fn,ms=ms,repeats=repeats} end
 AI_MMO={ENABLE_PLAYERBOT_AMBIENT_LFG=true,ENABLE_PLAYERBOT_OVERNIGHT_CHAT=true,
+ community_audit={record=function(e)audited[#audited+1]=e end},
  client_text=function(s) return s end,is_playerbot_session=function(p) return p.bot end,
  cached_playerbot_soul=function(p) return p.bot and p.guid or nil end,
  json_get_string=function(_,key) return key=='say' and 'yeah, heading that way too' or 'delivery-fixture' end,
@@ -54,6 +56,7 @@ a.valid=false
 local fresh=actor('Alpha',3,true,true);players[3]=fresh;players[#players]=nil
 requests[1].fn(200,'{}')
 assert(fresh.sent==1,'must emit through fresh actor')
+assert(#audited==1 and audited[1].safe==false,'human-derived public reply must be excluded from capture')
 assert(#timers==1)
 now=now+23;timers[1].fn()
 assert(#requests==2 and requests[2].body.character_guid==4)
@@ -109,6 +112,7 @@ requests[2].fn(200,'{}')
 now=now+23;table.remove(timers,1).fn()
 assert(#requests==3 and requests[3].body.character_guid==3,'original speaker gets one return turn')
 requests[3].fn(200,'{}')
+for i=#audited-2,#audited do assert(audited[i].safe==true and audited[i].text and audited[i].root_id,'bot-only delivered chain is eligible for private audit') end
 assert(#timers==0,'return reply must end chain')
 ambientTick();assert(#requests==3,'return reply must not weaken ambient cooldown')
 print('public chat loop tests: PASS')
