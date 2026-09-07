@@ -10,10 +10,17 @@ test("agreement never implies native execution or completion", () => {
 });
 test("uncertain execution retains reservation until native resolution", () => {
   expect(nextCommitmentState("executing", "uncertain", true)).toBe("indeterminate");
-  for (const action of ["cancel", "expire", "accept", "start", "decline"] as const)
+  for (const action of ["cancel", "expire", "accept", "dispatch", "decline"] as const)
     expect(() => nextCommitmentState("indeterminate", action, true)).toThrow();
   expect(nextCommitmentState("indeterminate", "fail", true)).toBe("failed");
   expect(nextCommitmentState("indeterminate", "fulfill", true)).toBe("fulfilled");
+});
+test("native dispatch is persisted as uncertainty before any invitation", () => {
+  expect(nextCommitmentState("accepted", "dispatch", true)).toBe("indeterminate");
+  expect(() => nextCommitmentState("proposed", "dispatch", false)).toThrow();
+  expect(() => nextCommitmentState("executing", "dispatch", true)).toThrow();
+  // Start is observation-only and requires native shared-group evidence.
+  expect(nextCommitmentState("indeterminate", "start", true)).toBe("executing");
 });
 test("terminal commitments cannot reopen", () => {
   for (const state of ["fulfilled", "failed", "cancelled", "declined", "expired"] as const)

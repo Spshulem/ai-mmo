@@ -126,3 +126,18 @@ not a fabricated empty result. The `truncated` flag identifies capped samples.
 This is an operator API, not a soul memory input or a dashboard panel yet.
 Its update-window sample is not a realm-wide completion denominator, and even
 `fulfilled` does not independently certify contribution, loot or a dungeon clear.
+
+## Invitation uncertainty barrier
+
+After both explicit acceptances, a `dispatch` transition moves the commitment to
+`indeterminate` and retains both actor reservations before any native invitation.
+It requires fresh same-quest, nearby, ungrouped native evidence. A deadline or
+cancellation cannot release that in-flight work; a new dispatch is rejected.
+An exact retry returns `duplicate: true`, which must never authorize another send.
+Native evidence of a shared group can subsequently record `start` (observation,
+not another command). Failure reconciliation remains uncertified and fails closed.
+
+The database tests cover lost acknowledgements, process restart, duplicate/new-ID
+redispatch attempts, expired deadlines and retained reservations. This barrier is
+not a dispatch worker: the native adapter must still enforce a persistent send-once
+claim, revalidate actors immediately before sending, and reconcile native results.

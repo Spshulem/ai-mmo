@@ -24,6 +24,12 @@ test("explicit cancellation does not require continued proximity",()=>{
   const e=evidence("cancel");e.members[0]!.decision="cancel";e.members[1]!.map=1;
   expect(validate(e).kind).toBe("cancel");
 });
+test("pre-dispatch requires fresh nearby ungrouped actors with shared work",()=>{
+  expect(validate(evidence("dispatch")).kind).toBe("dispatch");
+  for(const change of [{group_id:50},{quest_status:"complete" as const},{x:61},{map:1}]){
+    const e=evidence("dispatch");Object.assign(e.members[1]!,change);expect(()=>validate(e)).toThrow();
+  }
+});
 test("both native quest completions required; wording cannot substitute",()=>{
   const e=evidence("fulfill");e.members.forEach(m=>m.group_id=50);
   expect(()=>validate(e)).toThrow();e.members[0]!.quest_status="rewarded";expect(()=>validate(e)).toThrow();
