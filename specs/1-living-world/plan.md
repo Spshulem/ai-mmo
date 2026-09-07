@@ -77,12 +77,20 @@ Numeric gates are initial engineering targets and may be tightened with evidence
 - No continually growing work queue, no duplicate active mappings or resource effects, <5% unintended five-minute stalls, and no safety-based demotion of active protected parties/trades.
 - Native online bodies must meet the tier target throughout the measured concurrency window; warm-up, intentional churn, and failure injection are separate intervals. A realm with 1,000 stored souls and 50 bodies passes only the 50-body tier.
 - Memory after warm-up should remain within 10% over the one-hour tier sample and within 20% over the final 24-hour run, absent explained caches. Record resident memory, I/O, DB load, worker queues, and world-thread timing. Many host cores do not eliminate a single-world-thread bottleneck.
-- Run at the configured $0.95/UTC-day model cap. Initial proposed protected allocation: 70% human interactions, 20% accepted group/action negotiation, 10% background. Higher priorities may use lower-priority remainder; lower priorities cannot borrow protected capacity. All sums remain inside the global cap; allocations are tunable, not separate budgets.
+- Run within the user-approved shared $10/UTC-day model cap. Initial proposed protected allocation: 70% human interactions, 20% accepted group/action negotiation, 10% background. Higher priorities may use lower-priority remainder; lower priorities cannot borrow protected capacity. All sums remain inside the global cap; allocations are tunable, not separate budgets.
 - Billable timeouts, missing usage, parse failures, cancellations, crashes, and midnight rollover must preserve reservations until a conservative settlement or provider reconciliation. Record actual model/version/pricing inputs; never claim that 1,000 continuously conversing agents fit the cap.
 
 The existing soak measures endpoint continuity and a bounded Inspector list. Replace online-count inference with native aggregate counts, and add progress, commitments, dungeon/market results, idle classifications, chat delivery, and provider-cost evidence. The final report names the highest certified tier and unresolved gates.
 
 ## Rollout and rollback
+
+September 7 extension: [community outcomes](community-outcomes.md) and T088–T095
+add collaboration episodes, independent profession goals, earned gear/service
+outcomes, one certified raid, PvP cohort evaluation and persistent hourly evidence.
+Keep the current runtime; research projects supply design patterns, not another
+simulation stack. Reuse S2/S3/S5 capability spikes and existing action/memory
+contracts. Recovery capacity precedes expansion; complete native economic effects
+and bot-only group acceptance before claiming a thriving community.
 
 - Additive migrations only; allocate versions after the current `024` with ordering recorded in [data-model.md](data-model.md). Dry-run provisioning and review existing mappings before apply. Back up affected state using the operator's existing private process.
 - Feature gates default off for session/admission control, action conversations, social automation, dungeon orchestration, and native market. Legacy property economy and RTS remain opt-in.

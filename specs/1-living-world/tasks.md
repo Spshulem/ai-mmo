@@ -1,6 +1,11 @@
 # Living-world implementation backlog
 
-Status: foundation implementation in progress. T004, T005, and T011 are implemented and verified in isolation; no new native automation is deployed. See [foundation evidence](../../docs/verification/living-world-foundation.md). Unchecked tasks may contain partial code, but remain open until their full acceptance conditions pass.
+September 7 scope update: [community outcomes](community-outcomes.md) extends the
+backlog with T088–T095. Earlier status paragraphs below describe historical
+foundation snapshots; the current realm has 1000 mapped souls under a $10/day
+cap. Group/auction observer slices exist, but full gameplay gates remain open.
+
+Historical foundation status, before subsequent runtime slices: T004, T005, and T011 were implemented and verified in isolation; no new native automation was deployed at that checkpoint. See [foundation evidence](../../docs/verification/living-world-foundation.md). Unchecked tasks may contain partial code, but remain open until their full acceptance conditions pass.
 
 Partial work: T003 synthetic fixtures; T006 durable action/lease/receipt/outbox store and isolated recovery tests; T008 async program transport and bounded mapping/report dispatch; T009 strict audience event contract; T010 participant-only conversations and native witness capture; T017/T020 deterministic timezone/DST schedule evaluation. Native action effects, complete event ingest, historical-memory quarantine, persistent sessions, and per-call budget integration are still missing. These partial foundations are not complete gameplay stories.
 
@@ -197,5 +202,20 @@ Only tasks explicitly marked `[P]` have no additional incomplete dependencies wi
 | FR-60–61 / SC-06 | T051–T060, T082–T083 |
 | FR-70–71 / SC-07 | T011, T044–T050 |
 | SC-08 / SC-09 | T012–T013, T065, T081–T083 |
+| FR-80–82 / community extension | T088–T095, extending US1–US7 |
 
-87 tasks total: 16 setup/foundation, US1 8, US2 9, US3 9, US4 10, US5 11, US6 10, US7 7, and 7 release/operations. A checked implementation task needs linked evidence appropriate to its risk. A running soak, open PR, passing unit test, or source-only patch does not close client/native acceptance tasks.
+Original backlog: 87 tasks; September 7 extension adds eight, for 95 total. A checked implementation task needs linked evidence appropriate to its risk. A running soak, open PR, passing unit test, or source-only patch does not close client/native acceptance tasks.
+
+## September 7 — community outcome extension (FR-80–82)
+
+All remain open. See [acceptance and evidence definitions](community-outcomes.md).
+Reuse/extend the original tasks; these add missing outcomes, not duplicate runtimes.
+
+- [ ] T088 Extend T009/T010/T032: bounded private synthetic-public episode capture with native delivery, audience/reply/commitment IDs, redaction, retention, cap/drop counters and a stratified semantic audit. Hashes/depth alone cannot certify relevance. Verify mixed-human exclusion and restart evidence.
+- [ ] T089 Extend T016/T023/T058: fair budget-aware recovery for 1000 souls, queue age and reasons for protection/deferral; measurable max-level goals. Compare recovery success and goal throughput to the six-per-hour global baseline under the same cap.
+- [ ] T090 Extend T021/T072/T073: persistent job preferences and independent goals from native skills, learned recipes, reserves and unmet demand; verify no invented skill/materials and no forced identical specialization.
+- [ ] T091 Extend T034–T043: autonomous shared quest and three bot-only dungeon runs with role/contribution, wipe recovery, final boss, real loot/equipping and next-session participant recall. Preserve separate human-consent acceptance.
+- [ ] T092 Extend T074–T080: useful-item gifts/trades, requested enchanting, profession advancement, demand-serving AH and recipient gear use. Trace native input/output/fees/provenance; retain 20-loop/100-fault gates and exclude circular trades/GM grants from productivity.
+- [ ] T093 Extend S3 and run orchestration after T091: select one pinned-supported level-80 raid and certify three clears with real roles, boss/wipe/lockout, loot and recovery evidence; no all-content completion claim.
+- [ ] T094 Add PvP outcome receipts and matched-cohort analysis: queue/entry/objectives/AFK/leavers/results, faction/bracket/gear controls and uncertainty. Compare at least 20 completed authorized trials before claiming policy improvement; aggregate realm wins/losses is not a target.
+- [ ] T095 Extend T065/T079/T083: Inspector outcome dashboard and retained hourly audit artifacts with denominators, provenance and unknowns. Evaluate deterministic-only versus soul-enabled cohorts, then a 24-hour restart-aware community soak; summarize the top three confirmed deficits.

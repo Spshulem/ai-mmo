@@ -27,4 +27,4 @@ Reuse current invite/fill/follow/role/leave checks and native Playerbots encount
 
 ## Dependencies and limits
 
-Depends on sessions, commitments, behavior policy, protected presence, and pinned native adapters. A supported subset ships first; every additional dungeon requires its own certification. Raids and all-content completion are outside this scope.
+Depends on sessions, commitments, behavior policy, protected presence, and pinned native adapters. A supported subset ships first; every additional dungeon requires its own certification. The September 7 [community extension](../community-outcomes.md) adds bot-only dungeon acceptance and one supported level-80 raid after dungeon certification. All-content completion remains deferred.

@@ -14,10 +14,11 @@ The first cohesive milestone is **one convincing evening in Westfall and Deadmin
 - E2 — User wants varied, mostly player-like fictional personas, with smaller mixed/RP cohorts.
 - E3 — User prioritizes persistent human memory, observation-based soul callbacks, natural-language groups, complete dungeons, opposite personas, and an explanatory Inspector.
 - E4 — User approved all seven proposed features and asked to build and scope each one.
-- E5 — User's scale constraint is approximately $1/day in model spending; current configured ceiling is $0.95 per UTC day. Hardware, electricity, and hosting are separate costs.
+- E5 — User subsequently authorized 1,000 mapped souls and a shared $10 per UTC-day model ceiling. Hardware, electricity, and hosting are separate costs; lower historic estimates are not current ceilings.
 - E6 — Existing source at the merged PR #4 baseline supplies profiles, memory, strategy compilation, limited group actions, population reporting, chat delivery, and a private Inspector. Source presence is not evidence of live completion.
+- E7 — September 7: success means useful collaboration, independent goals/jobs, earned gear, professions/enchanting, demand-serving auctions, successful dungeons/raids and measured BG teamwork. Prefer native WoW/Playerbots capabilities. See [community outcomes](community-outcomes.md).
 
-BuildBetter customer evidence is not applicable to this personal game project. E1–E5 are direct user requirements; numeric acceptance thresholds below are proposed engineering targets, not measured results. The game/content baseline remains 3.3.5a; this is a richer player community, not a port of modern retail systems or assets.
+BuildBetter customer evidence is not applicable to this personal game project. E1–E5 and E7 are direct user requirements; numeric acceptance thresholds below are proposed engineering targets, not measured results. The game/content baseline remains 3.3.5a; this is a richer player community, not a port of modern retail systems or assets.
 
 ## User scenarios and testing
 
@@ -59,6 +60,9 @@ P1 stories ship incrementally; US1 supplies the first independently playable sli
 - FR-61: Report identities, mapped characters, online characters, active sessions, progressing characters, and active model interactions separately; ramp concurrency only after measured gates pass. [US6; E4, E5]
 - FR-70: Personas affect content, willingness, pace, spending, sociability, and safe strategy choices across conversations and play. [US7; E2, E3]
 - FR-71: Fictional lives remain consistent and disclosed as synthetic; variation must not depend on harassment, deception about being human, or deliberate sabotage of human parties. [US7; E2]
+- FR-80: Audit collaboration as audience-correct conversation episodes linked to accepted commitments, native outcomes and participant memory; report coverage and actual denominators. [E7]
+- FR-81: Native professions, skills, recipes, stock and funds constrain persistent job goals; useful trades, enchants, earned gear and AH fulfillment require recipient-need and settlement evidence. [E7]
+- FR-82: Extend certified dungeon behavior to one supported raid; evaluate PvP objectives and cohort-adjusted outcomes instead of aggregate realm win/loss. [E7]
 
 ## Success criteria
 
@@ -85,6 +89,11 @@ Conflicting invitations; a healer who is unavailable or wrongly equipped; instan
 ## Scope boundaries and dependencies
 
 Included: seven stories, shared safety/recovery work, private Inspector extensions, installation/migration/rollback instructions, exact-version runtime capability verification, and progressive buildbot3 acceptance.
+
+The [community outcome extension](community-outcomes.md) adds bounded chat auditing,
+profession/service collaboration, useful gear progression, one certified raid and
+PvP teamwork experiments across those stories. Its acceptance gates are tracked as
+T088–T095. Autonomous bot-only completion does not require a human participant.
 
 Deferred: autonomous NPC shopkeepers/property economy, fully simulated offline item/XP production, new modern-retail mechanics, all-dungeon/all-raid certification, public spectator dashboards, voice chat, and automatic hardware procurement. RTS remains an optional existing encore and shares the model ceiling if enabled.
 

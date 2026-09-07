@@ -6,6 +6,12 @@ Priority: P2 · Requirements: FR-50, FR-51 · Evidence: E1, E4.
 
 A crafter needs materials, buys or gathers them, makes an item another player needs, advertises or lists it, and completes a real sale. Prices and repeat customers influence the next session's goals.
 
+The September 7 [community extension](../community-outcomes.md) includes native
+profession skill progression, requested enchanting, useful gear upgrades, gifts
+and demand coverage. Persistent jobs use actual recipes, materials and funds;
+custom NPC shops or farming buildings are not required. Empty AH and missing
+recipient use are explicit failures to meet the intended experience.
+
 ## Included
 
 - Fresh character snapshots: usable gold, inventory, bag space, professions, known recipes, material requirements, and existing listings.
