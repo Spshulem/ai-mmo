@@ -34,3 +34,16 @@ completion evidence. Failure, changed membership and timeout are distinct. This
 does not establish which member contributed which kill or prove conversational
 recruitment. A separately authorized operator ID in the persistent log directory
 can select a new one-shot trial without deleting the earlier claim.
+
+Each newly claimed quest trial writes private `outcomes.jsonl` inside its existing
+persistent marker directory. The prepared record contains native actor and quest
+IDs and must be saved before an invitation is sent. Dispatch, group admission and
+terminal observations append to that record. A failed initial write prohibits
+dispatch; a later write failure is reported without replaying the invitation.
+These files contain no conversation text and must stay outside Git. Existing
+consumed trials cannot be reconstructed or restarted by deploying this change.
+
+Shared completion accepts either native complete status or a recorded quest
+turn-in for each member, while retaining the same-group and proximity checks.
+This avoids missing progress when one member turns in first. It still does not
+prove contribution by each member or a completed dungeon.

@@ -3,7 +3,18 @@
 local P,C=AI_MMO.quest_pairing,AI_MMO.chat_runtime
 local T={done=false}
 AI_MMO.quest_pair_trial=T
-local function emit(outcome) print('[ai-mmo] quest_pair_trial outcome='..outcome) end
+local function emit(outcome)
+    print('[ai-mmo] quest_pair_trial outcome='..outcome)
+    if not T.receipt_path then return true end
+    local file=io.open(T.receipt_path,'a')
+    if not file then print('[ai-mmo] quest_pair_trial receipt_write_failed');return false end
+    local written=file:write(string.format(
+        '{"at":%d,"outcome":"%s","leader":%d,"member":%d,"quest":%d}\n',
+        os.time(),outcome,T.leader,T.member,T.quest))
+    local closed=file:close()
+    if not written or not closed then print('[ai-mmo] quest_pair_trial receipt_write_failed');return false end
+    return true
+end
 local function claim()
     -- Atomic mkdir on the existing persistent logs bind mount. No deletion or
     -- automatic reset: even an indeterminate send consumes this trial forever.
@@ -17,8 +28,11 @@ local function claim()
         if not id or #id<1 or #id>48 or id:find('[^a-z0-9-]') then return false end
         marker='ai-mmo-quest-pair-'..id..'.once'
     end
-    local ok=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/'..marker..' 2>/dev/null')
-    return ok==true or ok==0
+    local path='/azerothcore/env/dist/logs/'..marker
+    local ok=os.execute('mkdir -m 700 '..path..' 2>/dev/null')
+    if ok~=true and ok~=0 then return false end
+    T.receipt_path=path..'/outcomes.jsonl'
+    return true
 end
 function T.invite(candidate,claimOnce)
     if T.done then return false end
@@ -26,8 +40,12 @@ function T.invite(candidate,claimOnce)
     if not fresh then return false end
     local a,b=C.resolve(fresh.a),C.resolve(fresh.b)
     if not a or not b then return false end
+    T.leader=a:GetGUIDLow();T.member=b:GetGUIDLow();T.quest=fresh.quest_id
     T.done=true
     if not (claimOnce or claim)() then emit('already_claimed_or_unwritable');return false end
+    -- Persist the selected actors/quest before dispatch. Uncertain writes consume
+    -- the marker and prohibit an invitation; never reconstruct it from chat.
+    if not emit('prepared') then return false end
     local ok,invited=pcall(function()return a:GroupInvite(b)end)
     if not ok or invited~=true then emit('native_rejected_or_indeterminate');return false end
     emit('invite_queued')
@@ -44,8 +62,10 @@ function T.invite(candidate,claimOnce)
         if valid and grouped then
             if not observed then observed=true;emit('native_group_observed') end
             local ok,complete=pcall(function()
-                return C.near(a,b,60) and a:GetQuestStatus(fresh.quest_id)==1
-                    and b:GetQuestStatus(fresh.quest_id)==1
+                local function complete(p)
+                    return p:GetQuestStatus(fresh.quest_id)==1 or p:GetQuestRewardStatus(fresh.quest_id)
+                end
+                return C.near(a,b,60) and complete(a) and complete(b)
             end)
             if ok and complete then finished=true;emit('shared_quest_complete_observed') end
         elseif observed then finished=true;emit('group_lost_or_changed')
