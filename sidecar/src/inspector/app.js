@@ -66,7 +66,28 @@ function objectivePanel(soul){
   const activityButton=node("button","","Inspect activity gates"),activityOutput=node("div","muted","No activity sample loaded.");
   activityButton.type="button";activityButton.disabled=!soul.online;
   activityButton.addEventListener("click",()=>loadActivity(soul.id,activityButton,activityOutput));
-  panel.append(button,output,activityButton,activityOutput);return panel;
+  const professionButton=node("button","","Inspect saved profession choices"),professionOutput=node("div","muted","No saved profession choices loaded.");
+  professionButton.type="button";
+  professionButton.addEventListener("click",()=>loadProfessions(soul.id,professionButton,professionOutput));
+  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput);return panel;
+}
+async function loadProfessions(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading saved profession choices…";
+  try{
+    const response=await fetch(`/inspector/api/profession-preferences/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    const sample=response.ok?await response.json():null;
+    if(token!==requestToken||sequence!==loadSequence)return;
+    if(response.status===401){loadSequence++;snapshot=null;commitments=null;renderEmpty();setStatus(false,"Token rejected");return;}
+    clear(output);
+    if(!sample?.available){output.textContent=sample?.reason==="not_initialized"?"No saved profession choice yet—not a refusal to work.":"Profession choices unavailable—not proof of inactivity.";return;}
+    const names={164:"Blacksmithing",165:"Leatherworking",171:"Alchemy",182:"Herbalism",186:"Mining",197:"Tailoring",202:"Engineering",333:"Enchanting",393:"Skinning",755:"Jewelcrafting",773:"Inscription"};
+    output.append(node("p","",sample.preferred_skills.length?sample.preferred_skills.map(id=>names[id]||"Unknown profession").join(", "):"Explicit preference: no profession work."));
+    output.append(node("small","",`Saved revision ${sample.version} · ${new Date(sample.updated_ms).toISOString()}`));
+    output.append(node("p","","Saved preference only. Current work, earned skill gains, crafted goods and completed sales are not certified by this record."));
+  }catch{if(token===requestToken&&sequence===loadSequence)output.textContent="Profession choices unavailable—not proof of inactivity.";}
+  finally{button.disabled=false;}
 }
 async function loadActivity(soulId,button,output){
   if(!token||button.disabled)return;

@@ -13,6 +13,33 @@ class Element {
   removeChild(node:Element){this.children=this.children.filter(c=>c!==node);}
   addEventListener(){}
 }
+test("profession panel distinguishes preferences from outcomes and drops stale responses",async()=>{
+  const elements=new Map<string,Element>();
+  const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
+  const button=new Element(),output=new Element();let reply:(value:unknown)=>void=()=>{};
+  const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date,
+    button,output,fetch:()=>new Promise(resolve=>{reply=resolve;})});
+  runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
+  runInContext('token="fixture-token"',context);
+  for(const [sample,text] of [
+    [{available:true,preferred_skills:[171,182],version:2,updated_ms:1000},'Alchemy, Herbalism'],
+    [{available:true,preferred_skills:[],version:3,updated_ms:1000},'Explicit preference: no profession work.'],
+    [{available:false,reason:'not_initialized'},'not a refusal'],
+    [{available:false,reason:'unavailable'},'not proof of inactivity'],
+  ] as const){
+    const pending=runInContext('loadProfessions(7,button,output)',context);
+    reply({ok:true,status:200,json:async()=>sample});await pending;
+    expect(output.textContent).toContain(text);
+    if(sample.available)expect(output.textContent).toContain('not certified');
+  }
+  const stale=runInContext('loadProfessions(7,button,output)',context);
+  runInContext('loadSequence++',context);output.textContent='new view';
+  reply({ok:true,status:200,json:async()=>({available:false})});await stale;
+  expect(output.textContent).toBe('new view');expect(button.disabled).toBe(false);
+  const denied=runInContext('loadProfessions(7,button,output)',context);
+  get('comparison').append(new Element());reply({ok:false,status:401});await denied;
+  expect(get('comparison').children).toHaveLength(0);expect(get('status').textContent).toBe('Token rejected');
+});
 test("activity panel distinguishes cached gates and ignores stale authenticated results",async()=>{
   const elements=new Map<string,Element>();
   const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};

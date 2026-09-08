@@ -58,7 +58,7 @@ report_matches "tailnet-address" '100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}'
 # Deployment labels are portability concerns, not leaked credentials. Enforce
 # them on current source without invalidating deliberately retained history.
 if [ -z "$history_ref" ]; then
-  report_matches "operator-host-reference" '[Bb][Uu][Ii][Ll][Dd][Bb][Oo][Tt][[:space:]]*[0-9]+'
+  report_matches "operator-host-reference" '[Bb][Uu][Ii][Ll][Dd][Bb][Oo][Tt]([[:space:]_-]*[0-9]+)?'
   report_matches "private-network-address" '(^|[^0-9])(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)'
 fi
 

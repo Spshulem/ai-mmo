@@ -35,6 +35,10 @@ later revalidation, but do not reserve inventory or authorize execution.
 Remaining: native recipe/inventory/reserve and demand observation and its connection
 to store-backed planning; commitment-backed crafting and gathering dispatch;
 native input/output and payment receipts; profession gains and recipient use;
-Inspector job/outcome views. Retain the community scope's economic-loop and
+Inspector job/outcome views. The authenticated Inspector now exposes saved
+profession choices (including explicit refusal), their revision and timestamp.
+Missing records and read failures are distinct; neither is treated as inactivity.
+This read-only panel is available for offline souls too and does not certify
+current work, earned skill gains, crafted goods or sales. Retain the community scope's economic-loop and
 fault-injection acceptance gates. Do not count preferences or emitted plans as
 completed jobs.

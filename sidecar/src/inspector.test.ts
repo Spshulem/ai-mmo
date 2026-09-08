@@ -34,6 +34,33 @@ function fakeDb() {
 }
 
 describe("Soul Inspector", () => {
+  test("profession choices require authentication and expose only validated preference data",async()=>{
+    const queries:unknown[][]=[];
+    const app=new Hono();app.use("*",createSidecarAuthMiddleware("test-internal-token"));
+    app.route("/inspector",createInspectorRoute(()=>({execute:async(...args:unknown[])=>{
+      queries.push(args);return [[{version:2,skills_json:'[171,182]',updated_ms:1000,private_field:'hidden'}],[]];
+    }}) as never));
+    expect((await app.request('/inspector/api/profession-preferences/7')).status).toBe(401);
+    expect(queries).toHaveLength(0);
+    const headers={authorization:'Bearer test-internal-token'};
+    expect((await app.request('/inspector/api/profession-preferences/0',{headers})).status).toBe(400);
+    const response=await app.request('/inspector/api/profession-preferences/7',{headers});
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({available:true,soul_id:7,version:2,preferred_skills:[171,182],updated_ms:1000,
+      source:'durable_preference',current_job_verified:false,completion_certified:false});
+    expect(queries[0]![1]).toEqual([7]);
+  });
+  test("profession choices distinguish missing, explicit refusal and unavailable evidence",async()=>{
+    for(const fixture of [null,[],[999],[171,171],'malformed']){
+      const route=createInspectorRoute(()=>({execute:async()=>[fixture===null?[]:[{
+        version:1,skills_json:fixture,updated_ms:1000}],[]]}) as never);
+      const response=await route.request('/api/profession-preferences/7');
+      const body=await response.json();
+      if(fixture===null)expect(body).toEqual({available:false,reason:'not_initialized'});
+      else if(Array.isArray(fixture)&&fixture.length===0)expect(body).toMatchObject({available:true,preferred_skills:[]});
+      else {expect(response.status).toBe(503);expect(body).toEqual({available:false,reason:'unavailable'});}
+    }
+  });
   test("activity inspection is authenticated and never accepts a caller body or command",async()=>{
     const guids:number[]=[];
     const app=new Hono();

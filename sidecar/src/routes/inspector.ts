@@ -6,6 +6,7 @@ import { pool } from "../db.ts";
 import {QuestEvidenceSchema} from "../living-world/quest-evidence.ts";
 import {payloadHash} from "../living-world/actions.ts";
 import {readNativeObjective,readNativeActivity} from "../native-objective-reader.ts";
+import {ProfessionPreferenceSchema} from "../living-world/profession-preferences.ts";
 
 function commitmentProgress(row: RowDataPacket) {
   if (!row.progress_json) return null;
@@ -134,6 +135,22 @@ function asset(path: string, contentType: string) {
 
 export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
+  route.get("/api/profession-preferences/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header("Cache-Control","no-store");
+    const {soulId}=c.req.valid("param");
+    try{
+      const [rows]=await getDb().execute<RowDataPacket[]>(
+        "SELECT version,skills_json,updated_ms FROM soul_profession_preference WHERE soul_id=? LIMIT 1",[soulId]);
+      const row=rows[0];
+      if(!row)return c.json({available:false,reason:"not_initialized"});
+      const selected=ProfessionPreferenceSchema.shape.preferred_skills.parse(
+        typeof row.skills_json==='string'?JSON.parse(row.skills_json):row.skills_json);
+      const version=z.coerce.number().int().positive().safe().parse(row.version);
+      const updated=z.coerce.number().int().positive().safe().max(Date.now()).parse(row.updated_ms);
+      return c.json({available:true,soul_id:soulId,version,preferred_skills:selected,updated_ms:updated,
+        source:"durable_preference",current_job_verified:false,completion_certified:false});
+    }catch{return c.json({available:false,reason:"unavailable"},503);}
+  });
   route.get("/api/native-activity/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header("Cache-Control","no-store");
     const {soulId}=c.req.valid("param");
