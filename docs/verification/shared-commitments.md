@@ -609,7 +609,9 @@ certification and full memory integration remain open acceptance gates.
 The native quest-activity patch provides an opt-in two-body scheduling lease.
 Configure `AI_MMO_QUEST_ACTIVITY_GUIDS` privately as exactly two distinct body IDs
 separated by a comma, and set `LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID` to the exact
-commitment ID in the Lua runtime. Both are disabled when absent. Apply the patch
+operator trial marker in `LIVING_WORLD_QUEST_TRIAL_ID` in the Lua runtime, not
+the subsequently generated commitment ID. Admission is not sent during restart
+resumption. Both settings are disabled when absent. Apply the patch
 through the pinned runtime setup and rebuild before enabling a fresh trial;
 never rerun setup or replay focus against an executing live trial.
 

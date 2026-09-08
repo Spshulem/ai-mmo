@@ -37,9 +37,9 @@ function E.begin(input,candidate,hash,version,deadline,options)
         return result
     end)
     if not ok or not entries or #entries==0 then outcome('catalog_or_counters_unavailable');return false end
-    local function snapshot()
+    local function snapshot(reconcileOnly)
         if (not E.enabled and not observeOnly) or not N.ready or N.boot_id~=input.boot_id
-            or (not observeOnly and os.time()*1000>=deadline) then return end
+            or (not observeOnly and not reconcileOnly and os.time()*1000>=deadline) then return end
         local a,b=C.resolve(candidate.a),C.resolve(candidate.b)
         if not a or not b then return end
         local g=a:GetGroup()
@@ -93,17 +93,17 @@ function E.begin(input,candidate,hash,version,deadline,options)
         local function windowEnded()return ticks>=maxTicks or os.time()*1000>=windowEnds end
         local function exhausted(reason)
             finished=true
-            if not observeOnly then outcome(reason);return end
             -- The original execution lease is not restored by observing it.
             -- Refresh identities/group/credit after the last HTTP round trip;
             -- retain reservations for reconciliation, never retry commands.
-            local valid,latest=pcall(snapshot)
+            local valid,latest=pcall(snapshot,true)
             if not valid or not latest then outcome('recovery_reconciliation_unconfirmed');return end
-            record(latest,function()outcome('recovery_requires_reconciliation')end,'uncertain')
+            record(latest,function()outcome(observeOnly and 'recovery_requires_reconciliation' or 'execution_requires_reconciliation')end,'uncertain')
         end
         CreateLuaEvent(function()
             if busy or finished then return end
             ticks=ticks+1
+            if os.time()*1000>=windowEnds then exhausted('deadline_reached');return end
             local good,observed=pcall(snapshot)
             if not good or not observed then finished=true;outcome('actor_group_or_deadline_changed');return end
             busy=true
@@ -143,7 +143,9 @@ function E.begin(input,candidate,hash,version,deadline,options)
             for _,p in ipairs({a,b}) do
                 p:Whisper('nc +new rpg',0,p)
                 p:Whisper('rpg do quest '..input.quest_id..' @'..id,0,p)
-                if os.getenv('LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID')==input.opportunity_id then
+                local activityTrial=os.getenv('LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID')
+                if not resume and type(activityTrial)=='string' and #activityTrial==36
+                    and not activityTrial:find('[^0-9a-f%-]') and activityTrial==os.getenv('LIVING_WORLD_QUEST_TRIAL_ID') then
                     p:Whisper('rpg do quest activity '..id..' '..input.quest_id..' '..members[1].group_id..' '..string.format('%.0f',deadline),0,p)
                 end
             end

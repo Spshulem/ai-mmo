@@ -2,7 +2,7 @@ local realOpen=io.open
 local serial,requests,commands,timers,mode,count,now=0,{},{},{},'ok',0,1000
 os.time=function()return now end
 os.getenv=function(key)
-    if key=='LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID' and mode=='activity' then return '11111111-1111-4111-8111-111111111111' end
+    if (key=='LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID' or key=='LIVING_WORLD_QUEST_TRIAL_ID') and mode=='activity' then return '22222222-2222-4222-8222-222222222222' end
     return mode=='disabled' and '0' or '1'
 end
 os.execute=function()return mode~='claimed' end
@@ -65,6 +65,12 @@ assert(admitted.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
 assert(#commands==6 and commands[3]=='rpg do quest activity '..input.opportunity_id..' 12 50 1900000')
 assert(commands[6]==commands[3],'both selected members get the same original deadline and group')
 assert(not admitted.begin(input,{a=a,b=b},string.rep('a',64),4,1900000),'activity cannot replay focus')
+local expired=setup('ok')
+assert(expired.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
+now=1901;timers[1]()
+assert(requests[#requests].action=='uncertain' and expired.outcome=='execution_requires_reconciliation')
+assert(#commands==4,'deadline reconciliation never issues another native command')
+local endCount=#requests;timers[1]();assert(#requests==endCount,'expiry is one shot')
 local recovered=setup('disabled')
 assert(recovered.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
 assert(#commands==0 and #requests==2 and recovered.outcome=='observation_resumed_no_commands','expired recovery never commands')
