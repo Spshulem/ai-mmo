@@ -1,5 +1,33 @@
 # Profession jobs: implementation and verification boundary
 
+## Paid training transport (not live-certified)
+
+`LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
+UUID enables the authenticated `/living-world/native/training/` endpoints:
+`evidence`, `propose`, `accept`, `dispatch`, and `settle`. Native evidence and an
+explicit cohort are also required. All requests are limited to 16 KiB and the
+configured commitment; database errors are redacted.
+
+A current native quote records a policy decision to train, the learner's saved
+profession preference, and exact trainer/recipe/price/reserve terms. Proposal and
+acceptance verify those terms against the independently recorded quote. Consent
+must occur within five seconds of the observation. Dispatch rechecks preference
+and identity and journals uncertainty before returning one authorization. Exact
+dispatch retries never authorize a second native action. Settlement requires the
+separately recorded native result with exact learning and payment evidence.
+
+Verified in an isolated database: real proposal/acceptance transitions, missing
+preferences, changed preferences before spending, wrong trials/terms, stale
+consent, 20-way observation/dispatch/settlement retries, held uncertainty and
+restart no-replay. Focused transport tests cover authentication, disabled gates,
+body limits, schema validation, trial mismatch and error redaction.
+
+The Lua training dispatcher, autonomous trainer travel, and one live paid learn
+remain unfinished. These endpoints do not invoke native training by themselves.
+Do not treat enabling a trial or a fulfilled fixture as a live profession result.
+
+## Planning and recorded demand
+
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
 intent, not command authority or a production receipt. Inputs must come from an
