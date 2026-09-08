@@ -47,6 +47,22 @@ Do not treat a fulfilled fixture as a live profession result.
 
 ## Planning and recorded demand
 
+The pinned Playerbots `BuyAction` temporarily supplies money and restores the
+previous balance when its gold cheat is active. Such purchases cannot certify
+an earned economy. The native `QuoteCraftReagent` / `BuyCraftReagent` bridge
+instead calls the core vendor path without changing the buyer's money first.
+It permits one vendor pack only when needed for a known single-output recipe,
+counts banked stock, rejects overbuying and alternate-currency prices, and
+requires an interactable vendor, available stock, price cap and protected gold.
+It reports actual before/after money and inventory. The core's boolean return
+describes limited vendor stock, not purchase success; receipts must use deltas.
+
+The native-double fixture covers quote non-mutation, payment/item changes,
+banked stock, caps/reserves, changed recipe and interaction, alternate currency,
+and a rejected core purchase. This primitive is not yet connected to durable
+purchase consent/dispatch/settlement or a live job. It must never be replayed
+after an ambiguous native attempt. No purchase or earning is certified yet.
+
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
 intent, not command authority or a production receipt. Inputs must come from an

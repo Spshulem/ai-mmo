@@ -1,0 +1,76 @@
+diff --git a/src/LuaEngine/methods/PlayerMethods.h b/src/LuaEngine/methods/PlayerMethods.h
+--- a/src/LuaEngine/methods/PlayerMethods.h
++++ b/src/LuaEngine/methods/PlayerMethods.h
+@@ -879,1 +879,65 @@
++    // Native payment only. Caller must durably claim a single dispatch first.
++    // A returned observation is not authorization and ambiguous attempts never replay.
++    int CraftReagentPurchase(lua_State* L, Player* player, bool execute)
++    {
++        Creature* npc = ALE::CHECKOBJ<Creature>(L, 2);
++        uint32 spellId = ALE::CHECKVAL<uint32>(L, 3);
++        uint32 itemId = ALE::CHECKVAL<uint32>(L, 4);
++        uint32 maxCost = ALE::CHECKVAL<uint32>(L, 5);
++        uint32 reserve = ALE::CHECKVAL<uint32>(L, 6);
++        auto reject = [&]() { lua_pushnil(L); return 1; };
++        if (!npc || !player->IsInWorld() || !player->IsAlive() || player->IsInCombat() ||
++            !player->HasSpell(spellId) || !player->GetSession() || player->GetSession()->GetCurrentVendor() ||
++            player->GetNPCIfCanInteractWith(npc->GetGUID(), UNIT_NPC_FLAG_VENDOR) != npc)
++            return reject();
++        auto const* spell = sSpellMgr->GetSpellInfo(spellId);
++        auto const* proto = sObjectMgr->GetItemTemplate(itemId);
++        if (!spell || !proto || !proto->BuyCount || proto->BuyCount > 20) return reject();
++        unsigned creates = 0;
++        for (auto const& effect : spell->Effects)
++            if (effect.Effect)
++            {
++                if (effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType) return reject();
++                ++creates;
++            }
++        if (creates != 1) return reject();
++        uint32 needed = 0;
++        for (unsigned i = 0; i < MAX_SPELL_REAGENTS; ++i)
++            if (spell->Reagent[i] > 0 && uint32(spell->Reagent[i]) == itemId)
++            {
++                if (needed) return reject();
++                needed = spell->ReagentCount[i];
++            }
++        // One craft only; banked stock also satisfies need. Never stockpile blindly.
++        uint32 owned = player->GetItemCount(itemId, true);
++        if (!needed || owned >= needed || proto->BuyCount > needed - owned) return reject();
++        auto const* items = npc->GetVendorItems();
++        if (!items || items->GetItemCount() > 4096) return reject();
++        for (uint32 slot = 0; slot < items->GetItemCount(); ++slot)
++        {
++            auto const* offer = items->GetItem(slot);
++            if (!offer || offer->item != itemId || offer->ExtendedCost) continue;
++            if (offer->maxcount && npc->GetVendorItemCurrentCount(offer) < proto->BuyCount) return reject();
++            double quoted = std::floor(proto->BuyPrice * player->GetReputationPriceDiscount(npc));
++            uint32 before = player->GetMoney();
++            if (!std::isfinite(quoted) || quoted < 0 || quoted > 2147483647.0) return reject();
++            uint32 cost = uint32(quoted);
++            if (cost > maxCost || reserve > before || cost > before - reserve) return reject();
++            // The core return value describes limited stock, not purchase success.
++            // Never use it as a receipt; observe actual item and money deltas.
++            if (execute) player->BuyItemFromVendorSlot(npc->GetGUID(), slot, itemId, 1, NULL_BAG, NULL_SLOT);
++            lua_newtable(L);
++            auto field = [&](char const* key, uint32 value) { ALE::Push(L, value); lua_setfield(L, -2, key); };
++            ALE::Push(L, execute); lua_setfield(L, -2, "attempted");
++            field("spell_id", spellId); field("item_id", itemId); field("vendor_slot", slot);
++            field("buy_count", proto->BuyCount); field("quoted_cost", cost);
++            field("owned_before", owned); field("owned_after", player->GetItemCount(itemId, true));
++            field("money_before", before); field("money_after", player->GetMoney());
++            return 1;
++        }
++        return reject();
++    }
++    int QuoteCraftReagent(lua_State* L, Player* player) { return CraftReagentPurchase(L, player, false); }
++    int BuyCraftReagent(lua_State* L, Player* player) { return CraftReagentPurchase(L, player, true); }
++
+     int GetHonorPoints(lua_State* L, Player* player)
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -498,1 +498,3 @@
++    { "QuoteCraftReagent", &LuaPlayer::QuoteCraftReagent },
++    { "BuyCraftReagent", &LuaPlayer::BuyCraftReagent },
+     { "GetHonorPoints", &LuaPlayer::GetHonorPoints },
