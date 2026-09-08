@@ -155,6 +155,13 @@ An isolated MySQL test covers 20 dispatch retries, 20 settlement retries, withhe
 authority, retained uncertainty and restart no-replay. No HTTP endpoint or Lua
 dispatcher invokes this store yet; these fixture results do not prove live training.
 
+`QuoteCraftRecipe(trainer, spellId, maxCost, reserveGold)` uses the same native
+eligibility, interaction, price and reserve checks as training without calling
+the teaching API. It reports actual quoted cost, profession and spell, and
+unchanged money/learning state. The training result now reports that same
+metadata for reconciliation. A quote is not an authorization or a guaranteed
+future price; dispatch must obtain fresh evidence and training rechecks locally.
+
 The Inspector's **Inspect recorded item needs** panel uses authenticated
 `/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
 It distinguishes active-at-sample, expired, unavailable-session and no-shortage

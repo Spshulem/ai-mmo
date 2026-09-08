@@ -4,25 +4,28 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-patch = (root / 'runtime/patches/mod-ale-craft-training.patch').read_text()
+patch = (root / 'runtime/patches/mod-ale-craft-training-quote.patch').read_text()
 added = '\n'.join(line[1:] for line in patch.splitlines() if line.startswith('+') and not line.startswith('+++'))
-method = added[added.index('    int TrainCraftRecipe'):added.index('    { "TrainCraftRecipe"')]
+method = added[added.index('    int CraftTraining'):added.index('    { "QuoteCraftRecipe"')]
 source = r'''
 #include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <map>
+#include <string>
 using uint32=uint32_t;
 constexpr int UNIT_NPC_FLAG_TRAINER=1, SPELL_EFFECT_CREATE_ITEM=24;
 struct Creature {int GetGUID(){return 1;} int GetEntry(){return 1;}} npc;
 struct lua_State {uint32 args[6]{0,0,0,2330,100,50}; bool rejected=false;};
 void lua_pushnil(lua_State* l){l->rejected=true;}
-void lua_newtable(lua_State*){}
-void lua_setfield(lua_State*,int,const char*){}
+std::map<std::string,uint32> result;uint32 pushed=0;
+void lua_newtable(lua_State*){result.clear();}
+void lua_setfield(lua_State*,int,const char* key){result[key]=pushed;}
 namespace ALE {
 template<class T>T* CHECKOBJ(lua_State*,int){return &npc;}
 template<class T>T CHECKVAL(lua_State* l,int i){return l->args[i];}
-template<class T>void Push(lua_State*,T){}
+template<class T>void Push(lua_State*,T v){pushed=uint32(v);}
 }
 struct Player {bool world=true,alive=true,combat=false,known=false,interactable=true;uint32 money=1000,skill=1;float discount=1;
  bool IsInWorld(){return world;}bool IsAlive(){return alive;}bool IsInCombat(){return combat;}
@@ -46,7 +49,10 @@ auto* sObjectMgr=&manager;
 ''' + method + r'''
 int main(){
  Player p;lua_State l;auto& t=manager.trainer;
+ QuoteCraftRecipe(&l,&p);assert(!l.rejected&&!p.known&&p.money==1000&&t.calls==0);
+ assert(result["attempted"]==0&&result["quoted_cost"]==100&&result["skill_id"]==171&&result["spell_id"]==2330);
  TrainCraftRecipe(&l,&p);assert(!l.rejected&&p.known&&p.money==900&&t.calls==1);
+ assert(result["attempted"]==1&&result["quoted_cost"]==100&&result["money_before"]==1000&&result["money_after"]==900);
  l.rejected=false;TrainCraftRecipe(&l,&p);assert(l.rejected&&t.calls==1); // already learned: no duplicate payment
  auto deny=[&](){l.rejected=false;auto before=t.calls;TrainCraftRecipe(&l,&p);assert(l.rejected&&t.calls==before);};
  p.known=false;p.money=149;deny();p.money=1000;
