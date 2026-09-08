@@ -1,5 +1,6 @@
-local file=assert(io.open('lua/scripts/12_quest_execution.lua','r'));local source=file:read('*a');file:close()
-local fragment=assert(source:match('(local function post.-)\nfunction E.begin'))
+for _,path in ipairs({'lua/scripts/12_quest_execution.lua','lua/scripts/11_quest_commitments.lua'}) do
+local file=assert(io.open(path,'r'));local source=file:read('*a');file:close()
+local fragment=assert(source:match('(local function post.-)\nfunction E.begin') or source:match('(local function post.-)\nlocal function claim'))
 local timers,calls={},{};local now=1000
 os.time=function()return now end
 function CreateLuaEvent(fn,ms)timers[#timers+1]={fn=fn,ms=ms}end
@@ -26,3 +27,4 @@ for attempt=1,3 do
 end
 assert(done==1 and #calls==3,'retry budget is finite')
 print('Quest evidence retry: immutable identity, stale callback, conflict and exhaustion PASS')
+end

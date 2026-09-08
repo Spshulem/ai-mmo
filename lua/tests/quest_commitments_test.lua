@@ -14,7 +14,7 @@ io.open=function(path,kind)
     end
     return originalOpen(path,kind)
 end
-function CreateLuaEvent(fn,ms)if ms==5000 then timers[#timers+1]=fn end end
+function CreateLuaEvent(fn,ms,repeats)if ms==5000 and repeats==24 then timers[#timers+1]=fn end end
 function GetGUIDLow(guid)return guid end
 local function actor(id)
     return {soul=id,GetGUIDLow=function()return id*10 end,GetMapId=function()return 0 end,

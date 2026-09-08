@@ -9,14 +9,25 @@ local function uuid()
 end
 local function number(text,key)return tonumber((text or ''):match('"'..key..'"%s*:%s*(%d+)'))end
 local function post(path,body,done)
-    local finished=false
-    local function finish(status,response)
-        if finished then return end;finished=true
-        done(status>=200 and status<300,response)
+    local finished,attempt,started=false,0,os.time()
+    local function send()
+        if finished then return end
+        attempt=attempt+1;local settled=false
+        local function finish(status,response)
+            if finished or settled then return end;settled=true
+            if status>=200 and status<300 then finished=true;done(true,response,status);return end
+            -- Persistence retries keep the exact identity and payload. The
+            -- caller still rejects duplicate dispatch/start acknowledgements.
+            if (status==0 or status==429 or status>=500) and attempt<3 and os.time()-started<14 then
+                CreateLuaEvent(send,1000,1);return
+            end
+            finished=true;done(false,response,status)
+        end
+        local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,finish)
+        if not ok or not queued then finish(0,nil) end
+        CreateLuaEvent(function()finish(0,nil)end,5000,1)
     end
-    local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,finish)
-    if not ok or not queued then finish(0,nil) end
-    CreateLuaEvent(function()finish(0,nil)end,10000,1)
+    send()
 end
 local function claim(id)
     -- UUID-only path, atomic persistent claim; never delete/rearm on restart.
@@ -85,8 +96,8 @@ function J.begin(input,candidate,response)
         local evidence={format='native-quest-commitment-v1',event_id=event,boot_id=input.boot_id,
             commitment_id=input.opportunity_id,terms_hash=hash,expected_version=version,actor_soul_id=actor,
             occurred_at_ms=os.time()*1000,quest_id=input.quest_id,kind=kind,members=members}
-        post('/living-world/native/quest-evidence',evidence,function(saved)
-            if not saved then stop('evidence_unconfirmed');return end
+        post('/living-world/native/quest-evidence',evidence,function(saved,_,status)
+            if not saved then stop('evidence_unconfirmed_status_'..tostring(tonumber(status) or 0));return end
             post('/living-world/commitments/transition',{operation_id=op,commitment_id=input.opportunity_id,
                 expected_version=version,actor_soul_id=actor,evidence_id=event,action=kind},function(applied,result)
                 local expected=kind=='start' and 'executing' or (kind=='dispatch' and 'indeterminate' or (version==0 and 'proposed' or 'accepted'))
