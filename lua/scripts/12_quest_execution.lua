@@ -84,6 +84,10 @@ function E.begin(input,candidate,hash,version,deadline,options)
     local function monitor()
         local busy,finished,ticks=false,false,0
         local maxTicks=observeOnly and 10 or math.max(1,math.min(28,math.floor((deadline-os.time()*1000)/30000)))
+        -- Game timers may advance slowly under realm load. Do not interpret
+        -- ten delayed callbacks as a fresh five-minute observation lease.
+        local windowEnds=observeOnly and (os.time()*1000+300000) or deadline
+        local function windowEnded()return ticks>=maxTicks or os.time()*1000>=windowEnds end
         local function exhausted(reason)
             finished=true
             if not observeOnly then outcome(reason);return end
@@ -110,12 +114,12 @@ function E.begin(input,candidate,hash,version,deadline,options)
                         finished=true;outcome('completion_changed');return
                     end
                     if not C.near(a,b,60) then
-                        if ticks>=maxTicks then exhausted('rendezvous_not_observed') end
+                        if windowEnded() then exhausted('rendezvous_not_observed') end
                         return
                     end
                     finished=true
                     record(latest,function()outcome('shared_credit_fulfilled_contribution_uncertified')end,'fulfill')
-                elseif ticks>=maxTicks then exhausted('progress_window_ended') end
+                elseif windowEnded() then exhausted('progress_window_ended') end
             end)
         end,30000,maxTicks)
     end

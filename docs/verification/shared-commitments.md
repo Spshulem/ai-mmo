@@ -357,6 +357,10 @@ changed groups fail closed with reservations retained pending reconciliation.
 
 At the end of the bounded recovery window, a freshly revalidated original pair
 that has not fulfilled the agreement is transitioned to `indeterminate`. Both
+the ten-sample cap and a five-minute wall-clock deadline bound the window; a
+delayed game timer closes it on the next valid callback, not ten callbacks later.
+This is not a guarantee of timely execution while the native event loop is stalled.
+Both
 reservations remain held for reconciliation. The transition does not renew the
 execution lease, extend the deadline, release the group or replay commands. If
 identity/group validation or persistence fails, no settlement is claimed. The

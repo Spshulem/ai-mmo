@@ -1,6 +1,6 @@
 local realOpen=io.open
-local serial,requests,commands,timers,mode,count=0,{},{},{},'ok',0
-os.time=function()return 1000 end
+local serial,requests,commands,timers,mode,count,now=0,{},{},{},'ok',0,1000
+os.time=function()return now end
 os.getenv=function()return mode=='disabled' and '0' or '1' end
 os.execute=function()return mode~='claimed' end
 io.open=function(path,access)
@@ -29,7 +29,7 @@ local a,b=player(7),player(8)
 local input={opportunity_id='11111111-1111-4111-8111-111111111111',boot_id='11111111-1111-4111-8111-111111111111',quest_id=12,
     members={{soul_id=7,character_guid=70,generation=1},{soul_id=8,character_guid=80,generation=1}}}
 local function setup(value)
-    mode=value;requests={};commands={};timers={};count=0
+    mode=value;requests={};commands={};timers={};count=0;now=1000
     AI_MMO={chat_runtime={resolve=function(p)return p end,near=function()return true end,actor_kind=function()return mode=='human' and 'human' or 'playerbot' end},
         quest_pairing={rendezvous_compatible=function()return true end},
         quest_focus_catalog={supported=function()return mode~='unsupported' end},
@@ -63,6 +63,12 @@ for i=2,10 do timers[1]() end
 assert(requests[#requests].action=='uncertain' and recovered.outcome=='recovery_requires_reconciliation')
 assert(#commands==0,'exhausted observation never restores a command lease')
 local ended=#requests;timers[1]();assert(#requests==ended,'terminal observation cannot repeat transitions')
+local delayed=setup('disabled')
+assert(delayed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+now=1301;timers[1]()
+assert(requests[#requests].action=='uncertain' and delayed.outcome=='recovery_requires_reconciliation',
+    'wall-clock expiry closes recovery even if game timers delivered only one tick')
+assert(#commands==0)
 local invalidated=setup('disabled')
 assert(invalidated.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
 for i=1,9 do timers[1]() end
