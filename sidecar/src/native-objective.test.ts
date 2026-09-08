@@ -17,7 +17,7 @@ test('reagent rejection reasons are bounded, consistent and backwards compatible
   const selected=sample+' reagent_selection=2 reagent_selection_ms=1100';
   for(const reason of ['actor_ineligible','target_protected','spell_unavailable','unsupported_effect',
     'unsupported_output','duplicate_reagent','no_shortage','vendor_not_found','target_inactive',
-    'position_unavailable','cross_map']){
+    'position_unavailable','cross_map'] as const){
     const result=parseNativeObjective(selected+' reagent_reason='+reason);
     expect(result.available).toBe(true);
     if(result.available){expect(result.reagent_selection?.reason).toBe(reason);expect(result.completion_certified).toBe(false);}
