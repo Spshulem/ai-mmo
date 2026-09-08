@@ -78,10 +78,16 @@ native identity, and settles only matching inventory/payment receipts. Mandatory
 offer/result authority callbacks have no permissive defaults. Exact retries
 cannot spend twice or release uncertain reservations. An isolated MySQL fixture
 passes 20 concurrent dispatches and 20 settlement retries, changed terms/session,
-missing authority, contradictory deltas, and restart no-replay. The fixture seeds
-accepted state only for testing: the actual purchase consent authority, independent
-native evidence recorder and game transport are not wired yet. These tests do not
-certify a live purchase, craft or sale.
+missing authority, contradictory deltas, and restart no-replay.
+
+`PurchaseEvidenceStore` now records immutable native quotes/results, and purchase
+consent verifies a fresh quote, actual recipe reagent need, saved profession
+preference and the exact current output-demand revision. Dispatch rechecks demand
+and preference. The isolated fixture uses real proposal/acceptance transitions and
+checks duplicate observations, stale consent, invalid recipes/quantities, changed
+demand/preferences, and receipt provenance. Authenticated game transport and the
+Lua purchase dispatcher remain unwired. These tests do not certify a live purchase,
+craft or sale; recorded demand is not a reserved sale or guaranteed buyer.
 
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
