@@ -162,6 +162,12 @@ unchanged money/learning state. The training result now reports that same
 metadata for reconciliation. A quote is not an authorization or a guaranteed
 future price; dispatch must obtain fresh evidence and training rechecks locally.
 
+`scripts/test-craft-training-install.py PATH_TO_FINAL_MOD_ALE_SOURCE` verifies
+the actual staged installer against copied native files. Fresh, recipe-only,
+training-only and final installations must converge byte-for-byte, and a repeat
+installation must leave both files unchanged. This test passed on the pinned
+native source; it neither builds nor mutates the source directory supplied.
+
 The Inspector's **Inspect recorded item needs** panel uses authenticated
 `/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
 It distinguishes active-at-sample, expired, unavailable-session and no-shortage
