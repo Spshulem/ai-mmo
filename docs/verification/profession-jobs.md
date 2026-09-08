@@ -144,6 +144,17 @@ Mismatched, expired or contradictory receipts remain unacknowledged. This helper
 does not authenticate a producer, persist a dispatch/receipt, reserve funds or
 certify completion by itself. Those integration gates remain open.
 
+`CraftTrainingStore` now persists dispatch uncertainty and its immutable journal
+before returning one spending authorization. Exact retries never authorize a
+second command. Settlement verifies the original intent, accepted/reserved learner,
+commitment terms, current native session and a matching learning/payment receipt;
+it atomically fulfills the training commitment and releases its reservation.
+Rejected or uncertain proof leaves the reservation held. Native offer and receipt
+authority adapters are mandatory constructor inputs, with no permissive default.
+An isolated MySQL test covers 20 dispatch retries, 20 settlement retries, withheld
+authority, retained uncertainty and restart no-replay. No HTTP endpoint or Lua
+dispatcher invokes this store yet; these fixture results do not prove live training.
+
 The Inspector's **Inspect recorded item needs** panel uses authenticated
 `/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
 It distinguishes active-at-sample, expired, unavailable-session and no-shortage

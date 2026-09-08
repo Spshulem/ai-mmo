@@ -4,7 +4,8 @@ const version=z.number().int().nonnegative().safe();
 const money=z.number().int().nonnegative().max(2147483647);
 const time=z.number().int().positive().safe();
 const identity=z.object({operation_id:z.string().uuid(),commitment_id:z.string().uuid(),boot_id:z.string().uuid(),
-  expected_version:version,soul_id:id,character_guid:id,generation:version,trainer_guid:id,spell_id:id});
+  expected_version:version,soul_id:id,character_guid:id,generation:version,trainer_guid:id,spell_id:id,
+  skill_id:z.number().int().refine(n=>[164,165,171,197,202,755,773].includes(n))});
 export const CraftTrainingIntent=identity.extend({issued_ms:time,expires_ms:time,
   quoted_cost:money,max_cost:money,reserve_gold:money}).strict().refine(i=>
   i.expires_ms>i.issued_ms&&i.expires_ms-i.issued_ms<=30000&&i.quoted_cost<=i.max_cost);
@@ -21,7 +22,7 @@ export function validateCraftTraining(intent:unknown,receipt:unknown,now=Date.no
   const fail=(reason:string)=>({acknowledged:false as const,reason,completion_certified:false as const});
   if(!i.success||!r.success||!Number.isSafeInteger(now)||now<0)return fail('invalid');
   const request=i.data,ack=r.data;
-  for(const key of ['operation_id','commitment_id','boot_id','expected_version','soul_id','character_guid','generation','trainer_guid','spell_id'] as const)
+  for(const key of ['operation_id','commitment_id','boot_id','expected_version','soul_id','character_guid','generation','trainer_guid','spell_id','skill_id'] as const)
     if(request[key]!==ack[key])return fail('identity_changed');
   if(now<request.issued_ms||now>=request.expires_ms||ack.observed_ms<request.issued_ms||
     ack.observed_ms>now||now-ack.observed_ms>5000)return fail('stale');
