@@ -17,7 +17,7 @@ try{
     if(key==='getConnection')return async()=>{
       const conn=await target.getConnection();
       return new Proxy(conn,{get(c,k){
-        if(k==='execute')return (sql:string,args:unknown[])=>c.execute(sql.replaceAll('acore_characters.character_skills','character_skills'),args);
+        if(k==='execute')return (sql:string,args:Parameters<typeof c.execute>[1])=>c.execute(sql.replaceAll('acore_characters.character_skills','character_skills'),args);
         const value=Reflect.get(c,k);return typeof value==='function'?value.bind(c):value;
       }});
     };

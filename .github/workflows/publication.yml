@@ -31,6 +31,7 @@ jobs:
         run: |
           python3 scripts/test-community-chat-audit.py
           python3 scripts/test-quest-progress-window.py
+          python3 scripts/test-owned-quest-target.py
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD
