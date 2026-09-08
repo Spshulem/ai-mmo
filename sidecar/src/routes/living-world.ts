@@ -12,6 +12,7 @@ import {nativeQuestAuthority,recordQuestEvidence} from "../living-world/quest-ev
 import {WorkConflict} from "../living-world/actions.ts";
 import {recordQuestOpportunity} from "../living-world/quest-opportunities.ts";
 import {readQuestRecovery} from "../living-world/quest-recovery.ts";
+import {QuestCancellationStore} from "../living-world/quest-cancellation-store.ts";
 
 export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date()) {
   const app = new Hono();
@@ -48,6 +49,10 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       bootId:c=>registry.currentBoot(c),currentActor:(c,id)=>registry.currentActor(c,id)}),()=>clock().getTime());
   };
   const handlers:Record<string,(body:unknown)=>Promise<unknown>>={
+    "/native/quest-cancellation-intent":body=>{
+      if(!config.cancellationTrialId)throw new WorkConflict("cancellation trial disabled");
+      return new QuestCancellationStore(getDb(),new Set(config.cohort),config.cancellationTrialId,()=>clock().getTime()).issue(body);
+    },
     "/native/boot":body=>native().boot(body),
     "/native/session":body=>native().observe(body),
     "/native/quest-opportunity":body=>recordQuestOpportunity(getDb(),new Set(config.cohort),body,()=>clock().getTime(),config.questRendezvous),

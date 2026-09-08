@@ -1,5 +1,11 @@
 import {expect,test} from "bun:test";
 import {livingWorldConfig} from "./config.ts";
+test("cancellation issuance is default-off and requires a native cohort",()=>{
+  expect(livingWorldConfig({}).cancellationTrialId).toBeUndefined();
+  const id="11111111-1111-4111-8111-111111111111";
+  expect(()=>livingWorldConfig({LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID:id})).toThrow();
+  expect(livingWorldConfig({LIVING_WORLD_ENABLED:"1",LIVING_WORLD_COHORT:"7,8",LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:"1",LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID:id}).cancellationTrialId).toBe(id);
+});
 test("abandonment is an exact default-off native trial incompatible with quest focus",()=>{
   expect(livingWorldConfig({}).abandonmentTrialId).toBeUndefined();
   const base={LIVING_WORLD_ENABLED:"1",LIVING_WORLD_COHORT:"7,8",LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:"1",

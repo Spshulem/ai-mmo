@@ -8,7 +8,7 @@ import {WorkConflict,payloadHash} from "./actions.ts";
 export const RecoveryQuery=z.object({boot_id:z.string().uuid(),soul_id:z.coerce.number().int().positive().safe()}).strict();
 // Observation only: a recovered reservation is never a new command lease.
 // Flat response fields allow the native bridge to parse without a JSON runtime.
-export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:unknown,clock=Date.now,abandonmentTrialId?:string):Promise<Record<string,unknown>>{
+export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:unknown,clock=Date.now,abandonmentTrialId?:string,indeterminateTrialId=abandonmentTrialId):Promise<Record<string,unknown>>{
   const q=RecoveryQuery.parse(raw);
   if(!cohort.has(q.soul_id))throw new WorkConflict("actor not enrolled");
   const c=await db.getConnection(),native=new NativeSessionStore(db,cohort,clock);
@@ -18,7 +18,7 @@ export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:u
     const [rows]=await c.execute<RowDataPacket[]>(`SELECT c.commitment_id,c.proposal_json,c.state,c.version,c.deadline_ms
       FROM soul_commitment c JOIN soul_commitment_participant p ON p.commitment_id=c.commitment_id
       WHERE p.soul_id=? AND p.reserved_soul_id=p.soul_id AND (c.state='executing' OR (c.state='indeterminate' AND c.commitment_id=?))
-      ORDER BY c.commitment_id LIMIT 1 FOR SHARE`,[q.soul_id,abandonmentTrialId??""]);
+      ORDER BY c.commitment_id LIMIT 1 FOR SHARE`,[q.soul_id,indeterminateTrialId??""]);
     let plan:Record<string,unknown>|null=null;
     if(rows[0]){
       const row=rows[0],p=ProposalSchema.parse(typeof row.proposal_json==="string"?JSON.parse(row.proposal_json):row.proposal_json);

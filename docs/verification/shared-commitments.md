@@ -455,12 +455,28 @@ replay and capacity faults. Remote Lua tests cover tagged dispatch without
 replaying consumed claims; sidecar tests cover acknowledgement identity, expiry
 and bounded transport. These are not live cancellation certification.
 
-Durable intent issuance, native cancellation dispatch and reservation settlement
-are still unwired. Before enabling them, bind echoed boot/version/session fields
-to authenticated durable intents, retain receipts through uncertainty, verify
-current sessions and commitment version transactionally, and observe actual group
-release before releasing reservations. Never infer cancellation from an unrelated
-idle snapshot or rearm an old focus claim. Cancellation is not task completion.
+Durable intent issuance is available through the authenticated native route
+`POST /living-world/native/quest-cancellation-intent`, gated by an exact
+`LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID` (empty by default). The request contains
+cancellation UUID, commitment UUID, boot UUID, soul ID and expected version.
+Issuance requires overdue indeterminate work, fresh observed native ownership,
+unchanged terms, both current sessions and held reservations. It journals the
+30-second intent before returning command authority. Duplicate IDs return the
+original intent without renewed command authority, and a distinct ID cannot
+create another lease for the same actor/version. Issuance never releases a group
+or reservation and never transmits a native command.
+
+`sidecar/scripts/test-quest-cancellation-db.ts` runs only in an explicitly named
+isolated schema. It covers concurrent duplicates, competing IDs, changed versions,
+unowned objectives, restart/expiry and retained reservations with synthetic native
+fixtures. It is not live native cancellation evidence.
+
+Native cancellation dispatch, durable acknowledgement capture and reservation
+settlement are still unwired. Before enabling them, bind echoed boot/version/session
+fields to the persisted intent, retain receipts through uncertainty, verify current
+sessions/version transactionally, and observe actual group release before releasing
+reservations. Never infer cancellation from an unrelated idle snapshot or rearm an
+old focus claim. Cancellation is not task completion.
 
 The private Inspector now displays shared commitment state, acceptances, held
 reservations, overdue work and the latest journal-linked native credit observation.
