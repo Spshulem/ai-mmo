@@ -80,8 +80,17 @@ conflicting revisions. Responses from changed sessions are discarded. Its GET
 revision route is authenticated, cohort-bound and non-cacheable. A revision
 lookup alone never proves fresh demand.
 
-This is on-demand only: no timer publishes targets or dispatches jobs. Desired
-quantities must be explicit (1–20), and do not prove consumption or earnings.
+Publication is on-demand by default. An optional observation-only trial sets
+`LIVING_WORLD_DEMAND_REFRESH_ENABLED=1`, `LIVING_WORLD_DEMAND_SOUL_IDS` (one to
+four comma-separated enrolled soul IDs), `LIVING_WORLD_DEMAND_ITEM_ID` and
+`LIVING_WORLD_DEMAND_TARGET_COUNT` (1–20). `LIVING_WORLD_DEMAND_OBSERVATION_SECONDS`
+defaults to 900 and permits 30–3600 seconds. It samples one selected soul every
+five seconds, with a shared in-flight limit and confirmed native-session checks.
+Invalid configuration disables the trial; it never expands the native cohort.
+Apply configuration with a deliberate worldserver restart, not Lua hot reload.
+A restart begins a new observation window; do not leave the trial enabled as a
+permanent restart policy. No crafting, purchasing or inventory mutation occurs.
+Desired quantities do not prove consumption or earnings.
 Lua tests cover banked counts, fulfilled/unusable targets, unchanged retry
 identity, conflict rejection, stale sessions and bounded attempts.
 Focused endpoint/store tests passed, including authentication, payload bounds,
