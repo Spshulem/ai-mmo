@@ -13,6 +13,7 @@ import {WorkConflict} from "../living-world/actions.ts";
 import {recordQuestOpportunity} from "../living-world/quest-opportunities.ts";
 import {readQuestRecovery} from "../living-world/quest-recovery.ts";
 import {QuestCancellationStore} from "../living-world/quest-cancellation-store.ts";
+import {ProfessionPreferenceStore} from "../living-world/profession-preferences.ts";
 
 export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date()) {
   const app = new Hono();
@@ -31,6 +32,14 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  app.get('/souls/:id/profession-preferences',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);
+    const id=z.coerce.number().int().positive().safe().safeParse(c.req.param('id'));
+    if(!id.success||!config.cohort.includes(id.data))return c.json({error:'soul_not_enrolled'},404);
+    try{return c.json(await new ProfessionPreferenceStore(getDb(),new Set(config.cohort)).read(id.data));}
+    catch{return c.json({error:'profession_preferences_unavailable'},503);}
+  });
   // Lookup hints only. The native reporter must still observe a live bot body
   // and resolve its mapping before recording a session or granting authority.
   app.get('/native/cohort',async c=>{
@@ -69,6 +78,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       bootId:c=>registry.currentBoot(c),currentActor:(c,id)=>registry.currentActor(c,id)}),()=>clock().getTime());
   };
   const handlers:Record<string,(body:unknown)=>Promise<unknown>>={
+    "/native/profession-preference":body=>new ProfessionPreferenceStore(getDb(),new Set(config.cohort),()=>clock().getTime()).update(body),
     "/native/quest-cancellation-intent":body=>{
       if(!config.cancellationTrialId)throw new WorkConflict("cancellation trial disabled");
       return new QuestCancellationStore(getDb(),new Set(config.cohort),config.cancellationTrialId,()=>clock().getTime()).issue(body);

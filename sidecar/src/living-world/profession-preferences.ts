@@ -1,0 +1,55 @@
+import {z} from "zod";
+import type {Pool,RowDataPacket} from "mysql2/promise";
+import {NativeSessionStore} from "./native-sessions.ts";
+import {payloadHash,WorkConflict} from "./actions.ts";
+const professions=new Set([164,165,171,182,186,197,202,333,393,755,773]);
+const skills=z.array(z.number().int().refine(n=>professions.has(n))).max(2)
+  .refine(v=>new Set(v).size===v.length);
+export const ProfessionPreferenceSchema=z.object({event_id:z.string().uuid(),boot_id:z.string().uuid(),
+  soul_id:z.number().int().positive().safe(),character_guid:z.number().int().positive().max(0xffffffff),
+  generation:z.number().int().nonnegative().safe(),expected_version:z.number().int().nonnegative().safe(),
+  observed_ms:z.number().int().positive().safe(),preferred_skills:skills}).strict();
+
+export class ProfessionPreferenceStore {
+  constructor(private db:Pool,private cohort:ReadonlySet<number>,private now=Date.now){}
+  async update(raw:unknown){
+    const q=ProfessionPreferenceSchema.parse(raw),hash=payloadHash(q);
+    if(!this.cohort.has(q.soul_id))throw new WorkConflict("actor not enrolled");
+    const c=await this.db.getConnection();
+    try{
+      await c.beginTransaction();
+      const registry=new NativeSessionStore(this.db,this.cohort,this.now);
+      const boot=await registry.currentBoot(c);
+      // Same lock order as native registration: boot, stable mapping, actor.
+      const [mapping]=await c.execute<RowDataPacket[]>("SELECT character_guid FROM soul_playerbot WHERE soul_id=? FOR UPDATE",[q.soul_id]);
+      if(mapping.length!==1||Number(mapping[0]!.character_guid)!==q.character_guid)throw new WorkConflict("body mapping changed");
+      const [prior]=await c.execute<RowDataPacket[]>("SELECT payload_hash,resulting_version FROM soul_profession_preference_event WHERE event_id=? FOR UPDATE",[q.event_id]);
+      if(prior[0]){
+        if(prior[0].payload_hash!==hash)throw new WorkConflict("preference identity reused");
+        await c.commit();return {version:Number(prior[0].resulting_version),duplicate:true,command_authorized:false};
+      }
+      const actor=await registry.currentActor(c,q.soul_id),now=this.now();
+      if(boot!==q.boot_id||!actor||actor.boot_id!==boot||actor.generation!==q.generation||actor.character_guid!==q.character_guid||
+        now-q.observed_ms>30000||q.observed_ms-now>5000)throw new WorkConflict("stale profession actor");
+      if(q.preferred_skills.length){
+        const [known]=await c.execute<RowDataPacket[]>(`SELECT skill FROM acore_characters.character_skills WHERE guid=? AND value>0 AND skill IN (${q.preferred_skills.map(()=>'?').join(',')}) FOR SHARE`,[q.character_guid,...q.preferred_skills]);
+        if(!q.preferred_skills.every(skill=>known.some(row=>Number(row.skill)===skill)))throw new WorkConflict("profession not learned");
+      }
+      const [rows]=await c.execute<RowDataPacket[]>("SELECT version FROM soul_profession_preference WHERE soul_id=? FOR UPDATE",[q.soul_id]);
+      if(Number(rows[0]?.version??0)!==q.expected_version||q.expected_version>=Number.MAX_SAFE_INTEGER)throw new WorkConflict("preference version changed");
+      const version=q.expected_version+1;
+      await c.execute(`INSERT INTO soul_profession_preference(soul_id,version,skills_json,updated_ms) VALUES(?,?,?,?)
+        ON DUPLICATE KEY UPDATE version=VALUES(version),skills_json=VALUES(skills_json),updated_ms=VALUES(updated_ms)`,[q.soul_id,version,JSON.stringify(q.preferred_skills),now]);
+      await c.execute("INSERT INTO soul_profession_preference_event(event_id,soul_id,payload_hash,resulting_version) VALUES(?,?,?,?)",[q.event_id,q.soul_id,hash,version]);
+      await c.commit();return {version,duplicate:false,command_authorized:false};
+    }catch(error){await c.rollback();throw error;}finally{c.release();}
+  }
+  async read(soulId:number){
+    if(!this.cohort.has(soulId))throw new WorkConflict("actor not enrolled");
+    const [rows]=await this.db.execute<RowDataPacket[]>("SELECT version,skills_json,updated_ms FROM soul_profession_preference WHERE soul_id=?",[soulId]);
+    const r=rows[0];
+    return {soul_id:soulId,version:r?Number(r.version):0,
+      preferred_skills:r?skills.parse(typeof r.skills_json==='string'?JSON.parse(r.skills_json):r.skills_json):[],
+      updated_ms:r?Number(r.updated_ms):null,command_authorized:false};
+  }
+}
