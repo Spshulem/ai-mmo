@@ -17,10 +17,11 @@ diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
 diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
 --- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
 +++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
-@@ -4,3 +4,5 @@
+@@ -4,3 +4,6 @@
  #include <cstdlib>
 +#include <chrono>
 +#include "Group.h"
++#include "Playerbots.h"
 
  #include "BroadcastHelper.h"
 @@ -43,3 +45,29 @@
