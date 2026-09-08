@@ -523,6 +523,13 @@ progress is shown as unavailable, not as zero credit or successful completion.
 Samples retain their observation timestamp and explicitly disclaim contribution
 certification. The update-window result is capped and is not a realm-wide success rate.
 
+Pair-scoped whisper recall now includes the soul's own last journal-linked native
+quest credit. It checks both journal and evidence hashes, matching terms, versions,
+participants and observation time. Partner counters, body/session IDs and raw
+operator evidence are excluded. Missing or invalid evidence stays unknown while
+the dated agreement remains available. This uses durable records across sessions;
+it is not a full three-tier memory implementation or proof of natural in-game recall.
+
 Unit/DOM-renderer tests, isolated database projection tests and a synthetic browser
 check cover the panel. Browser fixtures are not evidence of live quest outcomes.
 
