@@ -315,7 +315,8 @@ private state is not included, and this context is not added to public channels.
 This is not full three-tier memory or an action guarantee: prior conversation
 history remains historical, and client-level response/follow-through verification
 is still required.
-# Reagent travel adapter (not live-certified)
+
+## Reagent travel adapter (not live-certified)
 
 The optional `go reagent <known-spell-id> <reagent-item-id>` Playerbots command
 selects an item-specific vendor through the pinned native travel manager. It

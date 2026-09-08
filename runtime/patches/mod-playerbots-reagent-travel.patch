@@ -47,7 +47,7 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 +    TravelTarget next(botAI);
 +    if (!SetNpcFlagTarget(&next, {UNIT_NPC_FLAG_VENDOR}, "", {itemId}) ||
 +        !next.isActive() || !next.getPosition() ||
-+        next.getPosition()->getMapId() != bot->GetMapId())
++        next.getPosition()->GetMapId() != bot->GetMapId())
 +        return false;
 +    next.setRadius(INTERACTION_DISTANCE);
 +    setNewTarget(&next, oldTarget);
