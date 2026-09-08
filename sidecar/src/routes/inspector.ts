@@ -5,7 +5,7 @@ import type { Pool, RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
 import {QuestEvidenceSchema} from "../living-world/quest-evidence.ts";
 import {payloadHash} from "../living-world/actions.ts";
-import {readNativeObjective} from "../native-objective-reader.ts";
+import {readNativeObjective,readNativeActivity} from "../native-objective-reader.ts";
 
 function commitmentProgress(row: RowDataPacket) {
   if (!row.progress_json) return null;
@@ -132,8 +132,19 @@ function asset(path: string, contentType: string) {
   );
 }
 
-export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective) {
+export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
+  route.get("/api/native-activity/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header("Cache-Control","no-store");
+    const {soulId}=c.req.valid("param");
+    try{
+      const [rows]=await getDb().execute<RowDataPacket[]>(`SELECT m.character_guid FROM soul_playerbot m
+        JOIN acore_characters.characters ch ON ch.guid=m.character_guid
+        WHERE m.soul_id=? AND ch.online=1 LIMIT 1`,[soulId]);
+      if(!rows[0])return c.json({available:false,reason:"unmapped_or_offline"},404);
+      return c.json({soul_id:soulId,...await readActivity(Number(rows[0].character_guid))});
+    }catch{return c.json({available:false,reason:"unavailable"},503);}
+  });
   route.get("/api/native-objective/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header("Cache-Control","no-store");
     const {soulId}=c.req.valid("param");

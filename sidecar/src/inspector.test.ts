@@ -34,6 +34,21 @@ function fakeDb() {
 }
 
 describe("Soul Inspector", () => {
+  test("activity inspection is authenticated and never accepts a caller body or command",async()=>{
+    const guids:number[]=[];
+    const app=new Hono();
+    app.use("*",createSidecarAuthMiddleware("test-internal-token"));
+    app.route("/inspector",createInspectorRoute(()=>({execute:async()=>[[{character_guid:42}],[]]}) as never,
+      undefined,async guid=>{guids.push(guid);return {available:false,reason:"disabled"};}));
+    expect((await app.request("/inspector/api/native-activity/7")).status).toBe(401);
+    expect(guids).toHaveLength(0);
+    const headers={authorization:"Bearer test-internal-token"};
+    expect((await app.request("/inspector/api/native-activity/0",{headers})).status).toBe(400);
+    const response=await app.request("/inspector/api/native-activity/7?guid=999&command=reset",{headers});
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({soul_id:7,available:false,reason:"disabled"});
+    expect(guids).toEqual([42]);
+  });
   test("native objective requires authentication and an online durable mapping",async()=>{
     const queries:unknown[][]=[],guids:number[]=[];
     const app=new Hono();

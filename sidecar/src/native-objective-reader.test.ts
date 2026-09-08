@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {createServer,type Socket} from "node:net";
-import {readNativeObjective,readNativeQuestCancellation} from "./native-objective-reader.ts";
+import {readNativeObjective,readNativeQuestCancellation,readNativeActivity} from "./native-objective-reader.ts";
 
 async function serverTest(handler:(socket:Socket)=>void,run:(port:number)=>Promise<void>){
   const sockets=new Set<Socket>();
@@ -10,6 +10,13 @@ async function serverTest(handler:(socket:Socket)=>void,run:(port:number)=>Promi
   finally{for(const socket of sockets)socket.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 }
 const options=(port:number)=>({enabled:true,host:"127.0.0.1",port});
+test("activity reader only sends a fixed read-only verb",async()=>{
+  await serverTest(socket=>socket.once("data",data=>{
+    expect(data.toString()).toBe("activity,42\n");
+    socket.end("unsupported\n");
+  }),async port=>expect(await readNativeActivity(42,options(port))).toEqual({available:false,reason:"invalid"}));
+  expect(await readNativeActivity(42,{...options(1),enabled:false})).toEqual({available:false,reason:"disabled"});
+});
 test("fixed objective verb and fragmented response",async()=>{
   await serverTest(socket=>socket.once("data",data=>{
     expect(data.toString()).toBe("objective,42\n");

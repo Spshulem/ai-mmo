@@ -583,3 +583,23 @@ objective inspection button. It shows point-in-time quest/target/strategy facts,
 sample age and a warning when group auto-summoning invalidates normal-travel
 evidence. It does not poll every soul or certify task completion. Disabled,
 unavailable and stale samples must not be interpreted as inactivity or success.
+
+### Scheduler gates and cooperative stalls
+
+`GET /inspector/api/native-activity/:soulId` uses the same authentication,
+mapping and bounded internal transport, with only the fixed `activity` verb.
+It requires the native activity diagnostics patch. It reports cached general,
+party, travel and detailed-movement gates as allowed, blocked or unknown.
+The existing native protocol has no capture timestamp, so freshness is explicitly
+unknown. An allowed cached gate does not prove that an action ran. Unknown gates
+do not mean blocked. This read neither changes scheduling nor authorizes commands.
+
+The cooperative quest trial exposed owned objectives with no selected target or
+movement while general activity was blocked. The pinned native scheduler can
+throttle bot-only overworld parties and propagate a leader's inactivity to its
+followers. This is a candidate execution blocker, not proof of the sole cause.
+The next execution slice needs bounded, expiring activity admission tied to
+validated commitment ownership, with load limits and revocation on settlement.
+Do not globally force every bot active or extend a trial deadline to conceal it.
+Shared quest completion, profession jobs, earned transactions, dungeon/raid
+certification and full memory integration remain open acceptance gates.

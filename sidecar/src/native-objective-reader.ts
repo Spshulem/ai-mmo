@@ -1,6 +1,7 @@
 import {createConnection,type Socket} from "node:net";
 import {parseNativeObjective} from "./native-objective.ts";
 import {parseNativeQuestCancellation} from "./native-quest-cancellation.ts";
+import {parseNativeActivity} from "./native-activity.ts";
 
 let pending=0;
 const defaults=()=>({
@@ -9,8 +10,8 @@ const defaults=()=>({
   port:Number(process.env.NATIVE_OBJECTIVE_PORT??8888),
 });
 type Failure={available:false;reason:string};
-/** The verb is chosen only by the two fixed read-only exports below. */
-async function readSnapshot<T>(guid:number,options:ReturnType<typeof defaults>,verb:"objective"|"questcancellation",parse:(text:string)=>T):Promise<T|Failure>{
+/** The verb is chosen only by the fixed read-only exports below. */
+async function readSnapshot<T>(guid:number,options:ReturnType<typeof defaults>,verb:"objective"|"questcancellation"|"activity",parse:(text:string)=>T):Promise<T|Failure>{
   if(!options.enabled)return {available:false,reason:"disabled"};
   if(!Number.isSafeInteger(guid)||guid<=0||guid>0xffffffff||!Number.isInteger(options.port)||options.port<1||options.port>65535)
     return {available:false,reason:"invalid"};
@@ -43,4 +44,7 @@ export function readNativeObjective(guid:number,options=defaults()){
 }
 export function readNativeQuestCancellation(guid:number,options=defaults()){
   return readSnapshot(guid,options,"questcancellation",parseNativeQuestCancellation);
+}
+export function readNativeActivity(guid:number,options=defaults()){
+  return readSnapshot(guid,options,"activity",parseNativeActivity);
 }
