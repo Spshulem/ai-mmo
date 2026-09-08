@@ -44,3 +44,15 @@ test("both native quest completions required; wording cannot substitute",()=>{
   expect(()=>validate({...e,text:"we finished!"} as QuestEvidence)).toThrow();
   expect(()=>validate(evidence("fail"))).toThrow();
 });
+test("overdue failure requires released actors, no invitation, and exact native resolution",()=>{
+  const e=evidence("fail");e.occurred_at_ms=100000;
+  e.resolution={reason:"overdue_unfocused_group_released",original_group_id:50,focus_never_dispatched:true};
+  e.members.forEach(m=>m.pending_group_invite=false);
+  const check=(value:unknown)=>validateQuestEvidence(value,p,"fail",7,0,100000,boot,cohort);
+  expect(check(e).kind).toBe("fail");
+  expect(()=>check({...e,resolution:undefined})).toThrow();
+  for(const change of [{group_id:50},{pending_group_invite:true},{pending_group_invite:undefined}]){
+    const modified=structuredClone(e);Object.assign(modified.members[0]!,change);expect(()=>check(modified)).toThrow();
+  }
+  expect(()=>validateQuestEvidence({...e,occurred_at_ms:1000},p,"fail",7,0,1000,boot,cohort)).toThrow();
+});

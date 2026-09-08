@@ -17,6 +17,7 @@ CreateLuaEvent(function()
                     or not body:match('"observation_only"%s*:%s*true') or not body:match('"command_authorized"%s*:%s*false') then return end
                 local boot=AI_MMO.json_get_string(body,'boot_id')
                 if boot~=N.boot_id then return end
+                if body:match('"abandonment_authorized"%s*:%s*true') then return end
                 -- Let the original adapter finish its own current-boot work.
                 if AI_MMO.json_get_string(body,'source_boot_id')==boot then return end
                 local first,second=number(body,'first_guid'),number(body,'second_guid')

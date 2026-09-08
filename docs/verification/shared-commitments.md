@@ -1,5 +1,30 @@
 # Shared commitment persistence
 
+## Bounded overdue abandonment
+
+`LIVING_WORLD_QUEST_ABANDON_TRIAL_ID` is empty by default. An explicit commitment
+UUID enables only that overdue native quest reservation, with quest-focus mode
+disabled. The native adapter requires the original two-bot group, current body
+sessions, both quests incomplete, living noncombat actors, no pending invitation,
+and confirmed absence of a persistent quest-focus claim. Filesystem uncertainty
+does not count as absence. It never deletes or rearms existing trial claims.
+
+Before leaving the group, it commits an `uncertain` event and claims one native
+removal attempt. It then observes both actors ungrouped with no pending invites.
+Only a dedicated `overdue_unfocused_group_released` receipt, matched to the prior
+native start and prepared uncertainty journal, can transition to failed and free
+reservations. This is failed cooperation, not failed/completed quests or credit.
+No quest, inventory or currency is removed. Failure or ambiguity at any step
+retains reservations; the trial will not replay removal after restart.
+
+Run `lua5.2 lua/tests/quest_abandonment_test.lua`, the sidecar tests and isolated
+commitment database harness before enabling it. Deploy compatible sidecar and
+native scripts first; set the same exact UUID privately for both services. Check
+the live group, focus claim and human sessions before a controlled native restart.
+After the single trial, verify failed journal, two released reservations and
+native ungrouped actors, then unset the trial UUID. This does not certify general
+timeout recovery, focused-command cancellation or automatic replanning.
+
 ## Participant recall checkpoint
 
 Directed Playerbot whispers now load up to three durable agreements shared with

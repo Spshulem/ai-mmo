@@ -190,6 +190,24 @@ try{
     await sessions.observe({...sample(31),sequence_number:2});
     const overdue=await readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now);
     assert.equal(overdue.deadline_passed,true);assert.equal(overdue.command_authorized,false);
+    const uncertain={...progress,event_id:randomUUID(),kind:"uncertain" as const,actor_soul_id:30,expected_version:5,occurred_at_ms:now};
+    await record(uncertain);
+    assert.equal((await post("/commitments/transition",{...operation(nativePlan.commitment_id,30,5,"uncertain"),evidence_id:uncertain.event_id})).status,200);
+    const failure:QuestEvidence={...uncertain,event_id:randomUUID(),kind:"fail",expected_version:6,
+      resolution:{reason:"overdue_unfocused_group_released",original_group_id:50,focus_never_dispatched:true},
+      members:uncertain.members.map(m=>({...m,group_id:0,pending_group_invite:false}))};
+    await record(failure);
+    const failOp={...operation(nativePlan.commitment_id,30,6,"fail"),evidence_id:failure.event_id};
+    assert.equal((await post("/commitments/transition",failOp)).status,409,"failure trial is default off");
+    const abandonStore=new CommitmentStore(db,nativeQuestAuthority({bootId:c=>sessions.currentBoot(c),cohort:new Set([30,31]),clock:()=>now,
+      currentActor:(c,id)=>sessions.currentActor(c,id),abandonmentTrialId:nativePlan.commitment_id}),()=>now);
+    const wrongGroup={...failure,event_id:randomUUID(),resolution:{...failure.resolution!,original_group_id:51}};
+    await record(wrongGroup);
+    await assert.rejects(()=>abandonStore.transition({...failOp,operation_id:randomUUID(),evidence_id:wrongGroup.event_id}),"must release original native group");
+    assert.equal((await abandonStore.transition(failOp)).state,"failed");
+    assert.equal((await abandonStore.transition(failOp)).duplicate,true,"terminal retry cannot replay release");
+    const [released]=await db.execute<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_participant WHERE commitment_id=? AND reserved_soul_id IS NOT NULL",[nativePlan.commitment_id]);
+    assert.equal(Number(released[0]!.n),0,"verified native abandonment releases both actors");
     const newBoot=randomUUID();now+=1000;await sessions.boot({boot_id:newBoot,started_ms:now});
     await assert.rejects(()=>readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now),"retired boot cannot recover authority");
     await assert.rejects(()=>sessions.boot({boot_id:boot,started_ms:now-1000}));

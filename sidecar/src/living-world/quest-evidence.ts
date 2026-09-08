@@ -11,12 +11,15 @@ export const QuestEvidenceSchema=z.object({
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,
   occurred_at_ms:z.number().int().positive().safe(),quest_id:id,
   kind:z.enum(["proposal","accept","decline","cancel","expire","dispatch","start","progress","uncertain","fulfill","fail"]),
+  resolution:z.object({reason:z.literal("overdue_unfocused_group_released"),original_group_id:id,
+    focus_never_dispatched:z.literal(true)}).strict().optional(),
   members:z.array(z.object({
     soul_id:id,character_guid:id,generation:z.number().int().nonnegative().safe(),
     is_bot:z.literal(true),in_world:z.literal(true),
     map:z.number().int().nonnegative(),instance:z.number().int().nonnegative(),
     phase:z.number().int().positive().max(0xffffffff),x:z.number().finite(),y:z.number().finite(),z:z.number().finite(),
     group_id:z.number().int().nonnegative(),
+    pending_group_invite:z.boolean().optional(),
     quest_status:z.enum(["incomplete","complete","rewarded","absent"]),
     // Consent is a native policy decision for this exact proposal/version, not
     // inferred from generated "happy to help" text or group membership alone.
@@ -49,13 +52,14 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
   if(kind==="progress"&&e.members.some(m=>!m.objective_counts||m.quest_status==="absent"))throw new WorkConflict("native quest progress missing");
   if(kind==="fulfill"&&e.members.some(m=>m.quest_status!=="complete"&&m.quest_status!=="rewarded"))throw new WorkConflict("quest completion not observed for both participants");
   if(["accept","decline","cancel"].includes(kind)&&e.members.find(m=>m.soul_id===actor)!.decision!==kind)throw new WorkConflict("explicit participant decision missing");
-  // Failure needs a dedicated native failure reason/receipt in the next adapter;
-  // absence, separation or a model's statement is not sufficient to release work.
-  if(kind==="fail")throw new WorkConflict("quest failure reconciliation is not certified");
+  if(kind==="fail"&&(!e.resolution||now<p.deadline_ms||e.members.some(m=>m.group_id!==0||m.pending_group_invite!==false||m.quest_status!=="incomplete")))
+    throw new WorkConflict("native abandonment settlement missing");
+  if(kind!=="fail"&&e.resolution)throw new WorkConflict("resolution on nonterminal evidence");
   return e;
 }
 
 export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>string|Promise<string>;cohort:ReadonlySet<number>;clock?:()=>number;
+  abandonmentTrialId?:string;
   // Must resolve current native generation, not echo the submitted evidence.
   currentActor:(conn:PoolConnection,soulId:number)=>Promise<{character_guid:number;generation:number;boot_id:string}|null>;
 }):CommitmentAuthority{
@@ -66,6 +70,23 @@ export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>stri
     const raw=typeof rows[0].payload_json==="string"?JSON.parse(rows[0].payload_json):rows[0].payload_json;
     if(payloadHash(raw)!==rows[0].payload_hash)throw new WorkConflict("native evidence integrity mismatch");
     const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),await options.bootId(conn),options.cohort);
+    if(e.kind==="fail"){
+      if(options.abandonmentTrialId!==proposal.commitment_id)throw new WorkConflict("abandonment trial not authorized");
+      const [pending]=await conn.execute<RowDataPacket[]>(`SELECT payload_json,payload_hash FROM soul_commitment_event
+        WHERE commitment_id=? AND resulting_version=? AND resulting_state='indeterminate' FOR SHARE`,[proposal.commitment_id,e.expected_version]);
+      const prior=pending[0]&&(typeof pending[0].payload_json==="string"?JSON.parse(pending[0].payload_json):pending[0].payload_json);
+      if(!prior||prior.action!=="uncertain"||payloadHash(prior)!==pending[0]!.payload_hash)throw new WorkConflict("abandonment was not prepared");
+      const [starts]=await conn.execute<RowDataPacket[]>(`SELECT w.payload_json,w.payload_hash FROM soul_commitment_event j
+        JOIN soul_world_event w ON w.event_id=JSON_UNQUOTE(JSON_EXTRACT(j.payload_json,'$.evidence_id'))
+        WHERE j.commitment_id=? AND JSON_UNQUOTE(JSON_EXTRACT(j.payload_json,'$.action'))='start'
+        ORDER BY j.resulting_version DESC LIMIT 1 FOR SHARE`,[proposal.commitment_id]);
+      if(!starts[0])throw new WorkConflict("no prior native group");
+      const start=QuestEvidenceSchema.parse(typeof starts[0].payload_json==="string"?JSON.parse(starts[0].payload_json):starts[0].payload_json);
+      if(payloadHash(start)!==starts[0].payload_hash||start.kind!=="start"||start.commitment_id!==proposal.commitment_id||
+          start.terms_hash!==questTermsHash(proposal)||start.members.some(m=>m.group_id!==e.resolution!.original_group_id||
+            !e.members.some(current=>current.soul_id===m.soul_id&&current.character_guid===m.character_guid)))
+        throw new WorkConflict("abandonment does not match original group");
+    }
     await verifyMappings(conn,e);
     for(const member of e.members){
       const current=await options.currentActor(conn,member.soul_id);

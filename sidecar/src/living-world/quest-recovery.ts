@@ -8,7 +8,7 @@ import {WorkConflict,payloadHash} from "./actions.ts";
 export const RecoveryQuery=z.object({boot_id:z.string().uuid(),soul_id:z.coerce.number().int().positive().safe()}).strict();
 // Observation only: a recovered reservation is never a new command lease.
 // Flat response fields allow the native bridge to parse without a JSON runtime.
-export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:unknown,clock=Date.now):Promise<Record<string,unknown>>{
+export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:unknown,clock=Date.now,abandonmentTrialId?:string):Promise<Record<string,unknown>>{
   const q=RecoveryQuery.parse(raw);
   if(!cohort.has(q.soul_id))throw new WorkConflict("actor not enrolled");
   const c=await db.getConnection(),native=new NativeSessionStore(db,cohort,clock);
@@ -17,8 +17,8 @@ export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:u
     if(await native.currentBoot(c)!==q.boot_id)throw new WorkConflict("retired native boot");
     const [rows]=await c.execute<RowDataPacket[]>(`SELECT c.commitment_id,c.proposal_json,c.state,c.version,c.deadline_ms
       FROM soul_commitment c JOIN soul_commitment_participant p ON p.commitment_id=c.commitment_id
-      WHERE p.soul_id=? AND p.reserved_soul_id=p.soul_id AND c.state='executing'
-      ORDER BY c.commitment_id LIMIT 1 FOR SHARE`,[q.soul_id]);
+      WHERE p.soul_id=? AND p.reserved_soul_id=p.soul_id AND (c.state='executing' OR (c.state='indeterminate' AND c.commitment_id=?))
+      ORDER BY c.commitment_id LIMIT 1 FOR SHARE`,[q.soul_id,abandonmentTrialId??""]);
     let plan:Record<string,unknown>|null=null;
     if(rows[0]){
       const row=rows[0],p=ProposalSchema.parse(typeof row.proposal_json==="string"?JSON.parse(row.proposal_json):row.proposal_json);
@@ -44,6 +44,7 @@ export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:u
         actors.push({...current,soul_id:original.soul_id});
       }
       plan={commitment_id:p.commitment_id,boot_id:q.boot_id,source_boot_id:start.boot_id,quest_id:p.terms.quest_id,terms_hash:questTermsHash(p),
+        state:row.state,abandonment_authorized:abandonmentTrialId===p.commitment_id&&clock()>=Number(row.deadline_ms),
         version:Number(row.version),deadline_ms:Number(row.deadline_ms),deadline_passed:clock()>=Number(row.deadline_ms),
         group_id:start.members[0]!.group_id,
         first_soul:actors[0]!.soul_id,first_guid:actors[0]!.character_guid,first_generation:actors[0]!.generation,
