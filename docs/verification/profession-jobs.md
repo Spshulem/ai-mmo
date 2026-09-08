@@ -104,9 +104,21 @@ the vendor again and rechecks recipe output, stock, pack size, slot and price.
 It records actual native money/item results separately before settlement.
 Duplicate callbacks, lost responses and native exceptions never replay the buy.
 Lua tests cover that flow and changed sessions, price, stock and authorization.
-There is no automatic caller yet; vendor travel, live payment and downstream
-gathering/crafting/sale verification remain open. Enabling the trial alone does
-not start buying.
+An optional bounded caller sets `LIVING_WORLD_PURCHASE_SOUL_ID`,
+`LIVING_WORLD_PURCHASE_SPELL_ID`, `LIVING_WORLD_PURCHASE_ITEM_ID`,
+`LIVING_WORLD_PURCHASE_MAX_COST`, `LIVING_WORLD_PURCHASE_RESERVE_GOLD` and
+`LIVING_WORLD_PURCHASE_DEADLINE_UNIX` along with the trial UUID. Costs are copper;
+the absolute deadline must be within the next hour and is never extended by a
+restart. Empty values disable it. Every five seconds the caller checks one
+enrolled buyer, reads the actual recipe output and asks authenticated
+`/living-world/native/purchase-demand` for a fresh matching need. An empty result
+does not invent demand. The dispatcher rechecks the returned demand revision.
+At most 32 nearby creatures are considered, and the trial stops after one
+attempt, expiry, changed session or API failure. Native pointers are resolved
+again after the demand lookup. No travel, teleportation or inventory grant occurs.
+Caller tests cover duplicate callbacks, empty demand, session changes, absolute
+expiry/restart and API failures. Vendor travel, live payment and downstream
+gathering/crafting/sale verification remain open.
 
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is

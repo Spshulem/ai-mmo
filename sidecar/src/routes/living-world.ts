@@ -35,6 +35,23 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  app.get('/native/purchase-demand',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence||!config.purchaseTrialId)return c.json({error:'purchase_trial_disabled'},404);
+    const query=z.object({boot_id:z.string().uuid(),item_id:z.coerce.number().int().positive().max(0xffffffff)}).strict().safeParse(c.req.query());
+    if(!query.success)return c.json({error:'invalid_native_contract'},400);
+    let conn:import('mysql2/promise').PoolConnection|undefined;
+    try{
+      conn=await getDb().getConnection();await conn.beginTransaction();
+      if(await native().currentBoot(conn)!==query.data.boot_id)throw new WorkConflict('retired runtime');
+      const rows=await new ItemDemandStore(getDb(),new Set(config.cohort),()=>clock().getTime()).current(conn,query.data.boot_id);
+      const demand=rows.find(d=>d.item_id===query.data.item_id);
+      await conn.commit();return c.json({demand:demand??null,command_authorized:false});
+    }catch(error){
+      if(conn)await conn.rollback();
+      return c.json({error:error instanceof WorkConflict?'native_evidence_conflict':'native_evidence_unavailable'},error instanceof WorkConflict?409:503);
+    }finally{conn?.release();}
+  });
   app.get('/souls/:id/item-demand/:item',async c=>{
     c.header('Cache-Control','no-store');
     if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);

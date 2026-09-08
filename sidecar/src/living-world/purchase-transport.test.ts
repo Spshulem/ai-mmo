@@ -8,6 +8,23 @@ import {purchasePaths} from './purchase-transport.ts';
 const trial='11111111-1111-4111-8111-111111111111';
 const other='22222222-2222-4222-8222-222222222222';
 const headers={authorization:'Bearer fixture-token','content-type':'application/json'};
+test('purchase demand lookup is gated, authenticated, bounded and redacts database failures',async()=>{
+  let reads=0;
+  for(const enabled of [false,true]){
+    const app=new Hono();app.use('*',createSidecarAuthMiddleware('fixture-token'));
+    app.route('/living-world',createLivingWorldRoute(()=>{reads++;throw Error('private credentials');},
+      {enabled:true,execution:false,cohort:[7],nativeEvidence:true,purchaseTrialId:enabled?trial:undefined}));
+    const path='/living-world/native/purchase-demand';
+    expect((await app.request(path)).status).toBe(401);
+    expect((await app.request(path,{headers})).status).toBe(enabled?400:404);
+    expect(reads).toBe(0);
+    if(enabled){
+      const response=await app.request(path+'?boot_id='+trial+'&item_id=2455',{headers});
+      expect(response.status).toBe(503);expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({error:'native_evidence_unavailable'});
+    }
+  }
+});
 test('purchase requires an explicit valid trial and native evidence',()=>{
   expect(livingWorldConfig().purchaseTrialId).toBeUndefined();
   expect(()=>livingWorldConfig({LIVING_WORLD_PURCHASE_TRIAL_ID:trial})).toThrow();
