@@ -62,3 +62,19 @@ test("replaying observations is pure and stale evidence is rejected", () => {
   expect(reconcileOwnedAuction(intent, s, { ...receipt, item: 99 }).state).toBe("evidence_conflict");
   expect(() => reconcileOwnedAuction({ ...intent, source: "generated_dialogue" }, s)).toThrow();
 });
+
+test("contradictory item custody and simultaneous expiry/sale cannot certify an outcome", () => {
+  for (const mutate of [
+    (s: AuctionSnapshot) => { s.inventoryOwners = [11]; },
+    (s: AuctionSnapshot) => { s.attachments.push({ ...s.attachments[0] }); },
+    (s: AuctionSnapshot) => { s.attachments = []; s.inventoryOwners = [11, 11]; },
+    (s: AuctionSnapshot) => {
+      s.item!.owner_guid = 10;
+      s.attachments = [{ mail_id: 42, receiver: 10, item_guid: 20 }];
+      s.mails.push({ ...s.mails[0], id: 42, receiver: 10, subject: "2589:0:3:30:2" });
+    },
+  ]) {
+    const s = sale(); mutate(s);
+    expect(reconcileOwnedAuction(intent, s, receipt).state).toBe("evidence_conflict");
+  }
+});

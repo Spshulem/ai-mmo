@@ -32,7 +32,9 @@ export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, ra
   const itemMatches = s.item?.guid === intent.item && s.item.itemEntry === intent.entry && s.item.count === intent.count;
   if (prior && (!matches(prior) || prior.observed_at < intent.attempt_at || prior.observed_at > s.now))
     return { state: "evidence_conflict" as const };
-  if (s.now < intent.attempt_at || s.auctions.length > 1) return { state: "evidence_conflict" as const };
+  if (s.now < intent.attempt_at || s.auctions.length > 1 || s.inventoryOwners.length > 1 || s.attachments.length > 1 ||
+      (s.inventoryOwners.length > 0 && s.attachments.length > 0))
+    return { state: "evidence_conflict" as const };
   if (s.auctions.length === 1) {
     const a = s.auctions[0];
     if (!itemMatches || s.item?.owner_guid !== intent.owner || a.itemguid !== intent.item ||
@@ -53,9 +55,11 @@ export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, ra
     (s.attachments.some((a) => a.mail_id === m.id && a.item_guid === prior.item && a.receiver === m.receiver) ||
       s.inventoryOwners.length === 1 && s.inventoryOwners[0] === m.receiver);
   const expired = mail(3, prior.owner);
-  if (expired.length === 1 && itemDelivered(expired[0])) return { state: "expired_return_verified" as const };
   const successful = mail(2, prior.owner);
   const won = mail(1);
+  if (expired.length > 0 && (successful.length > 0 || won.length > 0))
+    return { state: "evidence_conflict" as const };
+  if (expired.length === 1 && itemDelivered(expired[0])) return { state: "expired_return_verified" as const };
   if (successful.length !== 1 || won.length !== 1 || expired.length !== 0)
     return { state: "settlement_unconfirmed" as const };
   const seller = successful[0], buyer = won[0];
