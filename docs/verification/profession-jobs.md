@@ -134,6 +134,16 @@ it is not a durable receipt. Never replay an attempted call after an ambiguous
 acknowledgement. No soul dispatcher invokes this primitive yet: spending
 commitments, native trainer travel and durable settlement remain required.
 
+Training proposal terms now require exactly one learner, a supported profession,
+the recipe spell, maximum cost and protected gold. Other cooperative commitment
+kinds still require at least two participants. The existing quest authority does
+not authorize these training terms. The training receipt validator binds operation,
+commitment version, native boot/body/generation, trainer and spell; it requires
+new learning and an exact quoted money delta inside a fresh dispatch window.
+Mismatched, expired or contradictory receipts remain unacknowledged. This helper
+does not authenticate a producer, persist a dispatch/receipt, reserve funds or
+certify completion by itself. Those integration gates remain open.
+
 The Inspector's **Inspect recorded item needs** panel uses authenticated
 `/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
 It distinguishes active-at-sample, expired, unavailable-session and no-shortage

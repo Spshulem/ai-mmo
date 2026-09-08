@@ -5,14 +5,19 @@ import { payloadHash, WorkConflict } from "./actions.ts";
 const id=z.number().int().positive().safe(), uuid=z.string().uuid();
 export const ProposalSchema=z.object({
   commitment_id:uuid, source_event_id:uuid,
-  participants:z.array(id).min(2).max(40).refine(v=>new Set(v).size===v.length),
+  participants:z.array(id).min(1).max(40).refine(v=>new Set(v).size===v.length),
   terms:z.discriminatedUnion("kind",[
     z.object({kind:z.literal("quest"),quest_id:id,rendezvous:z.literal("quest_objective").optional()}).strict(),
     z.object({kind:z.literal("dungeon"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
     z.object({kind:z.literal("raid"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
     z.object({kind:z.literal("service"),spell_id:id,recipient_soul_id:id}).strict(),
+    z.object({kind:z.literal('training'),spell_id:id,
+      skill_id:z.number().int().refine(n=>[164,165,171,197,202,755,773].includes(n)),
+      max_cost:z.number().int().nonnegative().max(2147483647),
+      reserve_gold:z.number().int().nonnegative().max(2147483647)}).strict(),
   ]), deadline_ms:z.number().int().positive().safe(),
-}).strict();
+}).strict().refine(p=>p.terms.kind==='training'?p.participants.length===1:p.participants.length>=2,
+  {message:'training requires one actor; cooperative commitments require at least two'});
 export type Proposal=z.infer<typeof ProposalSchema>;
 export const OperationSchema=z.object({operation_id:uuid,commitment_id:uuid,
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,evidence_id:uuid,

@@ -34,3 +34,11 @@ test("bounded explicit terms reject ambiguous and duplicated participants", () =
   for (const change of [{participants:[7,7]}, {participants:[7]}, {terms:{kind:"quest"}}, {terms:{kind:"run_command",command:"anything"}}])
     expect(ProposalSchema.safeParse({...proposal,...change}).success).toBe(false);
 });
+test('training commitments bind one learner and explicit spending limits',()=>{
+  const proposal={commitment_id:'11111111-1111-4111-8111-111111111111',source_event_id:'22222222-2222-4222-8222-222222222222',
+    participants:[7],terms:{kind:'training',spell_id:2330,skill_id:171,max_cost:100,reserve_gold:50},deadline_ms:30000};
+  expect(ProposalSchema.safeParse(proposal).success).toBe(true);
+  for(const change of [{participants:[7,8]},{terms:{...proposal.terms,max_cost:-1}},
+    {terms:{...proposal.terms,skill_id:999}},{terms:{...proposal.terms,grant_gold:true}}])
+    expect(ProposalSchema.safeParse({...proposal,...change}).success).toBe(false);
+});
