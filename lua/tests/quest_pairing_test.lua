@@ -40,6 +40,13 @@ assert(not P.inspect(a,b) and a.reads+b.reads==50)
 b.quests={[24]=10};assert(P.inspect(a,b))
 b.pvp=true;assert(not P.inspect(a,b));b.pvp=false
 b.pvp_queue=true;assert(not P.inspect(a,b));b.pvp_queue=false
+local getenv=os.getenv
+os.getenv=function(key)if key=='LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED' then return '1' end;return getenv(key)end
+a.quests={[0]=10,[1]=12};b.quests={[0]=10,[1]=12}
+assert(not P.inspect(a,b),'missing focus catalog fails closed')
+AI_MMO.quest_focus_catalog={supported=function(id)return id==12 end}
+assert(P.inspect(a,b).quest_id==12,'skip unsupported common quest and select later eligible quest')
+os.getenv=getenv;a.quests={[0]=10};b.quests={[24]=10}
 assert(not P.inspect(a,a))
 b.epoch=2;assert(not P.revalidate(c));b.epoch=1
 now=1016;assert(not P.revalidate(c))

@@ -1,5 +1,26 @@
 # Shared commitment persistence
 
+## Executable-quest selection and terminal credit
+
+Quest-focus trials now require `LIVING_WORLD_QUEST_FOCUS_IDS`, an explicit list of
+at most 16 individually reviewed quest IDs. Empty denies all focus commands.
+The native catalog additionally rejects starter-item, item-collection, player-kill,
+gameobject and malformed/empty objectives. This is a bounded first actuator path,
+not a declaration that every creature-credit quest is combat: scripted rescues
+can have creature credit too. Review native quest behavior before adding an ID.
+
+When focus mode is enabled, pairing scans past unsupported shared quests instead
+of consuming its one attempt on the first common quest. Execution rechecks the
+catalog before sending commands. Observation-only recovery remains available for
+older commitments and does not gain command authority from this list.
+
+The focus observer samples for up to 14 minutes within the original deadline.
+When both quests show native completion, it takes a new snapshot after journaling
+progress and submits a `fulfill` receipt. Changed actors/group/credit or a failed
+request cannot fabricate success. This proves shared quest credit only; meaningful
+individual contribution, command read-back and client-visible teamwork still need
+separate live evidence before closing the community acceptance gate.
+
 ## Bounded overdue abandonment
 
 `LIVING_WORLD_QUEST_ABANDON_TRIAL_ID` is empty by default. An explicit commitment

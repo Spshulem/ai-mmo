@@ -19,6 +19,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
     options=options or {}
     local observeOnly=options.observation_only==true
     if (not E.enabled and not observeOnly) or E.done then return false end
+    if not observeOnly and (not AI_MMO.quest_focus_catalog or not AI_MMO.quest_focus_catalog.supported(input.quest_id)) then return false end
     local id=input.opportunity_id
     if type(id)~='string' or #id~=36 or id:find('[^0-9a-f%-]')
         or type(input.quest_id)~='number' or input.quest_id<=0 or input.quest_id%1~=0 or input.quest_id>2147483647 then return false end
@@ -60,15 +61,16 @@ function E.begin(input,candidate,hash,version,deadline,options)
         end
         return members,a,b
     end
-    local function record(members,done)
+    local function record(members,done,kind)
+        kind=kind or 'progress'
         local event,op=uuid(),uuid();if not event or not op then outcome('identity_unavailable');return end
         post('/living-world/native/quest-evidence',{format='native-quest-commitment-v1',event_id=event,boot_id=input.boot_id,
             commitment_id=id,terms_hash=hash,expected_version=version,actor_soul_id=members[1].soul_id,
-            occurred_at_ms=os.time()*1000,quest_id=input.quest_id,kind='progress',members=members},function(saved)
+            occurred_at_ms=os.time()*1000,quest_id=input.quest_id,kind=kind,members=members},function(saved)
             if not saved then outcome('progress_unconfirmed');return end
             post('/living-world/commitments/transition',{operation_id=op,commitment_id=id,expected_version=version,
-                actor_soul_id=members[1].soul_id,evidence_id=event,action='progress'},function(applied,response)
-                if not applied or AI_MMO.json_get_string(response,'state')~='executing'
+                actor_soul_id=members[1].soul_id,evidence_id=event,action=kind},function(applied,response)
+                if not applied or AI_MMO.json_get_string(response,'state')~=(kind=='fulfill' and 'fulfilled' or 'executing')
                     or tonumber((response or ''):match('"version"%s*:%s*(%d+)'))~=version+1 then outcome('progress_unconfirmed');return end
                 version=version+1;done()
             end)
@@ -76,6 +78,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
     end
     local function monitor()
         local busy,finished,ticks=false,false,0
+        local maxTicks=observeOnly and 10 or math.max(1,math.min(28,math.floor((deadline-os.time()*1000)/30000)))
         CreateLuaEvent(function()
             if busy or finished then return end
             ticks=ticks+1
@@ -85,10 +88,17 @@ function E.begin(input,candidate,hash,version,deadline,options)
             record(observed,function()
                 busy=false
                 if observed[1].quest_status~='incomplete' and observed[2].quest_status~='incomplete' then
-                    finished=true;outcome('both_complete_credit_observed')
-                elseif ticks>=10 then finished=true;outcome('progress_window_ended') end
+                    finished=true
+                    -- Refresh after the progress round trip; never reuse stale
+                    -- completion credit as current terminal evidence.
+                    local valid,latest=pcall(snapshot)
+                    if not valid or not latest or latest[1].quest_status=='incomplete' or latest[2].quest_status=='incomplete' then
+                        outcome('completion_changed');return
+                    end
+                    record(latest,function()outcome('shared_credit_fulfilled_contribution_uncertified')end,'fulfill')
+                elseif ticks>=maxTicks then finished=true;outcome('progress_window_ended') end
             end)
-        end,30000,10)
+        end,30000,maxTicks)
     end
     local valid,baseline=pcall(snapshot)
     if not valid or not baseline then outcome('actor_or_group_changed');return false end

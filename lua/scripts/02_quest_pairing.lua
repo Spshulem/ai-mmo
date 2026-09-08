@@ -25,7 +25,10 @@ function P.inspect(a,b)
         for slot=0,24 do
             local id=b:GetQuestSlotQuestId(slot)
             if quests[id] and b:GetQuestStatus(id)==3 and not b:GetQuestRewardStatus(id) then
-                return {a=Chat.capture(a),b=Chat.capture(b),quest_id=id,expires_at=os.time()+15}
+                local F=AI_MMO.quest_focus_catalog
+                if os.getenv('LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED')~='1' or (F and F.supported(id)) then
+                    return {a=Chat.capture(a),b=Chat.capture(b),quest_id=id,expires_at=os.time()+15}
+                end
             end
         end
     end)

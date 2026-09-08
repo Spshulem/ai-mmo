@@ -30,12 +30,13 @@ local input={opportunity_id='11111111-1111-4111-8111-111111111111',boot_id='1111
 local function setup(value)
     mode=value;requests={};commands={};timers={};count=0
     AI_MMO={chat_runtime={resolve=function(p)return p end,near=function()return true end,actor_kind=function()return mode=='human' and 'human' or 'playerbot' end},
+        quest_focus_catalog={supported=function()return mode~='unsupported' end},
         native_sessions={ready=true,boot_id=input.boot_id,enrolled=function()return true end,generation=function()return mode=='generation' and 2 or 1 end},
         cached_playerbot_soul=function(p)return p.id end,json_get_string=function(s,key)return s:match('"'..key..'":"([^"]+)"')end,
         sidecar_post_async=function(path,body,_,callback)
             requests[#requests+1]=body
             if mode=='timeout' then callback(0,nil);return false end
-            callback(200,path:find('quest%-evidence') and '{}' or '{"state":"executing","version":'..(body.expected_version+1)..'}')
+            callback(200,path:find('quest%-evidence') and '{}' or '{"state":"'..(body.action=='fulfill' and 'fulfilled' or 'executing')..'","version":'..(body.expected_version+1)..'}')
             return true
         end}
     assert(loadfile('lua/scripts/12_quest_execution.lua'))();return AI_MMO.quest_execution
@@ -45,9 +46,9 @@ assert(#requests==2 and requests[1].members[1].objective_counts[1].count==0)
 assert(#commands==4 and commands[2]=='rpg do quest 12' and E.outcome=='focus_sent_unacknowledged')
 assert(not E.begin(input,{a=a,b=b},string.rep('a',64),4,1900000),'no command replay')
 count=1;timers[1]();assert(#requests==4 and requests[3].members[1].objective_counts[1].count==1)
-mode='complete';timers[1]();assert(E.outcome=='both_complete_credit_observed')
-assert(requests[#requests].action=='progress','credit must not fabricate fulfillment')
-for _,value in ipairs({'disabled','claimed','timeout','human','generation','outsider','combat'}) do
+mode='complete';timers[1]();assert(E.outcome=='shared_credit_fulfilled_contribution_uncertified')
+assert(requests[#requests].action=='fulfill','fresh native credit settles agreement, not contribution')
+for _,value in ipairs({'disabled','claimed','timeout','human','generation','outsider','combat','unsupported'}) do
     local current=setup(value);current.begin(input,{a=a,b=b},string.rep('a',64),4,1900000)
     assert(#commands==0,'commands blocked for '..value)
 end
