@@ -58,7 +58,33 @@ function renderTimeline(){const root=$("timeline");clear(root);const filter=$("e
 function fillSelects(){for(const id of ["left-soul","right-soul"]){const select=$(id),prior=select.value,hasPrior=prior&&snapshot.souls.some(s=>String(s.id)===prior);clear(select);for(const soul of snapshot.souls){const option=node("option","",soul.name);option.value=String(soul.id);select.append(option)}if(hasPrior)select.value=prior;else if(id==="right-soul"&&snapshot.souls.length>1)select.selectedIndex=1}}
 function numericTraits(soul){return Object.entries(soul?.program?.dispositions||{}).filter(([,v])=>typeof v==="number").slice(0,8)}
 function personaCard(soul){const card=node("section","persona");card.append(node("h3","",soul?.name||"Select a soul"));if(!soul)return card;const profile=soul.player_profile;if(profile){card.append(node("p","profile-badge",`${profile.mode.replaceAll("_"," ")} · RP ${profile.rp_intensity}/100`),node("p","",`${profile.fictional_region} · ${profile.age_band} · ${profile.fictional_occupation}`),node("p","",profile.life_context))}for(const [key,value] of Object.entries(soul.persona||{})){card.append(node("p","persona-detail",`${key.replaceAll("_"," ")}: ${String(value)}`))}for(const [key,value] of numericTraits(soul)){const item=node("div","trait"),label=node("label");label.append(node("span","",key),node("span","",value));const meter=node("div","meter"),fill=node("span");fill.style.width=`${Math.max(0,Math.min(100,Number(value)<=1?Number(value)*100:Number(value)))}%`;meter.append(fill);item.append(label,meter);card.append(item)}card.append(node("p","",soul.program?.objective?.target_text||soul.goal||"No compiled objective"));return card}
-function renderComparison(){const left=snapshot.souls.find(s=>String(s.id)===$("left-soul").value),right=snapshot.souls.find(s=>String(s.id)===$("right-soul").value);const root=$("comparison");clear(root);root.append(personaCard(left),personaCard(right))}
+function objectivePanel(soul){
+  const panel=node("section","native-objective"),button=node("button","","Inspect native objective"),output=node("div","muted","No native sample loaded.");
+  button.type="button";button.disabled=!soul.online;
+  if(!soul.online)output.textContent="Body offline; native objective unavailable.";
+  button.addEventListener("click",()=>loadObjective(soul.id,button,output));
+  panel.append(button,output);return panel;
+}
+async function loadObjective(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading native snapshot…";
+  try{
+    const response=await fetch(`/inspector/api/native-objective/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    const sample=response.ok?await response.json():null;
+    if(token!==requestToken||sequence!==loadSequence)return;
+    if(response.status===401){loadSequence++;snapshot=null;commitments=null;renderEmpty();setStatus(false,"Token rejected");return;}
+    clear(output);
+    if(!sample?.available){output.textContent="Native objective unavailable—not proof of inactivity.";return;}
+    output.append(node("p","",`Quest ${sample.quest_id||"none selected"} · objective ${sample.objective_index<0?"none":sample.objective_index}`));
+    output.append(node("p","",`Target: ${sample.target_set?`${sample.target_distance} m away`:"not selected"} · ${sample.moving?"moving":"not moving"} · ${sample.in_combat?"in combat":"out of combat"}`));
+    output.append(node("p","",`Native strategies: quest ${sample.strategy_new_rpg?"on":"off"}, follow ${sample.strategy_follow?"on":"off"} · stuck attempts ${sample.stuck_attempts}`));
+    output.append(node("small","",`Snapshot age at read: ${sample.age_ms} ms · read ${new Date().toLocaleTimeString()}. Point-in-time observation; completion not certified.`));
+    if(sample.summon_on_group)output.append(node("p","","Group auto-summoning enabled; group arrival is not normal-travel evidence."));
+  }catch{if(token===requestToken&&sequence===loadSequence)output.textContent="Native objective unavailable—not proof of inactivity.";}
+  finally{button.disabled=false;}
+}
+function renderComparison(){const left=snapshot.souls.find(s=>String(s.id)===$("left-soul").value),right=snapshot.souls.find(s=>String(s.id)===$("right-soul").value);const root=$("comparison");clear(root);for(const soul of [left,right]){const card=personaCard(soul);if(soul)card.append(objectivePanel(soul));root.append(card)}}
 function renderSouls(){const query=$("soul-search").value.trim().toLowerCase(),root=$("souls");clear(root);for(const soul of snapshot.souls.filter(s=>!query||s.name.toLowerCase().includes(query)||String(s.character_name||"").toLowerCase().includes(query))){const tr=node("tr");const identity=node("td");identity.append(node("strong",soul.online?"online":"offline",soul.name),node("div","muted",`${soul.zone} · ${soul.population?.tier||"unknown"}`));const body=node("td");body.append(node("span","",soul.character_name||"Stationary NPC"),node("div","muted",soul.level?`Level ${soul.level}`:""));const profile=node("td");profile.append(node("span","",soul.player_profile?.mode?.replaceAll("_"," ")||"unseeded"),node("div","muted",soul.player_profile?`${soul.player_profile.fictional_region} · RP ${soul.player_profile.rp_intensity}`:""));const goal=node("td","",soul.program?.objective?.target_text||soul.goal||"—");const program=node("td"),strategies=soul.program?.pb_strategies||{enable:[],disable:[]},strategyText=[...(strategies.enable||[]).map(v=>`+${v}`),...(strategies.disable||[]).map(v=>`-${v}`)].slice(0,4).join(", ");program.append(node("code","",soul.model||"not compiled"),node("div","muted",strategyText));tr.append(identity,body,profile,goal,program,node("td","",ago(soul.last_activity)));root.append(tr)}}
 
 $("connect-form").addEventListener("submit",event=>{event.preventDefault();token=$("token").value;$("token").value="";load()});

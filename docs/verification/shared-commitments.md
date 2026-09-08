@@ -386,6 +386,8 @@ Host and port are operator configuration, not HTTP parameters. Existing installe
 Compose overlays need these variables added explicitly; changing the template alone
 does not update an installed runtime. Do not rerun full setup to update a live realm.
 
-This endpoint is diagnostic infrastructure, not yet an Inspector objective UI or
-evidence of task completion. Disabled, unavailable and stale samples must not be
-interpreted as inactivity or success.
+Each selected soul in the Inspector persona comparison has an explicit native
+objective inspection button. It shows point-in-time quest/target/strategy facts,
+sample age and a warning when group auto-summoning invalidates normal-travel
+evidence. It does not poll every soul or certify task completion. Disabled,
+unavailable and stale samples must not be interpreted as inactivity or success.

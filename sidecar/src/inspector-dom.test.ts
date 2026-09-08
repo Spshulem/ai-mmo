@@ -3,6 +3,7 @@ import {createContext,runInContext} from "node:vm";
 
 // Exercise the actual panel renderer; layout still requires browser verification.
 class Element {
+  disabled=false;
   children:Element[]=[]; ownText=""; value=""; className="";style={};dataset={};
   classList={toggle:()=>{}};
   get firstChild(){return this.children[0]??null;}
@@ -26,4 +27,30 @@ test("commitment renderer shows overdue evidence and clears unavailable data",as
   expect(text).toContain('contribution not certified');expect(get('commitment-status').textContent).toContain('sample capped');
   runInContext('commitments=null;renderCommitments()',context);
   expect(get('commitments').children).toHaveLength(0);expect(get('commitment-status').textContent).toContain('unavailable');
+});
+
+test("objective panel renders native facts and drops stale authenticated responses",async()=>{
+  const elements=new Map<string,Element>();
+  const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
+  const button=new Element(),output=new Element();let resolveFetch:(value:unknown)=>void=()=>{};
+  const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date,
+    button,output,fetch:()=>new Promise(resolve=>{resolveFetch=resolve;})});
+  runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
+  runInContext('token="fixture-token"',context);
+  const pending=runInContext('loadObjective(7,button,output)',context);
+  expect(button.disabled).toBe(true);
+  resolveFetch({ok:true,status:200,json:async()=>({available:true,quest_id:12,objective_index:0,target_set:true,target_distance:42,
+    moving:true,in_combat:false,strategy_new_rpg:true,strategy_follow:false,stuck_attempts:2,age_ms:100,summon_on_group:true})});
+  await pending;
+  expect(output.textContent).toContain('Quest 12');expect(output.textContent).toContain('42 m away');
+  expect(output.textContent).toContain('completion not certified');expect(output.textContent).toContain('not normal-travel evidence');
+  expect(button.disabled).toBe(false);
+  const stale=runInContext('loadObjective(7,button,output)',context);
+  runInContext('loadSequence++',context);output.textContent='new view';
+  resolveFetch({ok:true,status:200,json:async()=>({available:true,quest_id:99})});await stale;
+  expect(output.textContent).toBe('new view');
+  const denied=runInContext('loadObjective(7,button,output)',context);
+  get('comparison').append(new Element());
+  resolveFetch({ok:false,status:401});await denied;
+  expect(get('comparison').children).toHaveLength(0);expect(get('status').textContent).toBe('Token rejected');
 });
