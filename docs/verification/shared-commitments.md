@@ -407,7 +407,7 @@ External master assignments relinquish trial ownership. Run
 fragments against disabled, exact-identity, membership and lifecycle fixtures.
 These tests are not native gameplay certification.
 
-### Cancellation boundary (not yet wired)
+### Cancellation boundary (settlement not yet wired)
 
 The optional quest-ownership native patch accepts a suffix
 `rpg do quest <quest-id> @<commitment-uuid>` only from the bot itself. It stores
@@ -419,7 +419,8 @@ are rejected before mutation. Existing untagged dispatch is unchanged.
 Native objective inspection distinguishes an older runtime with unavailable
 ownership from an observed unowned objective. Upgrade the sidecar parser before
 the native producer: older strict parsers reject the additional snapshot field.
-The Lua execution trial does not send tagged commands yet. Attribution does not
+The Lua execution trial now sends tagged commands for newly authorized work;
+existing consumed claims are not replayed. Attribution does not
 acknowledge cancellation, drain queued commands or release reservations. Legacy
 untagged work cannot be retrospectively assigned to a commitment. Run
 `python3 scripts/test-quest-ownership.py` for parsing/replacement boundary tests.
@@ -428,16 +429,38 @@ The cancellation validator in `sidecar/src/living-world/quest-cancellation.ts`
 requires an exact cancellation/commitment/version/boot/body/generation/quest/group
 match, a request lifetime of at most 30 seconds and a native acknowledgement at
 most five seconds old. A successful acknowledgement requires zero selected quest
-and zero pending focus commands. Protected actors, changed objectives/groups,
+and either zero pending focus commands or native revocation of all tagged focus
+execution for that commitment. Protected actors, changed objectives/groups,
 chat prose and stale acknowledgements fail closed.
 
-This is a validation contract only. No native producer, dispatch route or durable
-cancellation settlement consumes it yet. Before enabling cancellation, implement
-an idempotent native-thread operation that removes only the matching pending work,
-retain its acknowledgement across retry uncertainty, verify current sessions and
-commitment version transactionally, and observe actual group release before
-releasing reservations. Never infer cancellation from an unrelated idle snapshot
-or rearm an old focus claim. Cancellation is not task completion.
+The native cancellation patch adds a self-directed action under the existing
+`rpg do quest` command. Its parameter is `cancel`, followed by cancellation UUID,
+commitment UUID, boot UUID, expected version, soul ID, body GUID, generation,
+quest ID, group ID, issued milliseconds and expiry milliseconds. This internal
+protocol is for a trusted bridge, not a public player command. It validates the
+native body/group and protected state before clearing only the owned objective.
+It does not abandon a quest, change credit, reset the AI or remove group members.
+
+An AI-lifetime ledger retains up to 128 immutable operations and never evicts
+revoked commitment IDs. Repeated operations cannot mutate twice; changed reuse
+is rejected. Delayed tagged focus checks revocation before execution. Ordinary
+RPG resets preserve this ledger; a new AI lifetime has no prior queued events.
+Capacity exhaustion fails closed. The fixed read-only `questcancellation` verb
+returns an immutable AI-thread snapshot; the transport shares the objective
+reader's four-request, one-second, 1,024-byte limits. Reading again does not refresh
+the acknowledgement timestamp or establish durable settlement.
+
+Run `python3 scripts/test-native-quest-cancellation.py` for parser, ownership,
+replay and capacity faults. Remote Lua tests cover tagged dispatch without
+replaying consumed claims; sidecar tests cover acknowledgement identity, expiry
+and bounded transport. These are not live cancellation certification.
+
+Durable intent issuance, native cancellation dispatch and reservation settlement
+are still unwired. Before enabling them, bind echoed boot/version/session fields
+to authenticated durable intents, retain receipts through uncertainty, verify
+current sessions and commitment version transactionally, and observe actual group
+release before releasing reservations. Never infer cancellation from an unrelated
+idle snapshot or rearm an old focus claim. Cancellation is not task completion.
 
 The private Inspector now displays shared commitment state, acceptances, held
 reservations, overdue work and the latest journal-linked native credit observation.

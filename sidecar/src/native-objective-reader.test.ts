@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {createServer,type Socket} from "node:net";
-import {readNativeObjective} from "./native-objective-reader.ts";
+import {readNativeObjective,readNativeQuestCancellation} from "./native-objective-reader.ts";
 
 async function serverTest(handler:(socket:Socket)=>void,run:(port:number)=>Promise<void>){
   const sockets=new Set<Socket>();
@@ -21,6 +21,12 @@ test("disabled and invalid inputs fail before connection",async()=>{
   expect(await readNativeObjective(1,{...options(1),enabled:false})).toEqual({available:false,reason:"disabled"});
   for(const guid of [0,-1,1.5,NaN,0x100000000])expect(await readNativeObjective(guid,options(1))).toEqual({available:false,reason:"invalid"});
 });
+test("cancellation reader uses only its fixed read-only verb",async()=>{
+  await serverTest(socket=>socket.once("data",data=>{
+    expect(data.toString()).toBe("questcancellation,42\n");
+    socket.end("format=native-quest-cancellation-v1 unavailable=1\n");
+  }),async port=>expect(await readNativeQuestCancellation(42,options(port))).toEqual({available:false,reason:"not_observed"}));
+});
 test("oversized and incomplete transport fails closed",async()=>{
   for(const [wire,reason] of [["x".repeat(1025),"invalid"],["format=partial","incomplete"]]){
     await serverTest(socket=>socket.once("data",()=>socket.end(wire)),async port=>{
@@ -32,6 +38,7 @@ test("absolute deadline and concurrency bound release their slots",async()=>{
   await serverTest(()=>{},async port=>{
     const requests=Array.from({length:4},()=>readNativeObjective(1,options(port)));
     expect(await readNativeObjective(1,options(port))).toEqual({available:false,reason:"busy"});
+    expect(await readNativeQuestCancellation(1,options(port))).toEqual({available:false,reason:"busy"});
     for(const result of await Promise.all(requests))expect(result).toEqual({available:false,reason:"timeout"});
   });
   await serverTest(socket=>socket.once("data",()=>socket.end("format=native-objective-v1 unavailable=1\n")),async port=>{

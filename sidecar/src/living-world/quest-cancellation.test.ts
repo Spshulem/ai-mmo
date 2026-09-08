@@ -26,3 +26,10 @@ test("protected or changed work and queued commands cannot settle cancellation",
  expect(validateQuestCancellation(request,"I stopped questing",12000).acknowledged).toBe(false);
  expect(validateQuestCancellation(request,{...receipt,extra:"untrusted"},12000).acknowledged).toBe(false);
 });
+test("native execution revocation blocks queued tags without inventing a drained queue",()=>{
+ const {pending_focus_commands,...ack}=receipt;
+ expect(validateQuestCancellation(request,ack,12000).acknowledged).toBe(false);
+ expect(validateQuestCancellation(request,{...ack,tagged_focus_revoked:false},12000).acknowledged).toBe(false);
+ expect(validateQuestCancellation(request,{...ack,tagged_focus_revoked:true},12000).acknowledged).toBe(true);
+ expect(validateQuestCancellation(request,{...ack,tagged_focus_revoked:true,selected_quest_id:12},12000).acknowledged).toBe(false);
+});

@@ -16,8 +16,9 @@ export const QuestCancellationReceipt=z.object({
   expected_version:z.number().int().nonnegative().safe(),
   soul_id:id,character_guid:id,generation:z.number().int().nonnegative().safe(),
   quest_id:id,group_id:id,observed_ms:z.number().int().positive().safe(),
-  result:z.enum(["cancelled","already_clear","different_objective","protected","group_changed"]),
-  pending_focus_commands:z.number().int().nonnegative().max(10000),
+  result:z.enum(["cancelled","already_clear","different_objective","protected","group_changed","stale","capacity","identity_changed"]),
+  pending_focus_commands:z.number().int().nonnegative().max(10000).optional(),
+  tagged_focus_revoked:z.boolean().optional(),
   selected_quest_id:z.number().int().nonnegative().max(0xffffffff),
 }).strict();
 
@@ -35,7 +36,8 @@ export function validateQuestCancellation(intent:unknown,receipt:unknown,now:num
   }
   if(now>request.expires_ms||now<request.issued_ms||ack.observed_ms<request.issued_ms||ack.observed_ms>now||now-ack.observed_ms>5000)
     return {acknowledged:false as const,reason:"stale"};
-  if(!["cancelled","already_clear"].includes(ack.result)||ack.selected_quest_id!==0||ack.pending_focus_commands!==0)
+  if(!["cancelled","already_clear"].includes(ack.result)||ack.selected_quest_id!==0||
+      (ack.pending_focus_commands!==0&&ack.tagged_focus_revoked!==true))
     return {acknowledged:false as const,reason:"native_not_clear"};
   return {acknowledged:true as const,result:ack.result,completion_certified:false as const};
 }

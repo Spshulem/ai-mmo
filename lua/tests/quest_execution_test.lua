@@ -45,7 +45,7 @@ local function setup(value)
 end
 local E=setup('ok');assert(E.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
 assert(#requests==2 and requests[1].members[1].objective_counts[1].count==0)
-assert(#commands==4 and commands[2]=='rpg do quest 12' and E.outcome=='focus_sent_unacknowledged')
+assert(#commands==4 and commands[2]=='rpg do quest 12 @'..input.opportunity_id and E.outcome=='focus_sent_unacknowledged')
 assert(not E.begin(input,{a=a,b=b},string.rep('a',64),4,1900000),'no command replay')
 count=1;timers[1]();assert(#requests==4 and requests[3].members[1].objective_counts[1].count==1)
 mode='complete';timers[1]();assert(E.outcome=='shared_credit_fulfilled_contribution_uncertified')

@@ -138,7 +138,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
             end
             for _,p in ipairs({a,b}) do
                 p:Whisper('nc +new rpg',0,p)
-                p:Whisper('rpg do quest '..input.quest_id,0,p)
+                p:Whisper('rpg do quest '..input.quest_id..' @'..id,0,p)
             end
         end)
         outcome(sent and 'focus_sent_unacknowledged' or 'focus_indeterminate');monitor()
