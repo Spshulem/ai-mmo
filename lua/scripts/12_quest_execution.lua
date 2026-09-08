@@ -143,6 +143,9 @@ function E.begin(input,candidate,hash,version,deadline,options)
             for _,p in ipairs({a,b}) do
                 p:Whisper('nc +new rpg',0,p)
                 p:Whisper('rpg do quest '..input.quest_id..' @'..id,0,p)
+                if os.getenv('LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID')==input.opportunity_id then
+                    p:Whisper('rpg do quest activity '..id..' '..input.quest_id..' '..members[1].group_id..' '..string.format('%.0f',deadline),0,p)
+                end
             end
         end)
         outcome(sent and 'focus_sent_unacknowledged' or 'focus_indeterminate');monitor()

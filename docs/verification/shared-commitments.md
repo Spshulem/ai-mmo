@@ -603,3 +603,29 @@ validated commitment ownership, with load limits and revocation on settlement.
 Do not globally force every bot active or extend a trial deadline to conceal it.
 Shared quest completion, profession jobs, earned transactions, dungeon/raid
 certification and full memory integration remain open acceptance gates.
+
+### Bounded cooperative activity admission (not live certified)
+
+The native quest-activity patch provides an opt-in two-body scheduling lease.
+Configure `AI_MMO_QUEST_ACTIVITY_GUIDS` privately as exactly two distinct body IDs
+separated by a comma, and set `LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID` to the exact
+commitment ID in the Lua runtime. Both are disabled when absent. Apply the patch
+through the pinned runtime setup and rebuild before enabling a fresh trial;
+never rerun setup or replay focus against an executing live trial.
+
+After the existing durable execution transition and one-shot focus claim, Lua
+sends self-directed admission with the original quest, group and deadline.
+Native admission requires matching objective ownership, an incomplete quest and
+the configured bot-only pair, no human master or protected content, and at most
+15 minutes remaining. Duplicate requests cannot renew or resurrect admission.
+Changing ownership/group, cancellation, completion, death or expiry revokes it
+at the next native gate evaluation; normal gate caching can delay evaluation by
+approximately five seconds. This is not a new permission to act after expiry.
+Load above a 200 ms native update sample suppresses the override and retains
+normal activity policy. Only general, party, RPG, travel and detailed movement
+gates are overridden, never packet safety. No global population setting changes.
+
+Header fault tests and Lua dispatch tests pass; patch application is checked
+against the installed pinned source. A full integrated native build and fresh
+live trial are still required. An accepted lease is not task progress or proof
+of contribution, and cannot certify the remaining community scope.

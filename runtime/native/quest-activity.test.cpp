@@ -1,0 +1,31 @@
+#include "AiMmoQuestActivity.h"
+#include <cassert>
+using namespace AiMmoQuestActivity;
+int main()
+{
+    std::string id="11111111-1111-4111-8111-111111111111";
+    auto r=Parse("activity "+id+" 21 5 20000");assert(r);
+    assert(!Parse("activity "+id+" 0 5 20000"));
+    assert(!Parse("activity "+id+" 21 5 20000 extra"));
+    assert(Selected("42,43",42)&&Selected("42,43",43));
+    for(auto config:{"42","42,42","0,42","42,43,44","042,43"}) assert(!Selected(config,42));
+    assert(!Selected(nullptr,42)&&!Selected("42,43",44));
+    Lease lease;
+    assert(!lease.Admit(*r,10000,false,21,5,id));
+    assert(!lease.Admit(*r,10000,true,22,5,id));
+    assert(!lease.Admit(*r,10000,true,21,6,id));
+    assert(!lease.Admit(*r,20000,true,21,5,id));
+    auto far=*r;far.expires=910001;assert(!lease.Admit(far,10000,true,21,5,id));
+    assert(lease.Admit(*r,10000,true,21,5,id));
+    assert(lease.Active(11000,true,21,5,id));
+    assert(lease.Admit(*r,11000,true,21,5,id));
+    auto changed=*r;changed.expires++;assert(!lease.Admit(changed,11000,true,21,5,id));
+    assert(!lease.Active(20000,true,21,5,id));
+    assert(!lease.Admit(*r,11000,true,21,5,id));
+    for(int mode=0;mode<5;++mode){
+        Lease fault;assert(fault.Admit(*r,10000,true,21,5,id));
+        assert(!fault.Active(mode==0?9999:11000,mode!=1,mode==2?22:21,mode==3?6:5,mode==4?"":id));
+        assert(!fault.Active(12000,true,21,5,id));
+        assert(!fault.Admit(*r,12000,true,21,5,id));
+    }
+}

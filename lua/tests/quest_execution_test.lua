@@ -1,7 +1,10 @@
 local realOpen=io.open
 local serial,requests,commands,timers,mode,count,now=0,{},{},{},'ok',0,1000
 os.time=function()return now end
-os.getenv=function()return mode=='disabled' and '0' or '1' end
+os.getenv=function(key)
+    if key=='LIVING_WORLD_QUEST_ACTIVITY_TRIAL_ID' and mode=='activity' then return '11111111-1111-4111-8111-111111111111' end
+    return mode=='disabled' and '0' or '1'
+end
 os.execute=function()return mode~='claimed' end
 io.open=function(path,access)
     if path=='/proc/sys/kernel/random/uuid' then
@@ -57,6 +60,11 @@ for _,value in ipairs({'disabled','claimed','timeout','human','generation','outs
     assert(#commands==0,'commands blocked for '..value)
 end
 print('native quest execution observer: PASS')
+local admitted=setup('activity')
+assert(admitted.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
+assert(#commands==6 and commands[3]=='rpg do quest activity '..input.opportunity_id..' 12 50 1900000')
+assert(commands[6]==commands[3],'both selected members get the same original deadline and group')
+assert(not admitted.begin(input,{a=a,b=b},string.rep('a',64),4,1900000),'activity cannot replay focus')
 local recovered=setup('disabled')
 assert(recovered.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
 assert(#commands==0 and #requests==2 and recovered.outcome=='observation_resumed_no_commands','expired recovery never commands')

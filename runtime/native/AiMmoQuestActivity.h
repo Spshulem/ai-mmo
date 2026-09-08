@@ -1,0 +1,50 @@
+#pragma once
+#include "AiMmoQuestControl.h"
+
+namespace AiMmoQuestActivity
+{
+struct Request { std::string commitment; uint64_t quest=0, group=0, expires=0; };
+inline std::optional<Request> Parse(std::string const& text)
+{
+    if(text.size()>160) return {};
+    std::istringstream in(text);std::string verb,q,g,e,extra;Request r;
+    if(!(in>>verb>>r.commitment>>q>>g>>e)||in>>extra||verb!="activity"||!AiMmoQuestControl::Uuid(r.commitment)) return {};
+    if(!AiMmoQuestControl::Number(q,r.quest,4294967295ULL)||!r.quest||
+       !AiMmoQuestControl::Number(g,r.group,4294967295ULL)||!r.group||
+       !AiMmoQuestControl::Number(e,r.expires,9007199254740991ULL)) return {};
+    return r;
+}
+// Exactly two distinct configured bodies; malformed configuration disables admission.
+inline bool Selected(char const* config,uint64_t guid)
+{
+    if(!config) return false;
+    std::string value(config);auto comma=value.find(',');uint64_t a=0,b=0;
+    return comma!=std::string::npos && value.size()<=21 &&
+        AiMmoQuestControl::Number(value.substr(0,comma),a,4294967295ULL)&&a&&
+        AiMmoQuestControl::Number(value.substr(comma+1),b,4294967295ULL)&&b&&a!=b&&(guid==a||guid==b);
+}
+class Lease
+{
+    std::map<std::string,Request> seen;
+    std::optional<Request> current;
+    uint64_t admitted=0;
+public:
+    bool Admit(Request const& r,uint64_t now,bool eligible,uint64_t quest,uint64_t group,std::string const& owner)
+    {
+        if(!eligible||r.quest!=quest||r.group!=group||r.commitment!=owner||now>=r.expires||r.expires-now>900000) return false;
+        auto prior=seen.find(r.commitment);
+        // Retries do not renew, replace or resurrect a lease.
+        if(prior!=seen.end()) return current && current->commitment==r.commitment &&
+            prior->second.quest==r.quest&&prior->second.group==r.group&&prior->second.expires==r.expires;
+        if(seen.size()>=128 || current) return false;
+        seen.emplace(r.commitment,r);current=r;admitted=now;return true;
+    }
+    bool Active(uint64_t now,bool eligible,uint64_t quest,uint64_t group,std::string const& owner)
+    {
+        if(!current) return false;
+        if(!eligible||now<admitted||now>=current->expires||quest!=current->quest||group!=current->group||owner!=current->commitment)
+        {current.reset();return false;}
+        return true;
+    }
+};
+}
