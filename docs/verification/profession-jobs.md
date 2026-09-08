@@ -131,3 +131,12 @@ read failures are separate states; neither proves there is no economic demand.
 Body identifiers, session identifiers and raw source payloads are not returned.
 This panel does not certify consumption, affordability, reservations, crafting
 or sales. Refresh to recheck; the displayed sample is not a live subscription.
+
+Directed soul whispers can now include the soul's own fresh native needs as
+short-lived awareness. Expired, fulfilled, invalid or unavailable-session records
+are omitted. The context includes observation/expiry times and does not assert
+current work, payment, consumption, a trade agreement or production. Other souls'
+private state is not included, and this context is not added to public channels.
+This is not full three-tier memory or an action guarantee: prior conversation
+history remains historical, and client-level response/follow-through verification
+is still required.

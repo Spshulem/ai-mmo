@@ -6,6 +6,7 @@ import {ItemDemandStore} from '../src/living-world/item-demand.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {ProfessionPreferenceStore} from '../src/living-world/profession-preferences.ts';
 import {readDemandInspection} from '../src/living-world/demand-inspection.ts';
+import {demandMemory} from '../src/living-world/demand-memory.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_demand_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated test database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -33,6 +34,7 @@ try{
     assert.equal(results.filter(r=>!r.duplicate).length,1);
     assert(results.every(r=>r.version===1&&r.remaining===3));
     assert.equal((await readDemandInspection(db,7,now)).demands[0]!.state,'active_at_sample');
+    assert((await demandMemory(db,7,now)).includes('Minor Healing Potion'));
     const planner=new ProfessionPreferenceStore(db,cohort,()=>now);
     const request={boot_id:boot,soul_id:8,character_guid:80,generation:1,expected_version:1,
       snapshot:{observed_ms:now,skills:[{skill_id:171,rank:1}],
@@ -49,6 +51,7 @@ try{
     await db.query('UPDATE soul_native_actor_session SET online=1 WHERE soul_id=7');
     now=50000;
     assert.equal((await readDemandInspection(db,7,now)).demands[0]!.state,'expired');
+    assert.equal(await demandMemory(db,7,now),'');
     await registry.observe({boot_id:boot,soul_id:8,character_guid:80,generation:1,sequence_number:2,online:true,is_bot:true,observed_ms:now});
     assert.equal((await planner.planNative({...request,snapshot:{...request.snapshot,observed_ms:now}},true)).available,false);
     now=20000;
