@@ -33,8 +33,16 @@ prevents replay after restart. Uncertain outcomes retain their reservations.
 The Lua fixture passes these failure paths and the successful payment/settlement
 path using native doubles, not live characters.
 
-Autonomous trainer travel and one live paid learn remain unfinished. This helper
-has no automatic caller; enabling the trial alone does not start training.
+An optional bounded caller sets `LIVING_WORLD_TRAINING_SOUL_ID`,
+`LIVING_WORLD_TRAINING_SPELL_ID`, `LIVING_WORLD_TRAINING_MAX_COST`,
+`LIVING_WORLD_TRAINING_RESERVE_GOLD` (both in copper), and
+`LIVING_WORLD_TRAINING_DEADLINE_UNIX` alongside the exact trial UUID. The absolute
+deadline must be in the next hour; restarting does not extend it. Every five
+seconds it checks one enrolled learner and at most 32 nearby creatures. Only an
+eligible native quote starts the dispatcher. The caller stops after one attempt,
+expiry or native API failure. Empty configuration keeps it disabled.
+Autonomous trainer travel and one live paid learn remain unfinished: the caller
+uses existing movement and cannot make a distant trainer accessible.
 Do not treat a fulfilled fixture as a live profession result.
 
 ## Planning and recorded demand
@@ -170,8 +178,8 @@ recipe. It rejects learned spells, capped prices and protected-gold violations.
 Wrapped trainer spells and starting new professions are deliberately unsupported.
 A returned table reports an attempted call, learned state and before/after money;
 it is not a durable receipt. Never replay an attempted call after an ambiguous
-acknowledgement. No soul dispatcher invokes this primitive yet: spending
-commitments, native trainer travel and durable settlement remain required.
+acknowledgement. The gated dispatcher above now invokes this primitive; native
+trainer travel and live settlement verification remain required.
 
 Training proposal terms now require exactly one learner, a supported profession,
 the recipe spell, maximum cost and protected gold. Other cooperative commitment
@@ -191,8 +199,8 @@ it atomically fulfills the training commitment and releases its reservation.
 Rejected or uncertain proof leaves the reservation held. Native offer and receipt
 authority adapters are mandatory constructor inputs, with no permissive default.
 An isolated MySQL test covers 20 dispatch retries, 20 settlement retries, withheld
-authority, retained uncertainty and restart no-replay. No HTTP endpoint or Lua
-dispatcher invokes this store yet; these fixture results do not prove live training.
+authority, retained uncertainty and restart no-replay. The gated transport and Lua
+dispatcher now invoke this store; these fixture results do not prove live training.
 
 `TrainingEvidenceStore` records immutable, current-session native quotes/results;
 `nativeTrainingAuthority` checks their integrity and binds a commitment's source
@@ -200,9 +208,9 @@ quote to the dispatch price, profession, recipe, trainer, actor and spending lim
 Settlement must match the separately recorded native result, not just submitted
 success fields. The connected isolated-database test covers missing evidence,
 20 observation/dispatch/settlement retries and restart no-replay. The recorder
-must only be called by an authenticated native transport; no public route or
-Lua producer is enabled for it yet. Training proposal/consent and live travel,
-dispatch and settlement acceptance remain open.
+must only be called by the authenticated native transport. The gated Lua producer
+records quotes/results through that transport. Live travel, dispatch and
+settlement acceptance remain open.
 
 `QuoteCraftRecipe(trainer, spellId, maxCost, reserveGold)` uses the same native
 eligibility, interaction, price and reserve checks as training without calling
