@@ -1,0 +1,32 @@
+import {z} from "zod";
+
+const u32=z.coerce.number().int().min(0).max(0xffffffff);
+const bit=z.enum(["0","1"]).transform(v=>v==="1");
+const Snapshot=z.object({
+  format:z.literal("native-objective-v1"),captured_ms:u32,read_ms:u32,
+  quest_id:u32,objective_index:z.coerce.number().int().min(-1).max(9),
+  target_set:bit,target_distance:z.coerce.number().finite().min(-1).max(1000000),
+  moving:bit,in_combat:bit,strategy_new_rpg:bit,strategy_follow:bit,
+  stuck_attempts:u32,summon_on_group:bit,
+}).strict();
+
+/** Trusted native diagnostic only. No chat or model prose is accepted as state. */
+export function parseNativeObjective(text:string){
+  if(text.length>1024)return {available:false as const,reason:"invalid"};
+  const fields:Record<string,string>={};
+  for(const token of text.trim().split(/\s+/)){
+    const pair=/^([a-z_]+)=([a-z0-9.+-]+)$/.exec(token);
+    if(!pair||Object.hasOwn(fields,pair[1]!))return {available:false as const,reason:"invalid"};
+    fields[pair[1]!]=pair[2]!;
+  }
+  if(fields.format==="native-objective-v1"&&fields.unavailable==="1"&&Object.keys(fields).length===2)
+    return {available:false as const,reason:"not_observed"};
+  const parsed=Snapshot.safeParse(fields);
+  if(!parsed.success)return {available:false as const,reason:"invalid"};
+  const s=parsed.data,age=(s.read_ms-s.captured_ms+0x100000000)%0x100000000;
+  if(age>5000)return {available:false as const,reason:"stale"};
+  return {available:true as const,age_ms:age,quest_id:s.quest_id,objective_index:s.objective_index,
+    target_set:s.target_set,target_distance:s.target_set?s.target_distance:null,moving:s.moving,in_combat:s.in_combat,
+    strategy_new_rpg:s.strategy_new_rpg,strategy_follow:s.strategy_follow,stuck_attempts:s.stuck_attempts,
+    summon_on_group:s.summon_on_group,completion_certified:false as const};
+}

@@ -1,5 +1,21 @@
 # Shared commitment persistence
 
+## Native objective read-back
+
+The tracked `mod-playerbots-objective-snapshot.patch` adds the read-only
+`objective` diagnostic to the existing native command surface. Snapshots are
+captured on the AI update thread at most once per second, stored behind a mutex,
+bounded to 4096 actors and removed when their AI is destroyed. Diagnostic readers
+never traverse a live RPG variant or force an action/activity check.
+
+The snapshot reports the selected quest, objective index, target availability and
+distance, movement/combat, RPG/follow strategies, stuck attempts and native group
+summoning policy. No names, chat, inventory, exact coordinates or new commands are
+included. `parseNativeObjective` rejects malformed/duplicate/oversized responses
+and cached state older than five seconds, including native clock wrap. A selected
+quest is not proof of progress or completion. Integrating this into the live
+commitment observer and Inspector still requires a verified native build.
+
 ## Same-map rendezvous trial
 
 Native `AcceptInvitationAction` can teleport the invited bot when
