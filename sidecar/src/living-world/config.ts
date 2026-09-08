@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;questRendezvous?:boolean}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -12,5 +12,7 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   if(nativeEvidence&&!enabled)throw new Error("native evidence requires an enabled explicit living-world cohort");
   const abandonmentTrialId=source.LIVING_WORLD_QUEST_ABANDON_TRIAL_ID ? z.string().uuid().parse(source.LIVING_WORLD_QUEST_ABANDON_TRIAL_ID) : undefined;
   if(abandonmentTrialId&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED==='1'))throw new Error("abandonment requires native evidence and disabled quest focus");
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId };
+  const questRendezvous=z.enum(["0","1"]).parse(source.LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED??"0")==="1";
+  if(questRendezvous&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED!=="1"))throw new Error("rendezvous requires native evidence and quest focus");
+  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,questRendezvous };
 }

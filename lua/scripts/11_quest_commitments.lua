@@ -49,11 +49,12 @@ function J.begin(input,candidate,response)
         if grouped then
             local g=a:GetGroup()
             if not g or g~=b:GetGroup() or g:GetMembersCount()~=2 or not g:IsLeader(a:GetGUID())
-                or not C.near(a,b,60) then return end
+                or (candidate.rendezvous and not P.rendezvous_compatible(a,b))
+                or (not candidate.rendezvous and not C.near(a,b,60)) then return end
             groupId=GetGUIDLow(g:GetGUID())
             if type(groupId)~='number' or groupId<=0 then return end
         else
-            local fresh=P.inspect(a,b)
+            local fresh=P.inspect(a,b,{rendezvous=candidate.rendezvous})
             if not fresh or fresh.quest_id~=input.quest_id then return end
         end
         for _,p in ipairs({a,b}) do
@@ -76,6 +77,7 @@ function J.begin(input,candidate,response)
         for _,p in ipairs({a,b}) do
             local soul=AI_MMO.cached_playerbot_soul(p)
             members[#members+1]={soul_id=soul,character_guid=p:GetGUIDLow(),generation=N.generation(p),
+                team=candidate.rendezvous and p:GetTeam() or nil,
                 is_bot=true,in_world=true,map=p:GetMapId(),instance=p:GetInstanceId(),phase=p:GetPhaseMask(),
                 x=p:GetX(),y=p:GetY(),z=p:GetZ(),group_id=groupId,quest_status='incomplete',
                 decision=kind=='accept' and soul==actor and 'accept' or 'none'}

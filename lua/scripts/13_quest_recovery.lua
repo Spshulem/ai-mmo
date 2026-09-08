@@ -33,6 +33,7 @@ CreateLuaEvent(function()
                 local input={opportunity_id=id,boot_id=boot,quest_id=number(body,'quest_id'),members={
                     {soul_id=number(body,'first_soul'),character_guid=first,generation=number(body,'first_generation')},
                     {soul_id=number(body,'second_soul'),character_guid=second,generation=number(body,'second_generation')}}}
+                input.rendezvous=AI_MMO.json_get_string(body,'rendezvous')
                 done=E.begin(input,{a=C.capture(a),b=C.capture(b)},hash,version,deadline,
                     {observation_only=true,group_id=number(body,'group_id')})==true
             end

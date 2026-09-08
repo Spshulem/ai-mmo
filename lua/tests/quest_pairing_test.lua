@@ -51,4 +51,23 @@ assert(not P.inspect(a,a))
 b.epoch=2;assert(not P.revalidate(c));b.epoch=1
 now=1016;assert(not P.revalidate(c))
 b.GetQuestStatus=function()error('stale handle')end;assert(not P.inspect(a,b))
+now=1000;b.GetQuestStatus=function()return 3 end
+os.getenv=function(key)if key=='LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED' or key=='LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED' then return '1' end;return getenv(key)end
+for _,p in ipairs({a,b}) do
+ p.team=0;p.map=571;p.instance=0;p.phase=1
+ function p:GetTeam()return self.team end
+ function p:GetMapId()return self.map end
+ function p:GetInstanceId()return self.instance end
+ function p:GetPhaseMask()return self.phase end
+end
+AI_MMO.quest_focus_catalog={supported=function()return true end,onMap=function()return true end}
+b.distance=5000
+assert(not P.inspect(a,b),'ordinary pairing still requires nearby actors')
+local remote=P.inspect(a,b,{rendezvous=true});assert(remote and remote.rendezvous)
+assert(P.revalidate(remote),'revalidation preserves rendezvous contract')
+for _,field in ipairs({'team','map','instance','phase'}) do
+ local old=b[field];b[field]=old+1;assert(not P.inspect(a,b,{rendezvous=true}));b[field]=old
+end
+AI_MMO.quest_focus_catalog.onMap=function()return false end
+assert(not P.inspect(a,b,{rendezvous=true}),'cannot rendezvous at objective on another map')
 print('quest pairing eligibility tests: PASS')

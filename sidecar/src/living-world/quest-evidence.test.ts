@@ -9,6 +9,18 @@ function evidence(kind:QuestEvidence["kind"]="proposal"):QuestEvidence{
     members:[7,8].map(soul_id=>({soul_id,character_guid:soul_id*10,generation:1,is_bot:true,in_world:true,map:0,instance:0,phase:1,x:0,y:0,z:0,group_id:0,quest_status:"incomplete",decision:"none"}))};
 }
 const validate=(e:QuestEvidence)=>validateQuestEvidence(e,p,e.kind,7,0,1000,boot,cohort);
+test("explicit rendezvous permits remote coordination but never remote fulfillment",()=>{
+  const plan:Proposal={...p,terms:{kind:"quest",quest_id:12,rendezvous:"quest_objective"}};
+  const e=evidence("start");e.terms_hash=questTermsHash(plan);
+  e.members.forEach(m=>{m.group_id=50;m.team=0;});e.members[1]!.x=5000;
+  const check=(value:QuestEvidence)=>validateQuestEvidence(value,plan,value.kind,7,0,1000,boot,cohort);
+  expect(check(e).kind).toBe("start");
+  for(const field of [{team:1 as const},{team:undefined},{map:1},{instance:1},{phase:2}]){
+    const wrong=structuredClone(e);Object.assign(wrong.members[1]!,field);expect(()=>check(wrong)).toThrow();
+  }
+  e.kind="fulfill";e.members.forEach(m=>m.quest_status="complete");expect(()=>check(e)).toThrow();
+  e.members[1]!.x=10;expect(check(e).kind).toBe("fulfill");
+});
 test("exact shared quest native proposal validates",()=>{expect(validate(evidence()).quest_id).toBe(12);});
 test("quest progress needs group and native counters without claiming completion",()=>{
   const e=evidence("progress");expect(()=>validate(e)).toThrow();

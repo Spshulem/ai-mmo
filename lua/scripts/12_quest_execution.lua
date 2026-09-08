@@ -41,7 +41,10 @@ function E.begin(input,candidate,hash,version,deadline,options)
         local a,b=C.resolve(candidate.a),C.resolve(candidate.b)
         if not a or not b then return end
         local g=a:GetGroup()
-        if not g or g~=b:GetGroup() or g:GetMembersCount()~=2 or not g:IsLeader(a:GetGUID()) or not C.near(a,b,60) then return end
+        local remote=input.rendezvous=='quest_objective'
+        if not g or g~=b:GetGroup() or g:GetMembersCount()~=2 or not g:IsLeader(a:GetGUID())
+            or (remote and not AI_MMO.quest_pairing.rendezvous_compatible(a,b))
+            or (not remote and not C.near(a,b,60)) then return end
         local gid=GetGUIDLow(g:GetGUID());if type(gid)~='number' or gid<=0 then return end
         if observeOnly and gid~=options.group_id then return end
         local members={}
@@ -56,6 +59,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
             local counts={}
             for _,entry in ipairs(entries) do counts[#counts+1]={entry=entry,count=p:GetReqKillOrCastCurrentCount(input.quest_id,entry)} end
             members[#members+1]={soul_id=soul,character_guid=p:GetGUIDLow(),generation=N.generation(p),is_bot=true,in_world=true,
+                team=remote and p:GetTeam() or nil,
                 map=p:GetMapId(),instance=p:GetInstanceId(),phase=p:GetPhaseMask(),x=p:GetX(),y=p:GetY(),z=p:GetZ(),
                 group_id=gid,quest_status=status,decision='none',objective_counts=counts}
         end
@@ -88,13 +92,17 @@ function E.begin(input,candidate,hash,version,deadline,options)
             record(observed,function()
                 busy=false
                 if observed[1].quest_status~='incomplete' and observed[2].quest_status~='incomplete' then
-                    finished=true
                     -- Refresh after the progress round trip; never reuse stale
                     -- completion credit as current terminal evidence.
-                    local valid,latest=pcall(snapshot)
+                    local valid,latest,a,b=pcall(snapshot)
                     if not valid or not latest or latest[1].quest_status=='incomplete' or latest[2].quest_status=='incomplete' then
-                        outcome('completion_changed');return
+                        finished=true;outcome('completion_changed');return
                     end
+                    if not C.near(a,b,60) then
+                        if ticks>=maxTicks then finished=true;outcome('rendezvous_not_observed') end
+                        return
+                    end
+                    finished=true
                     record(latest,function()outcome('shared_credit_fulfilled_contribution_uncertified')end,'fulfill')
                 elseif ticks>=maxTicks then finished=true;outcome('progress_window_ended') end
             end)

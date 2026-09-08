@@ -15,3 +15,8 @@ test("unsupported native fields and human bodies are rejected",()=>{
   expect(()=>questOpportunity(input)).toThrow();
   expect(()=>questOpportunity({...clean,members:clean.members.map(m=>({...m,is_bot:false}))})).toThrow();
 });
+test("rendezvous is a distinct durable agreement, never inferred from position",()=>{
+  const ordinary=questOpportunity(clean),remote=questOpportunity({...clean,rendezvous:"quest_objective"});
+  expect(remote.proposal.terms).toEqual({kind:"quest",quest_id:12,rendezvous:"quest_objective"});
+  expect(remote.evidence.terms_hash).not.toBe(ordinary.evidence.terms_hash);
+});

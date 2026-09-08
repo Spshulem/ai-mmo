@@ -12,6 +12,17 @@ for token in raw:gmatch('[^,]+') do
     if count>16 then allowed={};break end
     allowed[id]=true
 end
+local mapCache={}
+function F.onMap(id,map)
+    if not F.supported(id) or type(map)~='number' or map<0 or map%1~=0 or map>65535 then return false end
+    local key=id..':'..map
+    if mapCache[key]~=nil then return mapCache[key] end
+    local ok,result=pcall(function()
+        return WorldDBQuery('SELECT QuestID FROM quest_poi WHERE QuestID='..id..' AND ObjectiveIndex>=0 AND MapID='..map..' LIMIT 1')~=nil
+    end)
+    mapCache[key]=ok and result==true
+    return mapCache[key]
+end
 function F.supported(id)
     if not F.enabled or not allowed[id] then return false end
     if cache[id]~=nil then return cache[id] end

@@ -18,6 +18,7 @@ function GetGUIDLow(id)return id end
 local group={GetMembersCount=function()return mode=='outsider' and 3 or 2 end,IsLeader=function()return true end,GetGUID=function()return 50 end}
 local function player(id)
     return {id=id,GetGroup=function()return group end,GetGUID=function()return id*10 end,GetGUIDLow=function()return id*10 end,
+        GetTeam=function()return 0 end,
         IsInWorld=function()return true end,IsAlive=function()return true end,IsInCombat=function()return mode=='combat' end,
         GetQuestRewardStatus=function()return false end,GetQuestStatus=function()return mode=='complete' and 1 or 3 end,
         GetReqKillOrCastCurrentCount=function()return count end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
@@ -30,6 +31,7 @@ local input={opportunity_id='11111111-1111-4111-8111-111111111111',boot_id='1111
 local function setup(value)
     mode=value;requests={};commands={};timers={};count=0
     AI_MMO={chat_runtime={resolve=function(p)return p end,near=function()return true end,actor_kind=function()return mode=='human' and 'human' or 'playerbot' end},
+        quest_pairing={rendezvous_compatible=function()return true end},
         quest_focus_catalog={supported=function()return mode~='unsupported' end},
         native_sessions={ready=true,boot_id=input.boot_id,enrolled=function()return true end,generation=function()return mode=='generation' and 2 or 1 end},
         cached_playerbot_soul=function(p)return p.id end,json_get_string=function(s,key)return s:match('"'..key..'":"([^"]+)"')end,
@@ -60,3 +62,11 @@ timers[1]();assert(#commands==0 and #requests==4)
 local changed=setup('disabled')
 assert(not changed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=51}))
 assert(#commands==0 and #requests==0,'recovery must retain original group identity')
+local remote=setup('ok');input.rendezvous='quest_objective'
+AI_MMO.chat_runtime.near=function()return false end
+assert(remote.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
+assert(#commands==4,'remote group members receive ordinary quest-focus commands')
+mode='complete';timers[1]();assert(requests[#requests].action=='progress','distant completion is not fulfilled')
+AI_MMO.chat_runtime.near=function()return true end
+timers[1]();assert(requests[#requests].action=='fulfill','observer continues until real proximity')
+input.rendezvous=nil

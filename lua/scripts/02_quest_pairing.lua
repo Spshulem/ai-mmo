@@ -12,10 +12,17 @@ local function eligible(p)
         and not p:InBattleground() and not p:InBattlegroundQueue()
         and not p:IsUsingLfg() and not p:GetMap():IsDungeon()
 end
-function P.inspect(a,b)
+function P.rendezvous_compatible(a,b)
+    return a:GetTeam()==b:GetTeam() and a:GetMapId()==b:GetMapId()
+        and a:GetInstanceId()==b:GetInstanceId() and a:GetPhaseMask()==b:GetPhaseMask()
+end
+function P.inspect(a,b,options)
+    local remote=options and options.rendezvous==true
     local ok,result=pcall(function()
         if not eligible(a) or not eligible(b) or a:GetGUIDLow()==b:GetGUIDLow()
-            or not Chat.near(a,b,60) or math.abs(a:GetLevel()-b:GetLevel())>3 then return nil end
+            or (remote and (os.getenv('LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED')~='1'
+                or os.getenv('LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED')~='1' or not P.rendezvous_compatible(a,b)))
+            or (not remote and not Chat.near(a,b,60)) or math.abs(a:GetLevel()-b:GetLevel())>3 then return nil end
         local quests={}
         -- WotLK's 25 quest slots are zero-indexed; never call slot 25.
         for slot=0,24 do
@@ -27,7 +34,9 @@ function P.inspect(a,b)
             if quests[id] and b:GetQuestStatus(id)==3 and not b:GetQuestRewardStatus(id) then
                 local F=AI_MMO.quest_focus_catalog
                 if os.getenv('LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED')~='1' or (F and F.supported(id)) then
-                    return {a=Chat.capture(a),b=Chat.capture(b),quest_id=id,expires_at=os.time()+15}
+                    if not remote or F.onMap(id,a:GetMapId()) then
+                        return {a=Chat.capture(a),b=Chat.capture(b),quest_id=id,expires_at=os.time()+15,rendezvous=remote or nil}
+                    end
                 end
             end
         end
@@ -38,6 +47,6 @@ function P.revalidate(candidate)
     if not candidate or os.time()>candidate.expires_at then return nil end
     local a,b=Chat.resolve(candidate.a),Chat.resolve(candidate.b)
     if not a or not b then return nil end
-    local fresh=P.inspect(a,b)
+    local fresh=P.inspect(a,b,{rendezvous=candidate.rendezvous})
     if fresh and fresh.quest_id==candidate.quest_id then return fresh end
 end

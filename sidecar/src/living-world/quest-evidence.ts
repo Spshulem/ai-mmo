@@ -19,6 +19,7 @@ export const QuestEvidenceSchema=z.object({
     map:z.number().int().nonnegative(),instance:z.number().int().nonnegative(),
     phase:z.number().int().positive().max(0xffffffff),x:z.number().finite(),y:z.number().finite(),z:z.number().finite(),
     group_id:z.number().int().nonnegative(),
+    team:z.union([z.literal(0),z.literal(1)]).optional(),
     pending_group_invite:z.boolean().optional(),
     quest_status:z.enum(["incomplete","complete","rewarded","absent"]),
     // Consent is a native policy decision for this exact proposal/version, not
@@ -45,7 +46,11 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
   const requiresSharedLocation=["proposal","accept","dispatch","start","progress","fulfill"].includes(kind);
   if(requiresSharedLocation&&(a!.map!==b!.map||a!.instance!==b!.instance||(a!.phase&b!.phase)===0))throw new WorkConflict("participants cannot share this objective");
   const near=Math.hypot(a!.x-b!.x,a!.y-b!.y,a!.z-b!.z)<=60;
-  if(requiresSharedLocation&&!near)throw new WorkConflict("participants are not nearby");
+  const rendezvous=p.terms.rendezvous==="quest_objective";
+  if(rendezvous&&(a!.team===undefined||a!.team!==b!.team))throw new WorkConflict("rendezvous requires native same-team actors");
+  // Travel/group establishment is not completed collaboration. Even a remote
+  // agreement still requires nearby native group evidence for fulfillment.
+  if(requiresSharedLocation&&!near&&(!rendezvous||kind==="fulfill"))throw new WorkConflict("participants are not nearby");
   if(["proposal","accept","dispatch","start"].includes(kind)&&e.members.some(m=>m.quest_status!=="incomplete"))throw new WorkConflict("no shared incomplete quest");
   if(kind==="dispatch"&&e.members.some(m=>m.group_id!==0))throw new WorkConflict("invitation participants already grouped");
   if(["start","progress","fulfill"].includes(kind)&&(!a!.group_id||a!.group_id!==b!.group_id))throw new WorkConflict("native group not observed");
@@ -60,6 +65,7 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
 
 export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>string|Promise<string>;cohort:ReadonlySet<number>;clock?:()=>number;
   abandonmentTrialId?:string;
+  allowRendezvous?:boolean;
   // Must resolve current native generation, not echo the submitted evidence.
   currentActor:(conn:PoolConnection,soulId:number)=>Promise<{character_guid:number;generation:number;boot_id:string}|null>;
 }):CommitmentAuthority{
@@ -68,6 +74,7 @@ export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>stri
     const [rows]=await conn.execute<RowDataPacket[]>("SELECT payload_json,payload_hash FROM soul_world_event WHERE event_id=? FOR SHARE",[evidenceId]);
     if(!rows[0])throw new WorkConflict("native evidence unavailable");
     const raw=typeof rows[0].payload_json==="string"?JSON.parse(rows[0].payload_json):rows[0].payload_json;
+    if(proposal.terms.kind==="quest"&&proposal.terms.rendezvous&&!options.allowRendezvous)throw new WorkConflict("rendezvous trial disabled");
     if(payloadHash(raw)!==rows[0].payload_hash)throw new WorkConflict("native evidence integrity mismatch");
     const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),await options.bootId(conn),options.cohort);
     if(e.kind==="fail"){

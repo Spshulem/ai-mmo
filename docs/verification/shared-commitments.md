@@ -1,5 +1,29 @@
 # Shared commitment persistence
 
+## Same-map rendezvous trial
+
+`LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED=1` requires native evidence and quest-focus
+mode on both services. It keeps the existing explicit cohort, reviewed quest-ID
+list and consumed one-pair trial UUID. Discovery considers at most 50 enrolled
+actors, with at most 32 candidates and 12 comparisons each tick. No population
+expansion, teleport, quest grant, currency change or automatic trial rearming is
+performed.
+
+The durable terms explicitly record `rendezvous: quest_objective`; ordinary
+agreements retain their proximity requirement. Remote participants must already
+hold the common quest, be available bots of the same team/map/instance/phase, and
+have a reviewed objective POI on that map. After both accept, the existing native
+invitation and group observation precede normal Playerbot quest-focus commands.
+Travel progress may be recorded while separated; group formation or movement is
+not fulfillment. Fresh nearby native completion is still required, and the
+observer keeps waiting if both receive credit while still apart.
+
+This is a capped actuator trial, not general social planning or a successful
+cooperative-run certificate. Native command acknowledgement, purposeful travel,
+arrival, meaningful contribution and cross-session recall must be verified live.
+Cross-map rendezvous, transport planning and focused-command cancellation remain
+outside this first native path and are not silently emulated.
+
 ## Executable-quest selection and terminal credit
 
 Quest-focus trials now require `LIVING_WORLD_QUEST_FOCUS_IDS`, an explicit list of

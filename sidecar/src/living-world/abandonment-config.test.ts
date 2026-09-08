@@ -9,3 +9,11 @@ test("abandonment is an exact default-off native trial incompatible with quest f
   expect(()=>livingWorldConfig({...base,LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:"0"})).toThrow();
   expect(()=>livingWorldConfig({...base,LIVING_WORLD_QUEST_ABANDON_TRIAL_ID:"any"})).toThrow();
 });
+test("remote rendezvous requires native cohort and explicit focus enablement",()=>{
+  expect(livingWorldConfig({}).questRendezvous).toBe(false);
+  const base={LIVING_WORLD_ENABLED:"1",LIVING_WORLD_COHORT:"7,8",LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:"1",
+    LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED:"1",LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED:"1"};
+  expect(livingWorldConfig(base).questRendezvous).toBe(true);
+  expect(()=>livingWorldConfig({...base,LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED:"0"})).toThrow();
+  expect(()=>livingWorldConfig({...base,LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:"0"})).toThrow();
+});

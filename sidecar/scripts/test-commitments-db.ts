@@ -208,6 +208,31 @@ try{
     assert.equal((await abandonStore.transition(failOp)).duplicate,true,"terminal retry cannot replay release");
     const [released]=await db.execute<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_participant WHERE commitment_id=? AND reserved_soul_id IS NOT NULL",[nativePlan.commitment_id]);
     assert.equal(Number(released[0]!.n),0,"verified native abandonment releases both actors");
+    const rendezvousInput={opportunity_id:randomUUID(),boot_id:boot,observed_ms:now,quest_id:12,rendezvous:"quest_objective",
+      members:failure.members.map((m,i)=>({...m,x:i*5000,team:0,decision:"none"}))};
+    assert.equal((await post("/native/quest-opportunity",rendezvousInput)).status,409,"ordinary runtime denies remote agreements");
+    const remoteRoute=createLivingWorldRoute(()=>db,{enabled:true,execution:false,cohort:[30,31],nativeEvidence:true,questRendezvous:true},()=>new Date(now));
+    const remotePost=(path:string,body:unknown)=>remoteRoute.request(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+    const remoteResult=await remotePost("/native/quest-opportunity",rendezvousInput);assert.equal(remoteResult.status,200);
+    const remotePlan=await remoteResult.json() as {commitment_id:string;terms_hash:string};
+    let remoteVersion=0;
+    const remoteStep=async(kind:QuestEvidence["kind"],actor:number,close=false)=>{
+      const completed=kind==="fulfill";
+      const members=rendezvousInput.members.map((m,i)=>({...m,x:close?i*10:i*5000,
+        group_id:["start","progress","fulfill"].includes(kind)?60:0,
+        quest_status:completed?"complete":"incomplete",decision:kind==="accept"&&m.soul_id===actor?"accept":"none"}));
+      const receipt={format:"native-quest-commitment-v1",event_id:randomUUID(),boot_id:boot,commitment_id:remotePlan.commitment_id,
+        terms_hash:remotePlan.terms_hash,expected_version:remoteVersion,actor_soul_id:actor,occurred_at_ms:now,quest_id:12,kind,members};
+      assert.equal((await remotePost("/native/quest-evidence",receipt)).status,200);
+      const result=await remotePost("/commitments/transition",{...operation(remotePlan.commitment_id,actor,remoteVersion,kind),evidence_id:receipt.event_id});
+      if(result.status===200)remoteVersion++;
+      return result;
+    };
+    assert.equal((await remoteStep("accept",30)).status,200);assert.equal((await remoteStep("accept",31)).status,200);
+    assert.equal((await remoteStep("dispatch",30)).status,200);assert.equal((await remoteStep("start",30)).status,200);
+    assert.equal((await remoteStep("progress",30)).status,200);
+    assert.equal((await remoteStep("fulfill",30)).status,409,"remote credit does not certify a completed rendezvous");
+    assert.equal((await remoteStep("fulfill",30,true)).status,200,"nearby native group completion settles remote agreement");
     const newBoot=randomUUID();now+=1000;await sessions.boot({boot_id:newBoot,started_ms:now});
     await assert.rejects(()=>readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now),"retired boot cannot recover authority");
     await assert.rejects(()=>sessions.boot({boot_id:boot,started_ms:now-1000}));

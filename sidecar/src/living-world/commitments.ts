@@ -7,7 +7,7 @@ export const ProposalSchema=z.object({
   commitment_id:uuid, source_event_id:uuid,
   participants:z.array(id).min(2).max(40).refine(v=>new Set(v).size===v.length),
   terms:z.discriminatedUnion("kind",[
-    z.object({kind:z.literal("quest"),quest_id:id}).strict(),
+    z.object({kind:z.literal("quest"),quest_id:id,rendezvous:z.literal("quest_objective").optional()}).strict(),
     z.object({kind:z.literal("dungeon"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
     z.object({kind:z.literal("raid"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
     z.object({kind:z.literal("service"),spell_id:id,recipient_soul_id:id}).strict(),

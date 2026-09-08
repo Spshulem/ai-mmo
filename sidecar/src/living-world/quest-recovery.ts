@@ -45,6 +45,7 @@ export async function readQuestRecovery(db:Pool,cohort:ReadonlySet<number>,raw:u
       }
       plan={commitment_id:p.commitment_id,boot_id:q.boot_id,source_boot_id:start.boot_id,quest_id:p.terms.quest_id,terms_hash:questTermsHash(p),
         state:row.state,abandonment_authorized:abandonmentTrialId===p.commitment_id&&clock()>=Number(row.deadline_ms),
+        ...(p.terms.rendezvous?{rendezvous:p.terms.rendezvous}:{}),
         version:Number(row.version),deadline_ms:Number(row.deadline_ms),deadline_passed:clock()>=Number(row.deadline_ms),
         group_id:start.members[0]!.group_id,
         first_soul:actors[0]!.soul_id,first_guid:actors[0]!.character_guid,first_generation:actors[0]!.generation,
