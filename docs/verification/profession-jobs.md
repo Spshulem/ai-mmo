@@ -72,6 +72,17 @@ or mismatched stock/payment and stale receipts. Validation returns neither
 command authority nor economic certification: an independent native recorder and
 durable dispatch/settlement store are still required before enabling purchases.
 
+`ReagentPurchaseStore` now journals dispatch uncertainty before returning a
+single authorization, checks the accepted buyer's held reservation and current
+native identity, and settles only matching inventory/payment receipts. Mandatory
+offer/result authority callbacks have no permissive defaults. Exact retries
+cannot spend twice or release uncertain reservations. An isolated MySQL fixture
+passes 20 concurrent dispatches and 20 settlement retries, changed terms/session,
+missing authority, contradictory deltas, and restart no-replay. The fixture seeds
+accepted state only for testing: the actual purchase consent authority, independent
+native evidence recorder and game transport are not wired yet. These tests do not
+certify a live purchase, craft or sale.
+
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
 intent, not command authority or a production receipt. Inputs must come from an

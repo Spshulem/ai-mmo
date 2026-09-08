@@ -42,3 +42,11 @@ test('training commitments bind one learner and explicit spending limits',()=>{
     {terms:{...proposal.terms,skill_id:999}},{terms:{...proposal.terms,grant_gold:true}}])
     expect(ProposalSchema.safeParse({...proposal,...change}).success).toBe(false);
 });
+test('reagent purchases bind one buyer, known recipe item and bounded pack terms',()=>{
+  const proposal={commitment_id:'11111111-1111-4111-8111-111111111111',source_event_id:'22222222-2222-4222-8222-222222222222',
+    participants:[7],terms:{kind:'reagent_purchase',spell_id:2331,item_id:3371,buy_count:1,needed_count:1,max_cost:100,reserve_gold:50},deadline_ms:30000};
+  expect(ProposalSchema.safeParse(proposal).success).toBe(true);
+  for(const change of [{participants:[7,8]},{terms:{...proposal.terms,buy_count:21}},
+    {terms:{...proposal.terms,needed_count:0}},{terms:{...proposal.terms,grant_gold:true}}])
+    expect(ProposalSchema.safeParse({...proposal,...change}).success).toBe(false);
+});

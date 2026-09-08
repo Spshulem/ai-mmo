@@ -15,9 +15,13 @@ export const ProposalSchema=z.object({
       skill_id:z.number().int().refine(n=>[164,165,171,197,202,755,773].includes(n)),
       max_cost:z.number().int().nonnegative().max(2147483647),
       reserve_gold:z.number().int().nonnegative().max(2147483647)}).strict(),
+    z.object({kind:z.literal('reagent_purchase'),spell_id:id,item_id:id,
+      buy_count:z.number().int().min(1).max(20),needed_count:z.number().int().min(1).max(100000),
+      max_cost:z.number().int().nonnegative().max(2147483647),
+      reserve_gold:z.number().int().nonnegative().max(2147483647)}).strict(),
   ]), deadline_ms:z.number().int().positive().safe(),
-}).strict().refine(p=>p.terms.kind==='training'?p.participants.length===1:p.participants.length>=2,
-  {message:'training requires one actor; cooperative commitments require at least two'});
+}).strict().refine(p=>['training','reagent_purchase'].includes(p.terms.kind)?p.participants.length===1:p.participants.length>=2,
+  {message:'training and reagent purchases require one actor; cooperative commitments require at least two'});
 export type Proposal=z.infer<typeof ProposalSchema>;
 export const OperationSchema=z.object({operation_id:uuid,commitment_id:uuid,
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,evidence_id:uuid,
