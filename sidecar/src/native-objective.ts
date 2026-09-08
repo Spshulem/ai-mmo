@@ -5,6 +5,7 @@ const bit=z.enum(["0","1"]).transform(v=>v==="1");
 const Snapshot=z.object({
   format:z.literal("native-objective-v1"),captured_ms:u32,read_ms:u32,
   quest_id:u32,objective_index:z.coerce.number().int().min(-1).max(9),
+  commitment_id:z.union([z.literal("none"),z.string().uuid()]).optional(),
   target_set:bit,target_distance:z.coerce.number().finite().min(-1).max(1000000),
   moving:bit,in_combat:bit,strategy_new_rpg:bit,strategy_follow:bit,
   stuck_attempts:u32,summon_on_group:bit,
@@ -24,8 +25,11 @@ export function parseNativeObjective(text:string){
   const parsed=Snapshot.safeParse(fields);
   if(!parsed.success)return {available:false as const,reason:"invalid"};
   const s=parsed.data,age=(s.read_ms-s.captured_ms+0x100000000)%0x100000000;
+  if(s.quest_id===0&&s.commitment_id&&s.commitment_id!=="none")return {available:false as const,reason:"invalid"};
   if(age>5000)return {available:false as const,reason:"stale"};
   return {available:true as const,age_ms:age,quest_id:s.quest_id,objective_index:s.objective_index,
+    commitment_id:s.commitment_id&&s.commitment_id!=="none"?s.commitment_id:null,
+    ownership_observed:s.commitment_id!==undefined,
     target_set:s.target_set,target_distance:s.target_set?s.target_distance:null,moving:s.moving,in_combat:s.in_combat,
     strategy_new_rpg:s.strategy_new_rpg,strategy_follow:s.strategy_follow,stuck_attempts:s.stuck_attempts,
     summon_on_group:s.summon_on_group,completion_certified:false as const};

@@ -409,6 +409,21 @@ These tests are not native gameplay certification.
 
 ### Cancellation boundary (not yet wired)
 
+The optional quest-ownership native patch accepts a suffix
+`rpg do quest <quest-id> @<commitment-uuid>` only from the bot itself. It stores
+attribution in that particular native quest objective, not in a separate sticky
+bot field. Replacing the objective, including selecting the same quest through
+an ordinary command, clears attribution. Malformed or externally supplied tags
+are rejected before mutation. Existing untagged dispatch is unchanged.
+
+Native objective inspection distinguishes an older runtime with unavailable
+ownership from an observed unowned objective. Upgrade the sidecar parser before
+the native producer: older strict parsers reject the additional snapshot field.
+The Lua execution trial does not send tagged commands yet. Attribution does not
+acknowledge cancellation, drain queued commands or release reservations. Legacy
+untagged work cannot be retrospectively assigned to a commitment. Run
+`python3 scripts/test-quest-ownership.py` for parsing/replacement boundary tests.
+
 The cancellation validator in `sidecar/src/living-world/quest-cancellation.ts`
 requires an exact cancellation/commitment/version/boot/body/generation/quest/group
 match, a request lifetime of at most 30 seconds and a native acknowledgement at

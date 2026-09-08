@@ -44,6 +44,14 @@ test("objective panel renders native facts and drops stale authenticated respons
   await pending;
   expect(output.textContent).toContain('Quest 12');expect(output.textContent).toContain('42 m away');
   expect(output.textContent).toContain('completion not certified');expect(output.textContent).toContain('not normal-travel evidence');
+  expect(output.textContent).toContain('ownership unavailable');
+  for(const commitment of [null,'11111111-1111-4111-8111-111111111111']){
+    const owned=runInContext('loadObjective(7,button,output)',context);
+    resolveFetch({ok:true,status:200,json:async()=>({available:true,quest_id:12,objective_index:0,
+      ownership_observed:true,commitment_id:commitment})});
+    await owned;
+    expect(output.textContent).toContain(`Native commitment: ${commitment??'unowned objective'}`);
+  }
   expect(button.disabled).toBe(false);
   const stale=runInContext('loadObjective(7,button,output)',context);
   runInContext('loadSequence++',context);output.textContent='new view';

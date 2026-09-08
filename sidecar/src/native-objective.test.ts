@@ -14,3 +14,13 @@ test("native clock wrap remains bounded and missing target is unknown",()=>{
   const result=parseNativeObjective(sample.replace("captured_ms=1000","captured_ms=4294967200").replace("read_ms=1200","read_ms=100").replace("target_set=1","target_set=0").replace("target_distance=321.5","target_distance=-1"));
   expect(result.available).toBe(true);if(result.available){expect(result.age_ms).toBe(196);expect(result.target_distance).toBeNull();}
 });
+test("ownership is native attribution, not inferred from a matching quest",()=>{
+  const id="11111111-1111-4111-8111-111111111111";
+  for(const field of [undefined,"none",id]){
+    const result=parseNativeObjective(sample+(field?` commitment_id=${field}`:""));
+    expect(result.available).toBe(true);
+    if(result.available){expect(result.ownership_observed).toBe(field!==undefined);expect(result.commitment_id).toBe(field===id?id:null);expect(result.completion_certified).toBe(false);}
+  }
+  expect(parseNativeObjective(sample+" commitment_id=pretend").available).toBe(false);
+  expect(parseNativeObjective(sample.replace("quest_id=12829","quest_id=0")+` commitment_id=${id}`).available).toBe(false);
+});
