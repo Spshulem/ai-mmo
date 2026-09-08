@@ -32,6 +32,7 @@ jobs:
           python3 scripts/test-community-chat-audit.py
           python3 scripts/test-quest-progress-window.py
           python3 scripts/test-owned-quest-target.py
+          python3 scripts/test-owned-quest-spawn.py
           python3 scripts/test-quest-grind-activity.py
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
