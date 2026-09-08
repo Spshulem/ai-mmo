@@ -38,7 +38,7 @@ local function setup(value)
         sidecar_post_async=function(path,body,_,callback)
             requests[#requests+1]=body
             if mode=='timeout' then callback(0,nil);return false end
-            callback(200,path:find('quest%-evidence') and '{}' or '{"state":"'..(body.action=='fulfill' and 'fulfilled' or 'executing')..'","version":'..(body.expected_version+1)..'}')
+            callback(200,path:find('quest%-evidence') and '{}' or '{"state":"'..(body.action=='fulfill' and 'fulfilled' or (body.action=='uncertain' and 'indeterminate' or 'executing'))..'","version":'..(body.expected_version+1)..'}')
             return true
         end}
     assert(loadfile('lua/scripts/12_quest_execution.lua'))();return AI_MMO.quest_execution
@@ -59,6 +59,16 @@ local recovered=setup('disabled')
 assert(recovered.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
 assert(#commands==0 and #requests==2 and recovered.outcome=='observation_resumed_no_commands','expired recovery never commands')
 timers[1]();assert(#commands==0 and #requests==4)
+for i=2,10 do timers[1]() end
+assert(requests[#requests].action=='uncertain' and recovered.outcome=='recovery_requires_reconciliation')
+assert(#commands==0,'exhausted observation never restores a command lease')
+local ended=#requests;timers[1]();assert(#requests==ended,'terminal observation cannot repeat transitions')
+local invalidated=setup('disabled')
+assert(invalidated.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+for i=1,9 do timers[1]() end
+mode='generation';timers[1]()
+assert(requests[#requests].action=='progress','changed identity cannot certify reconciliation')
+assert(invalidated.outcome=='actor_group_or_deadline_changed' and #commands==0)
 local changed=setup('disabled')
 assert(not changed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=51}))
 assert(#commands==0 and #requests==0,'recovery must retain original group identity')

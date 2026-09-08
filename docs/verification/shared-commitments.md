@@ -355,8 +355,17 @@ records a new baseline and a bounded five-minute credit window, without invoking
 invitations, quest-focus commands or persistent command-claim creation. Lost or
 changed groups fail closed with reservations retained pending reconciliation.
 
-This recovers observation, not successful execution, failure settlement or memory
-integration. It does not certify progress that happened while observation was down.
+At the end of the bounded recovery window, a freshly revalidated original pair
+that has not fulfilled the agreement is transitioned to `indeterminate`. Both
+reservations remain held for reconciliation. The transition does not renew the
+execution lease, extend the deadline, release the group or replay commands. If
+identity/group validation or persistence fails, no settlement is claimed. The
+Inspector and participant commitment recall can then distinguish uncertain work
+from an agreement that is still executing.
+
+This recovers observation, not successful execution, failure settlement or full
+memory integration. It does not certify progress that happened while observation
+was down.
 
 ## Inspector progress panel
 

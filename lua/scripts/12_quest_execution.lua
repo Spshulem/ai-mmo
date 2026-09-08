@@ -74,7 +74,8 @@ function E.begin(input,candidate,hash,version,deadline,options)
             if not saved then outcome('progress_unconfirmed');return end
             post('/living-world/commitments/transition',{operation_id=op,commitment_id=id,expected_version=version,
                 actor_soul_id=members[1].soul_id,evidence_id=event,action=kind},function(applied,response)
-                if not applied or AI_MMO.json_get_string(response,'state')~=(kind=='fulfill' and 'fulfilled' or 'executing')
+                local expected=kind=='fulfill' and 'fulfilled' or (kind=='uncertain' and 'indeterminate' or 'executing')
+                if not applied or AI_MMO.json_get_string(response,'state')~=expected
                     or tonumber((response or ''):match('"version"%s*:%s*(%d+)'))~=version+1 then outcome('progress_unconfirmed');return end
                 version=version+1;done()
             end)
@@ -83,6 +84,16 @@ function E.begin(input,candidate,hash,version,deadline,options)
     local function monitor()
         local busy,finished,ticks=false,false,0
         local maxTicks=observeOnly and 10 or math.max(1,math.min(28,math.floor((deadline-os.time()*1000)/30000)))
+        local function exhausted(reason)
+            finished=true
+            if not observeOnly then outcome(reason);return end
+            -- The original execution lease is not restored by observing it.
+            -- Refresh identities/group/credit after the last HTTP round trip;
+            -- retain reservations for reconciliation, never retry commands.
+            local valid,latest=pcall(snapshot)
+            if not valid or not latest then outcome('recovery_reconciliation_unconfirmed');return end
+            record(latest,function()outcome('recovery_requires_reconciliation')end,'uncertain')
+        end
         CreateLuaEvent(function()
             if busy or finished then return end
             ticks=ticks+1
@@ -99,12 +110,12 @@ function E.begin(input,candidate,hash,version,deadline,options)
                         finished=true;outcome('completion_changed');return
                     end
                     if not C.near(a,b,60) then
-                        if ticks>=maxTicks then finished=true;outcome('rendezvous_not_observed') end
+                        if ticks>=maxTicks then exhausted('rendezvous_not_observed') end
                         return
                     end
                     finished=true
                     record(latest,function()outcome('shared_credit_fulfilled_contribution_uncertified')end,'fulfill')
-                elseif ticks>=maxTicks then finished=true;outcome('progress_window_ended') end
+                elseif ticks>=maxTicks then exhausted('progress_window_ended') end
             end)
         end,30000,maxTicks)
     end
