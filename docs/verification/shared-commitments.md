@@ -370,3 +370,22 @@ certification. The update-window result is capped and is not a realm-wide succes
 
 Unit/DOM-renderer tests, isolated database projection tests and a synthetic browser
 check cover the panel. Browser fixtures are not evidence of live quest outcomes.
+
+### Read-only native objective endpoint
+
+`GET /inspector/api/native-objective/:soulId` requires the Inspector's existing
+authentication. It resolves only an online, durably mapped body and sends the fixed
+`objective` diagnostic verb. Caller-supplied commands, hosts and body IDs are not
+forwarded. Responses omit body IDs and return sanitized failures without connection
+details. Transport is capped at four concurrent reads, one second and 1,024 bytes.
+
+Install the native snapshot patch and rebuild the worldserver before setting
+`NATIVE_OBJECTIVE_ENABLED=1` in the sidecar environment. Keep the native command
+server on the internal container network; never publish its unauthenticated port.
+Host and port are operator configuration, not HTTP parameters. Existing installed
+Compose overlays need these variables added explicitly; changing the template alone
+does not update an installed runtime. Do not rerun full setup to update a live realm.
+
+This endpoint is diagnostic infrastructure, not yet an Inspector objective UI or
+evidence of task completion. Disabled, unavailable and stale samples must not be
+interpreted as inactivity or success.

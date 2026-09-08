@@ -34,6 +34,35 @@ function fakeDb() {
 }
 
 describe("Soul Inspector", () => {
+  test("native objective requires authentication and an online durable mapping",async()=>{
+    const queries:unknown[][]=[],guids:number[]=[];
+    const app=new Hono();
+    app.use("*",createSidecarAuthMiddleware("test-internal-token"));
+    app.route("/inspector",createInspectorRoute(()=>({execute:async(...args:unknown[])=>{
+      queries.push(args);return [[{character_guid:42}],[]];
+    }}) as never,async guid=>{guids.push(guid);return {available:false,reason:"not_observed"};}));
+    expect((await app.request("/inspector/api/native-objective/7")).status).toBe(401);
+    expect(queries).toHaveLength(0);expect(guids).toHaveLength(0);
+    const headers={authorization:"Bearer test-internal-token"};
+    expect((await app.request("/inspector/api/native-objective/0",{headers})).status).toBe(400);
+    expect(queries).toHaveLength(0);
+    const response=await app.request("/inspector/api/native-objective/7?guid=999&command=reset",{headers});
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({soul_id:7,available:false,reason:"not_observed"});
+    expect(guids).toEqual([42]);expect(queries[0]![1]).toEqual([7]);
+    expect(String(queries[0]![0])).toContain("ch.online=1");
+  });
+  test("missing mapping and database failures never contact native transport or leak details",async()=>{
+    for(const failed of [false,true]){
+      let calls=0;
+      const route=createInspectorRoute(()=>({execute:async()=>{
+        if(failed)throw Error("private connection details");return [[],[]];
+      }}) as never,async()=>{calls++;return {available:false,reason:"disabled"};});
+      const response=await route.request("/api/native-objective/7");
+      expect(response.status).toBe(failed?503:404);expect(calls).toBe(0);
+      expect(await response.json()).toEqual({available:false,reason:failed?"unavailable":"unmapped_or_offline"});
+    }
+  });
   test("projects only integrity-checked native credit and omits body/session details",async()=>{
     const id="11111111-1111-4111-8111-111111111111";
     const evidence={format:"native-quest-commitment-v1",event_id:id,boot_id:id,commitment_id:id,
