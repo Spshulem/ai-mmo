@@ -163,6 +163,12 @@ try{
     const groupedStart={...observedStart,event_id:randomUUID(),members:observedStart.members.map(m=>({...m,group_id:50}))};
     assert.equal((await post("/native/quest-evidence",groupedStart)).status,200);
     assert.equal((await post("/commitments/transition",{...startOp,evidence_id:groupedStart.event_id})).status,200);
+    const progress={...groupedStart,event_id:randomUUID(),kind:"progress" as const,expected_version:4,
+      members:groupedStart.members.map(m=>({...m,objective_counts:[{entry:123,count:1}]}))};
+    assert.equal((await post("/native/quest-evidence",progress)).status,200);
+    const progressResult=await post("/commitments/transition",{...operation(nativePlan.commitment_id,31,4,"progress"),evidence_id:progress.event_id});
+    assert.equal(progressResult.status,200);
+    assert.equal((await progressResult.json() as {state:string}).state,"executing","objective credit is not fulfillment");
     const newBoot=randomUUID();now+=1000;await sessions.boot({boot_id:newBoot,started_ms:now});
     await assert.rejects(()=>sessions.boot({boot_id:boot,started_ms:now-1000}));
     await assert.rejects(()=>sessions.observe(sample(30)),"retired boot cannot restore session");

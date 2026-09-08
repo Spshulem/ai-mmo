@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { ProposalSchema, nextCommitmentState } from "./commitments.ts";
 
 test("agreement never implies native execution or completion", () => {
+  expect(nextCommitmentState("executing", "progress", true)).toBe("executing");
+  expect(()=>nextCommitmentState("accepted", "progress", true)).toThrow();
   expect(nextCommitmentState("proposed", "accept", false)).toBe("proposed");
   expect(nextCommitmentState("proposed", "accept", true)).toBe("accepted");
   expect(() => nextCommitmentState("accepted", "fulfill", true)).toThrow();

@@ -10,6 +10,13 @@ function evidence(kind:QuestEvidence["kind"]="proposal"):QuestEvidence{
 }
 const validate=(e:QuestEvidence)=>validateQuestEvidence(e,p,e.kind,7,0,1000,boot,cohort);
 test("exact shared quest native proposal validates",()=>{expect(validate(evidence()).quest_id).toBe(12);});
+test("quest progress needs group and native counters without claiming completion",()=>{
+  const e=evidence("progress");expect(()=>validate(e)).toThrow();
+  e.members.forEach(m=>{m.group_id=50;m.objective_counts=[{entry:123,count:0}];});
+  expect(validate(e).kind).toBe("progress");
+  e.members[0]!.objective_counts![0]!.count=2;expect(validate(e).members[1]!.quest_status).toBe("incomplete");
+  e.members[1]!.objective_counts=undefined;expect(()=>validate(e)).toThrow();
+});
 test("stale, mismatched and cross-audience evidence fail",()=>{
   for(const change of [{boot_id:randomUUID()},{terms_hash:"0".repeat(64)},{expected_version:1},{actor_soul_id:8},{occurred_at_ms:40000},{quest_id:13}])expect(()=>validate({...evidence(),...change})).toThrow();
   for(const change of [{phase:2},{map:1},{instance:1},{x:61},{soul_id:99},{quest_status:"absent" as const},{character_guid:70}]){

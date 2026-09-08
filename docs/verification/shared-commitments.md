@@ -168,3 +168,57 @@ Activation also requires an operator-selected `LIVING_WORLD_QUEST_TRIAL_ID` UUID
 Its persistent marker is consumed before the first acceptance and caps the whole
 trial across server restarts. Missing, invalid or consumed IDs fail closed. Never
 remove that marker to replay an uncertain run; inspect/reconcile its commitment.
+
+## First native group trial: execution boundary
+
+The first capped trial produced a native two-member group and a durable
+`executing` commitment (version 4), with two accepted participants and two held
+reservations. Native logs separately recorded the proposal, queued invitation and
+observed group; the operator Inspector API agreed with the persistent journal.
+This verifies proposal → policy acceptance → native invitation → group formation.
+
+The selected quest was 12512, *Leave No One Behind*. Subsequent saved character
+records showed both participants still incomplete with zero objective counters.
+Saved records can lag the live world; they do not certify continuous inactivity.
+They also provide no basis for claiming completion or shared contribution.
+
+Inspection of the pinned native implementation found `StartRpgDoQuestAction`
+sets `rpgInfo.ChangeToDoQuest`, while `NewRpgDoQuestAction::DoIncompleteQuest`
+travels to quest POIs and relies on grinding/looting for credit. Those handlers do
+not by themselves establish support for the rescue interactions in this quest.
+The trial's adapter revision sent neither this quest-focus command nor a shared
+execution plan. Group formation alone did not direct the participants' work.
+
+Remaining execution work:
+
+- Bind each accepted quest to a supported native objective/action and read back
+  the actual active objective. Do not treat a parsed command as completion.
+- Record baseline and subsequent quest-objective credit, native group identity,
+  actor generations and contribution evidence; distinguish saved from live data.
+- Detect unsupported interactions, stalled progress and changed groups. Reconcile
+  held reservations before abandoning/replanning; do not rearm consumed trials.
+- Record participant-safe outcome memory and expose progress/failure in Inspector.
+
+No quest-completion, dungeon, economy or overall community acceptance gate was
+closed by this trial.
+
+## Quest-focus and credit-observation extension
+
+The separate default-off `LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED` gate enables
+a one-shot quest-focus adapter after the durable shared-group acknowledgement.
+It resolves native creature/gameobject objective entries, verifies the original
+actors and group, and persists a baseline `progress` event before sending fixed
+self-directed `nc +new rpg` and `rpg do quest <numeric-id>` commands. A persistent
+commitment-specific marker prevents replay across boots. No model text is executed.
+
+The adapter observes at most ten further samples, thirty seconds apart, checking
+session generation, group membership, proximity and deadline each time. These are
+native creature/gameobject quest-credit counts; item-only objectives are not yet
+supported. Progress stays `executing`, including when both quest states become
+complete. Neither native quest credit nor a self-whisper proves individual
+contribution, command acknowledgement or successful gameplay certification.
+
+This extension is not enabled for the original consumed live trial. Safe resumption
+of existing commitments, native focus read-back, stalled-action reconciliation,
+participant contribution and memory projection remain unfinished. No trial marker
+should be deleted to run this code against an old invitation again.

@@ -10,7 +10,7 @@ export const QuestEvidenceSchema=z.object({
   terms_hash:z.string().regex(/^[0-9a-f]{64}$/),
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,
   occurred_at_ms:z.number().int().positive().safe(),quest_id:id,
-  kind:z.enum(["proposal","accept","decline","cancel","expire","dispatch","start","uncertain","fulfill","fail"]),
+  kind:z.enum(["proposal","accept","decline","cancel","expire","dispatch","start","progress","uncertain","fulfill","fail"]),
   members:z.array(z.object({
     soul_id:id,character_guid:id,generation:z.number().int().nonnegative().safe(),
     is_bot:z.literal(true),in_world:z.literal(true),
@@ -21,6 +21,10 @@ export const QuestEvidenceSchema=z.object({
     // Consent is a native policy decision for this exact proposal/version, not
     // inferred from generated "happy to help" text or group membership alone.
     decision:z.enum(["accept","decline","cancel","none"]),
+    // Native quest-log credit, not proof of damage/healing contribution.
+    objective_counts:z.array(z.object({entry:z.number().int().min(-2147483648).max(2147483647).refine(n=>n!==0),
+      count:z.number().int().nonnegative().max(65535)}).strict()).max(4)
+      .refine(v=>new Set(v.map(c=>c.entry)).size===v.length).optional(),
   }).strict()).length(2),
 }).strict();
 export type QuestEvidence=z.infer<typeof QuestEvidenceSchema>;
@@ -35,13 +39,14 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
   const ids=e.members.map(m=>m.soul_id);
   if(new Set(ids).size!==2||new Set(e.members.map(m=>m.character_guid)).size!==2||!ids.includes(actor)||ids.some(s=>!p.participants.includes(s)||!cohort.has(s)))throw new WorkConflict("invalid evidence participants");
   const [a,b]=e.members;
-  const requiresSharedLocation=["proposal","accept","dispatch","start","fulfill"].includes(kind);
+  const requiresSharedLocation=["proposal","accept","dispatch","start","progress","fulfill"].includes(kind);
   if(requiresSharedLocation&&(a!.map!==b!.map||a!.instance!==b!.instance||(a!.phase&b!.phase)===0))throw new WorkConflict("participants cannot share this objective");
   const near=Math.hypot(a!.x-b!.x,a!.y-b!.y,a!.z-b!.z)<=60;
   if(requiresSharedLocation&&!near)throw new WorkConflict("participants are not nearby");
   if(["proposal","accept","dispatch","start"].includes(kind)&&e.members.some(m=>m.quest_status!=="incomplete"))throw new WorkConflict("no shared incomplete quest");
   if(kind==="dispatch"&&e.members.some(m=>m.group_id!==0))throw new WorkConflict("invitation participants already grouped");
-  if(["start","fulfill"].includes(kind)&&(!a!.group_id||a!.group_id!==b!.group_id))throw new WorkConflict("native group not observed");
+  if(["start","progress","fulfill"].includes(kind)&&(!a!.group_id||a!.group_id!==b!.group_id))throw new WorkConflict("native group not observed");
+  if(kind==="progress"&&e.members.some(m=>!m.objective_counts||m.quest_status==="absent"))throw new WorkConflict("native quest progress missing");
   if(kind==="fulfill"&&e.members.some(m=>m.quest_status!=="complete"&&m.quest_status!=="rewarded"))throw new WorkConflict("quest completion not observed for both participants");
   if(["accept","decline","cancel"].includes(kind)&&e.members.find(m=>m.soul_id===actor)!.decision!==kind)throw new WorkConflict("explicit participant decision missing");
   // Failure needs a dedicated native failure reason/receipt in the next adapter;

@@ -1,0 +1,54 @@
+local realOpen=io.open
+local serial,requests,commands,timers,mode,count=0,{},{},{},'ok',0
+os.time=function()return 1000 end
+os.getenv=function()return mode=='disabled' and '0' or '1' end
+os.execute=function()return mode~='claimed' end
+io.open=function(path,access)
+    if path=='/proc/sys/kernel/random/uuid' then
+        serial=serial+1;return {read=function()return string.format('11111111-1111-4111-8111-%012d',serial)end,close=function()end}
+    end
+    return realOpen(path,access)
+end
+function CreateLuaEvent(fn,ms)if ms==30000 then timers[#timers+1]=fn end end
+function WorldDBQuery(sql)
+    assert(sql:match('WHERE ID=12$'))
+    return {GetInt32=function(_,i)return i==0 and 123 or 0 end}
+end
+function GetGUIDLow(id)return id end
+local group={GetMembersCount=function()return mode=='outsider' and 3 or 2 end,IsLeader=function()return true end,GetGUID=function()return 50 end}
+local function player(id)
+    return {id=id,GetGroup=function()return group end,GetGUID=function()return id*10 end,GetGUIDLow=function()return id*10 end,
+        IsInWorld=function()return true end,IsAlive=function()return true end,IsInCombat=function()return mode=='combat' end,
+        GetQuestRewardStatus=function()return false end,GetQuestStatus=function()return mode=='complete' and 1 or 3 end,
+        GetReqKillOrCastCurrentCount=function()return count end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
+        GetPhaseMask=function()return 1 end,GetX=function()return 0 end,GetY=function()return 0 end,GetZ=function()return 0 end,
+        Whisper=function(_,text)commands[#commands+1]=text end}
+end
+local a,b=player(7),player(8)
+local input={opportunity_id='11111111-1111-4111-8111-111111111111',boot_id='11111111-1111-4111-8111-111111111111',quest_id=12,
+    members={{soul_id=7,character_guid=70,generation=1},{soul_id=8,character_guid=80,generation=1}}}
+local function setup(value)
+    mode=value;requests={};commands={};timers={};count=0
+    AI_MMO={chat_runtime={resolve=function(p)return p end,near=function()return true end,actor_kind=function()return mode=='human' and 'human' or 'playerbot' end},
+        native_sessions={ready=true,boot_id=input.boot_id,enrolled=function()return true end,generation=function()return mode=='generation' and 2 or 1 end},
+        cached_playerbot_soul=function(p)return p.id end,json_get_string=function(s,key)return s:match('"'..key..'":"([^"]+)"')end,
+        sidecar_post_async=function(path,body,_,callback)
+            requests[#requests+1]=body
+            if mode=='timeout' then callback(0,nil);return false end
+            callback(200,path:find('quest%-evidence') and '{}' or '{"state":"executing","version":'..(body.expected_version+1)..'}')
+            return true
+        end}
+    assert(loadfile('lua/scripts/12_quest_execution.lua'))();return AI_MMO.quest_execution
+end
+local E=setup('ok');assert(E.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
+assert(#requests==2 and requests[1].members[1].objective_counts[1].count==0)
+assert(#commands==4 and commands[2]=='rpg do quest 12' and E.outcome=='focus_sent_unacknowledged')
+assert(not E.begin(input,{a=a,b=b},string.rep('a',64),4,1900000),'no command replay')
+count=1;timers[1]();assert(#requests==4 and requests[3].members[1].objective_counts[1].count==1)
+mode='complete';timers[1]();assert(E.outcome=='both_complete_credit_observed')
+assert(requests[#requests].action=='progress','credit must not fabricate fulfillment')
+for _,value in ipairs({'disabled','claimed','timeout','human','generation','outsider','combat'}) do
+    local current=setup(value);current.begin(input,{a=a,b=b},string.rep('a',64),4,1900000)
+    assert(#commands==0,'commands blocked for '..value)
+end
+print('native quest execution observer: PASS')

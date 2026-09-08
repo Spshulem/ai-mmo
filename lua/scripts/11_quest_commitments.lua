@@ -104,7 +104,10 @@ function J.begin(input,candidate,response)
             local ok,a=pcall(actors,true)
             if ok and a then
                 finished=true
-                transition('start',first,function()stop('native_group_recorded')end)
+                transition('start',first,function()
+                    stop('native_group_recorded')
+                    if AI_MMO.quest_execution then AI_MMO.quest_execution.begin(input,candidate,hash,version,deadline) end
+                end)
             elseif ticks>=24 then finished=true;stop('group_unconfirmed') end
         end,5000,24)
     end
