@@ -11,6 +11,7 @@ import {CommitmentStore} from "../living-world/commitments.ts";
 import {nativeQuestAuthority,recordQuestEvidence} from "../living-world/quest-evidence.ts";
 import {WorkConflict} from "../living-world/actions.ts";
 import {recordQuestOpportunity} from "../living-world/quest-opportunities.ts";
+import {readQuestRecovery} from "../living-world/quest-recovery.ts";
 
 export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date()) {
   const app = new Hono();
@@ -29,6 +30,16 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  app.get("/native/quest-recovery",async c=>{
+    c.header("Cache-Control","no-store");
+    if(!config.enabled||!config.nativeEvidence)return c.json({error:"native_evidence_disabled"},404);
+    try{return c.json(await readQuestRecovery(getDb(),new Set(config.cohort),c.req.query(),()=>clock().getTime()));}
+    catch(error){
+      if(error instanceof z.ZodError)return c.json({error:"invalid_native_contract"},400);
+      if(error instanceof WorkConflict)return c.json({error:"native_recovery_not_ready"},409);
+      return c.json({error:"native_recovery_unavailable"},503);
+    }
+  });
   const commitments=()=>{
     const registry=native();
     return new CommitmentStore(getDb(),nativeQuestAuthority({cohort:new Set(config.cohort),clock:()=>clock().getTime(),

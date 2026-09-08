@@ -15,8 +15,10 @@ local function post(path,body,done)
     if not ok or not queued then finish(0,nil) end
     CreateLuaEvent(function()finish(0,nil)end,10000,1)
 end
-function E.begin(input,candidate,hash,version,deadline)
-    if not E.enabled or E.done then return false end
+function E.begin(input,candidate,hash,version,deadline,options)
+    options=options or {}
+    local observeOnly=options.observation_only==true
+    if (not E.enabled and not observeOnly) or E.done then return false end
     local id=input.opportunity_id
     if type(id)~='string' or #id~=36 or id:find('[^0-9a-f%-]')
         or type(input.quest_id)~='number' or input.quest_id<=0 or input.quest_id%1~=0 or input.quest_id>2147483647 then return false end
@@ -33,12 +35,14 @@ function E.begin(input,candidate,hash,version,deadline)
     end)
     if not ok or not entries or #entries==0 then outcome('catalog_or_counters_unavailable');return false end
     local function snapshot()
-        if not E.enabled or not N.ready or N.boot_id~=input.boot_id or os.time()*1000>=deadline then return end
+        if (not E.enabled and not observeOnly) or not N.ready or N.boot_id~=input.boot_id
+            or (not observeOnly and os.time()*1000>=deadline) then return end
         local a,b=C.resolve(candidate.a),C.resolve(candidate.b)
         if not a or not b then return end
         local g=a:GetGroup()
         if not g or g~=b:GetGroup() or g:GetMembersCount()~=2 or not g:IsLeader(a:GetGUID()) or not C.near(a,b,60) then return end
         local gid=GetGUIDLow(g:GetGUID());if type(gid)~='number' or gid<=0 then return end
+        if observeOnly and gid~=options.group_id then return end
         local members={}
         for _,p in ipairs({a,b}) do
             local soul=AI_MMO.cached_playerbot_soul(p);local owned=false
@@ -70,24 +74,7 @@ function E.begin(input,candidate,hash,version,deadline)
             end)
         end)
     end
-    local valid,baseline=pcall(snapshot)
-    if not valid or not baseline then outcome('actor_or_group_changed');return false end
-    record(baseline,function()
-        -- Persist baseline before the command, then claim commands across boots.
-        local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-quest-focus-'..id..'.once 2>/dev/null')
-        if claimed~=true and claimed~=0 then outcome('focus_claim_unavailable');return end
-        local current,members,a,b=pcall(snapshot)
-        if not current or not members then outcome('actor_or_group_changed');return end
-        local sent=pcall(function()
-            for _,p in ipairs({a,b}) do
-                if p:IsInCombat() or not p:IsAlive() then error('protected actor') end
-            end
-            for _,p in ipairs({a,b}) do
-                p:Whisper('nc +new rpg',0,p)
-                p:Whisper('rpg do quest '..input.quest_id,0,p)
-            end
-        end)
-        outcome(sent and 'focus_sent_unacknowledged' or 'focus_indeterminate')
+    local function monitor()
         local busy,finished,ticks=false,false,0
         CreateLuaEvent(function()
             if busy or finished then return end
@@ -102,6 +89,26 @@ function E.begin(input,candidate,hash,version,deadline)
                 elseif ticks>=10 then finished=true;outcome('progress_window_ended') end
             end)
         end,30000,10)
+    end
+    local valid,baseline=pcall(snapshot)
+    if not valid or not baseline then outcome('actor_or_group_changed');return false end
+    record(baseline,function()
+        if observeOnly then outcome('observation_resumed_no_commands');monitor();return end
+        -- Persist baseline before the command, then claim commands across boots.
+        local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-quest-focus-'..id..'.once 2>/dev/null')
+        if claimed~=true and claimed~=0 then outcome('focus_claim_unavailable');return end
+        local current,members,a,b=pcall(snapshot)
+        if not current or not members then outcome('actor_or_group_changed');return end
+        local sent=pcall(function()
+            for _,p in ipairs({a,b}) do
+                if p:IsInCombat() or not p:IsAlive() then error('protected actor') end
+            end
+            for _,p in ipairs({a,b}) do
+                p:Whisper('nc +new rpg',0,p)
+                p:Whisper('rpg do quest '..input.quest_id,0,p)
+            end
+        end)
+        outcome(sent and 'focus_sent_unacknowledged' or 'focus_indeterminate');monitor()
     end)
     return true
 end

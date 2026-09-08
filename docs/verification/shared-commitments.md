@@ -222,3 +222,23 @@ This extension is not enabled for the original consumed live trial. Safe resumpt
 of existing commitments, native focus read-back, stalled-action reconciliation,
 participant contribution and memory projection remain unfinished. No trial marker
 should be deleted to run this code against an old invitation again.
+
+## Observation-only recovery after a native restart
+
+The authenticated `GET /living-world/native/quest-recovery` endpoint accepts the
+current native `boot_id` and an enrolled `soul_id`. It returns at most one existing
+executing commitment whose two accepted reservations, original body mappings,
+native group receipt and fresh current sessions still agree. The receipt hash is
+checked. Missing/stale authority returns a conflict, not a guessed recovery plan.
+Responses are private and non-cacheable; `command_authorized` is always false.
+
+The native recovery adapter observes one prior-boot commitment, using the exact
+original group ID, leader, members and current session generations. It does not
+race a current-boot execution adapter. An overdue deadline is reported and may
+still be observed; it is never extended into new command authority. Recovery
+records a new baseline and a bounded five-minute credit window, without invoking
+invitations, quest-focus commands or persistent command-claim creation. Lost or
+changed groups fail closed with reservations retained pending reconciliation.
+
+This recovers observation, not successful execution, failure settlement or memory
+integration. It does not certify progress that happened while observation was down.

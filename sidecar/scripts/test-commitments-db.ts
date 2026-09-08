@@ -7,6 +7,7 @@ import {nativeQuestAuthority,recordQuestEvidence,questTermsHash,type QuestEviden
 import {NativeSessionStore} from "../src/living-world/native-sessions.ts";
 import {createLivingWorldRoute} from "../src/routes/living-world.ts";
 import {createInspectorRoute} from "../src/routes/inspector.ts";
+import {readQuestRecovery} from "../src/living-world/quest-recovery.ts";
 const name=process.env.LIVING_WORLD_TEST_DB??"";
 if(!/^ai_mmo_commitment_test_[a-z0-9_]{8,40}$/.test(name))throw Error("explicit isolated LIVING_WORLD_TEST_DB required");
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -169,7 +170,18 @@ try{
     const progressResult=await post("/commitments/transition",{...operation(nativePlan.commitment_id,31,4,"progress"),evidence_id:progress.event_id});
     assert.equal(progressResult.status,200);
     assert.equal((await progressResult.json() as {state:string}).state,"executing","objective credit is not fulfillment");
+    const recovery=await readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now);
+    assert.equal(recovery.available,true);assert.equal(recovery.command_authorized,false);
+    assert.equal(recovery.group_id,50);assert.equal(recovery.first_generation,3);
+    assert.equal(recovery.version,5);assert.equal(recovery.deadline_passed,false);
+    await assert.rejects(()=>readQuestRecovery(db,new Set([30]),{boot_id:boot,soul_id:30},()=>now),"cannot recover another cohort participant");
+    now=100001;
+    await sessions.observe({...sample(30),generation:3,sequence_number:4});
+    await sessions.observe({...sample(31),sequence_number:2});
+    const overdue=await readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now);
+    assert.equal(overdue.deadline_passed,true);assert.equal(overdue.command_authorized,false);
     const newBoot=randomUUID();now+=1000;await sessions.boot({boot_id:newBoot,started_ms:now});
+    await assert.rejects(()=>readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now),"retired boot cannot recover authority");
     await assert.rejects(()=>sessions.boot({boot_id:boot,started_ms:now-1000}));
     await assert.rejects(()=>sessions.observe(sample(30)),"retired boot cannot restore session");
     console.log("PASS: persistent runtime/session registry, duplicate and reordered snapshots, logout/relogin, gated evidence-to-commitment route, retired boot rejection");

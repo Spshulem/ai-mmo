@@ -52,3 +52,10 @@ for _,value in ipairs({'disabled','claimed','timeout','human','generation','outs
     assert(#commands==0,'commands blocked for '..value)
 end
 print('native quest execution observer: PASS')
+local recovered=setup('disabled')
+assert(recovered.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+assert(#commands==0 and #requests==2 and recovered.outcome=='observation_resumed_no_commands','expired recovery never commands')
+timers[1]();assert(#commands==0 and #requests==4)
+local changed=setup('disabled')
+assert(not changed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=51}))
+assert(#commands==0 and #requests==0,'recovery must retain original group identity')
