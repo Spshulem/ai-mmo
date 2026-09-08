@@ -50,7 +50,30 @@ export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferre
   });
   options.sort((a,b)=>a.preference-b.preference||a.deadline-b.deadline||a.spell_id-b.spell_id||a.demand_id.localeCompare(b.demand_id));
   const selected=options[0];
-  if(!selected)return unavailable("no_supported_funded_demand");
+  if(!selected){
+    // Prerequisites are planning evidence, never authority to train, buy or gather.
+    // An absent recipe means only that the supplied native catalog did not show it.
+    const blocked_by=demand.filter(d=>d.remaining>0&&d.expires_ms>now).slice(0,16).map(d=>{
+      const recipes=snapshot.recipes.filter(r=>r.output.item_id===d.item_id)
+        .sort((a,b)=>{
+          const rank=(skill:number)=>preferences.includes(skill)?preferences.indexOf(skill):preferences.length;
+          return rank(a.skill_id)-rank(b.skill_id)||a.spell_id-b.spell_id;
+        });
+      const identity={demand_id:d.demand_id,item_id:d.item_id};
+      if(!recipes.length)return {...identity,reason:'recipe_not_observed' as const};
+      const supported=recipes.filter(r=>(skills.get(r.skill_id)??0)>=r.required_rank);
+      if(!supported.length)return {...identity,reason:'insufficient_observed_skill' as const,
+        skill_id:recipes[0]!.skill_id,required_rank:recipes[0]!.required_rank};
+      const recipe=supported.find(r=>r.output.count<=d.remaining);
+      if(!recipe)return {...identity,reason:'native_batch_exceeds_demand' as const};
+      return {...identity,reason:'missing_materials' as const,spell_id:recipe.spell_id,
+        // Deficit for one complete craft, after reserves. No bank withdrawal,
+        // synthetic stock or assumed trade is used to fill the gap.
+        materials:recipe.reagents.map(r=>({item_id:r.item_id,count:Math.max(0,r.count-(free.get(r.item_id)??0))}))
+          .filter(r=>r.count>0)};
+    });
+    return {...unavailable('no_supported_funded_demand'),blocked_by};
+  }
   const {preference,deadline,...job}=selected;
   return {available:true as const,kind:"craft" as const,...job,capabilities_observed_ms:snapshot.observed_ms,
     valid_until_ms:Math.min(deadline,snapshot.observed_ms+30000),command_authorized:false as const,

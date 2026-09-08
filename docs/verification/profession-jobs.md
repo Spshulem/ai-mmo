@@ -113,6 +113,16 @@ current work, earned skill gains, crafted goods or sales. Retain the community s
 fault-injection acceptance gates. Do not count preferences or emitted plans as
 completed jobs.
 
+Unavailable plans now include bounded prerequisite evidence: recipe not observed
+in the supplied catalog, insufficient observed skill, native output exceeding
+demand, or the exact material deficit for one craft after protected reserves.
+These are not instructions to grant skills/materials or permission to train,
+purchase or gather. Missing recipe evidence is not proof that no recipe exists.
+The current pinned Playerbots trainer action may skip cost with its gold cheat;
+the craft-request action requires a master. An earned autonomous implementation
+must explicitly address both rather than treating those actions as certified
+bot-only training and production.
+
 The Inspector's **Inspect recorded item needs** panel uses authenticated
 `/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
 It distinguishes active-at-sample, expired, unavailable-session and no-shortage

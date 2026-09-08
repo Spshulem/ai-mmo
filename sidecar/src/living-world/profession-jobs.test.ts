@@ -29,3 +29,17 @@ test("personal skill preference changes choices without granting a new skill",()
   expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({spell_id:200});
   expect(planProfessionJob(s,demand,[999],11000)).toMatchObject({spell_id:200});
 });
+test('blocked work identifies bounded native prerequisites without fabricating training or stock',()=>{
+  const s=base();s.recipes=[];
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:false,command_authorized:false,
+    blocked_by:[{demand_id:demand[0]!.demand_id,item_id:100,reason:'recipe_not_observed'}]});
+  const low=base();low.skills[0]!.rank=1;
+  expect(planProfessionJob(low,demand,[164],11000)).toMatchObject({blocked_by:[{
+    reason:'insufficient_observed_skill',skill_id:164,required_rank:20}]});
+  const reserved=base();reserved.reserves[0]!.count=19;
+  expect(planProfessionJob(reserved,demand,[164],11000)).toMatchObject({blocked_by:[{
+    reason:'missing_materials',spell_id:200,materials:[{item_id:300,count:2}]}]});
+  expect(planProfessionJob(base(),[{...demand[0]!,remaining:1}],[164],11000)).toMatchObject({
+    blocked_by:[{reason:'native_batch_exceeds_demand'}]});
+  expect(planProfessionJob(base(),[{...demand[0]!,expires_ms:11000}],[164],11000)).toMatchObject({blocked_by:[]});
+});
