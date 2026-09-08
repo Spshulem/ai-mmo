@@ -47,7 +47,14 @@ One request may be in flight; stale-session responses are discarded. No autonomo
 timer invokes this path yet. A real demand producer and work dispatcher remain
 required; passing fabricated demand to a planner is not economic activity.
 
-Remaining: native demand observation and autonomous job selection;
+`planReplenishment` can derive short-lived self-replenishment demand from explicit
+stock targets, native item usability and actual inventory including banked stock.
+It skips fulfilled targets and rejects duplicates and targets above 20 units.
+This on-demand path connects to the funded planner; it does not publish shared
+demand, reserve purchases, infer affordability or run autonomous jobs. Policy
+stock targets are desired quantities, never evidence of consumption or earnings.
+
+Remaining: shared durable demand, autonomous job selection;
 commitment-backed crafting and gathering dispatch;
 native input/output and payment receipts; profession gains and recipient use;
 Inspector job/outcome views. The authenticated Inspector now exposes saved

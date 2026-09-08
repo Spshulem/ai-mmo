@@ -1,6 +1,39 @@
 -- On-demand world-thread observations only. No timer, HTTP, cast or item writes.
 local F={}
 AI_MMO.profession_observation=F
+-- Policy targets express desired stock, not earned inventory or purchases.
+-- Count banked stock too so parked materials do not create artificial demand.
+function F.replenishment(player,targets)
+    local N=AI_MMO.native_sessions
+    if not N or not N.confirmed or not N.confirmed(player) or type(targets)~='table' or #targets>16 then return end
+    local ok,result=pcall(function()
+        local demand,seen={},{}
+        for _,target in ipairs(targets) do
+            if type(target)~='table' then return end
+            local id,wanted=target.item_id,target.desired_count
+            if type(id)~='number' or id<=0 or id%1~=0 or id>4294967295 or seen[id]
+                or type(wanted)~='number' or wanted<1 or wanted>20 or wanted%1~=0 then return end
+            seen[id]=true
+            if player:CanUseItem(id) then
+                local owned=player:GetItemCount(id,true)
+                if type(owned)~='number' or owned<0 or owned%1~=0 then return end
+                if owned<wanted then
+                    local f=io.open('/proc/sys/kernel/random/uuid','r');if not f then return end
+                    local uuid=f:read('*l');f:close()
+                    if not uuid or #uuid~=36 or uuid:find('[^0-9a-f%-]') then return end
+                    demand[#demand+1]={demand_id=uuid,item_id=id,remaining=wanted-owned,expires_ms=os.time()*1000+30000}
+                end
+            end
+        end
+        return demand
+    end)
+    if ok then return result end
+end
+function F.planReplenishment(player,recipeIds,reserves,targets,expectedVersion,callback)
+    local demand=F.replenishment(player,targets)
+    if not demand or #demand==0 then return false end
+    return F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
+end
 function F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
     if F.busy or type(callback)~='function' or type(expectedVersion)~='number'
         or expectedVersion<0 or expectedVersion%1~=0 or type(demand)~='table' or #demand>100 then return false end
