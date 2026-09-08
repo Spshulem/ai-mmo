@@ -71,7 +71,19 @@ rejects caller-supplied demand and excludes offline, remapped, retired-generatio
 expired and fulfilled records. The selected buyer and demand revision are returned
 for later execution-time revalidation. The older `plan` entry point remains a
 caller-input preview only. Neither path reserves inventory or authorizes a craft.
-There is not yet an autonomous demand publisher or job dispatcher.
+`AI_MMO.item_demand.publish(player,itemId,desiredCount,callback)` now reads the
+saved revision and publishes native usability and stock including banked items.
+Fulfilled or unusable targets are published too, clearing an old shortage. It
+requires an enrolled, acknowledged native session. Transport retries preserve
+the exact event and observation, stop after three attempts, and do not rebase
+conflicting revisions. Responses from changed sessions are discarded. Its GET
+revision route is authenticated, cohort-bound and non-cacheable. A revision
+lookup alone never proves fresh demand.
+
+This is on-demand only: no timer publishes targets or dispatches jobs. Desired
+quantities must be explicit (1–20), and do not prove consumption or earnings.
+Lua tests cover banked counts, fulfilled/unusable targets, unchanged retry
+identity, conflict rejection, stale sessions and bounded attempts.
 Focused endpoint/store tests passed, including authentication, payload bounds,
 staleness, corrupt receipts and collision rollback. The isolated MySQL fixture
 also passed 20 identical requests, 20 competing revisions, stable demand identity,
@@ -81,7 +93,7 @@ The isolated database test also verifies one soul planning for another's stored
 shortage and rejection of caller-supplied demand, offline buyers, expired needs
 and fulfilled needs. These are fixture outcomes, not live economic activity.
 
-Remaining: native demand publication, autonomous job selection;
+Remaining: autonomous target policy and demand refresh, autonomous job selection;
 commitment-backed crafting and gathering dispatch;
 native input/output and payment receipts; profession gains and recipient use;
 Inspector job/outcome views. The authenticated Inspector now exposes saved

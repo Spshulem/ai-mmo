@@ -33,6 +33,16 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  app.get('/souls/:id/item-demand/:item',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);
+    const id=z.coerce.number().int().positive().safe().safeParse(c.req.param('id'));
+    const item=z.coerce.number().int().positive().max(0xffffffff).safeParse(c.req.param('item'));
+    if(!id.success||!config.cohort.includes(id.data))return c.json({error:'soul_not_enrolled'},404);
+    if(!item.success)return c.json({error:'invalid_native_contract'},400);
+    try{return c.json(await new ItemDemandStore(getDb(),new Set(config.cohort)).revision(id.data,item.data));}
+    catch{return c.json({error:'native_evidence_unavailable'},503);}
+  });
   app.get('/souls/:id/profession-preferences',async c=>{
     c.header('Cache-Control','no-store');
     if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);

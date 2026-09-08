@@ -80,4 +80,10 @@ test('demand endpoint authenticates, bounds input and redacts failures',async()=
   expect(connections).toBe(0);
   const response=await app.request(path,{method:'POST',headers,body:JSON.stringify(observation)});
   expect(response.status).toBe(503);expect(await response.json()).toEqual({error:'native_evidence_unavailable'});
+  const read='/living-world/souls/7/item-demand/118';
+  expect((await app.request(read)).status).toBe(401);
+  expect((await app.request('/living-world/souls/8/item-demand/118',{headers})).status).toBe(404);
+  expect((await app.request('/living-world/souls/7/item-demand/0',{headers})).status).toBe(400);
+  const unavailable=await app.request(read,{headers});
+  expect(unavailable.status).toBe(503);expect(unavailable.headers.get('cache-control')).toBe('no-store');
 });

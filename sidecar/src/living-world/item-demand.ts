@@ -20,6 +20,13 @@ export function demandRemaining(raw:unknown,now=Date.now()){
 }
 export class ItemDemandStore{
   constructor(private db:Pool,private cohort:ReadonlySet<number>,private now=Date.now){}
+  async revision(soulId:number,itemId:number){
+    if(!this.cohort.has(soulId))throw new WorkConflict('actor not enrolled');
+    integer.positive().max(0xffffffff).parse(itemId);
+    const [rows]=await this.db.execute<RowDataPacket[]>('SELECT version FROM soul_item_demand WHERE soul_id=? AND item_id=?',[soulId,itemId]);
+    return {soul_id:soulId,item_id:itemId,version:integer.parse(Number(rows[0]?.version??0)),
+      command_authorized:false,completion_certified:false};
+  }
   /** Read within the planner transaction. Historical receipts are not inputs.
    * Rows are locked only for this read; no inventory or demand is reserved. */
   async current(c:PoolConnection,boot:string){
