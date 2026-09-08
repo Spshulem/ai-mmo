@@ -17,7 +17,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +std::mutex objectiveSnapshotMutex;
 +std::unordered_map<PlayerbotAI const*, ObjectiveSnapshot> objectiveSnapshots;
 +}
- 
+
  #include "AiFactory.h"
 @@ -222,3 +234,7 @@
  PlayerbotAI::~PlayerbotAI()
@@ -61,7 +61,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +        if (objectiveSnapshots.size() < 4096 || objectiveSnapshots.count(this))
 +            objectiveSnapshots[this] = ObjectiveSnapshot{captured, out.str()};
 +    }
- 
+
      // logout if logout timer is ready or if instant logout is possible
 @@ -5180,2 +5228,11 @@
 +    else if (command == "objective")
