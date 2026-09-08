@@ -8,6 +8,7 @@ import {payloadHash} from "../src/living-world/actions.ts";
 import {questTermsHash,QuestEvidenceSchema} from "../src/living-world/quest-evidence.ts";
 import {ProposalSchema} from "../src/living-world/commitments.ts";
 import {parseNativeObjective} from "../src/native-objective.ts";
+import {parseNativeQuestCancellation} from "../src/native-quest-cancellation.ts";
 const name=process.env.LIVING_WORLD_TEST_DB??"";
 if(!/^ai_mmo_cancel_test_[a-z0-9_]{8,40}$/.test(name))throw Error("explicit isolated LIVING_WORLD_TEST_DB required");
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -55,16 +56,41 @@ try{
   await assert.rejects(()=>store.issue({...q,expected_version:30}));
   await assert.rejects(()=>store.issue({...q,cancellation_id:randomUUID()}));
   const partner=await store.issue({...q,cancellation_id:randomUUID(),soul_id:8});assert.equal(partner.command_authorized,true);
+  const issued=results.find(r=>r.command_authorized)!.intent;
+  let acknowledgementMode="protected",ackReads=0;
+  const readAck=async(guid:number)=>{
+    assert.equal(guid,70);ackReads++;
+    if(acknowledgementMode==="remapped")await db.query("UPDATE soul_playerbot SET character_guid=71 WHERE soul_id=7");
+    const {issued_ms,expires_ms,...identity}=issued;
+    return parseNativeQuestCancellation(Object.entries({format:"native-quest-cancellation-v1",...identity,
+      observed_ms:now,result:acknowledgementMode==="protected"?"protected":"cancelled",tagged_focus_revoked:acknowledgementMode==="protected"?0:1,
+      selected_quest_id:0,captured_ms:1000,read_ms:1100}).map(([k,v])=>`${k}=${v}`).join(" "));
+  };
+  const ackStore=new QuestCancellationStore(db,cohort,proposal.commitment_id,()=>now,observe,undefined,readAck);
+  const aq={...q,acknowledgement_id:randomUUID()};now=21000;
+  await assert.rejects(()=>ackStore.acknowledge({...aq,cancellation_id:randomUUID()}));assert.equal(ackReads,0);
+  await assert.rejects(()=>ackStore.acknowledge(aq));
+  acknowledgementMode="remapped";await assert.rejects(()=>ackStore.acknowledge(aq));
+  await db.query("UPDATE soul_playerbot SET character_guid=70 WHERE soul_id=7");acknowledgementMode="cancelled";
+  const acks=await Promise.all(Array.from({length:20},()=>ackStore.acknowledge(aq)));
+  assert.equal(acks.filter(r=>!r.duplicate).length,1);
+  assert(acks.every(r=>r.acknowledged&&!r.group_release_authorized&&!r.reservation_release_authorized));
+  await assert.rejects(()=>ackStore.acknowledge({...aq,acknowledgement_id:randomUUID()}));
+  await assert.rejects(()=>ackStore.acknowledge({...aq,expected_version:30}));
   const [reservations]=await db.query<mysql.RowDataPacket[]>("SELECT reserved_soul_id FROM soul_commitment_participant");
   assert.deepEqual(reservations.map(r=>Number(r.reserved_soul_id)).sort(),[7,8]);
   const [state]=await db.query<mysql.RowDataPacket[]>("SELECT state,version FROM soul_commitment");assert.equal(state[0]!.state,"indeterminate");assert.equal(state[0]!.version,29);
   now=60000;const before=reads;
   const duplicate=await new QuestCancellationStore(db,cohort,proposal.commitment_id,()=>now,observe).issue(q);
   assert.equal(duplicate.command_authorized,false);assert.equal(duplicate.intent.expires_ms,50000);assert.equal(reads,before);
+  const ackReadsBefore=ackReads;
+  const oldAck=await ackStore.acknowledge(aq);assert(oldAck.duplicate&&!oldAck.group_release_authorized);assert.equal(ackReads,ackReadsBefore);
   now=20000;await db.execute("UPDATE soul_commitment SET version=30 WHERE commitment_id=?",[proposal.commitment_id]);
   mode="race";await assert.rejects(()=>store.issue({...q,cancellation_id:randomUUID(),expected_version:30}));
   const [events]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_world_event WHERE JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.format'))='quest-cancellation-intent-v1'");
   assert.equal(Number(events[0]!.n),2);
-  console.log("PASS: durable cancellation issuance, 20 concurrent duplicates, competing IDs, unowned refusal, version race, restart/expiry and retained reservations");
+  const [ackEvents]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_world_event WHERE JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.format'))='quest-cancellation-ack-v1'");
+  assert.equal(Number(ackEvents[0]!.n),1);
+  console.log("PASS: durable cancellation intent and acknowledgement, 20 concurrent duplicates each, remapping/refusal, version race, expiry/restart and retained reservations");
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}

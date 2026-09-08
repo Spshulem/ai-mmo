@@ -29,7 +29,7 @@ test("native writers need authentication and independent opt-in",async()=>{
     app.route("/living-world",createLivingWorldRoute(()=>{throw Error("database must not be reached");},{enabled:true,execution:false,cohort:[7],nativeEvidence}));
     expect((await app.request('/living-world/native/quest-recovery')).status).toBe(401);
     if(!nativeEvidence)expect((await app.request('/living-world/native/quest-recovery', {headers:{authorization:'Bearer test-internal-token'}})).status).toBe(404);
-    for(const path of ["native/boot","native/session","native/quest-evidence","native/quest-opportunity","native/quest-cancellation-intent","commitments/propose","commitments/transition"]){
+    for(const path of ["native/boot","native/session","native/quest-evidence","native/quest-opportunity","native/quest-cancellation-intent","native/quest-cancellation-ack","commitments/propose","commitments/transition"]){
       expect((await app.request(`/living-world/${path}`,{method:"POST",body:"{}"})).status).toBe(401);
       const response=await app.request(`/living-world/${path}`,{method:"POST",headers:{authorization:"Bearer test-internal-token","content-type":"application/json"},body:"not json"});
       expect(response.status).toBe(nativeEvidence?400:404);
@@ -39,7 +39,9 @@ test("native writers need authentication and independent opt-in",async()=>{
 test("native evidence alone does not enable cancellation issuance",async()=>{
   let reads=0;
   const route=createLivingWorldRoute(()=>{reads++;throw Error("no database access");},{enabled:true,execution:false,cohort:[7,8],nativeEvidence:true});
-  const response=await route.request("/native/quest-cancellation-intent",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
-  expect(response.status).toBe(409);expect(reads).toBe(0);
-  expect(await response.json()).toEqual({error:"native_evidence_conflict"});
+  for(const path of ["quest-cancellation-intent","quest-cancellation-ack"]){
+    const response=await route.request(`/native/${path}`,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    expect(response.status).toBe(409);expect(reads).toBe(0);
+    expect(await response.json()).toEqual({error:"native_evidence_conflict"});
+  }
 });

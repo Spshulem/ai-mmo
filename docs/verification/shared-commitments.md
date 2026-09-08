@@ -471,10 +471,28 @@ isolated schema. It covers concurrent duplicates, competing IDs, changed version
 unowned objectives, restart/expiry and retained reservations with synthetic native
 fixtures. It is not live native cancellation evidence.
 
-Native cancellation dispatch, durable acknowledgement capture and reservation
-settlement are still unwired. Before enabling them, bind echoed boot/version/session
-fields to the persisted intent, retain receipts through uncertainty, verify current
-sessions/version transactionally, and observe actual group release before releasing
+The same exact opt-in also enables `15_quest_cancellation.lua`. For one two-bot
+commitment it claims a persistent marker, requests a durable intent, validates the
+returned identity/lease, sends one self-directed cancellation and requests capture
+of its native acknowledgement. Participants are processed sequentially, with fresh
+session/group checks and bounded acknowledgement polling. Unknown sends are never
+resent and consumed claims are never removed. Empty configuration registers no
+work. Do not combine this with the separate unfocused abandonment trial.
+
+`POST /living-world/native/quest-cancellation-ack` accepts the original request plus
+an acknowledgement UUID, not a client-supplied receipt. It reads the fixed native
+snapshot, validates it against the immutable issued intent, rechecks current
+terms/session/reservation/version and journals the acknowledgement. Duplicate
+responses retain their original observation timestamp and never grant group or
+reservation release. Tests exercise 20 concurrent intent duplicates and 20
+acknowledgement duplicates, remapping during observation, refusals and stale reuse.
+`lua/tests/quest_cancellation_test.lua` covers command ordering, expiry, identity
+changes, bounded polling and unchanged groups. These are synthetic boundary tests,
+not a certified live cancellation run.
+
+Reservation settlement is still unwired. Before enabling group release, require
+both journaled acknowledgements, fresh native actor/group state, transactional
+current-session/version checks and observed actual group release before releasing
 reservations. Never infer cancellation from an unrelated idle snapshot or rearm an
 old focus claim. Cancellation is not task completion.
 

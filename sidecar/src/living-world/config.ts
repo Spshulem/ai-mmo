@@ -15,6 +15,7 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   const questRendezvous=z.enum(["0","1"]).parse(source.LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED??"0")==="1";
   const cancellationTrialId=source.LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID):undefined;
   if(cancellationTrialId&&!nativeEvidence)throw new Error("cancellation requires native evidence and an explicit cohort");
+  if(cancellationTrialId&&abandonmentTrialId)throw new Error("choose one reconciliation trial at a time");
   if(questRendezvous&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED!=="1"))throw new Error("rendezvous requires native evidence and quest focus");
   return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,questRendezvous };
 }

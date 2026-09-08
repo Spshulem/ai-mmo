@@ -34,7 +34,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
   app.get("/native/quest-recovery",async c=>{
     c.header("Cache-Control","no-store");
     if(!config.enabled||!config.nativeEvidence)return c.json({error:"native_evidence_disabled"},404);
-    try{return c.json(await readQuestRecovery(getDb(),new Set(config.cohort),c.req.query(),()=>clock().getTime(),config.abandonmentTrialId));}
+    try{return c.json(await readQuestRecovery(getDb(),new Set(config.cohort),c.req.query(),()=>clock().getTime(),config.abandonmentTrialId,config.cancellationTrialId??config.abandonmentTrialId));}
     catch(error){
       if(error instanceof z.ZodError)return c.json({error:"invalid_native_contract"},400);
       if(error instanceof WorkConflict)return c.json({error:"native_recovery_not_ready"},409);
@@ -52,6 +52,10 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     "/native/quest-cancellation-intent":body=>{
       if(!config.cancellationTrialId)throw new WorkConflict("cancellation trial disabled");
       return new QuestCancellationStore(getDb(),new Set(config.cohort),config.cancellationTrialId,()=>clock().getTime()).issue(body);
+    },
+    "/native/quest-cancellation-ack":body=>{
+      if(!config.cancellationTrialId)throw new WorkConflict("cancellation trial disabled");
+      return new QuestCancellationStore(getDb(),new Set(config.cohort),config.cancellationTrialId,()=>clock().getTime()).acknowledge(body);
     },
     "/native/boot":body=>native().boot(body),
     "/native/session":body=>native().observe(body),
