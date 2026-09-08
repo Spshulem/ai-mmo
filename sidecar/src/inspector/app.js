@@ -69,7 +69,31 @@ function objectivePanel(soul){
   const professionButton=node("button","","Inspect saved profession choices"),professionOutput=node("div","muted","No saved profession choices loaded.");
   professionButton.type="button";
   professionButton.addEventListener("click",()=>loadProfessions(soul.id,professionButton,professionOutput));
-  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput);return panel;
+  const demandButton=node("button","","Inspect recorded item needs"),demandOutput=node("div","muted","No item needs loaded.");
+  demandButton.type="button";
+  demandButton.addEventListener("click",()=>loadDemand(soul.id,demandButton,demandOutput));
+  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput);return panel;
+}
+async function loadDemand(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading recorded item needs…";
+  try{
+    const response=await fetch(`/inspector/api/item-demand/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    const sample=response.ok?await response.json():null;
+    if(token!==requestToken||sequence!==loadSequence)return;
+    if(response.status===401){loadSequence++;snapshot=null;commitments=null;renderEmpty();setStatus(false,"Token rejected");return;}
+    clear(output);
+    if(!sample?.available){output.textContent="Item needs unavailable—not evidence of no demand.";return;}
+    if(!sample.demands.length)output.append(node("p","","No item needs recorded. This does not prove the soul needs nothing."));
+    const states={active_at_sample:"Active at sample time",expired:"Expired observation",session_unavailable:"Current native session unavailable",no_shortage_observed:"No shortage observed"};
+    for(const d of sample.demands){
+      output.append(node("p","",`Item ${d.item_id}: ${d.remaining} needed · ${states[d.state]||"Unknown state"} · revision ${d.version}`));
+      output.append(node("small","",`Observed ${new Date(d.observed_ms).toISOString()} · expires ${new Date(d.expires_ms).toISOString()}`));
+    }
+    output.append(node("p","",`Sampled ${new Date(sample.sampled_ms).toISOString()}. Refresh to recheck. Desired stock is not proof of consumption, affordability, a reservation, production or a completed sale.`));
+  }catch{if(token===requestToken&&sequence===loadSequence)output.textContent="Item needs unavailable—not evidence of no demand.";}
+  finally{button.disabled=false;}
 }
 async function loadProfessions(soulId,button,output){
   if(!token||button.disabled)return;

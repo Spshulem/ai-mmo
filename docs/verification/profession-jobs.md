@@ -103,3 +103,12 @@ This read-only panel is available for offline souls too and does not certify
 current work, earned skill gains, crafted goods or sales. Retain the community scope's economic-loop and
 fault-injection acceptance gates. Do not count preferences or emitted plans as
 completed jobs.
+
+The Inspector's **Inspect recorded item needs** panel uses authenticated
+`/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
+It distinguishes active-at-sample, expired, unavailable-session and no-shortage
+observations, with revision and observation/expiry timestamps. Empty records and
+read failures are separate states; neither proves there is no economic demand.
+Body identifiers, session identifiers and raw source payloads are not returned.
+This panel does not certify consumption, affordability, reservations, crafting
+or sales. Refresh to recheck; the displayed sample is not a live subscription.

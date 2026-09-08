@@ -13,6 +13,32 @@ class Element {
   removeChild(node:Element){this.children=this.children.filter(c=>c!==node);}
   addEventListener(){}
 }
+test('item needs panel separates stale and missing evidence and drops obsolete replies',async()=>{
+  const elements=new Map<string,Element>();
+  const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
+  const button=new Element(),output=new Element();let reply:(value:unknown)=>void=()=>{};
+  const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date,
+    button,output,fetch:()=>new Promise(resolve=>{reply=resolve;})});
+  runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
+  runInContext('token="fixture-token"',context);
+  for(const [sample,text] of [
+    [{available:true,sampled_ms:10000,demands:[]},'does not prove'],
+    [{available:false},'not evidence of no demand'],
+    [{available:true,sampled_ms:10000,demands:[{item_id:118,remaining:3,version:2,state:'expired',observed_ms:1000,expires_ms:31000}]},'Expired observation'],
+  ] as const){
+    const pending=runInContext('loadDemand(7,button,output)',context);
+    reply({ok:true,status:200,json:async()=>sample});await pending;
+    expect(output.textContent).toContain(text);
+    if(sample.available)expect(output.textContent).toContain('not proof of consumption');
+  }
+  const stale=runInContext('loadDemand(7,button,output)',context);
+  runInContext('loadSequence++',context);output.textContent='new view';
+  reply({ok:true,status:200,json:async()=>({available:false})});await stale;
+  expect(output.textContent).toBe('new view');
+  const denied=runInContext('loadDemand(7,button,output)',context);
+  get('comparison').append(new Element());reply({ok:false,status:401});await denied;
+  expect(get('comparison').children).toHaveLength(0);expect(get('status').textContent).toBe('Token rejected');
+});
 test("profession panel distinguishes preferences from outcomes and drops stale responses",async()=>{
   const elements=new Map<string,Element>();
   const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};

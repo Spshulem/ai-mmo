@@ -7,6 +7,7 @@ import {QuestEvidenceSchema} from "../living-world/quest-evidence.ts";
 import {payloadHash} from "../living-world/actions.ts";
 import {readNativeObjective,readNativeActivity} from "../native-objective-reader.ts";
 import {ProfessionPreferenceSchema} from "../living-world/profession-preferences.ts";
+import {readDemandInspection} from '../living-world/demand-inspection.ts';
 
 function commitmentProgress(row: RowDataPacket) {
   if (!row.progress_json) return null;
@@ -135,6 +136,11 @@ function asset(path: string, contentType: string) {
 
 export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
+  route.get('/api/item-demand/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    try{return c.json(await readDemandInspection(getDb(),c.req.valid('param').soulId));}
+    catch{return c.json({available:false,reason:'unavailable'},503);}
+  });
   route.get("/api/profession-preferences/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header("Cache-Control","no-store");
     const {soulId}=c.req.valid("param");

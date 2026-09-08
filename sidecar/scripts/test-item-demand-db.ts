@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {ItemDemandStore} from '../src/living-world/item-demand.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {ProfessionPreferenceStore} from '../src/living-world/profession-preferences.ts';
+import {readDemandInspection} from '../src/living-world/demand-inspection.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_demand_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated test database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -31,6 +32,7 @@ try{
     const results=await Promise.all(Array.from({length:20},()=>store.observe(q)));
     assert.equal(results.filter(r=>!r.duplicate).length,1);
     assert(results.every(r=>r.version===1&&r.remaining===3));
+    assert.equal((await readDemandInspection(db,7,now)).demands[0]!.state,'active_at_sample');
     const planner=new ProfessionPreferenceStore(db,cohort,()=>now);
     const request={boot_id:boot,soul_id:8,character_guid:80,generation:1,expected_version:1,
       snapshot:{observed_ms:now,skills:[{skill_id:171,rank:1}],
@@ -42,9 +44,11 @@ try{
     await assert.rejects(()=>planner.planNative({...request,demand:[]},true));
     // An online crafter cannot use another body's offline or expired demand.
     await db.query('UPDATE soul_native_actor_session SET online=0 WHERE soul_id=7');
+    assert.equal((await readDemandInspection(db,7,now)).demands[0]!.state,'session_unavailable');
     assert.equal((await planner.planNative(request,true)).available,false);
     await db.query('UPDATE soul_native_actor_session SET online=1 WHERE soul_id=7');
     now=50000;
+    assert.equal((await readDemandInspection(db,7,now)).demands[0]!.state,'expired');
     await registry.observe({boot_id:boot,soul_id:8,character_guid:80,generation:1,sequence_number:2,online:true,is_bot:true,observed_ms:now});
     assert.equal((await planner.planNative({...request,snapshot:{...request.snapshot,observed_ms:now}},true)).available,false);
     now=20000;
@@ -53,6 +57,7 @@ try{
     const [rows]=await db.query<mysql.RowDataPacket[]>('SELECT * FROM soul_item_demand');
     assert.equal(rows.length,1);assert.equal(rows[0]!.demand_id,q.event_id);
     assert.equal(Number(rows[0]!.version),2);assert.equal(Number(rows[0]!.remaining),0);
+    assert.equal((await readDemandInspection(db,7,now)).demands[0]!.state,'no_shortage_observed');
     await db.query('UPDATE soul_native_actor_session SET observed_ms=20000 WHERE soul_id=8');
     assert.equal((await planner.planNative(request,true)).available,false);
     await assert.rejects(()=>store.observe({...q,owned_count:0}));
