@@ -7,3 +7,9 @@ services:
       # Hot reload erases all native Lua timers and in-memory soul/session state.
       # Apply Lua releases with an explicit operator-controlled restart instead.
       AC_ALE_AUTO_RELOAD: "0"
+      LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID: "${LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID:-}"
+      LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED: "${LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED:-0}"
+  ai-mmo-sidecar:
+    environment:
+      LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID: "${LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID:-}"
+      LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED: "${LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED:-0}"

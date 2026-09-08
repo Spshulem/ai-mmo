@@ -5,20 +5,16 @@ import {ProposalSchema} from "./commitments.ts";
 import {questTermsHash} from "./quest-evidence.ts";
 import {NativeSessionStore} from "./native-sessions.ts";
 import {readQuestRecovery} from "./quest-recovery.ts";
-import {QuestCancellationIntent,QuestCancellationReceipt,validateQuestCancellation} from "./quest-cancellation.ts";
+import {QuestCancellationIntent,validateQuestCancellation} from "./quest-cancellation.ts";
 import {readNativeObjective,readNativeQuestCancellation} from "../native-objective-reader.ts";
+import {CancellationRequest,StoredCancellationIntent as Stored,StoredCancellationAck as Acknowledgement} from "./quest-cancellation-records.ts";
+export {CancellationRequest} from "./quest-cancellation-records.ts";
 
 const id=z.number().int().positive().max(0xffffffff),version=z.number().int().nonnegative().safe();
-export const CancellationRequest=z.object({cancellation_id:z.string().uuid(),commitment_id:z.string().uuid(),
-  boot_id:z.string().uuid(),soul_id:id,expected_version:version}).strict();
 const Plan=z.object({available:z.literal(true),commitment_id:z.string().uuid(),boot_id:z.string().uuid(),
   state:z.literal("indeterminate"),version,quest_id:id,group_id:id,deadline_ms:z.number().int().positive().safe(),terms_hash:z.string().regex(/^[a-f0-9]{64}$/),
   first_soul:id,first_guid:id,first_generation:version,second_soul:id,second_guid:id,second_generation:version});
-const Stored=z.object({format:z.literal("quest-cancellation-intent-v1"),request:CancellationRequest,
-  intent:QuestCancellationIntent,terms_hash:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
 const AcknowledgementRequest=CancellationRequest.extend({acknowledgement_id:z.string().uuid()});
-const Acknowledgement=z.object({format:z.literal("quest-cancellation-ack-v1"),request:CancellationRequest,
-  intent_hash:z.string().regex(/^[a-f0-9]{64}$/),receipt:QuestCancellationReceipt}).strict();
 type Request=z.infer<typeof CancellationRequest>;
 const decode=(raw:unknown)=>typeof raw==="string"?JSON.parse(raw):raw;
 

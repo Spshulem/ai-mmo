@@ -5,8 +5,8 @@ import {randomUUID} from "node:crypto";
 import {QuestCancellationStore} from "../src/living-world/quest-cancellation-store.ts";
 import {NativeSessionStore} from "../src/living-world/native-sessions.ts";
 import {payloadHash} from "../src/living-world/actions.ts";
-import {questTermsHash,QuestEvidenceSchema} from "../src/living-world/quest-evidence.ts";
-import {ProposalSchema} from "../src/living-world/commitments.ts";
+import {questTermsHash,QuestEvidenceSchema,recordQuestEvidence,nativeQuestAuthority} from "../src/living-world/quest-evidence.ts";
+import {ProposalSchema,CommitmentStore} from "../src/living-world/commitments.ts";
 import {parseNativeObjective} from "../src/native-objective.ts";
 import {parseNativeQuestCancellation} from "../src/native-quest-cancellation.ts";
 const name=process.env.LIVING_WORLD_TEST_DB??"";
@@ -63,7 +63,7 @@ try{
     if(acknowledgementMode==="remapped")await db.query("UPDATE soul_playerbot SET character_guid=71 WHERE soul_id=7");
     const {issued_ms,expires_ms,...identity}=issued;
     return parseNativeQuestCancellation(Object.entries({format:"native-quest-cancellation-v1",...identity,
-      observed_ms:now,result:acknowledgementMode==="protected"?"protected":"cancelled",tagged_focus_revoked:acknowledgementMode==="protected"?0:1,
+      observed_ms:21000,result:acknowledgementMode==="protected"?"protected":"cancelled",tagged_focus_revoked:acknowledgementMode==="protected"?0:1,
       selected_quest_id:0,captured_ms:1000,read_ms:1100}).map(([k,v])=>`${k}=${v}`).join(" "));
   };
   const ackStore=new QuestCancellationStore(db,cohort,proposal.commitment_id,()=>now,observe,undefined,readAck);
@@ -91,6 +91,46 @@ try{
   assert.equal(Number(events[0]!.n),2);
   const [ackEvents]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_world_event WHERE JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.format'))='quest-cancellation-ack-v1'");
   assert.equal(Number(ackEvents[0]!.n),1);
+  now=22000;await db.execute("UPDATE soul_commitment SET version=29 WHERE commitment_id=?",[proposal.commitment_id]);
+  let changedLive=false;
+  const readPartner=async(guid:number)=>{
+    assert.equal(guid,80);const {issued_ms,expires_ms,...identity}=partner.intent;
+    return parseNativeQuestCancellation(Object.entries({format:"native-quest-cancellation-v1",...identity,observed_ms:21000,
+      result:"cancelled",tagged_focus_revoked:1,selected_quest_id:changedLive?99:0,captured_ms:1000,read_ms:1100}).map(([k,v])=>`${k}=${v}`).join(" "));
+  };
+  const partnerAck={...q,cancellation_id:partner.intent.cancellation_id,soul_id:8,acknowledgement_id:randomUUID()};
+  await new QuestCancellationStore(db,cohort,proposal.commitment_id,()=>now,observe,undefined,readPartner).acknowledge(partnerAck);
+  const uncertain={...operation,operation_id:randomUUID(),expected_version:28,action:"uncertain"};
+  await db.execute("INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version) VALUES(?,?,?,?,'indeterminate',29)",
+    [uncertain.operation_id,proposal.commitment_id,payloadHash(uncertain),JSON.stringify(uncertain)]);
+  const preparation=QuestEvidenceSchema.parse({...start,event_id:randomUUID(),kind:"uncertain",expected_version:29,occurred_at_ms:now,
+    members:start.members.map(m=>({...m,pending_group_invite:false}))});
+  const release=QuestEvidenceSchema.parse({...start,event_id:randomUUID(),kind:"fail",expected_version:29,occurred_at_ms:now,
+    resolution:{reason:"cancelled_owned_group_released",original_group_id:50,release_preparation_id:preparation.event_id,acknowledgement_ids:[aq.acknowledgement_id,partnerAck.acknowledgement_id]},
+    members:start.members.map(m=>({...m,group_id:0,pending_group_invite:false}))});
+  const conn=await db.getConnection();try{await conn.beginTransaction();await recordQuestEvidence(conn,preparation,boot,cohort,now);await recordQuestEvidence(conn,release,boot,cohort,now);await conn.commit();}finally{conn.release();}
+  const settle=new CommitmentStore(db,nativeQuestAuthority({cohort,clock:()=>now,cancellationTrialId:proposal.commitment_id,
+    bootId:c=>registry.currentBoot(c),currentActor:(c,soul)=>registry.currentActor(c,soul),
+    readCancellation:guid=>guid===70?readAck(guid):readPartner(guid)}),()=>now);
+  const settleOp={...operation,operation_id:randomUUID(),action:"fail",expected_version:29,evidence_id:release.event_id};
+  // Even hash-valid archived evidence must cover both distinct participants.
+  for(const invalid of [
+    {...preparation,members:[preparation.members[0],preparation.members[0]]},
+    {...preparation,occurred_at_ms:now+1},
+    {...preparation,members:preparation.members.map(m=>({...m,generation:m.generation+1}))},
+  ]){
+    await db.execute("UPDATE soul_world_event SET payload_json=?,payload_hash=? WHERE event_id=?",[JSON.stringify(invalid),payloadHash(invalid),preparation.event_id]);
+    await assert.rejects(()=>settle.transition(settleOp));
+    const [reserved]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL");
+    assert.equal(Number(reserved[0]!.n),2);
+  }
+  await db.execute("UPDATE soul_world_event SET payload_json=?,payload_hash=? WHERE event_id=?",[JSON.stringify(preparation),payloadHash(preparation),preparation.event_id]);
+  changedLive=true;await assert.rejects(()=>settle.transition(settleOp));
+  const [held]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL");assert.equal(Number(held[0]!.n),2);
+  changedLive=false;assert.equal((await settle.transition(settleOp)).state,"failed");
+  const [freed]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL");assert.equal(Number(freed[0]!.n),0);
+  assert.equal((await settle.transition(settleOp)).duplicate,true);
+  console.log("PASS: native cancellation settlement requires both durable receipts and unchanged live state; terminal transition releases reservations exactly once (synthetic native producer)");
   console.log("PASS: durable cancellation intent and acknowledgement, 20 concurrent duplicates each, remapping/refusal, version race, expiry/restart and retained reservations");
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;questRendezvous?:boolean}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -16,6 +16,8 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   const cancellationTrialId=source.LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_QUEST_CANCELLATION_TRIAL_ID):undefined;
   if(cancellationTrialId&&!nativeEvidence)throw new Error("cancellation requires native evidence and an explicit cohort");
   if(cancellationTrialId&&abandonmentTrialId)throw new Error("choose one reconciliation trial at a time");
+  const cancellationRelease=z.enum(["0","1"]).parse(source.LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED??"0")==="1";
+  if(cancellationRelease&&!cancellationTrialId)throw new Error("release requires an exact cancellation trial");
   if(questRendezvous&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED!=="1"))throw new Error("rendezvous requires native evidence and quest focus");
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,questRendezvous };
+  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous };
 }

@@ -45,6 +45,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     const registry=native();
     return new CommitmentStore(getDb(),nativeQuestAuthority({cohort:new Set(config.cohort),clock:()=>clock().getTime(),
       abandonmentTrialId:config.abandonmentTrialId,
+      cancellationTrialId:config.cancellationRelease?config.cancellationTrialId:undefined,
       allowRendezvous:config.questRendezvous,
       bootId:c=>registry.currentBoot(c),currentActor:(c,id)=>registry.currentActor(c,id)}),()=>clock().getTime());
   };

@@ -2,6 +2,7 @@ import {z} from "zod";
 import type {PoolConnection, RowDataPacket} from "mysql2/promise";
 import {payloadHash, WorkConflict} from "./actions.ts";
 import {ProposalSchema, type CommitmentAuthority, type Proposal} from "./commitments.ts";
+import {verifyCancelledQuest} from "./quest-cancellation-settlement.ts";
 
 const id=z.number().int().positive().safe();
 export const QuestEvidenceSchema=z.object({
@@ -11,8 +12,12 @@ export const QuestEvidenceSchema=z.object({
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,
   occurred_at_ms:z.number().int().positive().safe(),quest_id:id,
   kind:z.enum(["proposal","accept","decline","cancel","expire","dispatch","start","progress","uncertain","fulfill","fail"]),
-  resolution:z.object({reason:z.literal("overdue_unfocused_group_released"),original_group_id:id,
-    focus_never_dispatched:z.literal(true)}).strict().optional(),
+  resolution:z.discriminatedUnion("reason",[
+    z.object({reason:z.literal("overdue_unfocused_group_released"),original_group_id:id,focus_never_dispatched:z.literal(true)}).strict(),
+    z.object({reason:z.literal("cancelled_owned_group_released"),original_group_id:id,
+      release_preparation_id:z.string().uuid(),
+      acknowledgement_ids:z.array(z.string().uuid()).length(2).refine(v=>new Set(v).size===2)}).strict(),
+  ]).optional(),
   members:z.array(z.object({
     soul_id:id,character_guid:id,generation:z.number().int().nonnegative().safe(),
     is_bot:z.literal(true),in_world:z.literal(true),
@@ -65,6 +70,8 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
 
 export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>string|Promise<string>;cohort:ReadonlySet<number>;clock?:()=>number;
   abandonmentTrialId?:string;
+  cancellationTrialId?:string;
+  readCancellation?:Parameters<typeof verifyCancelledQuest>[2];
   allowRendezvous?:boolean;
   // Must resolve current native generation, not echo the submitted evidence.
   currentActor:(conn:PoolConnection,soulId:number)=>Promise<{character_guid:number;generation:number;boot_id:string}|null>;
@@ -78,7 +85,8 @@ export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>stri
     if(payloadHash(raw)!==rows[0].payload_hash)throw new WorkConflict("native evidence integrity mismatch");
     const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),await options.bootId(conn),options.cohort);
     if(e.kind==="fail"){
-      if(options.abandonmentTrialId!==proposal.commitment_id)throw new WorkConflict("abandonment trial not authorized");
+      const cancelled=e.resolution?.reason==="cancelled_owned_group_released";
+      if((cancelled?options.cancellationTrialId:options.abandonmentTrialId)!==proposal.commitment_id)throw new WorkConflict("reconciliation trial not authorized");
       const [pending]=await conn.execute<RowDataPacket[]>(`SELECT payload_json,payload_hash FROM soul_commitment_event
         WHERE commitment_id=? AND resulting_version=? AND resulting_state='indeterminate' FOR SHARE`,[proposal.commitment_id,e.expected_version]);
       const prior=pending[0]&&(typeof pending[0].payload_json==="string"?JSON.parse(pending[0].payload_json):pending[0].payload_json);
@@ -93,6 +101,22 @@ export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>stri
           start.terms_hash!==questTermsHash(proposal)||start.members.some(m=>m.group_id!==e.resolution!.original_group_id||
             !e.members.some(current=>current.soul_id===m.soul_id&&current.character_guid===m.character_guid)))
         throw new WorkConflict("abandonment does not match original group");
+      if(e.resolution?.reason==="cancelled_owned_group_released"){
+        const [prepared]=await conn.execute<RowDataPacket[]>("SELECT payload_json,payload_hash FROM soul_world_event WHERE event_id=? FOR SHARE",[e.resolution.release_preparation_id]);
+        if(!prepared[0])throw new WorkConflict("native release preparation missing");
+        const preparation=QuestEvidenceSchema.parse(typeof prepared[0].payload_json==="string"?JSON.parse(prepared[0].payload_json):prepared[0].payload_json);
+        if(payloadHash(preparation)!==prepared[0].payload_hash||preparation.kind!=="uncertain"||preparation.commitment_id!==e.commitment_id||
+           preparation.boot_id!==e.boot_id||preparation.expected_version!==e.expected_version||preparation.terms_hash!==e.terms_hash||preparation.quest_id!==e.quest_id||
+           preparation.occurred_at_ms>e.occurred_at_ms||e.occurred_at_ms-preparation.occurred_at_ms>30000||
+           new Set(preparation.members.map(m=>m.soul_id)).size!==2||new Set(preparation.members.map(m=>m.character_guid)).size!==2||
+           preparation.members.some(m=>m.group_id!==e.resolution!.original_group_id||m.pending_group_invite!==false||
+             !e.members.some(a=>a.soul_id===m.soul_id&&a.character_guid===m.character_guid&&a.generation===m.generation)))
+          throw new WorkConflict("native release preparation changed");
+        await verifyCancelledQuest(conn,{
+        commitment_id:proposal.commitment_id,version:e.expected_version,boot_id:e.boot_id,quest_id:e.quest_id,
+        group_id:e.resolution.original_group_id,terms_hash:e.terms_hash,released_ms:preparation.occurred_at_ms,acknowledgement_ids:e.resolution.acknowledgement_ids,members:e.members,
+      },options.readCancellation);
+      }
     }
     await verifyMappings(conn,e);
     for(const member of e.members){

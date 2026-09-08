@@ -490,11 +490,21 @@ acknowledgement duplicates, remapping during observation, refusals and stale reu
 changes, bounded polling and unchanged groups. These are synthetic boundary tests,
 not a certified live cancellation run.
 
-Reservation settlement is still unwired. Before enabling group release, require
-both journaled acknowledgements, fresh native actor/group state, transactional
-current-session/version checks and observed actual group release before releasing
-reservations. Never infer cancellation from an unrelated idle snapshot or rearm an
-old focus claim. Cancellation is not task completion.
+Controlled reservation settlement is implemented behind the separate default-off
+`LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED=0` flag. It requires the exact cancellation
+trial UUID and both distinct journaled acknowledgements. The bridge persists
+preparation evidence before one group-removal attempt, then observes both actors
+ungrouped. The backend checks participant coverage, immutable receipts, fresh native
+revocation state, current sessions and version before atomically failing the
+commitment and releasing reservations. Uncertain effects are never replayed.
+
+Both runtime Compose templates forward these settings to the bridge and sidecar.
+Keep release disabled until a capped, genuinely tagged native trial is ready;
+installing the Lua file requires an operator-controlled worldserver restart when
+hot reload is disabled. Preserve existing private overlays and consumed claims.
+Never infer cancellation from an unrelated idle snapshot or rearm an old focus
+claim. Cancellation is not task completion. The Lua and isolated database tests
+use synthetic native evidence; live cancellation and group release are not certified.
 
 The private Inspector now displays shared commitment state, acceptances, held
 reservations, overdue work and the latest journal-linked native credit observation.
