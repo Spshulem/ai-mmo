@@ -1,8 +1,11 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -4665,2 +4665,3 @@
+@@ -4673,5 +4673,6 @@
+     if (leased && sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable() <= 200 &&
          (activityType == ALL_ACTIVITY || activityType == PARTY_ACTIVITY || activityType == RPG_ACTIVITY ||
 -         activityType == TRAVEL_ACTIVITY || activityType == DETAILED_MOVE_ACTIVITY)) return true;
 +         activityType == TRAVEL_ACTIVITY || activityType == DETAILED_MOVE_ACTIVITY ||
 +         activityType == GRIND_ACTIVITY)) return true;
+ 
+     if (sPlayerbotAIConfig.botActiveAlone >= 100 && !sPlayerbotAIConfig.botActiveAloneSmartScale)
