@@ -384,6 +384,29 @@ was down.
 
 ## Inspector progress panel
 
+### Native bot-only party leader trial
+
+The pinned master-selection code prefers humans and otherwise returns no master
+for ordinary bot-only parties. The optional bot-party-leader patch permits one
+exact `AI_MMO_BOT_PARTY_LEADER_GUID` supplied in the worldserver environment.
+Unset or nonmatching values preserve upstream behavior. No public example embeds
+an operator's character identity. Configure this only through a private overlay.
+
+The trial applies only to fully online, bot-only parties of two to five members,
+excluding raids, LFG and battlegrounds. The leader never follows itself, and human
+master selection remains ahead of this fallback. Changing the selected GUID
+requires a worldserver restart. This is native leadership support, not consent,
+quest dispatch, cancellation, dungeon certification or proof of collaboration.
+No existing consumed quest trial is rearmed by installing the patch.
+
+Followers revalidate trial-owned leadership before each group update. A lost,
+dead, offline or ineligible leader releases that ownership and follow strategy;
+an unchanged valid leader does not repeatedly reset strategies or send greetings.
+External master assignments relinquish trial ownership. Run
+`python3 scripts/test-bot-party-leader.py` to compile and exercise the patch
+fragments against disabled, exact-identity, membership and lifecycle fixtures.
+These tests are not native gameplay certification.
+
 ### Cancellation boundary (not yet wired)
 
 The cancellation validator in `sidecar/src/living-world/quest-cancellation.ts`
