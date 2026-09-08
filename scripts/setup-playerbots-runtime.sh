@@ -85,6 +85,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestActivity.h" "$RUNTIME/mod
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity.patch" \
   "src/Bot/PlayerbotAI.h" "AiMmoQuestActivity::Lease questActivity;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-atomic.patch"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoReagentTravel.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoReagentTravel.h"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-activity.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-target.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-spawn.patch"

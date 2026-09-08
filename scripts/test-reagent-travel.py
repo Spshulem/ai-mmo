@@ -17,7 +17,9 @@ source = r'''
 #include <string>
 #include <variant>
 #include <vector>
+#include "AiMmoReagentTravel.h"
 using uint32=uint32_t;using uint64=uint64_t;
+uint32 getMSTime(){return 1000;}
 constexpr int UNIT_NPC_FLAG_VENDOR=1,SPELL_EFFECT_CREATE_ITEM=24,MAX_SPELL_REAGENTS=8,INTERACTION_DISTANCE=5,MINUTE=60,IN_MILLISECONDS=1000;
 struct NewRpgInfo {struct DoQuest{};std::variant<int,DoQuest> data=0;};
 struct Player {bool world=true,alive=true,combat=false,group=false,bg=false,queue=false,teleport=false,known=true;uint32 stock=0;
@@ -26,11 +28,12 @@ struct Player {bool world=true,alive=true,combat=false,group=false,bg=false,queu
  bool HasSpell(uint32 id){return known&&id==2331;}uint32 GetItemCount(uint32 id,bool bank){assert(id==3371&&bank);return stock;}
  uint32 GetMapId(){return 571;}
 } player;
-struct AI {NewRpgInfo rpgInfo;} ai;
+struct AI {NewRpgInfo rpgInfo;AiMmoReagentTravel::Lease reagentTravel;} ai;
 struct Position {uint32 map=571;uint32 GetMapId(){return map;}} position;
 struct TravelTarget {explicit TravelTarget(AI*){}bool forced=false,active=true,hasPosition=true;uint32 expiry=0;int radius=0;
  bool isForced(){return forced;}bool isActive(){return active;}Position* getPosition(){return hasPosition?&position:nullptr;}
  void setRadius(int n){radius=n;}void setExpireIn(uint32 n){expiry=n;}
+ uint32 getEntry(){return 29909;}
 } old(&ai);
 struct Value {TravelTarget* Get(){return &old;}} value;
 struct Context {template<class T>Value* GetValue(const char*){return &value;}} context;
@@ -79,12 +82,24 @@ int main(){
  assert(dispatch({"reagent 2331 3371",&player}));
  assert(mutations==1&&old.forced&&old.expiry==300000);
  assert(!dispatch({"reagent 2331 3371",&player})&&mutations==1);
+ assert(ai.reagentTravel.Active(1001,true,29909,0));
+ assert(!ai.reagentTravel.Active(301000,true,29909,0));
+ assert(!ai.reagentTravel.Active(1001,true,29909,0)); // cannot resurrect after expiry
+ AiMmoReagentTravel::Lease lease;
+ assert(!lease.Active(1,true,29909,0)); // no activity after restart
+ for(int failure=0;failure<3;failure++){
+   lease.Start(1000,2331,3371,1,29909);
+   assert(!lease.Active(1001,failure!=0,failure==1?123:29909,failure==2?1:0));
+   assert(!lease.Active(1002,true,29909,0));
+ }
+ lease.Start(0xfffffff0,2331,3371,1,29909);assert(lease.Active(10,true,29909,0));
 }
 '''
 with tempfile.TemporaryDirectory(prefix='aimmo-reagent-travel-') as directory:
     path = Path(directory)
     (path / 'test.cpp').write_text(source)
     subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined,address',
+                    '-I', str(root / 'runtime/native'),
                     str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test')], check=True)
 print('PASS native reagent travel: self-only dispatch, recipe/stock/protected-activity gates, vendor failures, same-map target and bounded intention')

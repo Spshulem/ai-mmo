@@ -342,5 +342,15 @@ operator trial is not autonomous job acceptance: the availability hint does not
 reserve the soul. Native protected activities are checked again at execution.
 Travel is off by default. Arrival continues through separate purchase consent
 and payment verification; a travel command is never a receipt or completion.
+
+For an operator trial without nearby humans, `AI_MMO_REAGENT_ACTIVITY_GUID` must
+identify the selected buyer's native character. The pinned module otherwise
+denies detailed pathfinding to bots active only through background rotation.
+Only a successfully selected reagent trip creates the five-minute activity
+allowance. It is invalidated by a changed vendor, acquired input, protected work,
+lost eligibility or expiry; it is not restored after restart. Server ticks over
+200 ms retain native activity fallback. This neither purchases items nor makes
+the entire population fully active. The native tests cover the allowance's
+lifecycle; live arrival, scheduling and purchase remain unverified.
 Live pathfinding, interference from native RPG behavior, timeout recovery and
 arrival-to-purchase continuity remain acceptance requirements.

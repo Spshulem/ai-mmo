@@ -1,0 +1,33 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -18,2 +18,3 @@
+ #include "AiMmoQuestActivity.h"
++#include "AiMmoReagentTravel.h"
+ #include "NewRpgStrategy.h"
+@@ -605,2 +606,3 @@
+     AiMmoQuestActivity::Lease questActivity;
++    AiMmoReagentTravel::Lease reagentTravel;
+     bool QuestActivityEligible();
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4688,1 +4688,18 @@
++    if (reagentTravel.valid)
++    {
++        auto* target = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
++        bool const allowed = AiMmoQuestActivity::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID"), bot->GetGUID().GetCounter()) &&
++            bot->IsAlive() && !bot->GetGroup() && !bot->InBattleground() && !bot->InBattlegroundQueue() &&
++            !HasRealPlayerMaster() && WorldPosition(bot).isOverworld() &&
++            !std::holds_alternative<NewRpgInfo::DoQuest>(rpgInfo.data) &&
++            bot->HasSpell(reagentTravel.spell) && target && target->isForced();
++        bool const active = reagentTravel.Active(getMSTime(), allowed,
++            target ? target->getEntry() : 0, bot->GetItemCount(reagentTravel.item, true));
++        // Selected buyer only; retain native fallback under server load.
++        if (active && sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable() <= 200 &&
++            (activityType == ALL_ACTIVITY || activityType == TRAVEL_ACTIVITY ||
++             activityType == DETAILED_MOVE_ACTIVITY || activityType == RPG_ACTIVITY))
++            return true;
++    }
++
+     if (sPlayerbotAIConfig.botActiveAlone >= 100 && !sPlayerbotAIConfig.botActiveAloneSmartScale)
