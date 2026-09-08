@@ -123,6 +123,17 @@ the craft-request action requires a master. An earned autonomous implementation
 must explicitly address both rather than treating those actions as certified
 bot-only training and production.
 
+The native `TrainCraftRecipe(trainer, spellId, maxCost, reserveGold)` primitive
+uses the core trainer payment path rather than the Playerbots shortcut. It
+requires an alive, out-of-combat player, an interactable tradeskill trainer,
+an existing supported profession and a directly taught single-output crafting
+recipe. It rejects learned spells, capped prices and protected-gold violations.
+Wrapped trainer spells and starting new professions are deliberately unsupported.
+A returned table reports an attempted call, learned state and before/after money;
+it is not a durable receipt. Never replay an attempted call after an ambiguous
+acknowledgement. No soul dispatcher invokes this primitive yet: spending
+commitments, native trainer travel and durable settlement remain required.
+
 The Inspector's **Inspect recorded item needs** panel uses authenticated
 `/inspector/api/item-demand/:soulId` to show a bounded per-soul demand catalog.
 It distinguishes active-at-sample, expired, unavailable-session and no-shortage
