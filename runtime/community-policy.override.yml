@@ -1,0 +1,6 @@
+# Apply community safety policy to both fresh and previously installed runtimes.
+# Keep host-specific settings in a later private override.
+services:
+  ac-worldserver:
+    environment:
+      AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"

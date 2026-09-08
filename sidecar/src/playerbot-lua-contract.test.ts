@@ -10,6 +10,10 @@ describe("Playerbot Lua production contracts", () => {
     expect(setup).toContain('set_conf "AiPlayerbot.SummonWhenGroup" "0"');
     expect(compose).toContain('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"');
     expect(pairing).toContain("os.getenv('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP')~='0'");
+    const launcher=await Bun.file(new URL("../../scripts/compose.sh",import.meta.url)).text();
+    const policy=await Bun.file(new URL("../../runtime/community-policy.override.yml",import.meta.url)).text();
+    expect(launcher).toContain('-f "$PROJECT_ROOT/runtime/community-policy.override.yml"');
+    expect(policy).toContain('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"');
   });
   test("authenticates sidecar calls and fails closed without an internal token", async () => {
     const source = await Bun.file(new URL("00_bootstrap.lua", luaRoot)).text();
