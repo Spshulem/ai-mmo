@@ -1,5 +1,22 @@
 # Shared commitment persistence
 
+## Grey creature objectives
+
+The pinned native grind selector rejects non-XP targets before checking quest
+need. This prevents higher-level bots from completing low-level kill quests even
+after successfully travelling to the objective. The owned-quest target patch
+allows a creature only when its entry matches an outstanding kill counter in the
+bot's current incomplete, attributed, non-revoked quest. It does not admit player
+targets, completed objectives, unrelated creatures or item-only objectives, and
+retains native line-of-sight, group-distance and combat safety filters.
+
+Run `python3 scripts/test-owned-quest-target.py` for the compiled regression
+fragment. A successful native build is additionally required. Neither establishes
+gameplay completion: verify target selection, combat, real quest credit, each
+participant's contribution and final fulfillment separately. Prior trials that
+reached the objective but earned no credit remain unsuccessful evidence; never
+relabel them after deploying a target-selection fix.
+
 ## Native objective read-back
 
 The tracked `mod-playerbots-objective-snapshot.patch` adds the read-only
