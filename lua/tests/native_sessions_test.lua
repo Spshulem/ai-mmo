@@ -28,3 +28,22 @@ requests[5].cb(200);assert(AI_MMO.native_sessions.generation(a)==2)
 local humanInBotBody=actor(7,false);hooks[3](3,humanInBotBody);tick()
 assert(requests[6].body.online==false,'human takeover must retire bot authority')
 print('native session reporter: PASS')
+
+-- Registration must warm its own cold mapping cache after a Lua restart.
+local mapped,lookups={},{}
+AI_MMO.cached_playerbot_soul=function(p)return mapped[p:GetGUIDLow()] end
+AI_MMO.find_playerbot_soul_async=function(guid,callback)
+ assert(type(guid)=='number','never retain player userdata in lookup transport')
+ lookups[#lookups+1]={guid=guid,callback=callback};return true
+end
+timers={};requests={};now=2000
+assert(loadfile('lua/scripts/09_native_sessions.lua'))()
+tick=timers[1].fn;tick();requests[1].cb(200);tick()
+assert(#lookups==2 and #requests==1,'cold native registration initiates bounded lookups')
+tick();assert(#lookups==2,'at most two mapping lookups in flight')
+for _,lookup in ipairs(lookups) do mapped[lookup.guid]=lookup.guid/10;lookup.callback();lookup.callback() end
+now=2011;tick()
+assert(#requests==2 and requests[2].body.soul_id==7,'fresh cached body is registered on next scan')
+requests[2].cb(200);tick();assert(requests[3].body.soul_id==8)
+assert(#lookups==2,'human bodies never enter cache-warming requests')
+print('native session cold-cache recovery: PASS')

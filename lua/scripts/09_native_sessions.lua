@@ -17,6 +17,29 @@ N.enabled=true;N.boot_id=boot
 function N.enrolled(soul)return cohort[soul]==true end
 local started=os.time()*1000
 local active,nextTry,retries,lastScan=false,0,0,0
+local lookupCursor,lookups=0,0
+local function warmMappings()
+    if type(AI_MMO.find_playerbot_soul_async)~='function' or lookups>=2 then return end
+    local players=GetPlayersInWorld() or {};local total=math.min(#players,1200)
+    if total==0 then return end
+    local started=0
+    for _=1,math.min(total,32) do
+        lookupCursor=lookupCursor%total+1
+        local p=players[lookupCursor]
+        if p:IsInWorld() and AI_MMO.chat_runtime.actor_kind(p)=='playerbot' and not AI_MMO.cached_playerbot_soul(p) then
+            -- The shared resolver coalesces requests and populates its cache.
+            -- Retain a numeric GUID only; normal session scans revalidate the
+            -- current body, ownership and generation before granting authority.
+            local guid=p:GetGUIDLow();local finished=false
+            lookups=lookups+1;started=started+1
+            local function finish()if finished then return end;finished=true;lookups=math.max(0,lookups-1)end
+            local ok,queued=pcall(AI_MMO.find_playerbot_soul_async,guid,finish)
+            if not ok or not queued then finish() end
+            CreateLuaEvent(finish,10000,1)
+            if lookups>=2 or started>=2 then break end
+        end
+    end
+end
 local function enqueue(soul,guid,online)
     N.sequence=N.sequence+1
     if not N.waiting[soul] then N.order=N.order+1;N.waiting[soul]=N.order end
@@ -56,6 +79,7 @@ local function send(path,body,done)
 end
 CreateLuaEvent(function()
     local now=os.time()
+    if N.ready then warmMappings() end
     if active or now<nextTry then return end
     if not N.ready then send('/living-world/native/boot',{boot_id=boot,started_ms=started},function(ok)N.ready=ok end);return end
     if now-lastScan>=10 then
