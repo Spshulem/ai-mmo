@@ -16,6 +16,9 @@ function O.propose(candidate)
     local ok=pcall(function()
         for _,ref in ipairs({fresh.a,fresh.b}) do
             local p=C.resolve(ref);if not p then error('stale actor') end
+            -- Boot readiness does not mean both body registrations have reached
+            -- durable storage. Wait without consuming the one-shot proposal.
+            if type(N.confirmed)~='function' or not N.confirmed(p) then error('actor registration pending') end
             local soul=AI_MMO.cached_playerbot_soul(p)
             if not N.enrolled(soul) then error('actor not enrolled') end
             members[#members+1]={soul_id=soul,character_guid=p:GetGUIDLow(),generation=N.generation(p),

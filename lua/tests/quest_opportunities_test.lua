@@ -11,13 +11,16 @@ local function player(soul)
 end
 local a,b=player(7),player(8)
 local candidate={a=a,b=b,quest_id=12}
-AI_MMO={native_sessions={ready=true,boot_id=id,generation=function()return 1 end,enrolled=function(s)return s==7 or s==8 end},
+AI_MMO={native_sessions={ready=true,boot_id=id,generation=function()return 1 end,confirmed=function()return true end,enrolled=function(s)return s==7 or s==8 end},
  chat_runtime={resolve=function(p)return p end},quest_pairing={revalidate=function(c)return c end},
  cached_playerbot_soul=function(p)return p.soul end,
  json_get_string=function(body,key)return body=='valid' and id or nil end,
  sidecar_post_async=function(path,body,_,fn)requests[#requests+1]={path=path,body=body,fn=fn};return true end}
 assert(loadfile('lua/scripts/10_quest_opportunities.lua'))()
 local O=AI_MMO.quest_opportunities
+AI_MMO.native_sessions.confirmed=function(p)return p==a end
+assert(not O.propose(candidate) and not O.done and #requests==0,'pending partner must not consume proposal')
+AI_MMO.native_sessions.confirmed=function()return true end
 assert(O.propose(candidate));assert(#requests==1 and requests[1].body.quest_id==12)
 assert(requests[1].body.members[1].decision=='none','proposal must not fabricate consent')
 assert(not O.propose(candidate),'one proposal at a time')

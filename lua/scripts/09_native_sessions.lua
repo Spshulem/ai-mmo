@@ -1,5 +1,5 @@
 -- Private native session observations. No model calls or game mutations.
-local N={enabled=false,ready=false,pending={},known={},epochs={},sequence=0,waiting={},order=0}
+local N={enabled=false,ready=false,pending={},known={},epochs={},sequence=0,waiting={},order=0,acknowledged={}}
 AI_MMO.native_sessions=N
 if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' then return end
 local cohort,count={},0
@@ -87,6 +87,12 @@ end
 RegisterPlayerEvent(3,function(e,p)lifecycle(e,p,true)end)
 RegisterPlayerEvent(4,function(e,p)lifecycle(e,p,false)end)
 function N.generation(p)return N.epochs[p:GetGUIDLow()] or 0 end
+function N.confirmed(p)
+    local soul=mapped(p);local ack=soul and N.acknowledged[soul]
+    return N.ready and ack~=nil and ack.online and ack.character_guid==p:GetGUIDLow()
+        and ack.generation==N.generation(p) and p:IsInWorld()
+        and os.time()*1000-ack.observed_ms<=30000
+end
 local function send(path,body,done)
     active=true
     local finished=false
@@ -126,6 +132,7 @@ CreateLuaEvent(function()
     local event=N.pending[selected]
     if now*1000-event.observed_ms>25000 then N.pending[selected]=nil;N.waiting[selected]=nil;return end
     send('/living-world/native/session',event,function(ok)
+        if ok then N.acknowledged[selected]=event end
         if ok and N.pending[selected]==event then N.pending[selected]=nil;N.waiting[selected]=nil end
     end)
 end,250,0)
