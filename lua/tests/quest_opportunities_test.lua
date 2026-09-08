@@ -43,3 +43,16 @@ assert(loadfile('lua/scripts/10_quest_opportunities.lua'))()
 timers[1].fn()
 assert(#requests==1 and requests[1].body.members[2].soul_id==16,'scan reaches selected partner after first twelve')
 assert(inspections<=32*50,'rendezvous inspection work stays capped')
+-- A small cohort at the end of a thousand-body roster is still discovered
+-- on the first tick. Unmapped/unselected bodies must not become candidates.
+requests={};timers={};population={};inspections=0
+for i=1,1000 do population[i]=player(i);population[i].GetTeam=function()return 0 end end
+AI_MMO.native_sessions.enrolled=function(s)return s==999 or s==1000 end
+AI_MMO.quest_pairing.inspect=function(x,y)
+ inspections=inspections+1;assert(x.soul>=999 and y.soul>=999)
+ if x.soul==999 and y.soul==1000 then return {a=x,b=y,quest_id=12,rendezvous=true} end
+end
+assert(loadfile('lua/scripts/10_quest_opportunities.lua'))()
+timers[1].fn()
+assert(#requests==1 and requests[1].body.members[2].soul_id==1000)
+assert(inspections<=4,'candidate work depends on cohort, not total population')

@@ -62,6 +62,10 @@ if O.enabled then
             for i=1,n do
                 if N.enrolled(AI_MMO.cached_playerbot_soul(players[i])) and #enrolled<50 then enrolled[#enrolled+1]=players[i] end
             end
+            -- Rendezvous eligibility is cohort-scoped. Do not spend minutes
+            -- rotating through unrelated bodies before checking its leader.
+            players=enrolled;n=#players
+            if n==0 then return end
         end
         -- Examine at most 32 cached mappings each tick. Nearby scans use 12
         -- neighbors; rendezvous must consider the entire capped 50-member
