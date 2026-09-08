@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { RowDataPacket } from "mysql2";
 import { randomUUID } from "node:crypto";
 import { publicChatPrompt } from "../playerbot-public-context.ts";
+import { commitmentMemory } from "../living-world/commitment-memory.ts";
 import { complete } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
@@ -314,6 +315,9 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     );
     const soul = souls[0];
     if (soul) {
+      // Only accepted participants may recall shared terms. Never expose this
+      // projection in public channels or fall back to cross-participant data.
+      const commitmentContext = await commitmentMemory(db, soul.id, req.player_guid);
       const result = await buildConversation(db, {
         soul,
         player_guid: req.player_guid,
@@ -323,6 +327,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         promptHint: req.hint || undefined,
         systemProfile: playerProfile ? profilePrompt(playerProfile) : undefined,
         contextLines: req.context_lines,
+        commitmentContext,
         actionMode: "none", // playerbots are driven by mod-playerbots, not creature actions
         speakerDescriptor: `a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
         channelGuide: CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,

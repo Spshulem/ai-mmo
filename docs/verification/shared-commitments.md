@@ -1,5 +1,25 @@
 # Shared commitment persistence
 
+## Participant recall checkpoint
+
+Directed Playerbot whispers now load up to three durable agreements shared with
+the mapped whisper partner, requiring both participants' acceptance. The reader
+validates proposal hashes and returns structured terms and dated record state,
+not raw chat, other participants' memories, or the operator Inspector projection.
+Public channels and nonparticipants receive none of this context. Records are
+reloaded on each conversation rather than cached across restarts.
+
+An executing or overdue record is explicitly not current gameplay evidence;
+fulfillment is not individual contribution proof. Proposed work is not recalled
+as collaboration. This does not yet provide human-facing self-activity recall,
+native objective progress in conversation, certified failure/replanning, or full
+three-tier memory. The shared quest, dungeon, raid, economy and 24-hour acceptance
+gates in the community outcome scope remain open.
+
+Tests: `bun test src/living-world/commitment-memory.test.ts` and the isolated
+commitment database harness exercise malformed records, identity and acceptance
+boundaries, timestamps, and unmapped whisper recipients.
+
 Implemented domain storage, not a certified native group or market actuator.
 Migration `027_living_world_commitments.sql` is additive and discovered by the
 existing migration runner. Health accepts both the prior schema and this additive

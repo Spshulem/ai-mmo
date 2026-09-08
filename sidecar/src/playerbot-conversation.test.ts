@@ -103,10 +103,14 @@ describe("directed Playerbot conversation", () => {
       ...base,
       player_message: "Remember my blue feather.",
       correlationId: firstCorrelation,
+      commitmentContext: "Historical shared agreement: overdue; outcome unknown.",
     }, runtime);
     await buildConversation(harness.db, { ...base, player_message: "What did I ask you to remember?" }, runtime);
 
     expect(prompts[1]).toContain("Testplayer: Remember my blue feather.");
+    expect(prompts[0]).toContain("Historical shared agreement: overdue; outcome unknown.");
+    expect(prompts[1]).not.toContain("Historical shared agreement");
+    expect(harness.memories.some(row => row.content.includes("Historical shared agreement"))).toBeFalse();
     expect(prompts[1]).toContain("Example Scout: I will remember the blue feather.");
     expect(harness.memories.filter((row) => row.soul_id === 7).map((row) => row.speaker))
       .toEqual(["player", "soul", "player", "soul"]);
