@@ -19,6 +19,10 @@ end
 function P.inspect(a,b,options)
     local remote=options and options.rendezvous==true
     local ok,result=pcall(function()
+        -- Match invitation direction to the native bot-party leader opt-in.
+        -- A reversed pair would form a group the follow adapter cannot lead.
+        local leader=os.getenv('AI_MMO_BOT_PARTY_LEADER_GUID') or ''
+        if leader~='' and (not leader:match('^[1-9]%d*$') or leader~=tostring(a:GetGUIDLow())) then return nil end
         if not eligible(a) or not eligible(b) or a:GetGUIDLow()==b:GetGUIDLow()
             or (remote and (os.getenv('LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED')~='1'
                 or os.getenv('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP')~='0'

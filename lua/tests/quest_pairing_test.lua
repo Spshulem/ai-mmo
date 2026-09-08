@@ -31,6 +31,13 @@ local P=AI_MMO.quest_pairing
 local a,b=actor(1),actor(2)
 local c=P.inspect(a,b);assert(c and c.quest_id==10 and a.reads+b.reads<=50)
 assert(P.revalidate(c))
+local originalEnv=os.getenv
+for _,leader in ipairs({'1','2','invalid','01'}) do
+ os.getenv=function(key)if key=='AI_MMO_BOT_PARTY_LEADER_GUID' then return leader end;return originalEnv(key)end
+ assert((P.inspect(a,b)~=nil)==(leader=='1'),'only configured native leader may initiate')
+ assert((P.inspect(b,a)~=nil)==(leader=='2'),'reverse invitation must match native leader')
+end
+os.getenv=originalEnv
 for _,entry in ipairs({{'kind','human'},{'mapped',false},{'alive',false},{'combat',true},{'group',true},{'invite',true},{'lfg',true},{'dungeon',true},{'distance',61},{'scope',2},{'level',8},{'status',1},{'rewarded',true}}) do
  local key,value=entry[1],entry[2];local old=b[key];b[key]=value
  assert(not P.inspect(a,b),'must reject '..key);b[key]=old

@@ -411,6 +411,11 @@ No existing consumed quest trial is rearmed by installing the patch.
 Followers revalidate trial-owned leadership before each group update. A lost,
 dead, offline or ineligible leader releases that ownership and follow strategy;
 an unchanged valid leader does not repeatedly reset strategies or send greetings.
+
+When a native trial leader is configured, the Lua quest-pair selector requires
+that same body to initiate the invitation. Reverse pairs and malformed leader
+configuration are rejected, so discovery order cannot silently choose a different
+leader. With no leader opt-in, existing read-only pair discovery is unchanged.
 External master assignments relinquish trial ownership. Run
 `python3 scripts/test-bot-party-leader.py` to compile and exercise the patch
 fragments against disabled, exact-identity, membership and lifecycle fixtures.
