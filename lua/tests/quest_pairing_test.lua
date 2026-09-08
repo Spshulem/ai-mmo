@@ -32,6 +32,11 @@ local a,b=actor(1),actor(2)
 local c=P.inspect(a,b);assert(c and c.quest_id==10 and a.reads+b.reads<=50)
 assert(P.revalidate(c))
 local originalEnv=os.getenv
+for _,pair in ipairs({'1,2','2,1','1,3','1,1','01,2','1,2,3','1,4294967296','invalid'}) do
+ os.getenv=function(key)if key=='AI_MMO_QUEST_ACTIVITY_GUIDS' then return pair end;return originalEnv(key)end
+ assert((P.inspect(a,b)~=nil)==(pair=='1,2' or pair=='2,1'),'selected activity pair '..pair)
+end
+os.getenv=originalEnv
 for _,leader in ipairs({'1','2','invalid','01'}) do
  os.getenv=function(key)if key=='AI_MMO_BOT_PARTY_LEADER_GUID' then return leader end;return originalEnv(key)end
  assert((P.inspect(a,b)~=nil)==(leader=='1'),'only configured native leader may initiate')

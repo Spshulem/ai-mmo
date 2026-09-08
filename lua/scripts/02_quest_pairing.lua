@@ -23,6 +23,15 @@ function P.inspect(a,b,options)
         -- A reversed pair would form a group the follow adapter cannot lead.
         local leader=os.getenv('AI_MMO_BOT_PARTY_LEADER_GUID') or ''
         if leader~='' and (not leader:match('^[1-9]%d*$') or leader~=tostring(a:GetGUIDLow())) then return nil end
+        -- Do not consume a one-shot activity trial with an unselected partner.
+        local activity=os.getenv('AI_MMO_QUEST_ACTIVITY_GUIDS') or ''
+        if activity~='' then
+            local first,second=activity:match('^([1-9]%d*),([1-9]%d*)$')
+            if not first or #first>10 or #second>10 or tonumber(first)>4294967295 or tonumber(second)>4294967295
+                or first==second then return nil end
+            local x,y=tostring(a:GetGUIDLow()),tostring(b:GetGUIDLow())
+            if not ((x==first and y==second) or (x==second and y==first)) then return nil end
+        end
         if not eligible(a) or not eligible(b) or a:GetGUIDLow()==b:GetGUIDLow()
             or (remote and (os.getenv('LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED')~='1'
                 or os.getenv('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP')~='0'
