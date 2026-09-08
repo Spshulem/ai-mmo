@@ -24,6 +24,10 @@ function T.tick()
     local F,N,C=AI_MMO.reagent_purchase,AI_MMO.native_sessions,AI_MMO.chat_runtime
     if T.busy or not F or not N or not N.ready or not C or F.busy then return end
     if F.used then stop('attempt_already_consumed');return end
+    -- Background observations yield to directed replies during startup pressure.
+    if AI_MMO.HTTP_MAX_INFLIGHT and AI_MMO.HTTP_INFLIGHT
+        and AI_MMO.HTTP_INFLIGHT>=AI_MMO.HTTP_MAX_INFLIGHT-2 then return end
+    if T.retryAfter and os.time()<T.retryAfter then return end
     if not N.enrolled(soul) then stop('buyer_not_enrolled');return end
     local players=GetPlayersInWorld() or {}
     for i=1,math.min(#players,1200) do
@@ -37,7 +41,17 @@ function T.tick()
             local function ack(status,response)
                 if handled then return end;handled=true;T.busy=false
                 if not T.enabled then return end
-                if status~=200 then stop('demand_lookup_unavailable');return end
+                if status~=200 then
+                    T.lookupFailures=(T.lookupFailures or 0)+1
+                    print('[ai-mmo] purchase_trial lookup_status='..tostring(status)..' failures='..T.lookupFailures)
+                    -- GET has no native effects. Retry only transient failures;
+                    -- consent, movement and purchase callbacks remain one-shot.
+                    if (status==0 or status==429 or status>=500) and T.lookupFailures<3 then
+                        T.retryAfter=os.time()+15;return
+                    end
+                    stop('demand_lookup_unavailable');return
+                end
+                T.lookupFailures=0;T.retryAfter=nil
                 if os.time()>=deadline then stop('expired_without_attempt');return end
                 local actor=C.resolve(ref)
                 if not actor or N.boot_id~=boot or N.generation(actor)~=generation or not N.confirmed(actor)
@@ -72,7 +86,7 @@ function T.tick()
                 '/living-world/native/purchase-demand?boot_id='..boot..'&item_id='..output..'&output_count='..recipe.output.count
                     ..'&buyer_soul_id='..soul..'&character_guid='..p:GetGUIDLow()..'&generation='..generation,nil,nil,guarded)
             if not ok or not queued then guarded(0,nil) end
-            CreateLuaEvent(function()guarded(0,nil)end,4000,1)
+            CreateLuaEvent(function()guarded(0,nil)end,(AI_MMO.HTTP_TIMEOUT_MS or 6500)+500,1)
             return
         end
     end
