@@ -155,6 +155,16 @@ An isolated MySQL test covers 20 dispatch retries, 20 settlement retries, withhe
 authority, retained uncertainty and restart no-replay. No HTTP endpoint or Lua
 dispatcher invokes this store yet; these fixture results do not prove live training.
 
+`TrainingEvidenceStore` records immutable, current-session native quotes/results;
+`nativeTrainingAuthority` checks their integrity and binds a commitment's source
+quote to the dispatch price, profession, recipe, trainer, actor and spending limits.
+Settlement must match the separately recorded native result, not just submitted
+success fields. The connected isolated-database test covers missing evidence,
+20 observation/dispatch/settlement retries and restart no-replay. The recorder
+must only be called by an authenticated native transport; no public route or
+Lua producer is enabled for it yet. Training proposal/consent and live travel,
+dispatch and settlement acceptance remain open.
+
 `QuoteCraftRecipe(trainer, spellId, maxCost, reserveGold)` uses the same native
 eligibility, interaction, price and reserve checks as training without calling
 the teaching API. It reports actual quoted cost, profession and spell, and
