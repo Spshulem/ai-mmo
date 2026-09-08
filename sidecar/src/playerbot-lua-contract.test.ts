@@ -3,6 +3,14 @@ import { describe, expect, test } from "bun:test";
 const luaRoot = new URL("../../lua/scripts/", import.meta.url);
 
 describe("Playerbot Lua production contracts", () => {
+  test("normal-travel trials disable native group auto-summoning at every setup layer", async () => {
+    const setup=await Bun.file(new URL("../../scripts/setup-playerbots-runtime.sh",import.meta.url)).text();
+    const compose=await Bun.file(new URL("../../runtime/docker-compose.override.yml",import.meta.url)).text();
+    const pairing=await Bun.file(new URL("02_quest_pairing.lua",luaRoot)).text();
+    expect(setup).toContain('set_conf "AiPlayerbot.SummonWhenGroup" "0"');
+    expect(compose).toContain('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"');
+    expect(pairing).toContain("os.getenv('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP')~='0'");
+  });
   test("authenticates sidecar calls and fails closed without an internal token", async () => {
     const source = await Bun.file(new URL("00_bootstrap.lua", luaRoot)).text();
     expect(source).toContain('AI_MMO.SIDECAR_TOKEN = os.getenv("AI_MMO_SIDECAR_TOKEN") or ""');

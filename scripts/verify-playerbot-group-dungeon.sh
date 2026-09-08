@@ -201,7 +201,7 @@ AiPlayerbot.KeepAltsInGroup|1
 AiPlayerbot.RandomBotGroupNearby|1
 AiPlayerbot.RandomBotInvitePlayer|1
 AiPlayerbot.InviteChat|1
-AiPlayerbot.SummonWhenGroup|1
+AiPlayerbot.SummonWhenGroup|0
 AiPlayerbot.SyncQuestWithPlayer|1
 AiPlayerbot.ApplyInstanceStrategies|1
 AiPlayerbot.RandomBotJoinLfg|1

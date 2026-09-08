@@ -2,6 +2,15 @@
 
 ## Same-map rendezvous trial
 
+Native `AcceptInvitationAction` can teleport the invited bot when
+`AiPlayerbot.SummonWhenGroup` is enabled. Setup now pins it to zero, Compose
+overrides existing installations with `AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP=0`, and
+rendezvous selection refuses to run without that explicit environment override.
+Restart the native process after changing this policy; a config file alone is
+not evidence of the running setting. The first remote trial had auto-summoning
+enabled and cannot certify normal travel, even though native grouping succeeded.
+Retain its records as disqualified transport evidence, not successful rendezvous.
+
 `LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED=1` requires native evidence and quest-focus
 mode on both services. It keeps the existing explicit cohort, reviewed quest-ID
 list and consumed one-pair trial UUID. Discovery considers at most 50 enrolled

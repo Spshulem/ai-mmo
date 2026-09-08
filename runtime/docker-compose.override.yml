@@ -46,6 +46,8 @@ services:
       AC_WORLD_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_world"
       AC_CHARACTER_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_characters"
       AC_PLAYERBOTS_DATABASE_INFO: "ac-pb-database;3306;${MYSQL_USER:-root};${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env};acore_playerbots"
+      # Native acceptance otherwise teleports remote members to their inviter.
+      AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"
       LIVING_WORLD_COHORT: "${LIVING_WORLD_COHORT:-}"
       LIVING_WORLD_NATIVE_EVIDENCE_ENABLED: "${LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:-0}"
       LIVING_WORLD_QUEST_OPPORTUNITIES_ENABLED: "${LIVING_WORLD_QUEST_OPPORTUNITIES_ENABLED:-0}"

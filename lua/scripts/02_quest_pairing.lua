@@ -21,6 +21,7 @@ function P.inspect(a,b,options)
     local ok,result=pcall(function()
         if not eligible(a) or not eligible(b) or a:GetGUIDLow()==b:GetGUIDLow()
             or (remote and (os.getenv('LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED')~='1'
+                or os.getenv('AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP')~='0'
                 or os.getenv('LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED')~='1' or not P.rendezvous_compatible(a,b)))
             or (not remote and not Chat.near(a,b,60)) or math.abs(a:GetLevel()-b:GetLevel())>3 then return nil end
         local quests={}
