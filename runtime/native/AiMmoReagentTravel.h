@@ -1,7 +1,21 @@
 #pragma once
 #include <cstdint>
+#include <string_view>
+#include <charconv>
 namespace AiMmoReagentTravel
 {
+inline bool SelfCommand(bool sameActor, bool whisper, std::string_view text)
+{
+    if (!sameActor || !whisper || text.substr(0, 11) != "go reagent ") return false;
+    auto terms = text.substr(11);
+    auto space = terms.find(' ');
+    if (space == std::string_view::npos) return false;
+    uint32_t spell = 0, item = 0;
+    auto a = std::from_chars(terms.data(), terms.data() + space, spell);
+    auto b = std::from_chars(terms.data() + space + 1, terms.data() + terms.size(), item);
+    return a.ec == std::errc{} && a.ptr == terms.data() + space && spell &&
+        b.ec == std::errc{} && b.ptr == terms.data() + terms.size() && item;
+}
 // Native intention only. Restart never restores or extends it.
 struct Lease
 {

@@ -60,6 +60,12 @@ bool dispatch(Event event){Player* bot=&player;AI* botAI=&ai;
  return false; // Original non-reagent command still follows the original master gate.
 }
 int main(){
+ assert(AiMmoReagentTravel::SelfCommand(true,true,"go reagent 2331 3371"));
+ assert(!AiMmoReagentTravel::SelfCommand(false,true,"go reagent 2331 3371"));
+ assert(!AiMmoReagentTravel::SelfCommand(true,false,"go reagent 2331 3371"));
+ for(auto text:{"go travel vendor","go reagentx 2331 3371","logout","do buy vendor","",
+   "go reagent 2331 3371;logout","go reagent 0 3371","go reagent 4294967296 3371","go reagent 2331"})
+   assert(!AiMmoReagentTravel::SelfCommand(true,true,text));
  ChooseTravelTargetAction action(&ai);
  auto deny=[&](){int before=mutations;assert(!action.SetReagentTarget(2331,3371)&&mutations==before);};
  for(bool* flag:{&player.combat,&player.group,&player.bg,&player.queue,&player.teleport}){*flag=true;deny();*flag=false;}
