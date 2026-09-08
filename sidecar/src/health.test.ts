@@ -9,6 +9,16 @@ function databaseAt(filename: string) {
 }
 
 describe("sidecar schema health", () => {
+  for(const revision of ['029_profession_preferences.sql','030_item_demand.sql']){
+    test(`accepts known additive schema ${revision}`,async()=>{
+      const db=databaseAt(revision);
+      expect((await createHealthRoute(()=>db as never).request('/')).status).toBe(200);
+    });
+  }
+  test('rejects unrecognized future schemas',async()=>{
+    const db=databaseAt('031_unknown.sql');
+    expect((await createHealthRoute(()=>db as never).request('/')).status).toBe(503);
+  });
   test("accepts the additive native session schema", async () => {
     const db=databaseAt("028_native_actor_sessions.sql");
     expect((await createHealthRoute(()=>db as never).request("/")).status).toBe(200);

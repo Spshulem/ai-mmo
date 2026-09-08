@@ -11,9 +11,10 @@ export function createHealthRoute(getDb: typeof pool = pool) {
         "SELECT filename FROM schema_migration ORDER BY filename DESC LIMIT 1",
       );
       const revision = rows[0]?.filename ?? null;
-      // 027 is additive; no commitment writer is exposed before native authority
-      // integration. Preserve compatibility while rolling out the new schema.
-      if (revision !== "026_soul_duel_commitments.sql" && revision !== "027_living_world_commitments.sql" && revision !== "028_native_actor_sessions.sql") {
+      // Known additive schemas remain compatible during staged feature rollout.
+      // Unknown revisions still fail closed; a larger number is not proof of compatibility.
+      if (revision !== "026_soul_duel_commitments.sql" && revision !== "027_living_world_commitments.sql" && revision !== "028_native_actor_sessions.sql"
+        && revision !== "029_profession_preferences.sql" && revision !== "030_item_demand.sql") {
         return c.json({
           ok: false,
           service: "ai-mmo-sidecar",
