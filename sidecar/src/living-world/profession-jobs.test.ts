@@ -1,0 +1,31 @@
+import {expect,test} from "bun:test";
+import {planProfessionJob} from "./profession-jobs.ts";
+const demand=[{demand_id:"11111111-1111-4111-8111-111111111111",item_id:100,remaining:9,expires_ms:50000}];
+const base=()=>({observed_ms:10000,skills:[{skill_id:164,rank:25}],
+  recipes:[{spell_id:200,skill_id:164,required_rank:20,output:{item_id:100,count:2},reagents:[{item_id:300,count:3}]}],
+  inventory:[{item_id:300,count:20}],reserves:[{item_id:300,count:11}]});
+test("plans only known, skill-supported crafts within reserves and real demand",()=>{
+  const job=planProfessionJob(base(),demand,[164],11000);
+  expect(job).toMatchObject({available:true,kind:"craft",batches:3,consumes:[{item_id:300,count:9}],
+    expected_output:{item_id:100,count:6},command_authorized:false,completion_certified:false,valid_until_ms:40000});
+});
+test("unknown recipe, insufficient skill, protected materials and absent demand produce no job",()=>{
+  for(const mutate of [(s:ReturnType<typeof base>)=>{s.recipes=[];},(s:ReturnType<typeof base>)=>{s.skills[0]!.rank=1;},
+    (s:ReturnType<typeof base>)=>{s.reserves[0]!.count=20;},(s:ReturnType<typeof base>)=>{s.inventory=[];}]){
+    const s=base();mutate(s);expect(planProfessionJob(s,demand,[164],11000).available).toBe(false);
+  }
+  for(const d of [[],[{...demand[0]!,remaining:1}],[{...demand[0]!,expires_ms:11000}]])
+    expect(planProfessionJob(base(),d,[164],11000).available).toBe(false);
+});
+test("stale or ambiguous native evidence cannot fund jobs",()=>{
+  expect(planProfessionJob(base(),demand,[],41000).available).toBe(false);
+  expect(planProfessionJob(base(),demand,[],4000).available).toBe(false);
+  const s=base();s.inventory.push({...s.inventory[0]!});expect(()=>planProfessionJob(s,demand,[],11000)).toThrow();
+  const t=base();t.recipes[0]!.reagents.push({...t.recipes[0]!.reagents[0]!});expect(()=>planProfessionJob(t,demand,[],11000)).toThrow();
+});
+test("personal skill preference changes choices without granting a new skill",()=>{
+  const s=base();s.skills.push({skill_id:165,rank:25});s.recipes.push({...s.recipes[0]!,spell_id:201,skill_id:165});
+  expect(planProfessionJob(s,demand,[165],11000)).toMatchObject({spell_id:201});
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({spell_id:200});
+  expect(planProfessionJob(s,demand,[999],11000)).toMatchObject({spell_id:200});
+});

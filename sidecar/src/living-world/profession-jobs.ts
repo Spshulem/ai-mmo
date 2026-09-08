@@ -1,0 +1,58 @@
+import {z} from "zod";
+
+const id=z.number().int().positive().max(0xffffffff);
+const quantity=z.number().int().nonnegative().max(100000);
+const units=z.object({item_id:id,count:quantity}).strict();
+export const ProfessionSnapshotSchema=z.object({
+  observed_ms:z.number().int().positive().safe(),
+  skills:z.array(z.object({skill_id:id,rank:z.number().int().min(1).max(450)}).strict()).max(16),
+  recipes:z.array(z.object({spell_id:id,skill_id:id,required_rank:z.number().int().min(1).max(450),
+    output:units.refine(v=>v.count>0),reagents:z.array(units.refine(v=>v.count>0)).min(1).max(8)}).strict()).max(1000),
+  // Available inventory excludes equipped, bound, banked or already escrowed items.
+  inventory:z.array(units).max(256),reserves:z.array(units).max(256),
+}).strict();
+export const ProfessionDemandSchema=z.array(z.object({
+  demand_id:z.string().uuid(),item_id:id,remaining:quantity,
+  expires_ms:z.number().int().positive().safe(),
+}).strict()).max(100);
+
+function unique<T>(values:T[],key:(v:T)=>number|string){
+  if(new Set(values.map(key)).size!==values.length)throw new Error("ambiguous profession evidence");
+}
+/** Planning only. The native adapter must revalidate resources before executing.
+ * No prices, skill gains, items, receipts or permission are invented here. */
+export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferredSkills:readonly number[],now=Date.now()){
+  const snapshot=ProfessionSnapshotSchema.parse(rawSnapshot),demand=ProfessionDemandSchema.parse(rawDemand);
+  const unavailable=(reason:string)=>({available:false as const,reason,command_authorized:false as const});
+  if(!Number.isSafeInteger(now)||now-snapshot.observed_ms>30000||snapshot.observed_ms-now>5000)return unavailable("stale_capabilities");
+  unique(snapshot.skills,v=>v.skill_id);unique(snapshot.recipes,v=>v.spell_id);
+  unique(snapshot.inventory,v=>v.item_id);unique(snapshot.reserves,v=>v.item_id);unique(demand,v=>v.demand_id);
+  for(const recipe of snapshot.recipes)unique(recipe.reagents,v=>v.item_id);
+  const preferences=z.array(id).max(16).parse(preferredSkills);unique(preferences,v=>v);
+  const skills=new Map(snapshot.skills.map(v=>[v.skill_id,v.rank]));
+  const reserves=new Map(snapshot.reserves.map(v=>[v.item_id,v.count]));
+  const free=new Map(snapshot.inventory.map(v=>[v.item_id,Math.max(0,v.count-(reserves.get(v.item_id)??0))]));
+  const options=snapshot.recipes.flatMap(recipe=>{
+    if((skills.get(recipe.skill_id)??0)<recipe.required_rank)return [];
+    // Only whole native crafts, at most twenty at a time. Avoid overproduction
+    // when the smallest native output already exceeds the outstanding request.
+    return demand.filter(d=>d.item_id===recipe.output.item_id&&d.expires_ms>now).flatMap(d=>{
+      const wanted=Math.min(20,Math.floor(d.remaining/recipe.output.count));
+      if(!wanted)return [];
+      const batches=Math.min(wanted,...recipe.reagents.map(r=>Math.floor((free.get(r.item_id)??0)/r.count)));
+      if(!batches)return [];
+      return [{demand_id:d.demand_id,skill_id:recipe.skill_id,spell_id:recipe.spell_id,batches,
+        consumes:recipe.reagents.map(r=>({item_id:r.item_id,count:r.count*batches})),
+        expected_output:{item_id:recipe.output.item_id,count:recipe.output.count*batches},
+        preference:preferences.includes(recipe.skill_id)?preferences.indexOf(recipe.skill_id):preferences.length,
+        deadline:d.expires_ms}];
+    });
+  });
+  options.sort((a,b)=>a.preference-b.preference||a.deadline-b.deadline||a.spell_id-b.spell_id||a.demand_id.localeCompare(b.demand_id));
+  const selected=options[0];
+  if(!selected)return unavailable("no_supported_funded_demand");
+  const {preference,deadline,...job}=selected;
+  return {available:true as const,kind:"craft" as const,...job,capabilities_observed_ms:snapshot.observed_ms,
+    valid_until_ms:Math.min(deadline,snapshot.observed_ms+30000),command_authorized:false as const,
+    completion_certified:false as const};
+}
