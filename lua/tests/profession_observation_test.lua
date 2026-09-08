@@ -51,3 +51,11 @@ local failures=0
 assert(F.plan(p,{2663},{},{},2,function(body)assert(body==nil);failures=failures+1 end))
 timers[#timers]();request(200,'late');assert(failures==1 and not F.busy)
 print('Profession planning transport: single flight, stale response and timeout PASS')
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+    assert(path=='/living-world/native/profession-plan-current' and body.demand==nil)
+    request=cb;return true
+end
+assert(F.planCurrent(p,{2663},{},2,callback))
+assert(not F.plan(p,{2663},{},{},2,callback),'stored and preview requests share flight limit')
+request(200,'plan');assert(delivered==2)
+print('Profession current-demand planning: no caller demand and shared flight limit PASS')

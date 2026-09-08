@@ -54,7 +54,34 @@ This on-demand path connects to the funded planner; it does not publish shared
 demand, reserve purchases, infer affordability or run autonomous jobs. Policy
 stock targets are desired quantities, never evidence of consumption or earnings.
 
-Remaining: shared durable demand, autonomous job selection;
+Migration `030_item_demand.sql` and authenticated POST
+`/living-world/native/item-demand` add durable, versioned shortage observations.
+Install the migration before calling the endpoint. Each observation is checked
+against the current native boot, body and generation. Exact event retries return
+the original receipt without refreshing expiry; changed retries and competing
+revisions fail closed. Shortages expire after 30 seconds. Each soul is limited to
+16 tracked item types; this is a lifetime catalog limit until a safe retirement
+protocol exists. No automatic deletion or replacement is performed. Receipts are
+retained for deduplication; operators must budget storage before enabling a
+continuous producer. Stored demand is not a reservation or a purchase order.
+
+The Lua `planCurrent` entry point calls `/living-world/native/profession-plan-current`,
+which reads shared demand directly from storage in the planner transaction. It
+rejects caller-supplied demand and excludes offline, remapped, retired-generation,
+expired and fulfilled records. The selected buyer and demand revision are returned
+for later execution-time revalidation. The older `plan` entry point remains a
+caller-input preview only. Neither path reserves inventory or authorizes a craft.
+There is not yet an autonomous demand publisher or job dispatcher.
+Focused endpoint/store tests passed, including authentication, payload bounds,
+staleness, corrupt receipts and collision rollback. The isolated MySQL fixture
+also passed 20 identical requests, 20 competing revisions, stable demand identity,
+fulfilled shortage and restart rejection. None of these checks proves a live sale.
+
+The isolated database test also verifies one soul planning for another's stored
+shortage and rejection of caller-supplied demand, offline buyers, expired needs
+and fulfilled needs. These are fixture outcomes, not live economic activity.
+
+Remaining: native demand publication, autonomous job selection;
 commitment-backed crafting and gathering dispatch;
 native input/output and payment receipts; profession gains and recipient use;
 Inspector job/outcome views. The authenticated Inspector now exposes saved

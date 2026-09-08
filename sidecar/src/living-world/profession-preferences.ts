@@ -3,6 +3,7 @@ import type {Pool,RowDataPacket} from "mysql2/promise";
 import {NativeSessionStore} from "./native-sessions.ts";
 import {payloadHash,WorkConflict} from "./actions.ts";
 import {planProfessionJob,ProfessionSnapshotSchema,ProfessionDemandSchema} from "./profession-jobs.ts";
+import {ItemDemandStore} from './item-demand.ts';
 const professions=new Set([164,165,171,182,186,197,202,333,393,755,773]);
 const skills=z.array(z.number().int().refine(n=>professions.has(n))).max(2)
   .refine(v=>new Set(v).size===v.length);
@@ -14,6 +15,7 @@ export const NativeProfessionPlanSchema=ProfessionPreferenceSchema.pick({boot_id
   character_guid:true,generation:true,expected_version:true}).extend({
     snapshot:ProfessionSnapshotSchema,demand:ProfessionDemandSchema,
   }).strict();
+export const CurrentProfessionPlanSchema=NativeProfessionPlanSchema.omit({demand:true});
 
 export class ProfessionPreferenceStore {
   constructor(private db:Pool,private cohort:ReadonlySet<number>,private now=Date.now){}
@@ -69,8 +71,9 @@ export class ProfessionPreferenceStore {
   /** Authenticated native planning only: input observations are not receipts,
    * inventory reservations or command authority. Keep identity and preferences
    * stable in one transaction while selecting the plan. */
-  async planNative(raw:unknown){
-    const q=NativeProfessionPlanSchema.parse(raw);
+  async planNative(raw:unknown,currentDemand=false){
+    const q=currentDemand?{...CurrentProfessionPlanSchema.parse(raw),demand:[]}:
+      NativeProfessionPlanSchema.parse(raw);
     if(!this.cohort.has(q.soul_id))throw new WorkConflict('actor not enrolled');
     const c=await this.db.getConnection();
     try{
@@ -86,12 +89,16 @@ export class ProfessionPreferenceStore {
       const row=rows[0],version=Number(row?.version??0);
       if(version!==q.expected_version)throw new WorkConflict('preference version changed');
       const preferred=row?skills.parse(typeof row.skills_json==='string'?JSON.parse(row.skills_json):row.skills_json):[];
+      const current=currentDemand?await new ItemDemandStore(this.db,this.cohort,this.now).current(c,boot):[];
+      const demand=currentDemand?current.map(({soul_id,version,...entry})=>entry):q.demand;
       const plan=!version||!preferred.length?{available:false as const,
         reason:version?'profession_work_declined':'preference_not_initialized',command_authorized:false as const}:
-        planProfessionJob(q.snapshot,q.demand,preferred,this.now());
+        planProfessionJob(q.snapshot,demand,preferred,this.now());
+      const selected=plan.available?current.find(d=>d.demand_id===plan.demand_id):undefined;
       await c.commit();
       return {...plan,soul_id:q.soul_id,boot_id:boot,generation:q.generation,preference_version:version,
-        completion_certified:false as const};
+        completion_certified:false as const,...(currentDemand?{demand_source:'native_store' as const,
+          demand_revision:selected?{demand_id:selected.demand_id,version:selected.version,soul_id:selected.soul_id}:null}:{})};
     }catch(error){await c.rollback();throw error;}finally{c.release();}
   }
 }

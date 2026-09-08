@@ -1,4 +1,5 @@
--- On-demand world-thread observations only. No timer, HTTP, cast or item writes.
+-- On-demand observations and authenticated planning. No autonomous job timer,
+-- casting, inventory mutation or spending authority.
 local F={}
 AI_MMO.profession_observation=F
 -- Policy targets express desired stock, not earned inventory or purchases.
@@ -34,9 +35,10 @@ function F.planReplenishment(player,recipeIds,reserves,targets,expectedVersion,c
     if not demand or #demand==0 then return false end
     return F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
 end
-function F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
+local function plan(player,recipeIds,reserves,demand,expectedVersion,callback,current)
     if F.busy or type(callback)~='function' or type(expectedVersion)~='number'
-        or expectedVersion<0 or expectedVersion%1~=0 or type(demand)~='table' or #demand>100 then return false end
+        or expectedVersion<0 or expectedVersion%1~=0
+        or (not current and (type(demand)~='table' or #demand>100)) then return false end
     local snapshot=F.snapshot(player,recipeIds,reserves)
     if not snapshot then return false end
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
@@ -55,10 +57,18 @@ function F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
         -- casting permission, reserved inventory, demand proof or output credit.
         callback(status==200 and response or nil)
     end
-    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/profession-plan',body,nil,finish)
+    local path=current and '/living-world/native/profession-plan-current' or '/living-world/native/profession-plan'
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,finish)
     if not ok or not queued then finish(0,nil) end
     CreateLuaEvent(function()finish(0,nil)end,10000,1)
     return ok and queued==true
+end
+function F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
+    return plan(player,recipeIds,reserves,demand,expectedVersion,callback,false)
+end
+-- Demand comes from fresh enrolled native sessions, not caller-supplied wishes.
+function F.planCurrent(player,recipeIds,reserves,expectedVersion,callback)
+    return plan(player,recipeIds,reserves,nil,expectedVersion,callback,true)
 end
 function F.snapshot(player,recipeIds,reserves)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime

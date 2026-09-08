@@ -20,4 +20,12 @@ test('native profession planning is authenticated, body-limited and never accept
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({error:'native_evidence_unavailable'});
   expect(connections).toBe(1);
+  const current='/living-world/native/profession-plan-current';
+  expect((await app.request(current,{method:'POST',body:'{}'})).status).toBe(401);
+  expect((await app.request(current,{method:'POST',headers,body:JSON.stringify(body)})).status).toBe(400);
+  expect(connections).toBe(1);
+  const {demand,...native}=body;
+  const stored=await app.request(current,{method:'POST',headers,body:JSON.stringify(native)});
+  expect(stored.status).toBe(503);
+  expect(await stored.json()).toEqual({error:'native_evidence_unavailable'});
 });

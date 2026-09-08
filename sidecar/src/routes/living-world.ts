@@ -14,6 +14,7 @@ import {recordQuestOpportunity} from "../living-world/quest-opportunities.ts";
 import {readQuestRecovery} from "../living-world/quest-recovery.ts";
 import {QuestCancellationStore} from "../living-world/quest-cancellation-store.ts";
 import {ProfessionPreferenceStore} from "../living-world/profession-preferences.ts";
+import {ItemDemandStore} from "../living-world/item-demand.ts";
 
 export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date()) {
   const app = new Hono();
@@ -78,6 +79,8 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       bootId:c=>registry.currentBoot(c),currentActor:(c,id)=>registry.currentActor(c,id)}),()=>clock().getTime());
   };
   const handlers:Record<string,(body:unknown)=>Promise<unknown>>={
+    "/native/item-demand":body=>new ItemDemandStore(getDb(),new Set(config.cohort),()=>clock().getTime()).observe(body),
+    "/native/profession-plan-current":body=>new ProfessionPreferenceStore(getDb(),new Set(config.cohort),()=>clock().getTime()).planNative(body,true),
     "/native/profession-preference":body=>new ProfessionPreferenceStore(getDb(),new Set(config.cohort),()=>clock().getTime()).update(body),
     "/native/profession-plan":body=>new ProfessionPreferenceStore(getDb(),new Set(config.cohort),()=>clock().getTime()).planNative(body),
     "/native/quest-cancellation-intent":body=>{
