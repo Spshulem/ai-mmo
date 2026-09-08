@@ -47,3 +47,16 @@ assert(#requests==2 and requests[2].body.soul_id==7,'fresh cached body is regist
 requests[2].cb(200);tick();assert(requests[3].body.soul_id==8)
 assert(#lookups==2,'human bodies never enter cache-warming requests')
 print('native session cold-cache recovery: PASS')
+-- A small native cohort should not wait behind unrelated population lookups.
+mapped={};lookups={};timers={};requests={};now=3000
+local crowd={};for i=100,199 do crowd[#crowd+1]=actor(i,true) end
+crowd[#crowd+1]=a;crowd[#crowd+1]=b;crowd[#crowd+1]=human
+GetPlayersInWorld=function()return crowd end
+AI_MMO.sidecar_request_async=function(_,path,_,_,cb)
+ assert(path:find('/native/cohort?',1,true));cb(200,'{"boot_id":"11111111-1111-4111-8111-111111111111","members":[{"soul_id":7,"character_guid":70},{"soul_id":8,"character_guid":80}]}');return true
+end
+assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
+tick();requests[1].cb(200);tick()
+assert(#lookups==2 and lookups[1].guid==70 and lookups[2].guid==80,'cohort hints prioritize enrolled bodies')
+assert(#requests==1,'hints alone never register bodies')
+print('native cohort lookup prioritization: PASS')

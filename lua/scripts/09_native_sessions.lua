@@ -18,15 +18,38 @@ function N.enrolled(soul)return cohort[soul]==true end
 local started=os.time()*1000
 local active,nextTry,retries,lastScan=false,0,0,0
 local lookupCursor,lookups=0,0
+local targets,manifestPending,manifestAttempts,nextManifest,manifestAt=nil,false,0,0,0
+local function warmTargets()
+    if targets and os.time()-manifestAt>=60 then targets=nil;manifestAttempts=0 end
+    if targets or manifestPending or manifestAttempts>=3 or os.time()<nextManifest or type(AI_MMO.sidecar_request_async)~='function' then return end
+    manifestPending=true;manifestAttempts=manifestAttempts+1;local finished=false
+    local function finish(status,body)
+        if finished then return end;finished=true;manifestPending=false;nextManifest=os.time()+10
+        if status~=200 or type(body)~='string' or body:match('"boot_id"%s*:%s*"([^"]+)"')~=boot then return end
+        local found,n={},0
+        for item in body:gmatch('{([^{}]+)}') do
+            local soul=tonumber(item:match('"soul_id"%s*:%s*(%d+)'))
+            local guid=tonumber(item:match('"character_guid"%s*:%s*(%d+)'))
+            if soul or guid then
+                if not soul or not cohort[soul] or not guid or guid<=0 or found[guid] then return end
+                found[guid]=true;n=n+1;if n>50 then return end
+            end
+        end
+        if n>0 then targets=found;manifestAt=os.time() end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_request_async,'GET','/living-world/native/cohort?boot_id='..boot,nil,nil,finish)
+    if not ok or not queued then finish(0,nil) end
+    CreateLuaEvent(function()finish(0,nil)end,10000,1)
+end
 local function warmMappings()
     if type(AI_MMO.find_playerbot_soul_async)~='function' or lookups>=2 then return end
     local players=GetPlayersInWorld() or {};local total=math.min(#players,1200)
     if total==0 then return end
     local started=0
-    for _=1,math.min(total,32) do
+    for _=1,math.min(total,targets and 1200 or 32) do
         lookupCursor=lookupCursor%total+1
         local p=players[lookupCursor]
-        if p:IsInWorld() and AI_MMO.chat_runtime.actor_kind(p)=='playerbot' and not AI_MMO.cached_playerbot_soul(p) then
+        if (not targets or targets[p:GetGUIDLow()]) and p:IsInWorld() and AI_MMO.chat_runtime.actor_kind(p)=='playerbot' and not AI_MMO.cached_playerbot_soul(p) then
             -- The shared resolver coalesces requests and populates its cache.
             -- Retain a numeric GUID only; normal session scans revalidate the
             -- current body, ownership and generation before granting authority.
@@ -79,7 +102,7 @@ local function send(path,body,done)
 end
 CreateLuaEvent(function()
     local now=os.time()
-    if N.ready then warmMappings() end
+    if N.ready then warmTargets();warmMappings() end
     if active or now<nextTry then return end
     if not N.ready then send('/living-world/native/boot',{boot_id=boot,started_ms=started},function(ok)N.ready=ok end);return end
     if now-lastScan>=10 then

@@ -31,6 +31,24 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  // Lookup hints only. The native reporter must still observe a live bot body
+  // and resolve its mapping before recording a session or granting authority.
+  app.get('/native/cohort',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);
+    const boot=z.string().uuid().safeParse(c.req.query('boot_id'));
+    if(!boot.success)return c.json({error:'invalid_native_contract'},400);
+    const conn=await getDb().getConnection();
+    try{
+      await conn.beginTransaction();
+      if(await native().currentBoot(conn)!==boot.data)throw new WorkConflict('retired runtime');
+      const [rows]=await conn.execute<import('mysql2/promise').RowDataPacket[]>(
+        `SELECT soul_id,character_guid FROM soul_playerbot WHERE soul_id IN (${config.cohort.map(()=>'?').join(',')}) ORDER BY soul_id LIMIT 50`,config.cohort);
+      const members=z.array(z.object({soul_id:z.coerce.number().int().positive().safe(),character_guid:z.coerce.number().int().positive().safe()})).max(50).parse(rows);
+      if(members.some(m=>!config.cohort.includes(m.soul_id))||new Set(members.map(m=>m.character_guid)).size!==members.length)throw new WorkConflict('mapping changed');
+      await conn.commit();return c.json({boot_id:boot.data,members,observation_only:true,command_authorized:false});
+    }catch{await conn.rollback();return c.json({error:'native_cohort_unavailable'},409);}finally{conn.release();}
+  });
   app.get("/native/quest-recovery",async c=>{
     c.header("Cache-Control","no-store");
     if(!config.enabled||!config.nativeEvidence)return c.json({error:"native_evidence_disabled"},404);

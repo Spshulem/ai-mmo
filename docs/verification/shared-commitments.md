@@ -540,6 +540,13 @@ check cover the panel. Browser fixtures are not evidence of live quest outcomes.
 
 ### Restart resumption (default off)
 
+Native registration can request `/living-world/native/cohort?boot_id=...` for
+bounded mapping hints from the authenticated sidecar. Hints include only configured
+cohort bodies and are tied to the current boot. They prioritize at most two
+concurrent lookups without registering a session or granting command authority.
+The reporter still verifies a live bot and resolves its mapping before reporting
+it. Hints refresh after a minute; unavailable hints fall back to bounded scanning.
+
 `LIVING_WORLD_QUEST_RESUME_TRIAL_ID` selects one exact, unexpired commitment for
 restart recovery. The recovery read remains observation-only. A separate `resume`
 transition must journal new authority under the commitment lock before the Lua
