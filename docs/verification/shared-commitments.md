@@ -616,7 +616,11 @@ through the pinned runtime setup and rebuild before enabling a fresh trial;
 never rerun setup or replay focus against an executing live trial.
 
 After the existing durable execution transition and one-shot focus claim, Lua
-sends self-directed admission with the original quest, group and deadline.
+sends one self-directed combined focus/admission command with the original
+quest, group and deadline. Separate commands using the same native chat trigger
+overwrite its single pending parameter before action execution. The atomic patch
+therefore validates admission before selecting the owned objective, refuses to
+displace another commitment and preserves objective progress on duplicates.
 Native admission requires matching objective ownership, an incomplete quest and
 the configured bot-only pair, no human master or protected content, and at most
 15 minutes remaining. Duplicate requests cannot renew or resurrect admission.
