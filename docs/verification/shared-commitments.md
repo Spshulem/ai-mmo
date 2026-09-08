@@ -384,6 +384,23 @@ was down.
 
 ## Inspector progress panel
 
+### Cancellation boundary (not yet wired)
+
+The cancellation validator in `sidecar/src/living-world/quest-cancellation.ts`
+requires an exact cancellation/commitment/version/boot/body/generation/quest/group
+match, a request lifetime of at most 30 seconds and a native acknowledgement at
+most five seconds old. A successful acknowledgement requires zero selected quest
+and zero pending focus commands. Protected actors, changed objectives/groups,
+chat prose and stale acknowledgements fail closed.
+
+This is a validation contract only. No native producer, dispatch route or durable
+cancellation settlement consumes it yet. Before enabling cancellation, implement
+an idempotent native-thread operation that removes only the matching pending work,
+retain its acknowledgement across retry uncertainty, verify current sessions and
+commitment version transactionally, and observe actual group release before
+releasing reservations. Never infer cancellation from an unrelated idle snapshot
+or rearm an old focus claim. Cancellation is not task completion.
+
 The private Inspector now displays shared commitment state, acceptances, held
 reservations, overdue work and the latest journal-linked native credit observation.
 It verifies the source receipt's hash before projecting quest status and objective
