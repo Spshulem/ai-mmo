@@ -2,6 +2,7 @@ import {z} from "zod";
 import type {Pool,RowDataPacket} from "mysql2/promise";
 import {NativeSessionStore} from "./native-sessions.ts";
 import {payloadHash,WorkConflict} from "./actions.ts";
+import {planProfessionJob} from "./profession-jobs.ts";
 const professions=new Set([164,165,171,182,186,197,202,333,393,755,773]);
 const skills=z.array(z.number().int().refine(n=>professions.has(n))).max(2)
   .refine(v=>new Set(v).size===v.length);
@@ -51,5 +52,14 @@ export class ProfessionPreferenceStore {
     return {soul_id:soulId,version:r?Number(r.version):0,
       preferred_skills:r?skills.parse(typeof r.skills_json==='string'?JSON.parse(r.skills_json):r.skills_json):[],
       updated_ms:r?Number(r.updated_ms):null,command_authorized:false};
+  }
+  async plan(soulId:number,snapshot:unknown,demand:unknown){
+    const preference=await this.read(soulId);
+    if(!preference.version||!preference.preferred_skills.length)return {
+      available:false as const,reason:preference.version?'profession_work_declined':'preference_not_initialized',
+      preference_version:preference.version,command_authorized:false as const,
+    };
+    return {...planProfessionJob(snapshot,demand,preference.preferred_skills,this.now()),
+      preference_version:preference.version};
   }
 }

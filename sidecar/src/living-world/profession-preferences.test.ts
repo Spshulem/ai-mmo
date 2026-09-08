@@ -7,12 +7,12 @@ function fixture(){
   const execute=async(sql:string,args:any[]=[])=>{
     if(sql.startsWith('SELECT boot_id'))return [[{boot_id:uuid}],[]];
     if(sql.startsWith('SELECT character_guid'))return [[{character_guid:70}],[]];
-    if(sql.includes('SELECT payload_hash'))return [event?[event]:[],[]];
+    if(sql.includes('SELECT payload_hash'))return [event?.event_id===args[0]?[event]:[],[]];
     if(sql.includes('SELECT * FROM soul_native_actor_session'))return [[{online:1,observed_ms:10000,boot_id:actorBoot,character_guid:70,generation:2}],[]];
     if(sql.startsWith('SELECT skill'))return [learned?[{skill:164}]:[],[]];
     if(sql.startsWith('SELECT version'))return [state?[state]:[],[]];
     if(sql.startsWith('INSERT INTO soul_profession_preference(')){writes++;state={version:args[1],skills_json:args[2],updated_ms:args[3]};return [[],[]];}
-    if(sql.startsWith('INSERT INTO soul_profession_preference_event')){writes++;event={payload_hash:args[2],resulting_version:args[3]};return [[],[]];}
+    if(sql.startsWith('INSERT INTO soul_profession_preference_event')){writes++;event={event_id:args[0],payload_hash:args[2],resulting_version:args[3]};return [[],[]];}
     throw Error('unexpected query');
   };
   const db={execute,getConnection:async()=>({execute,beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{}})};
@@ -36,4 +36,16 @@ test('unknown professions, stale actors, wrong body and version cannot create pr
 test('empty preference permits declining profession work; duplicates and non-profession skills are rejected',async()=>{
   const f=fixture();expect(await f.store.update({...input,preferred_skills:[]})).toMatchObject({version:1});
   for(const values of [[164,164],[164,165,171],[999]])expect(ProfessionPreferenceSchema.safeParse({...input,preferred_skills:values}).success).toBe(false);
+});
+test('live planning uses stored preferences and preserves an explicit refusal to work',async()=>{
+  const f=fixture();
+  expect(await f.store.plan(7,{},[])).toMatchObject({available:false,reason:'preference_not_initialized'});
+  await f.store.update(input);
+  const snapshot={observed_ms:10000,skills:[{skill_id:164,rank:25},{skill_id:165,rank:25}],
+    recipes:[164,165].map(skill_id=>({skill_id,spell_id:skill_id,required_rank:1,
+      output:{item_id:100,count:1},reagents:[{item_id:200,count:1}]})),inventory:[{item_id:200,count:3}],reserves:[]};
+  const demand=[{demand_id:uuid,item_id:100,remaining:2,expires_ms:20000}];
+  expect(await f.store.plan(7,snapshot,demand)).toMatchObject({available:true,skill_id:164,preference_version:1,command_authorized:false});
+  await f.store.update({...input,event_id:'22222222-2222-4222-8222-222222222222',expected_version:1,preferred_skills:[]});
+  expect(await f.store.plan(7,snapshot,demand)).toMatchObject({available:false,reason:'profession_work_declined',preference_version:2});
 });

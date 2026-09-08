@@ -27,8 +27,13 @@ immutable receipts and a new-runtime read; Lua initializer tests. SQL fixtures
 are separate databases and never modify live characters. None of these tests
 certifies completed gathering, crafting, a sale, an enchant or a recipient upgrade.
 
-Remaining: native recipe/inventory/reserve and demand observation; use of stored
-preferences by the live planner; commitment-backed crafting and gathering dispatch;
+The store-backed planning entry point loads the persisted preference version.
+Uninitialized or explicitly empty preferences produce no job; ordinary preference
+ordering guides supported, funded crafts. Plans retain the preference version for
+later revalidation, but do not reserve inventory or authorize execution.
+
+Remaining: native recipe/inventory/reserve and demand observation and its connection
+to store-backed planning; commitment-backed crafting and gathering dispatch;
 native input/output and payment receipts; profession gains and recipient use;
 Inspector job/outcome views. Retain the community scope's economic-loop and
 fault-injection acceptance gates. Do not count preferences or emitted plans as
