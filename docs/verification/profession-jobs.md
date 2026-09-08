@@ -85,8 +85,7 @@ consent verifies a fresh quote, actual recipe reagent need, saved profession
 preference and the exact current output-demand revision. Dispatch rechecks demand
 and preference. The isolated fixture uses real proposal/acceptance transitions and
 checks duplicate observations, stale consent, invalid recipes/quantities, changed
-demand/preferences, and receipt provenance. The Lua purchase dispatcher remains
-unwired. These tests do not certify a live purchase,
+demand/preferences, and receipt provenance. These tests do not certify a live purchase,
 craft or sale; recorded demand is not a reserved sale or guaranteed buyer.
 
 `LIVING_WORLD_PURCHASE_TRIAL_ID` now gates authenticated native purchase endpoints
@@ -96,6 +95,18 @@ and `settle`. Empty configuration disables all five. Requests are limited to
 access; internal database errors are redacted. The endpoint tests cover required
 authentication, disabled configuration, oversized/invalid requests, wrong trial
 and error redaction. No endpoint performs the native buy itself or permits replay.
+
+`AI_MMO.reagent_purchase.buy(player, vendor, spellId, itemId, demandId,
+demandVersion, maxCost, reserveGold, callback)` now connects the native game to
+these endpoints. It observes the actual learned recipe and vendor offer, then
+proposes, accepts and requests one durable dispatch. Before purchase it resolves
+the vendor again and rechecks recipe output, stock, pack size, slot and price.
+It records actual native money/item results separately before settlement.
+Duplicate callbacks, lost responses and native exceptions never replay the buy.
+Lua tests cover that flow and changed sessions, price, stock and authorization.
+There is no automatic caller yet; vendor travel, live payment and downstream
+gathering/crafting/sale verification remain open. Enabling the trial alone does
+not start buying.
 
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
