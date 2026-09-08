@@ -13,6 +13,28 @@ class Element {
   removeChild(node:Element){this.children=this.children.filter(c=>c!==node);}
   addEventListener(){}
 }
+test("activity panel distinguishes cached gates and ignores stale authenticated results",async()=>{
+  const elements=new Map<string,Element>();
+  const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
+  const button=new Element(),output=new Element();let reply:(value:unknown)=>void=()=>{};
+  const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date,
+    button,output,fetch:()=>new Promise(resolve=>{reply=resolve;})});
+  runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
+  runInContext('token="fixture-token"',context);
+  const pending=runInContext('loadActivity(7,button,output)',context);
+  reply({ok:true,status:200,json:async()=>({available:true,general:"blocked",party:"allowed",travel:"unknown",detailed_move:"unsafe"})});
+  await pending;
+  expect(output.textContent).toContain('General: blocked');expect(output.textContent).toContain('party: allowed');
+  expect(output.textContent).toContain('detailed movement: unknown');expect(output.textContent).toContain('freshness unknown');
+  expect(output.textContent).toContain('Allowed is not action or completion');
+  const stale=runInContext('loadActivity(7,button,output)',context);
+  runInContext('loadSequence++',context);output.textContent='new view';
+  reply({ok:true,status:200,json:async()=>({available:true,general:"allowed"})});await stale;
+  expect(output.textContent).toBe('new view');expect(button.disabled).toBe(false);
+  const denied=runInContext('loadActivity(7,button,output)',context);
+  get('comparison').append(new Element());reply({ok:false,status:401});await denied;
+  expect(get('comparison').children).toHaveLength(0);expect(get('status').textContent).toBe('Token rejected');
+});
 test("commitment renderer shows overdue evidence and clears unavailable data",async()=>{
   const elements=new Map<string,Element>();
   const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};

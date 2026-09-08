@@ -63,7 +63,27 @@ function objectivePanel(soul){
   button.type="button";button.disabled=!soul.online;
   if(!soul.online)output.textContent="Body offline; native objective unavailable.";
   button.addEventListener("click",()=>loadObjective(soul.id,button,output));
-  panel.append(button,output);return panel;
+  const activityButton=node("button","","Inspect activity gates"),activityOutput=node("div","muted","No activity sample loaded.");
+  activityButton.type="button";activityButton.disabled=!soul.online;
+  activityButton.addEventListener("click",()=>loadActivity(soul.id,activityButton,activityOutput));
+  panel.append(button,output,activityButton,activityOutput);return panel;
+}
+async function loadActivity(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading cached activity gates…";
+  try{
+    const response=await fetch(`/inspector/api/native-activity/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    const sample=response.ok?await response.json():null;
+    if(token!==requestToken||sequence!==loadSequence)return;
+    if(response.status===401){loadSequence++;snapshot=null;commitments=null;renderEmpty();setStatus(false,"Token rejected");return;}
+    clear(output);
+    if(!sample?.available){output.textContent="Activity gates unavailable—not proof of inactivity.";return;}
+    const gate=value=>["allowed","blocked","unknown"].includes(value)?value:"unknown";
+    output.append(node("p","",`General: ${gate(sample.general)} · party: ${gate(sample.party)} · travel: ${gate(sample.travel)} · detailed movement: ${gate(sample.detailed_move)}`));
+    output.append(node("small","","Cached native gates; freshness unknown. Allowed is not action or completion. Unknown is not blocked."));
+  }catch{if(token===requestToken&&sequence===loadSequence)output.textContent="Activity gates unavailable—not proof of inactivity.";}
+  finally{button.disabled=false;}
 }
 async function loadObjective(soulId,button,output){
   if(!token||button.disabled)return;
