@@ -49,3 +49,18 @@ test('live planning uses stored preferences and preserves an explicit refusal to
   await f.store.update({...input,event_id:'22222222-2222-4222-8222-222222222222',expected_version:1,preferred_skills:[]});
   expect(await f.store.plan(7,snapshot,demand)).toMatchObject({available:false,reason:'profession_work_declined',preference_version:2});
 });
+test('native planning binds observations to the current actor and preference revision',async()=>{
+  const f=fixture();await f.store.update(input);
+  const q={boot_id:uuid,soul_id:7,character_guid:70,generation:2,expected_version:1,
+    snapshot:{observed_ms:10000,skills:[{skill_id:164,rank:25}],
+      recipes:[{spell_id:2663,skill_id:164,required_rank:1,output:{item_id:2853,count:1},reagents:[{item_id:2840,count:2}]}],
+      inventory:[{item_id:2840,count:10}],reserves:[{item_id:2840,count:4}]},
+    demand:[{demand_id:uuid,item_id:2853,remaining:2,expires_ms:20000}]};
+  expect(await f.store.planNative(q)).toMatchObject({available:true,batches:2,soul_id:7,generation:2,
+    preference_version:1,command_authorized:false,completion_certified:false});
+  for(const change of [{generation:3},{character_guid:71},{expected_version:0},{soul_id:8}])
+    await expect(f.store.planNative({...q,...change})).rejects.toThrow();
+  expect(await f.store.planNative({...q,snapshot:{...q.snapshot,observed_ms:100000}})).toMatchObject({available:false,reason:'stale_capabilities'});
+  f.oldBoot();await expect(f.store.planNative(q)).rejects.toThrow('stale profession actor');
+  expect(f.writes()).toBe(2,'planning never reserves materials or issues commands');
+});

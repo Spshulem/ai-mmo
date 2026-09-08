@@ -2,7 +2,7 @@ import {z} from "zod";
 import type {Pool,RowDataPacket} from "mysql2/promise";
 import {NativeSessionStore} from "./native-sessions.ts";
 import {payloadHash,WorkConflict} from "./actions.ts";
-import {planProfessionJob} from "./profession-jobs.ts";
+import {planProfessionJob,ProfessionSnapshotSchema,ProfessionDemandSchema} from "./profession-jobs.ts";
 const professions=new Set([164,165,171,182,186,197,202,333,393,755,773]);
 const skills=z.array(z.number().int().refine(n=>professions.has(n))).max(2)
   .refine(v=>new Set(v).size===v.length);
@@ -10,6 +10,10 @@ export const ProfessionPreferenceSchema=z.object({event_id:z.string().uuid(),boo
   soul_id:z.number().int().positive().safe(),character_guid:z.number().int().positive().max(0xffffffff),
   generation:z.number().int().nonnegative().safe(),expected_version:z.number().int().nonnegative().safe(),
   observed_ms:z.number().int().positive().safe(),preferred_skills:skills}).strict();
+export const NativeProfessionPlanSchema=ProfessionPreferenceSchema.pick({boot_id:true,soul_id:true,
+  character_guid:true,generation:true,expected_version:true}).extend({
+    snapshot:ProfessionSnapshotSchema,demand:ProfessionDemandSchema,
+  }).strict();
 
 export class ProfessionPreferenceStore {
   constructor(private db:Pool,private cohort:ReadonlySet<number>,private now=Date.now){}
@@ -61,5 +65,33 @@ export class ProfessionPreferenceStore {
     };
     return {...planProfessionJob(snapshot,demand,preference.preferred_skills,this.now()),
       preference_version:preference.version};
+  }
+  /** Authenticated native planning only: input observations are not receipts,
+   * inventory reservations or command authority. Keep identity and preferences
+   * stable in one transaction while selecting the plan. */
+  async planNative(raw:unknown){
+    const q=NativeProfessionPlanSchema.parse(raw);
+    if(!this.cohort.has(q.soul_id))throw new WorkConflict('actor not enrolled');
+    const c=await this.db.getConnection();
+    try{
+      await c.beginTransaction();
+      const registry=new NativeSessionStore(this.db,this.cohort,this.now);
+      const boot=await registry.currentBoot(c);
+      const [mapping]=await c.execute<RowDataPacket[]>('SELECT character_guid FROM soul_playerbot WHERE soul_id=? FOR SHARE',[q.soul_id]);
+      const actor=await registry.currentActor(c,q.soul_id);
+      if(boot!==q.boot_id||mapping.length!==1||Number(mapping[0]!.character_guid)!==q.character_guid||
+        !actor||actor.boot_id!==boot||actor.generation!==q.generation||actor.character_guid!==q.character_guid)
+        throw new WorkConflict('stale profession actor');
+      const [rows]=await c.execute<RowDataPacket[]>('SELECT version,skills_json,updated_ms FROM soul_profession_preference WHERE soul_id=? FOR SHARE',[q.soul_id]);
+      const row=rows[0],version=Number(row?.version??0);
+      if(version!==q.expected_version)throw new WorkConflict('preference version changed');
+      const preferred=row?skills.parse(typeof row.skills_json==='string'?JSON.parse(row.skills_json):row.skills_json):[];
+      const plan=!version||!preferred.length?{available:false as const,
+        reason:version?'profession_work_declined':'preference_not_initialized',command_authorized:false as const}:
+        planProfessionJob(q.snapshot,q.demand,preferred,this.now());
+      await c.commit();
+      return {...plan,soul_id:q.soul_id,boot_id:boot,generation:q.generation,preference_version:version,
+        completion_certified:false as const};
+    }catch(error){await c.rollback();throw error;}finally{c.release();}
   }
 }

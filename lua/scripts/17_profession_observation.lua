@@ -1,6 +1,32 @@
 -- On-demand world-thread observations only. No timer, HTTP, cast or item writes.
 local F={}
 AI_MMO.profession_observation=F
+function F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
+    if F.busy or type(callback)~='function' or type(expectedVersion)~='number'
+        or expectedVersion<0 or expectedVersion%1~=0 or type(demand)~='table' or #demand>100 then return false end
+    local snapshot=F.snapshot(player,recipeIds,reserves)
+    if not snapshot then return false end
+    local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
+    local ref=C.capture(player);local boot=N.boot_id;local generation=N.generation(player)
+    local soul=AI_MMO.cached_playerbot_soul(player)
+    if not soul or not N.enrolled(soul) then return false end
+    local body={boot_id=boot,soul_id=soul,character_guid=player:GetGUIDLow(),generation=generation,
+        expected_version=expectedVersion,snapshot=snapshot,demand=demand}
+    F.busy=true;local finished=false
+    local function finish(status,response)
+        if finished then return end;finished=true;F.busy=false
+        local actor=C.resolve(ref)
+        if not actor or N.boot_id~=boot or N.generation(actor)~=generation or not N.confirmed(actor)
+            or AI_MMO.cached_playerbot_soul(actor)~=soul then return end
+        -- Return a planning response only. The caller may never treat this as
+        -- casting permission, reserved inventory, demand proof or output credit.
+        callback(status==200 and response or nil)
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/profession-plan',body,nil,finish)
+    if not ok or not queued then finish(0,nil) end
+    CreateLuaEvent(function()finish(0,nil)end,10000,1)
+    return ok and queued==true
+end
 function F.snapshot(player,recipeIds,reserves)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
     if not N or not N.confirmed or not N.confirmed(player) or C.actor_kind(player)~='playerbot'

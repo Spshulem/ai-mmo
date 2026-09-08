@@ -32,8 +32,23 @@ Uninitialized or explicitly empty preferences produce no job; ordinary preferenc
 ordering guides supported, funded crafts. Plans retain the preference version for
 later revalidation, but do not reserve inventory or authorize execution.
 
-Remaining: native recipe/inventory/reserve and demand observation and its connection
-to store-backed planning; commitment-backed crafting and gathering dispatch;
+`ReadCraftRecipe` reads the live character's known recipe, skill requirement,
+single deterministic create-item output and native reagents. The Lua observation
+adapter scans only backpack/bag inventory, excludes bound and quest-needed stock,
+and requires explicit reserves for each reagent. It accepts at most 16 reviewed
+recipe IDs; unsupported recipes return no metadata. This is not a complete
+profession catalog and does not certify a cast or actual output quantity.
+
+The on-demand Lua planning path posts these observations to authenticated
+`/living-world/native/profession-plan`. The planner checks current boot, body,
+generation and preference revision in one transaction. Results are planning only:
+no inventory reservation, casting authority, demand certification or receipt.
+One request may be in flight; stale-session responses are discarded. No autonomous
+timer invokes this path yet. A real demand producer and work dispatcher remain
+required; passing fabricated demand to a planner is not economic activity.
+
+Remaining: native demand observation and autonomous job selection;
+commitment-backed crafting and gathering dispatch;
 native input/output and payment receipts; profession gains and recipient use;
 Inspector job/outcome views. The authenticated Inspector now exposes saved
 profession choices (including explicit refusal), their revision and timestamp.

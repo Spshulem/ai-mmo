@@ -79,6 +79,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
   };
   const handlers:Record<string,(body:unknown)=>Promise<unknown>>={
     "/native/profession-preference":body=>new ProfessionPreferenceStore(getDb(),new Set(config.cohort),()=>clock().getTime()).update(body),
+    "/native/profession-plan":body=>new ProfessionPreferenceStore(getDb(),new Set(config.cohort),()=>clock().getTime()).planNative(body),
     "/native/quest-cancellation-intent":body=>{
       if(!config.cancellationTrialId)throw new WorkConflict("cancellation trial disabled");
       return new QuestCancellationStore(getDb(),new Set(config.cohort),config.cancellationTrialId,()=>clock().getTime()).issue(body);

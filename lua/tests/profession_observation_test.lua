@@ -27,3 +27,27 @@ p.ReadCraftRecipe=nil;assert(not F.snapshot(p,{2663},{}),'missing native bridge 
 AI_MMO.native_sessions.confirmed=function()return false end
 assert(not F.snapshot(p,{2663},{}),'unregistered actor rejected')
 print('Profession native observation: bounded inventory, protected stock, reserves and readiness PASS')
+
+-- Requests remain bounded and stale callbacks cannot cross body generations.
+local generation,delivered,request,timers=1,0,nil,{}
+p.GetGUIDLow=function()return 70 end
+AI_MMO.native_sessions={confirmed=function()return true end,boot_id='boot',generation=function()return generation end,enrolled=function()return true end}
+AI_MMO.chat_runtime.capture=function(actor)return actor end
+AI_MMO.chat_runtime.resolve=function(ref)return ref end
+AI_MMO.cached_playerbot_soul=function()return 7 end
+function CreateLuaEvent(fn)timers[#timers+1]=fn end
+F.snapshot=function()return {observed_ms=1000} end
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+    assert(path=='/living-world/native/profession-plan' and body.expected_version==2 and body.generation==generation)
+    request=cb;return true
+end
+local function callback(body)delivered=delivered+1;assert(body=='plan') end
+assert(F.plan(p,{2663},{},{},2,callback))
+assert(not F.plan(p,{2663},{},{},2,callback),'single pending observation plan')
+request(200,'plan');request(200,'plan');assert(delivered==1 and not F.busy)
+assert(F.plan(p,{2663},{},{},2,callback));generation=2;request(200,'plan')
+assert(delivered==1 and not F.busy,'changed generation discards response')
+local failures=0
+assert(F.plan(p,{2663},{},{},2,function(body)assert(body==nil);failures=failures+1 end))
+timers[#timers]();request(200,'late');assert(failures==1 and not F.busy)
+print('Profession planning transport: single flight, stale response and timeout PASS')
