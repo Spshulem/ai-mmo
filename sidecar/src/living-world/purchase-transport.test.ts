@@ -8,6 +8,29 @@ import {purchasePaths} from './purchase-transport.ts';
 const trial='11111111-1111-4111-8111-111111111111';
 const other='22222222-2222-4222-8222-222222222222';
 const headers={authorization:'Bearer fixture-token','content-type':'application/json'};
+test('demand lookup excludes undersized demand and unavailable buyer sessions',async()=>{
+  let reserved=false,mapped=100,generation=1;
+  const conn={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},
+    execute:async(sql:string)=>{
+      if(sql.includes('soul_native_runtime'))return [[{boot_id:trial}]];
+      if(sql.includes('FROM soul_item_demand'))return [[{demand_id:other,soul_id:7,item_id:2455,version:1,remaining:2,expires_ms:20000}]];
+      if(sql.includes('soul_native_actor_session'))return [[{character_guid:100,generation,boot_id:trial,online:1,observed_ms:10000}]];
+      if(sql.includes('soul_playerbot'))return [[{character_guid:mapped}]];
+      if(sql.includes('soul_commitment_participant'))return [reserved?[{commitment_id:other}]:[]];
+      throw Error('unexpected SQL');
+    }};
+  const app=new Hono();app.use('*',createSidecarAuthMiddleware('fixture-token'));
+  app.route('/living-world',createLivingWorldRoute(()=>({getConnection:async()=>conn}) as never,
+    {enabled:true,execution:false,cohort:[7],nativeEvidence:true,purchaseTrialId:trial},()=>new Date(10000)));
+  const path='/living-world/native/purchase-demand?boot_id='+trial+'&item_id=2455&buyer_soul_id=7&character_guid=100&generation=1';
+  const read=async(extra='')=>{const r=await app.request(path+extra,{headers});expect(r.status).toBe(200);return r.json() as Promise<{buyer_available:boolean;demand:unknown}>;};
+  expect((await read()).buyer_available).toBe(true);
+  expect((await read('&output_count=3')).demand).toBeNull();
+  reserved=true;expect((await read()).buyer_available).toBe(false);reserved=false;
+  mapped=101;expect((await read()).buyer_available).toBe(false);mapped=100;
+  generation=2;expect((await read()).buyer_available).toBe(false);
+  expect((await app.request(path.replace('&generation=1',''),{headers})).status).toBe(400);
+});
 test('purchase demand lookup is gated, authenticated, bounded and redacts database failures',async()=>{
   let reads=0;
   for(const enabled of [false,true]){

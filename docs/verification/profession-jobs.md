@@ -333,8 +333,14 @@ code with native doubles and sanitizers. It covers protected activities, unknown
 recipes, banked inputs, malformed/foreign commands, failed vendor selection,
 cross-map rejection and the bounded forced target; it does not prove pathfinding.
 
-This is only a native adapter. The soul dispatcher must still select it from
-fresh demand and accepted work, observe arrival/failure, and revalidate a paid
-purchase separately. Automated reagent travel is not enabled by this patch.
+The purchase trial can opt in with `LIVING_WORLD_PURCHASE_TRAVEL_ENABLED=1`.
+After fresh whole-craft demand and an unreserved, current buyer observation, it
+can issue one native trip when no nearby vendor quote succeeds. A private durable
+marker prevents retry after restart or an uncertain dispatch; the trial needs
+at least five minutes remaining before issuing travel. This explicitly configured
+operator trial is not autonomous job acceptance: the availability hint does not
+reserve the soul. Native protected activities are checked again at execution.
+Travel is off by default. Arrival continues through separate purchase consent
+and payment verification; a travel command is never a receipt or completion.
 Live pathfinding, interference from native RPG behavior, timeout recovery and
 arrival-to-purchase continuity remain acceptance requirements.

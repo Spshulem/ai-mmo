@@ -1,4 +1,4 @@
--- Bounded opportunistic acquisition. No movement, grants or automatic rearming.
+-- Bounded acquisition. Optional one-trip native travel; no grants or rearming.
 local T={enabled=false,busy=false,outcome='disabled'}
 AI_MMO.purchase_trial=T
 local function integer(key,min,max)
@@ -11,6 +11,7 @@ local cap=integer('LIVING_WORLD_PURCHASE_MAX_COST',0,2147483647)
 local reserve=integer('LIVING_WORLD_PURCHASE_RESERVE_GOLD',0,2147483647)
 local deadline=integer('LIVING_WORLD_PURCHASE_DEADLINE_UNIX',1,9007199254740991)
 local trial=os.getenv('LIVING_WORLD_PURCHASE_TRIAL_ID') or ''
+local travel=os.getenv('LIVING_WORLD_PURCHASE_TRAVEL_ENABLED')=='1'
 if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or #trial~=36 or trial:find('[^0-9a-f%-]')
     or not soul or not spell or not item or not cap or not reserve or not deadline
     or deadline<=os.time() or deadline>os.time()+3600 then return end
@@ -45,6 +46,7 @@ function T.tick()
                 local version=number(response,'version')
                 if not demand then return end -- No active shortage: do not create one.
                 if not version or version<1 or number(response,'item_id')~=output then stop('invalid_demand_response');return end
+                if not (response or ''):match('"buyer_available"%s*:%s*true') then return end
                 local nearby=actor:GetCreaturesInRange(10) or {}
                 for j=1,math.min(#nearby,32) do
                     if F.buy(actor,nearby[j],spell,item,demand,version,cap,reserve,stop) then
@@ -52,12 +54,23 @@ function T.tick()
                         return
                     end
                 end
+                if travel and not T.travelUsed and deadline-os.time()>=300 then
+                    if not actor:IsAlive() or actor:IsInCombat() or actor:GetGroup() then return end
+                    -- Claim before dispatch; uncertainty/restart never repeats the trip.
+                    -- This private local marker is not purchase consent or completion.
+                    T.travelUsed=true
+                    local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-reagent-travel-'..trial..'.once 2>/dev/null')
+                    if claimed~=true and claimed~=0 then stop('travel_claim_unavailable');return end
+                    actor:Whisper('go reagent '..spell..' '..item,0,actor)
+                    T.outcome='travel_sent_unacknowledged'
+                end
             end
             local function guarded(status,response)
                 local ok=pcall(ack,status,response);if not ok then stop('native_api_unavailable')end
             end
             local ok,queued=pcall(AI_MMO.sidecar_request_async,'GET',
-                '/living-world/native/purchase-demand?boot_id='..boot..'&item_id='..output,nil,nil,guarded)
+                '/living-world/native/purchase-demand?boot_id='..boot..'&item_id='..output..'&output_count='..recipe.output.count
+                    ..'&buyer_soul_id='..soul..'&character_guid='..p:GetGUIDLow()..'&generation='..generation,nil,nil,guarded)
             if not ok or not queued then guarded(0,nil) end
             CreateLuaEvent(function()guarded(0,nil)end,4000,1)
             return

@@ -38,15 +38,33 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
   app.get('/native/purchase-demand',async c=>{
     c.header('Cache-Control','no-store');
     if(!config.enabled||!config.nativeEvidence||!config.purchaseTrialId)return c.json({error:'purchase_trial_disabled'},404);
-    const query=z.object({boot_id:z.string().uuid(),item_id:z.coerce.number().int().positive().max(0xffffffff)}).strict().safeParse(c.req.query());
+    const query=z.object({boot_id:z.string().uuid(),item_id:z.coerce.number().int().positive().max(0xffffffff),
+      buyer_soul_id:z.coerce.number().int().positive().safe().optional(),
+      character_guid:z.coerce.number().int().positive().safe().optional(),
+      generation:z.coerce.number().int().nonnegative().safe().optional(),
+      output_count:z.coerce.number().int().positive().max(100000).default(1),
+    }).strict().refine(q=>[q.buyer_soul_id,q.character_guid,q.generation].filter(v=>v!==undefined).length%3===0).safeParse(c.req.query());
     if(!query.success)return c.json({error:'invalid_native_contract'},400);
     let conn:import('mysql2/promise').PoolConnection|undefined;
     try{
       conn=await getDb().getConnection();await conn.beginTransaction();
       if(await native().currentBoot(conn)!==query.data.boot_id)throw new WorkConflict('retired runtime');
       const rows=await new ItemDemandStore(getDb(),new Set(config.cohort),()=>clock().getTime()).current(conn,query.data.boot_id);
-      const demand=rows.find(d=>d.item_id===query.data.item_id);
-      await conn.commit();return c.json({demand:demand??null,command_authorized:false});
+      const demand=rows.find(d=>d.item_id===query.data.item_id&&d.remaining>=query.data.output_count);
+      // Availability hint, not a reservation or command lease. Native activity is
+      // checked again by the explicitly configured one-trip trial before movement.
+      let buyer_available=false;
+      if(query.data.buyer_soul_id!==undefined){
+        const actor=await native().currentActor(conn,query.data.buyer_soul_id);
+        if(actor?.boot_id===query.data.boot_id&&actor.character_guid===query.data.character_guid&&actor.generation===query.data.generation){
+          const [mapping]=await conn.execute<import('mysql2/promise').RowDataPacket[]>(
+            'SELECT character_guid FROM soul_playerbot WHERE soul_id=?',[query.data.buyer_soul_id]);
+          const [reserved]=await conn.execute<import('mysql2/promise').RowDataPacket[]>(
+            'SELECT commitment_id FROM soul_commitment_participant WHERE reserved_soul_id=? LIMIT 1',[query.data.buyer_soul_id]);
+          buyer_available=mapping.length===1&&Number(mapping[0]!.character_guid)===actor.character_guid&&reserved.length===0;
+        }
+      }
+      await conn.commit();return c.json({demand:demand??null,buyer_available,command_authorized:false});
     }catch(error){
       if(conn)await conn.rollback();
       return c.json({error:error instanceof WorkConflict?'native_evidence_conflict':'native_evidence_unavailable'},error instanceof WorkConflict?409:503);
