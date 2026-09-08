@@ -386,6 +386,15 @@ was down.
 
 ### Native bot-only party leader trial
 
+The quest-progress-window patch corrects the native five-minute POI stall check:
+credit must increase relative to arrival, not merely be nonzero. Each new visit
+captures a fresh baseline for kill/gameobject and item counters. Unchanged or
+decreased credit follows the existing low-priority/idle path; it does not release
+shared reservations or certify failure settlement. The patch requires a native
+rebuild. `scripts/test-quest-progress-window.py` compiles the actual patch fragments
+and tests counter changes, revisits and invalid indices with sanitizers. These
+synthetic checks do not certify a live cooperative quest.
+
 The pinned master-selection code prefers humans and otherwise returns no master
 for ordinary bot-only parties. The optional bot-party-leader patch permits one
 exact `AI_MMO_BOT_PARTY_LEADER_GUID` supplied in the worldserver environment.
