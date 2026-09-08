@@ -1,6 +1,14 @@
 import {expect,test} from "bun:test";
 import {parseNativeObjective} from "./native-objective.ts";
 const sample="format=native-objective-v1 captured_ms=1000 quest_id=12829 objective_index=0 target_set=1 target_distance=321.5 moving=0 in_combat=0 strategy_new_rpg=1 strategy_follow=0 stuck_attempts=2 summon_on_group=0 read_ms=1200";
+test('travel snapshot remains optional, atomic and distinct from completion',()=>{
+  const old=parseNativeObjective(sample);if(old.available)expect(old.travel).toBeNull();
+  const fields=' travel_set=1 travel_forced=1 travel_entry=29909 travel_distance=1000 strategy_travel=0';
+  const current=parseNativeObjective(sample+fields);expect(current.available).toBe(true);
+  if(current.available){expect(current.travel).toEqual({target_set:true,forced:true,entry:29909,distance:1000,strategy_enabled:false});expect(current.completion_certified).toBe(false);}
+  expect(parseNativeObjective(sample+' travel_set=1').available).toBe(false);
+  expect(parseNativeObjective(sample+fields.replace('travel_forced=1','travel_forced=2')).available).toBe(false);
+});
 test("native objective reports cached selection, not completion",()=>{
   const result=parseNativeObjective(sample);expect(result.available).toBe(true);
   if(result.available){expect(result.quest_id).toBe(12829);expect(result.target_distance).toBe(321.5);expect(result.age_ms).toBe(200);expect(result.completion_certified).toBe(false);}

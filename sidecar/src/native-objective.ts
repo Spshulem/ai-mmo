@@ -9,7 +9,11 @@ const Snapshot=z.object({
   target_set:bit,target_distance:z.coerce.number().finite().min(-1).max(1000000),
   moving:bit,in_combat:bit,strategy_new_rpg:bit,strategy_follow:bit,
   stuck_attempts:u32,summon_on_group:bit,
-}).strict();
+  travel_set:bit.optional(),travel_forced:bit.optional(),strategy_travel:bit.optional(),
+  travel_entry:z.coerce.number().int().min(-0x80000000).max(0xffffffff).optional(),
+  travel_distance:z.coerce.number().finite().min(-1).max(1000000).optional(),
+}).strict().refine(s=>[s.travel_set,s.travel_forced,s.strategy_travel,s.travel_entry,s.travel_distance]
+  .filter(v=>v!==undefined).length%5===0);
 
 /** Trusted native diagnostic only. No chat or model prose is accepted as state. */
 export function parseNativeObjective(text:string){
@@ -32,5 +36,7 @@ export function parseNativeObjective(text:string){
     ownership_observed:s.commitment_id!==undefined,
     target_set:s.target_set,target_distance:s.target_set?s.target_distance:null,moving:s.moving,in_combat:s.in_combat,
     strategy_new_rpg:s.strategy_new_rpg,strategy_follow:s.strategy_follow,stuck_attempts:s.stuck_attempts,
+    travel:s.travel_set===undefined?null:{target_set:s.travel_set,forced:s.travel_forced,
+      entry:s.travel_entry,distance:s.travel_set?s.travel_distance:null,strategy_enabled:s.strategy_travel},
     summon_on_group:s.summon_on_group,completion_certified:false as const};
 }

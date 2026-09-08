@@ -143,6 +143,7 @@ async function loadObjective(soulId,button,output){
     if(!sample?.available){output.textContent="Native objective unavailable—not proof of inactivity.";return;}
     output.append(node("p","",`Quest ${sample.quest_id||"none selected"} · objective ${sample.objective_index<0?"none":sample.objective_index}`));
     output.append(node("p","",sample.ownership_observed?`Native commitment: ${sample.commitment_id||"unowned objective"}`:"Native commitment ownership unavailable on this runtime."));
+    output.append(node("p","",sample.travel?`Travel: ${sample.travel.target_set?`entry ${sample.travel.entry}, ${sample.travel.distance} yards away`:"no same-map target"} · ${sample.travel.forced?"forced intention":"ordinary intention"} · travel strategy ${sample.travel.strategy_enabled?"on":"off"}`:"Native travel target unavailable on this runtime."));
     output.append(node("p","",`Target: ${sample.target_set?`${sample.target_distance} m away`:"not selected"} · ${sample.moving?"moving":"not moving"} · ${sample.in_combat?"in combat":"out of combat"}`));
     output.append(node("p","",`Native strategies: quest ${sample.strategy_new_rpg?"on":"off"}, follow ${sample.strategy_follow?"on":"off"} · stuck attempts ${sample.stuck_attempts}`));
     output.append(node("small","",`Snapshot age at read: ${sample.age_ms} ms · read ${new Date().toLocaleTimeString()}. Point-in-time observation; completion not certified.`));

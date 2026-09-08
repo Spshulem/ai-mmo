@@ -1,0 +1,16 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -296,2 +296,12 @@
+             << " summon_on_group=" << sPlayerbotAIConfig.summonWhenGroup;
++        // Read travel on the owning AI thread, never on the remote worker.
++        auto* travel = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
++        auto* point = travel ? travel->getPosition() : nullptr;
++        bool const selected = point && *point != WorldPosition() &&
++            point->GetMapId() == bot->GetMapId();
++        out << " travel_set=" << selected
++            << " travel_forced=" << (travel && travel->isForced())
++            << " travel_entry=" << (travel ? travel->getEntry() : 0)
++            << " travel_distance=" << (selected ? bot->GetDistance(*point) : -1.0f)
++            << " strategy_travel=" << HasStrategy("travel", BOT_STATE_NON_COMBAT);
+         std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
