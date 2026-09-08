@@ -7,13 +7,25 @@ local function uuid()
     if id and #id==36 and not id:find('[^0-9a-f%-]') then return id end
 end
 local function post(path,body,done)
-    local finished=false
-    local function finish(status,response)
-        if finished then return end;finished=true;done(status>=200 and status<300,response)
+    local finished,attempt,started=false,0,os.time()
+    local function send()
+        if finished then return end
+        attempt=attempt+1;local settled=false
+        local function finish(status,response)
+            if finished or settled then return end;settled=true
+            if status>=200 and status<300 then finished=true;done(true,response);return end
+            -- Only retry transport/service failures. Keep the identical evidence
+            -- or operation identity; never mint new terms or replay commands.
+            if (status==0 or status==429 or status>=500) and attempt<3 and os.time()-started<14 then
+                CreateLuaEvent(send,1000,1);return
+            end
+            finished=true;done(false,response)
+        end
+        local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,finish)
+        if not ok or not queued then finish(0,nil) end
+        CreateLuaEvent(function()finish(0,nil)end,5000,1)
     end
-    local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,finish)
-    if not ok or not queued then finish(0,nil) end
-    CreateLuaEvent(function()finish(0,nil)end,10000,1)
+    send()
 end
 function E.begin(input,candidate,hash,version,deadline,options)
     options=options or {}
@@ -68,18 +80,18 @@ function E.begin(input,candidate,hash,version,deadline,options)
         end
         return members,a,b
     end
-    local function record(members,done,kind)
+    local function record(members,done,kind,failed)
         kind=kind or 'progress'
-        local event,op=uuid(),uuid();if not event or not op then outcome('identity_unavailable');return end
+        local event,op=uuid(),uuid();if not event or not op then outcome('identity_unavailable');if failed then failed() end;return end
         post('/living-world/native/quest-evidence',{format='native-quest-commitment-v1',event_id=event,boot_id=input.boot_id,
             commitment_id=id,terms_hash=hash,expected_version=version,actor_soul_id=members[1].soul_id,
             occurred_at_ms=os.time()*1000,quest_id=input.quest_id,kind=kind,members=members},function(saved)
-            if not saved then outcome('progress_unconfirmed');return end
+            if not saved then outcome('progress_unconfirmed');if failed then failed() end;return end
             post('/living-world/commitments/transition',{operation_id=op,commitment_id=id,expected_version=version,
                 actor_soul_id=members[1].soul_id,evidence_id=event,action=kind},function(applied,response)
                 local expected=kind=='fulfill' and 'fulfilled' or (kind=='uncertain' and 'indeterminate' or 'executing')
                 if not applied or (kind=='resume' and not (response or ''):match('"duplicate"%s*:%s*false')) or AI_MMO.json_get_string(response,'state')~=expected
-                    or tonumber((response or ''):match('"version"%s*:%s*(%d+)'))~=version+1 then outcome('progress_unconfirmed');return end
+                    or tonumber((response or ''):match('"version"%s*:%s*(%d+)'))~=version+1 then outcome('progress_unconfirmed');if failed then failed() end;return end
                 version=version+1;done()
             end)
         end)
@@ -123,6 +135,8 @@ function E.begin(input,candidate,hash,version,deadline,options)
                     finished=true
                     record(latest,function()outcome('shared_credit_fulfilled_contribution_uncertified')end,'fulfill')
                 elseif windowEnded() then exhausted('progress_window_ended') end
+            end,'progress',function()
+                busy=false;finished=true;outcome('progress_requires_reconciliation')
             end)
         end,30000,maxTicks)
     end
