@@ -15,10 +15,12 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
 --- a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
 +++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
-@@ -12,1 +13,42 @@
+@@ -12,1 +13,45 @@
 +bool ChooseTravelTargetAction::SetReagentTarget(uint32 spellId, uint32 itemId)
 +{
 +    // Travel only: never purchases, trains, grants items or certifies completion.
++    botAI->reagentTravel.selectionMs = getMSTime();
++    botAI->reagentTravel.selectionResult = 2;
 +    if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() ||
 +        bot->GetGroup() || bot->InBattleground() || bot->InBattlegroundQueue() ||
 +        bot->IsBeingTeleported() || !bot->HasSpell(spellId) ||
@@ -54,6 +56,7 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 +    // Bound this intention; do not keep a failed vendor trip forced indefinitely.
 +    oldTarget->setExpireIn(5 * MINUTE * IN_MILLISECONDS);
 +    botAI->reagentTravel.Start(getMSTime(), spellId, itemId, needed, oldTarget->getEntry());
++    botAI->reagentTravel.selectionResult = 1;
 +    return true;
 +}
 +

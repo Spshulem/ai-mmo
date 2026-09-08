@@ -67,7 +67,7 @@ int main(){
    "go reagent 2331 3371;logout","go reagent 0 3371","go reagent 4294967296 3371","go reagent 2331"})
    assert(!AiMmoReagentTravel::SelfCommand(true,true,text));
  ChooseTravelTargetAction action(&ai);
- auto deny=[&](){int before=mutations;assert(!action.SetReagentTarget(2331,3371)&&mutations==before);};
+ auto deny=[&](){int before=mutations;assert(!action.SetReagentTarget(2331,3371)&&mutations==before);assert(ai.reagentTravel.selectionResult==2);};
  for(bool* flag:{&player.combat,&player.group,&player.bg,&player.queue,&player.teleport}){*flag=true;deny();*flag=false;}
  for(bool* flag:{&player.world,&player.alive,&player.known}){*flag=false;deny();*flag=true;}
  ai.rpgInfo.data=NewRpgInfo::DoQuest{};deny();ai.rpgInfo.data=0;
@@ -86,6 +86,7 @@ int main(){
    assert(!dispatch({text,&player}));
  assert(mutations==0);
  assert(dispatch({"reagent 2331 3371",&player}));
+ assert(ai.reagentTravel.selectionResult==1&&ai.reagentTravel.selectionMs==1000);
  assert(mutations==1&&old.forced&&old.expiry==300000);
  assert(!dispatch({"reagent 2331 3371",&player})&&mutations==1);
  assert(ai.reagentTravel.Active(1001,true,29909,0));

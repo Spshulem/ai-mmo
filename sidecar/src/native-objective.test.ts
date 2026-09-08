@@ -2,6 +2,10 @@ import {expect,test} from "bun:test";
 import {parseNativeObjective} from "./native-objective.ts";
 const sample="format=native-objective-v1 captured_ms=1000 quest_id=12829 objective_index=0 target_set=1 target_distance=321.5 moving=0 in_combat=0 strategy_new_rpg=1 strategy_follow=0 stuck_attempts=2 summon_on_group=0 read_ms=1200";
 test('travel snapshot remains optional, atomic and distinct from completion',()=>{
+  const selection=parseNativeObjective(sample+' reagent_selection=1 reagent_selection_ms=1100');
+  if(selection.available){expect(selection.reagent_selection).toEqual({result:'accepted',age_ms:100});expect(selection.completion_certified).toBe(false);}
+  expect(selection.available).toBe(true);
+  expect(parseNativeObjective(sample+' reagent_selection=1').available).toBe(false);
   const old=parseNativeObjective(sample);if(old.available)expect(old.travel).toBeNull();
   const fields=' travel_set=1 travel_forced=1 travel_entry=29909 travel_distance=1000 strategy_travel=0';
   const current=parseNativeObjective(sample+fields);expect(current.available).toBe(true);

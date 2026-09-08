@@ -12,8 +12,10 @@ const Snapshot=z.object({
   travel_set:bit.optional(),travel_forced:bit.optional(),strategy_travel:bit.optional(),
   travel_entry:z.coerce.number().int().min(-0x80000000).max(0xffffffff).optional(),
   travel_distance:z.coerce.number().finite().min(-1).max(1000000).optional(),
+  reagent_selection:z.coerce.number().int().min(0).max(2).optional(),reagent_selection_ms:u32.optional(),
 }).strict().refine(s=>[s.travel_set,s.travel_forced,s.strategy_travel,s.travel_entry,s.travel_distance]
-  .filter(v=>v!==undefined).length%5===0);
+  .filter(v=>v!==undefined).length%5===0)
+  .refine(s=>(s.reagent_selection===undefined)===(s.reagent_selection_ms===undefined));
 
 /** Trusted native diagnostic only. No chat or model prose is accepted as state. */
 export function parseNativeObjective(text:string){
@@ -38,5 +40,8 @@ export function parseNativeObjective(text:string){
     strategy_new_rpg:s.strategy_new_rpg,strategy_follow:s.strategy_follow,stuck_attempts:s.stuck_attempts,
     travel:s.travel_set===undefined?null:{target_set:s.travel_set,forced:s.travel_forced,
       entry:s.travel_entry,distance:s.travel_set?s.travel_distance:null,strategy_enabled:s.strategy_travel},
+    reagent_selection:s.reagent_selection===undefined?null:{
+      result:(["not_observed","accepted","rejected"] as const)[s.reagent_selection],
+      age_ms:s.reagent_selection===0?null:(s.read_ms-s.reagent_selection_ms!+0x100000000)%0x100000000},
     summon_on_group:s.summon_on_group,completion_certified:false as const};
 }

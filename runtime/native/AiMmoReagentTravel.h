@@ -21,6 +21,8 @@ struct Lease
 {
     uint32_t started = 0, spell = 0, item = 0, needed = 0, vendor = 0;
     bool valid = false;
+    // Last selection attempt, not travel completion or a purchase receipt.
+    uint32_t selectionResult = 0, selectionMs = 0;
     void Start(uint32_t now, uint32_t recipe, uint32_t reagent, uint32_t count, uint32_t entry)
     {
         started = now; spell = recipe; item = reagent; needed = count; vendor = entry;
