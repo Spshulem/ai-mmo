@@ -20,12 +20,12 @@ function E.begin(input,candidate,hash,version,deadline,options)
     local observeOnly=options.observation_only==true
     local resume=options.resume==true
     if resume and (observeOnly or os.getenv('LIVING_WORLD_QUEST_RESUME_TRIAL_ID')~=input.opportunity_id) then return false end
-    if (not E.enabled and not observeOnly) or E.done then return false end
+    if (not E.enabled and not observeOnly) or (observeOnly and E.observationDone) or (not observeOnly and E.done) then return false end
     if not observeOnly and (not AI_MMO.quest_focus_catalog or not AI_MMO.quest_focus_catalog.supported(input.quest_id)) then return false end
     local id=input.opportunity_id
     if type(id)~='string' or #id~=36 or id:find('[^0-9a-f%-]')
         or type(input.quest_id)~='number' or input.quest_id<=0 or input.quest_id%1~=0 or input.quest_id>2147483647 then return false end
-    E.done=true
+    if observeOnly then E.observationDone=true else E.done=true end
     local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
     local function outcome(value)E.outcome=value;print('[ai-mmo] quest_execution outcome='..value)end
     -- Query once per trial, numeric ID only. Missing native catalog fails closed.

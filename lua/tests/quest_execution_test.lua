@@ -89,6 +89,11 @@ AI_MMO.chat_runtime.near=function()return true end
 timers[1]();assert(requests[#requests].action=='fulfill','observer continues until real proximity')
 input.rendezvous=nil
 local previousEnv=os.getenv
+local independent=setup('ok')
+assert(independent.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+assert(not independent.done and independent.observationDone,'read-only recovery does not claim execution capacity')
+assert(independent.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
+assert(#commands==4,'a new execution can start while historical credit is observed')
 os.getenv=function(key)if key=='LIVING_WORLD_QUEST_RESUME_TRIAL_ID' then return input.opportunity_id end;return previousEnv(key)end
 local resumed=setup('ok')
 assert(resumed.begin(input,{a=a,b=b},string.rep('a',64),4,1900000,{resume=true,group_id=50}))
