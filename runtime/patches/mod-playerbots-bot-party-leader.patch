@@ -73,9 +73,17 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
 --- a/src/Bot/PlayerbotAI.h
 +++ b/src/Bot/PlayerbotAI.h
-@@ -570,1 +570,1 @@
+@@ -568,5 +568,5 @@
+     void SetCheat(BotCheatMask mask) { cheatMask = mask; }
+
 -    void SetMaster(Player* newMaster) { master = newMaster; }
 +    void SetMaster(Player* newMaster) { master = newMaster; trialBotPartyMaster = false; }
-@@ -629,1 +629,2 @@
+     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
+     ChatHelper* GetChatHelper() { return &chatHelper; }
+@@ -627,5 +627,6 @@
+ protected:
+     Player* bot;
      Player* master;
 +    bool trialBotPartyMaster = false;
+     uint32 accountId;
+     AiObjectContext* aiObjectContext;
