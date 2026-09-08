@@ -3,6 +3,7 @@
 services:
   ac-worldserver:
     environment:
+      LIVING_WORLD_TRAINING_TRIAL_ID: "${LIVING_WORLD_TRAINING_TRIAL_ID:-}"
       # Optional, bounded native inventory observation. No crafting or spending.
       LIVING_WORLD_DEMAND_REFRESH_ENABLED: "${LIVING_WORLD_DEMAND_REFRESH_ENABLED:-0}"
       LIVING_WORLD_DEMAND_SOUL_IDS: "${LIVING_WORLD_DEMAND_SOUL_IDS:-}"

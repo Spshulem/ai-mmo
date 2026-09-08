@@ -22,9 +22,20 @@ consent, 20-way observation/dispatch/settlement retries, held uncertainty and
 restart no-replay. Focused transport tests cover authentication, disabled gates,
 body limits, schema validation, trial mismatch and error redaction.
 
-The Lua training dispatcher, autonomous trainer travel, and one live paid learn
-remain unfinished. These endpoints do not invoke native training by themselves.
-Do not treat enabling a trial or a fulfilled fixture as a live profession result.
+`AI_MMO.craft_training.train(player, trainer, spellId, maxCost, reserveGold, callback)`
+connects the native quote to these endpoints. It requires a live enrolled bot and
+a valid native quote, resolves the trainer again after asynchronous consent, and
+rechecks the price before calling `TrainCraftRecipe`. Only a fresh, matching
+single-dispatch authorization permits that call. Duplicate callbacks, timeouts,
+changed actors, changed prices and lost result responses never retry payment.
+One invocation consumes the local trial attempt; durable commitment state still
+prevents replay after restart. Uncertain outcomes retain their reservations.
+The Lua fixture passes these failure paths and the successful payment/settlement
+path using native doubles, not live characters.
+
+Autonomous trainer travel and one live paid learn remain unfinished. This helper
+has no automatic caller; enabling the trial alone does not start training.
+Do not treat a fulfilled fixture as a live profession result.
 
 ## Planning and recorded demand
 
