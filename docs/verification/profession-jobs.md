@@ -315,3 +315,18 @@ private state is not included, and this context is not added to public channels.
 This is not full three-tier memory or an action guarantee: prior conversation
 history remains historical, and client-level response/follow-through verification
 is still required.
+# Reagent travel adapter (not live-certified)
+
+The optional `go reagent <known-spell-id> <reagent-item-id>` Playerbots command
+selects an item-specific vendor through the pinned native travel manager. It
+rejects unknown/non-crafting spells, already-owned inputs (including bank stock),
+combat, groups, battleground queues, teleporting, an owned quest objective and
+existing forced travel. The selected destination must be on the current map;
+the forced travel intention expires after five minutes. It does not buy items,
+grant resources or report that a profession job has completed.
+
+This is only a native adapter. The soul dispatcher must still select it from
+fresh demand and accepted work, observe arrival/failure, and revalidate a paid
+purchase separately. Automated reagent travel is not enabled by this patch.
+Live pathfinding, interference from native RPG behavior, timeout recovery and
+arrival-to-purchase continuity remain acceptance requirements.
