@@ -66,7 +66,7 @@ services:
       AC_WARDEN_ENABLED: "0"
       AC_SOAP_ENABLED: "1"
       AC_ALE_ENABLED: "1"
-      AC_ALE_AUTO_RELOAD: "1"
+      AC_ALE_AUTO_RELOAD: "0"
       AC_ALE_AUTO_RELOAD_INTERVAL: "1"
       AC_ALE_SCRIPT_PATH: "/azerothcore/env/dist/lua_scripts"
       AI_MMO_SIDECAR_URL: "http://ai-mmo-sidecar:8787"

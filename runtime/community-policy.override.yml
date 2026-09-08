@@ -4,3 +4,6 @@ services:
   ac-worldserver:
     environment:
       AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"
+      # Hot reload erases all native Lua timers and in-memory soul/session state.
+      # Apply Lua releases with an explicit operator-controlled restart instead.
+      AC_ALE_AUTO_RELOAD: "0"

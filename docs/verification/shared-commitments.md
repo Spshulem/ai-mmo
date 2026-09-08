@@ -340,6 +340,17 @@ should be deleted to run this code against an old invitation again.
 
 ## Observation-only recovery after a native restart
 
+Production policy disables automatic Lua reload. ALE reload erases every timed
+event and rebuilds in-memory soul caches and session registration. Copying a Lua
+file into a mounted directory is therefore not a verified deployment, and repeated
+hot reloads can interrupt recovery before it produces a terminal observation.
+Apply Lua releases with an explicit controlled worldserver restart, preserving
+operator overlays and consumed command claims. Verify fresh native session
+registration and durable recovery receipts afterward. Do not redeploy Lua during
+an observation window merely to poll or add instrumentation. Existing running
+containers require a controlled recreation to adopt the no-auto-reload policy;
+updating the policy file alone does not change their environment.
+
 The authenticated `GET /living-world/native/quest-recovery` endpoint accepts the
 current native `boot_id` and an enrolled `soul_id`. It returns at most one existing
 executing commitment whose two accepted reservations, original body mappings,
