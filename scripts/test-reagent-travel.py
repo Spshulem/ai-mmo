@@ -51,7 +51,8 @@ public:
    assert(flags==std::vector<int>{1}&&name.empty()&&items==std::vector<uint32>{3371});selections++;
    next->active=active;next->hasPosition=hasPosition;next->forced=true;return found;
  }
- void setNewTarget(TravelTarget* next,TravelTarget* previous){assert(previous==&old&&next->radius==5);old=*next;mutations++;}
+ // Native copyTarget calls setTarget, which resets the per-target radius.
+ void setNewTarget(TravelTarget* next,TravelTarget* previous){assert(previous==&old);old=*next;old.radius=0;mutations++;}
 };
 ''' + method + r'''
 struct Event {std::string param;Player* owner;std::string getParam(){return param;}Player* getOwner(){return owner;}};
@@ -87,7 +88,7 @@ int main(){
  assert(mutations==0);
  assert(dispatch({"reagent 2331 3371",&player}));
  assert(ai.reagentTravel.selectionResult==1&&ai.reagentTravel.selectionMs==1000);
- assert(mutations==1&&old.forced&&old.expiry==300000);
+ assert(mutations==1&&old.forced&&old.expiry==300000&&old.radius==INTERACTION_DISTANCE);
  assert(!dispatch({"reagent 2331 3371",&player})&&mutations==1);
  assert(ai.reagentTravel.Active(1001,true,29909,0));
  assert(!ai.reagentTravel.Active(301000,true,29909,0));

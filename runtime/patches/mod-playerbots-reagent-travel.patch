@@ -15,7 +15,7 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
 --- a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
 +++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
-@@ -12,1 +13,45 @@
+@@ -12,1 +13,47 @@
 +bool ChooseTravelTargetAction::SetReagentTarget(uint32 spellId, uint32 itemId)
 +{
 +    // Travel only: never purchases, trains, grants items or certifies completion.
@@ -51,8 +51,10 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 +        !next.isActive() || !next.getPosition() ||
 +        next.getPosition()->GetMapId() != bot->GetMapId())
 +        return false;
-+    next.setRadius(INTERACTION_DISTANCE);
 +    setNewTarget(&next, oldTarget);
++    // copyTarget calls setTarget, which resets radius. Apply to the owned target
++    // after copying so arrival means interaction range, not the RPG default.
++    oldTarget->setRadius(INTERACTION_DISTANCE);
 +    // Bound this intention; do not keep a failed vendor trip forced indefinitely.
 +    oldTarget->setExpireIn(5 * MINUTE * IN_MILLISECONDS);
 +    botAI->reagentTravel.Start(getMSTime(), spellId, itemId, needed, oldTarget->getEntry());

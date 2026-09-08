@@ -354,3 +354,19 @@ the entire population fully active. The native tests cover the allowance's
 lifecycle; live arrival, scheduling and purchase remain unverified.
 Live pathfinding, interference from native RPG behavior, timeout recovery and
 arrival-to-purchase continuity remain acceptance requirements.
+
+### Arrival-radius regression and latest trial evidence
+
+The pinned `TravelTarget::copyTarget` invokes `setTarget`, which resets the
+per-target radius. The reagent adapter must set interaction radius on the owned
+target **after** `setNewTarget`; setting it on the temporary target is lost.
+The native double now models that reset and asserts the final owned radius.
+This regression test proves adapter ordering, not live arrival or purchase.
+
+A capped live trial of revision `04634f5` reached native reagent selection, which
+reported `rejected`. The sampled buyer had no active travel destination, and the
+trial had no commitment or buyer reservation; no relevant item gain was observed.
+The exact rejection predicate is not yet diagnosed. Preserve the consumed travel
+marker rather than replaying the request. The radius fix does not establish the
+cause of this earlier rejection. Vendor arrival, paid purchase, crafting and an
+earned sale remain unverified.
