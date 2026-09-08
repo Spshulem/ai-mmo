@@ -1,6 +1,8 @@
 "use strict";
 let token = "";
 let snapshot = null;
+let commitments = null;
+let loadSequence = 0;
 const $ = (id) => document.getElementById(id);
 const labels = {cross_session_memory:"Cross-session human memory",observation_callback:"Observation-based callback",natural_language_group:"Natural-language group formation",lfg_dungeon_run:"Full LFG and dungeon run",opposite_personas:"Opposite persona comparison"};
 const count = (type) => Number(snapshot?.counts?.[type] || 0);
@@ -10,16 +12,44 @@ function node(tag,className,text){const el=document.createElement(tag);if(classN
 
 async function load(){
   if(!token)return;
+  const loadId=++loadSequence,requestToken=token;
   const hours=$("hours").value;
   try{
-    const response=await fetch(`/inspector/api/snapshot?hours=${encodeURIComponent(hours)}&limit=250`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
+    const options={headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"};
+    const [response,workResponse]=await Promise.all([
+      fetch(`/inspector/api/snapshot?hours=${encodeURIComponent(hours)}&limit=250`,options),
+      fetch(`/inspector/api/commitments?hours=${encodeURIComponent(hours)}&limit=100`,options).catch(()=>null)
+    ]);
+    if(loadId!==loadSequence)return;
     if(!response.ok)throw new Error(response.status===401?"Token rejected":`Inspector returned ${response.status}`);
-    snapshot=await response.json();render();setStatus(true,`Live · ${snapshot.souls.filter(s=>s.online).length} souls online`);
-  }catch(error){snapshot=null;renderEmpty();setStatus(false,error.message);}
+    if(workResponse?.status===401)throw new Error("Token rejected");
+    const next=await response.json(),work=workResponse?.ok?await workResponse.json():null;
+    if(loadId!==loadSequence)return;
+    snapshot=next;commitments=work;render();setStatus(true,`Live · ${snapshot.population?.online_bodies??snapshot.souls.filter(s=>s.online).length} souls online`);
+  }catch(error){if(loadId!==loadSequence)return;commitments=null;snapshot=null;renderEmpty();setStatus(false,error.message);}
 }
 function setStatus(live,message){$("status-dot").classList.toggle("live",live);$("status").textContent=message;$("updated").textContent=live?`Updated ${new Date().toLocaleTimeString()}`:"No private data loaded"}
-function renderEmpty(){for(const id of ["kpis","activity-bars","population-mix","evidence","timeline","left-soul","right-soul","comparison","souls"])clear($(id));$("overnight-copy").textContent="Connect to load durable activity."}
-function render(){renderKpis();renderBars();renderPopulationMix();renderEvidence();renderTimeline();fillSelects();renderComparison();renderSouls();}
+function renderEmpty(){for(const id of ["kpis","activity-bars","population-mix","evidence","timeline","left-soul","right-soul","comparison","souls","commitments"])clear($(id));$("overnight-copy").textContent="Connect to load durable activity.";$("commitment-status").textContent="No private commitment data loaded."}
+function render(){renderKpis();renderBars();renderPopulationMix();renderEvidence();renderTimeline();fillSelects();renderComparison();renderSouls();renderCommitments();}
+function renderCommitments(){
+  const root=$("commitments");clear(root);
+  if(!commitments?.available){$("commitment-status").textContent="Commitment evidence unavailable—not zero activity.";return;}
+  $("commitment-status").textContent=`${commitments.commitments.length} recently updated commitments${commitments.truncated?" (sample capped)":""} · ${commitments.window_hours}h window`;
+  for(const item of commitments.commitments){
+    const row=node("tr"),state=node("td","",item.state),progress=node("td");
+    if(item.deadline_ms<Date.now()&&!["fulfilled","failed","declined","cancelled","expired"].includes(item.state))state.append(node("div","muted","Overdue · reconciliation required"));
+    if(item.progress){
+      const p=item.progress;
+      progress.append(node("div","",`Quest ${p.quest_id} · observed ${ago(p.observed_ms)}`));
+      for(const member of p.participants){
+        const credit=member.objective_counts.map(c=>`${c.entry}: ${c.count}`).join(", ");
+        progress.append(node("div","muted",`Soul ${member.soul_id}: ${member.quest_status} · credit ${credit||"not recorded"}`));
+      }
+      progress.append(node("small","muted",`Evidence ${p.evidence_id} · contribution not certified`));
+    }else progress.append(node("span","muted","No validated native progress evidence"));
+    row.append(node("td","",`${item.id} · v${item.version}`),state,node("td","",`${item.accepted_participants}/${item.participants} accepted · ${item.reserved_participants} reserved`),progress);root.append(row);
+  }
+}
 function renderKpis(){const spend=Number(snapshot.model_usage?.estimated_cost_usd||0),population=snapshot.population||{};const items=[[population.online_bodies||0,"Bodies online"],[population.tiers?.hot||0,"Hot agents"],[population.tiers?.simulated||0,"Simulated souls"],[count("public_chat.posted"),"Public posts"],[`$${spend.toFixed(2)}`,"Estimated model spend"]];const root=$("kpis");clear(root);for(const [value,label] of items){const card=node("article","kpi");card.append(node("strong","",value),node("span","",label));root.append(card)}}
 function renderPopulationMix(){const root=$("population-mix");clear(root);const modes=snapshot.population?.profiles||{player_like:0,mixed:0,character_rp:0};for(const [key,value] of Object.entries(modes)){const row=node("div","mix-row");row.append(node("strong","",key.replaceAll("_"," ")),node("span","",value));root.append(row)}root.append(node("small","","All profiles are disclosed synthetic players; background details are fictional."))}
 function renderBars(){const root=$("activity-bars");clear(root);const values=snapshot.hourly||[];const max=Math.max(1,...values.map(v=>v.count));for(const item of values){const bar=node("div","bar");bar.style.height=`${Math.max(4,(item.count/max)*100)}%`;bar.dataset.label=`${new Date(item.hour).toLocaleString()}: ${item.count}`;root.append(bar)}const total=values.reduce((sum,v)=>sum+v.count,0);$("overnight-copy").textContent=`${total} recorded decisions and observations across the last ${snapshot.window_hours} hours.`}

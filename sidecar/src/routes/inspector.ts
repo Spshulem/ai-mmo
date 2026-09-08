@@ -3,6 +3,20 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
+import {QuestEvidenceSchema} from "../living-world/quest-evidence.ts";
+import {payloadHash} from "../living-world/actions.ts";
+
+function commitmentProgress(row: RowDataPacket) {
+  if (!row.progress_json) return null;
+  const parsed = QuestEvidenceSchema.safeParse(jsonObject(row.progress_json));
+  if (!parsed.success || parsed.data.kind !== "progress" || parsed.data.commitment_id !== row.commitment_id
+    || payloadHash(parsed.data) !== row.progress_hash) return null;
+  const evidence = parsed.data;
+  return {evidence_id: evidence.event_id, observed_ms: evidence.occurred_at_ms, quest_id: evidence.quest_id,
+    source: "native_quest_credit", contribution_certified: false,
+    participants: evidence.members.map(member => ({soul_id: member.soul_id, quest_status: member.quest_status,
+      objective_counts: member.objective_counts ?? []}))};
+}
 
 interface CountRow extends RowDataPacket { event_type: string; count: number }
 interface HourRow extends RowDataPacket { hour: string; count: number }
@@ -133,8 +147,14 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
         `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id) participants,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.accepted=TRUE) accepted,
-                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.reserved_soul_id IS NOT NULL) reserved
-         FROM soul_commitment c WHERE c.updated_at >= TIMESTAMPADD(HOUR, ?, NOW())
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.reserved_soul_id IS NOT NULL) reserved,
+                w.payload_json progress_json,w.payload_hash progress_hash
+         FROM soul_commitment c
+         LEFT JOIN soul_commitment_event e ON e.commitment_id=c.commitment_id AND e.resulting_version=(
+           SELECT MAX(pe.resulting_version) FROM soul_commitment_event pe WHERE pe.commitment_id=c.commitment_id
+           AND JSON_UNQUOTE(JSON_EXTRACT(pe.payload_json,'$.action'))='progress')
+         LEFT JOIN soul_world_event w ON w.event_id=JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.evidence_id'))
+         WHERE c.updated_at >= TIMESTAMPADD(HOUR, ?, NOW())
          ORDER BY c.updated_at DESC, c.commitment_id DESC LIMIT ${limit + 1}`, [-hours]);
       return c.json({
         available: true, window_hours: hours, limit, truncated: rows.length > limit,
@@ -145,6 +165,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
           deadline_ms: Number(row.deadline_ms), updated_at: row.updated_at,
           participants: Number(row.participants), accepted_participants: Number(row.accepted),
           reserved_participants: Number(row.reserved),
+          progress: commitmentProgress(row),
         })),
       });
     } catch {

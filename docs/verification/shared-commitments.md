@@ -123,7 +123,7 @@ It does not return raw proposals, chat, body identifiers or native positions.
 Responses disable caching. Missing storage returns 503 and `available: false`,
 not a fabricated empty result. The `truncated` flag identifies capped samples.
 
-This is an operator API, not a soul memory input or a dashboard panel yet.
+This is an operator API and Inspector panel, not a soul memory input.
 Its update-window sample is not a realm-wide completion denominator, and even
 `fulfilled` does not independently certify contribution, loot or a dungeon clear.
 
@@ -242,3 +242,16 @@ changed groups fail closed with reservations retained pending reconciliation.
 
 This recovers observation, not successful execution, failure settlement or memory
 integration. It does not certify progress that happened while observation was down.
+
+## Inspector progress panel
+
+The private Inspector now displays shared commitment state, acceptances, held
+reservations, overdue work and the latest journal-linked native credit observation.
+It verifies the source receipt's hash before projecting quest status and objective
+counts; raw bodies, sessions, positions and chat are not returned. Missing or invalid
+progress is shown as unavailable, not as zero credit or successful completion.
+Samples retain their observation timestamp and explicitly disclaim contribution
+certification. The update-window result is capped and is not a realm-wide success rate.
+
+Unit/DOM-renderer tests, isolated database projection tests and a synthetic browser
+check cover the panel. Browser fixtures are not evidence of live quest outcomes.

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createInspectorRoute } from "./routes/inspector.ts";
 import { Hono } from "hono";
 import { createSidecarAuthMiddleware } from "./security.ts";
+import {payloadHash} from "./living-world/actions.ts";
 
 function fakeDb() {
   const results = [
@@ -33,6 +34,22 @@ function fakeDb() {
 }
 
 describe("Soul Inspector", () => {
+  test("projects only integrity-checked native credit and omits body/session details",async()=>{
+    const id="11111111-1111-4111-8111-111111111111";
+    const evidence={format:"native-quest-commitment-v1",event_id:id,boot_id:id,commitment_id:id,
+      terms_hash:"a".repeat(64),expected_version:4,actor_soul_id:7,occurred_at_ms:1000,quest_id:12,kind:"progress",
+      members:[7,8].map(soul_id=>({soul_id,character_guid:soul_id*10,generation:1,is_bot:true,in_world:true,map:0,
+        instance:0,phase:1,x:2,y:3,z:4,group_id:50,quest_status:"incomplete",decision:"none",objective_counts:[{entry:123,count:0}]}))};
+    const row={commitment_id:id,state:"executing",version:5,deadline_ms:2000,participants:2,accepted:2,reserved:2,
+      progress_json:evidence,progress_hash:payloadHash(evidence)};
+    const route=createInspectorRoute(()=>({execute:async()=>[[row,{...row,progress_hash:"invalid"}],[]]}) as never);
+    const response=await route.request('/api/commitments');
+    const body=await response.json() as any;
+    expect(body.commitments[0].progress).toMatchObject({quest_id:12,source:"native_quest_credit",contribution_certified:false});
+    expect(body.commitments[0].progress.participants[0].objective_counts).toEqual([{entry:123,count:0}]);
+    expect(body.commitments[1].progress).toBeNull();
+    for(const privateField of ['character_guid','generation','boot_id','terms_hash','progress_json'])expect(JSON.stringify(body)).not.toContain(privateField);
+  });
   test("commitment projection is authenticated, bounded and excludes source payloads", async () => {
     const queries: unknown[][] = [];
     const app = new Hono();

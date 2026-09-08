@@ -170,6 +170,9 @@ try{
     const progressResult=await post("/commitments/transition",{...operation(nativePlan.commitment_id,31,4,"progress"),evidence_id:progress.event_id});
     assert.equal(progressResult.status,200);
     assert.equal((await progressResult.json() as {state:string}).state,"executing","objective credit is not fulfillment");
+    const withProgress=await (await createInspectorRoute(()=>db).request('/api/commitments')).json() as {commitments:{id:string;progress:{quest_id:number;contribution_certified:boolean}|null}[]};
+    const projected=withProgress.commitments.find(c=>c.id===nativePlan.commitment_id)!.progress;
+    assert.equal(projected!.quest_id,12);assert.equal(projected!.contribution_certified,false);
     const recovery=await readQuestRecovery(db,new Set([30,31]),{boot_id:boot,soul_id:30},()=>now);
     assert.equal(recovery.available,true);assert.equal(recovery.command_authorized,false);
     assert.equal(recovery.group_id,50);assert.equal(recovery.first_generation,3);
