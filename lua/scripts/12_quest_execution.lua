@@ -18,6 +18,8 @@ end
 function E.begin(input,candidate,hash,version,deadline,options)
     options=options or {}
     local observeOnly=options.observation_only==true
+    local resume=options.resume==true
+    if resume and (observeOnly or os.getenv('LIVING_WORLD_QUEST_RESUME_TRIAL_ID')~=input.opportunity_id) then return false end
     if (not E.enabled and not observeOnly) or E.done then return false end
     if not observeOnly and (not AI_MMO.quest_focus_catalog or not AI_MMO.quest_focus_catalog.supported(input.quest_id)) then return false end
     local id=input.opportunity_id
@@ -46,9 +48,10 @@ function E.begin(input,candidate,hash,version,deadline,options)
             or (remote and not AI_MMO.quest_pairing.rendezvous_compatible(a,b))
             or (not remote and not C.near(a,b,60)) then return end
         local gid=GetGUIDLow(g:GetGUID());if type(gid)~='number' or gid<=0 then return end
-        if observeOnly and gid~=options.group_id then return end
+        if (observeOnly or resume) and gid~=options.group_id then return end
         local members={}
         for _,p in ipairs({a,b}) do
+            if resume and (p:GetGroupInvite() or p:InBattleground() or p:InBattlegroundQueue() or p:IsUsingLfg() or p:GetMap():IsDungeon()) then return end
             local soul=AI_MMO.cached_playerbot_soul(p);local owned=false
             for _,m in ipairs(input.members) do
                 if soul==m.soul_id and p:GetGUIDLow()==m.character_guid and N.generation(p)==m.generation and N.enrolled(soul) then owned=true end
@@ -75,7 +78,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
             post('/living-world/commitments/transition',{operation_id=op,commitment_id=id,expected_version=version,
                 actor_soul_id=members[1].soul_id,evidence_id=event,action=kind},function(applied,response)
                 local expected=kind=='fulfill' and 'fulfilled' or (kind=='uncertain' and 'indeterminate' or 'executing')
-                if not applied or AI_MMO.json_get_string(response,'state')~=expected
+                if not applied or (kind=='resume' and not (response or ''):match('"duplicate"%s*:%s*false')) or AI_MMO.json_get_string(response,'state')~=expected
                     or tonumber((response or ''):match('"version"%s*:%s*(%d+)'))~=version+1 then outcome('progress_unconfirmed');return end
                 version=version+1;done()
             end)
@@ -128,7 +131,8 @@ function E.begin(input,candidate,hash,version,deadline,options)
     record(baseline,function()
         if observeOnly then outcome('observation_resumed_no_commands');monitor();return end
         -- Persist baseline before the command, then claim commands across boots.
-        local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-quest-focus-'..id..'.once 2>/dev/null')
+        local claim=resume and ('ai-mmo-quest-resume-'..id..'-'..input.boot_id) or ('ai-mmo-quest-focus-'..id)
+        local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/'..claim..'.once 2>/dev/null')
         if claimed~=true and claimed~=0 then outcome('focus_claim_unavailable');return end
         local current,members,a,b=pcall(snapshot)
         if not current or not members then outcome('actor_or_group_changed');return end
@@ -142,6 +146,6 @@ function E.begin(input,candidate,hash,version,deadline,options)
             end
         end)
         outcome(sent and 'focus_sent_unacknowledged' or 'focus_indeterminate');monitor()
-    end)
+    end,resume and 'resume' or 'progress')
     return true
 end

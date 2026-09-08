@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -18,6 +18,8 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   if(cancellationTrialId&&abandonmentTrialId)throw new Error("choose one reconciliation trial at a time");
   const cancellationRelease=z.enum(["0","1"]).parse(source.LIVING_WORLD_QUEST_RELEASE_TRIAL_ENABLED??"0")==="1";
   if(cancellationRelease&&!cancellationTrialId)throw new Error("release requires an exact cancellation trial");
+  const resumptionTrialId=source.LIVING_WORLD_QUEST_RESUME_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_QUEST_RESUME_TRIAL_ID):undefined;
+  if(resumptionTrialId&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED!=="1"||cancellationTrialId||abandonmentTrialId))throw new Error("resumption requires native quest focus and no reconciliation trial");
   if(questRendezvous&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED!=="1"))throw new Error("rendezvous requires native evidence and quest focus");
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous };
+  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId };
 }

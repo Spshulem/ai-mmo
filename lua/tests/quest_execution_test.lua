@@ -19,6 +19,8 @@ local group={GetMembersCount=function()return mode=='outsider' and 3 or 2 end,Is
 local function player(id)
     return {id=id,GetGroup=function()return group end,GetGUID=function()return id*10 end,GetGUIDLow=function()return id*10 end,
         GetTeam=function()return 0 end,
+        GetGroupInvite=function()return nil end,InBattleground=function()return mode=='pvp' end,InBattlegroundQueue=function()return false end,
+        IsUsingLfg=function()return false end,GetMap=function()return {IsDungeon=function()return false end}end,
         IsInWorld=function()return true end,IsAlive=function()return true end,IsInCombat=function()return mode=='combat' end,
         GetQuestRewardStatus=function()return false end,GetQuestStatus=function()return mode=='complete' and 1 or 3 end,
         GetReqKillOrCastCurrentCount=function()return count end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
@@ -38,7 +40,7 @@ local function setup(value)
         sidecar_post_async=function(path,body,_,callback)
             requests[#requests+1]=body
             if mode=='timeout' then callback(0,nil);return false end
-            callback(200,path:find('quest%-evidence') and '{}' or '{"state":"'..(body.action=='fulfill' and 'fulfilled' or (body.action=='uncertain' and 'indeterminate' or 'executing'))..'","version":'..(body.expected_version+1)..'}')
+            callback(200,path:find('quest%-evidence') and '{}' or '{"duplicate":'..(mode=='duplicate' and 'true' or 'false')..',"state":"'..(body.action=='fulfill' and 'fulfilled' or (body.action=='uncertain' and 'indeterminate' or 'executing'))..'","version":'..(body.expected_version+1)..'}')
             return true
         end}
     assert(loadfile('lua/scripts/12_quest_execution.lua'))();return AI_MMO.quest_execution
@@ -86,3 +88,18 @@ mode='complete';timers[1]();assert(requests[#requests].action=='progress','dista
 AI_MMO.chat_runtime.near=function()return true end
 timers[1]();assert(requests[#requests].action=='fulfill','observer continues until real proximity')
 input.rendezvous=nil
+local previousEnv=os.getenv
+os.getenv=function(key)if key=='LIVING_WORLD_QUEST_RESUME_TRIAL_ID' then return input.opportunity_id end;return previousEnv(key)end
+local resumed=setup('ok')
+assert(resumed.begin(input,{a=a,b=b},string.rep('a',64),4,1900000,{resume=true,group_id=50}))
+assert(requests[1].kind=='resume' and requests[2].action=='resume' and #commands==4,'journal resume before native commands')
+local duplicate=setup('duplicate')
+assert(duplicate.begin(input,{a=a,b=b},string.rep('a',64),4,1900000,{resume=true,group_id=50}))
+assert(#commands==0,'duplicate resume never grants another send')
+local protected=setup('pvp')
+assert(not protected.begin(input,{a=a,b=b},string.rep('a',64),4,1900000,{resume=true,group_id=50}))
+assert(#commands==0,'protected gameplay cannot be redirected by resumption')
+os.getenv=previousEnv
+local disabledResume=setup('ok')
+assert(not disabledResume.begin(input,{a=a,b=b},string.rep('a',64),4,1900000,{resume=true,group_id=50}))
+print('restart resumption opt-in, durable transition and duplicate refusal: PASS')

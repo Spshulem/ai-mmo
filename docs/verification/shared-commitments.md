@@ -538,7 +538,25 @@ it is not a full three-tier memory implementation or proof of natural in-game re
 Unit/DOM-renderer tests, isolated database projection tests and a synthetic browser
 check cover the panel. Browser fixtures are not evidence of live quest outcomes.
 
-### Read-only native objective endpoint
+### Restart resumption (default off)
+
+`LIVING_WORLD_QUEST_RESUME_TRIAL_ID` selects one exact, unexpired commitment for
+restart recovery. The recovery read remains observation-only. A separate `resume`
+transition must journal new authority under the commitment lock before the Lua
+bridge sends quest focus. It requires a prior native start in a different runtime,
+the same two accepted bodies and group, current sessions and incomplete quest
+credit. Terminal or unstarted work cannot reopen. One resume is allowed per
+commitment/runtime; duplicate operations never authorize another send. Original
+focus claims remain untouched; a new runtime-specific claim protects the sender.
+
+Resumption cannot extend the original deadline or run alongside cancellation or
+abandonment trials. Native identity, protection and group checks run again before
+sending. A recorded resume is intent, not acknowledgement or completion. An
+unknown send retains reservations; it must not be retried in the same runtime.
+Focused Lua/TypeScript and isolated database tests cover this contract, including
+20 concurrent duplicate requests. This does not certify live restart recovery.
+
+### Read-only native objective endpoint details
 
 `GET /inspector/api/native-objective/:soulId` requires the Inspector's existing
 authentication. It resolves only an online, durably mapped body and sends the fixed

@@ -34,8 +34,11 @@ CreateLuaEvent(function()
                     {soul_id=number(body,'first_soul'),character_guid=first,generation=number(body,'first_generation')},
                     {soul_id=number(body,'second_soul'),character_guid=second,generation=number(body,'second_generation')}}}
                 input.rendezvous=AI_MMO.json_get_string(body,'rendezvous')
+                -- This read grants no command authority. The separate resume
+                -- transition must commit a fresh, nonduplicate authorization.
+                local resume=os.getenv('LIVING_WORLD_QUEST_RESUME_TRIAL_ID')==id and number(body,'deadline_ms')>os.time()*1000
                 done=E.begin(input,{a=C.capture(a),b=C.capture(b)},hash,version,deadline,
-                    {observation_only=true,group_id=number(body,'group_id')})==true
+                    {observation_only=not resume,resume=resume,group_id=number(body,'group_id')})==true
             end
             local ok,queued=pcall(AI_MMO.sidecar_request_async,'GET','/living-world/native/quest-recovery?boot_id='..N.boot_id..'&soul_id='..soul,nil,nil,finish)
             if not ok or not queued then finish(0,nil) end

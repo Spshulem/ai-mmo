@@ -16,7 +16,7 @@ export const ProposalSchema=z.object({
 export type Proposal=z.infer<typeof ProposalSchema>;
 export const OperationSchema=z.object({operation_id:uuid,commitment_id:uuid,
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,evidence_id:uuid,
-  action:z.enum(["accept","decline","cancel","expire","dispatch","start","progress","uncertain","fulfill","fail"]),
+  action:z.enum(["accept","decline","cancel","expire","dispatch","start","progress","resume","uncertain","fulfill","fail"]),
 }).strict();
 type Operation=z.infer<typeof OperationSchema>;
 export type CommitmentState="proposed"|"accepted"|"executing"|"indeterminate"|"fulfilled"|"failed"|"declined"|"cancelled"|"expired";
@@ -31,6 +31,7 @@ export function nextCommitmentState(state:CommitmentState, action:Operation["act
   if(state==="accepted"&&action==="dispatch")return "indeterminate";
   if((state==="accepted"||state==="indeterminate")&&action==="start")return "executing";
   if(state==="executing"&&action==="progress")return "executing";
+  if((state==="executing"||state==="indeterminate")&&action==="resume")return "executing";
   if(state==="executing"&&action==="uncertain")return "indeterminate";
   if((state==="executing"||state==="indeterminate")&&action==="fulfill")return "fulfilled";
   if((state==="executing"||state==="indeterminate")&&action==="fail")return "failed";
@@ -86,7 +87,7 @@ export class CommitmentStore {
       if(!proposal.participants.includes(op.actor_soul_id))throw new WorkConflict("not a participant");
       const now=this.clock();
       if(op.action==="expire"&&now<Number(row.deadline_ms))throw new WorkConflict("not expired");
-      if((op.action==="accept"||op.action==="dispatch"||op.action==="start")&&now>=Number(row.deadline_ms))throw new WorkConflict("commitment expired");
+      if((op.action==="accept"||op.action==="dispatch"||op.action==="start"||op.action==="resume")&&now>=Number(row.deadline_ms))throw new WorkConflict("commitment expired");
       await this.authority(conn,proposal,op);
       if(op.action==="accept"){
         if(row.state!=="proposed")throw new WorkConflict("not accepting participants");

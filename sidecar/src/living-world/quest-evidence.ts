@@ -11,7 +11,7 @@ export const QuestEvidenceSchema=z.object({
   terms_hash:z.string().regex(/^[0-9a-f]{64}$/),
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,
   occurred_at_ms:z.number().int().positive().safe(),quest_id:id,
-  kind:z.enum(["proposal","accept","decline","cancel","expire","dispatch","start","progress","uncertain","fulfill","fail"]),
+  kind:z.enum(["proposal","accept","decline","cancel","expire","dispatch","start","progress","resume","uncertain","fulfill","fail"]),
   resolution:z.discriminatedUnion("reason",[
     z.object({reason:z.literal("overdue_unfocused_group_released"),original_group_id:id,focus_never_dispatched:z.literal(true)}).strict(),
     z.object({reason:z.literal("cancelled_owned_group_released"),original_group_id:id,
@@ -48,7 +48,7 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
   const ids=e.members.map(m=>m.soul_id);
   if(new Set(ids).size!==2||new Set(e.members.map(m=>m.character_guid)).size!==2||!ids.includes(actor)||ids.some(s=>!p.participants.includes(s)||!cohort.has(s)))throw new WorkConflict("invalid evidence participants");
   const [a,b]=e.members;
-  const requiresSharedLocation=["proposal","accept","dispatch","start","progress","fulfill"].includes(kind);
+  const requiresSharedLocation=["proposal","accept","dispatch","start","progress","resume","fulfill"].includes(kind);
   if(requiresSharedLocation&&(a!.map!==b!.map||a!.instance!==b!.instance||(a!.phase&b!.phase)===0))throw new WorkConflict("participants cannot share this objective");
   const near=Math.hypot(a!.x-b!.x,a!.y-b!.y,a!.z-b!.z)<=60;
   const rendezvous=p.terms.rendezvous==="quest_objective";
@@ -65,12 +65,15 @@ export function validateQuestEvidence(raw:unknown,proposalInput:Proposal,kind:Qu
   if(kind==="fail"&&(!e.resolution||now<p.deadline_ms||e.members.some(m=>m.group_id!==0||m.pending_group_invite!==false||m.quest_status!=="incomplete")))
     throw new WorkConflict("native abandonment settlement missing");
   if(kind!=="fail"&&e.resolution)throw new WorkConflict("resolution on nonterminal evidence");
+  if(kind==="resume"&&(now>=p.deadline_ms||!a!.group_id||a!.group_id!==b!.group_id||
+    e.members.some(m=>m.quest_status!=="incomplete"||!m.objective_counts)))throw new WorkConflict("native resumption preconditions missing");
   return e;
 }
 
 export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>string|Promise<string>;cohort:ReadonlySet<number>;clock?:()=>number;
   abandonmentTrialId?:string;
   cancellationTrialId?:string;
+  resumptionTrialId?:string;
   readCancellation?:Parameters<typeof verifyCancelledQuest>[2];
   allowRendezvous?:boolean;
   // Must resolve current native generation, not echo the submitted evidence.
@@ -84,6 +87,28 @@ export function nativeQuestAuthority(options:{bootId:(conn:PoolConnection)=>stri
     if(proposal.terms.kind==="quest"&&proposal.terms.rendezvous&&!options.allowRendezvous)throw new WorkConflict("rendezvous trial disabled");
     if(payloadHash(raw)!==rows[0].payload_hash)throw new WorkConflict("native evidence integrity mismatch");
     const e=validateQuestEvidence(raw,proposal,op?.action??"proposal",op?.actor_soul_id??raw.actor_soul_id,op?.expected_version??0,(options.clock??Date.now)(),await options.bootId(conn),options.cohort);
+    if(e.kind==="resume"){
+      if(options.resumptionTrialId!==proposal.commitment_id)throw new WorkConflict("resumption trial not authorized");
+      const [starts]=await conn.execute<RowDataPacket[]>(`SELECT w.payload_json,w.payload_hash FROM soul_commitment_event j
+        JOIN soul_world_event w ON w.event_id=JSON_UNQUOTE(JSON_EXTRACT(j.payload_json,'$.evidence_id'))
+        WHERE j.commitment_id=? AND JSON_UNQUOTE(JSON_EXTRACT(j.payload_json,'$.action'))='start'
+        ORDER BY j.resulting_version DESC LIMIT 1 FOR SHARE`,[proposal.commitment_id]);
+      if(!starts[0])throw new WorkConflict("resumption needs original group evidence");
+      const start=QuestEvidenceSchema.parse(typeof starts[0].payload_json==="string"?JSON.parse(starts[0].payload_json):starts[0].payload_json);
+      if(payloadHash(start)!==starts[0].payload_hash||start.kind!=="start"||start.boot_id===e.boot_id||
+        start.commitment_id!==e.commitment_id||start.terms_hash!==e.terms_hash||
+        new Set(start.members.map(m=>m.soul_id)).size!==2||start.members.some(m=>
+          !e.members.some(a=>a.soul_id===m.soul_id&&a.character_guid===m.character_guid&&a.group_id===m.group_id)))
+        throw new WorkConflict("resumption is not the same group after restart");
+      const [prior]=await conn.execute<RowDataPacket[]>(`SELECT j.operation_id FROM soul_commitment_event j
+        JOIN soul_world_event w ON w.event_id=JSON_UNQUOTE(JSON_EXTRACT(j.payload_json,'$.evidence_id'))
+        WHERE j.commitment_id=? AND JSON_UNQUOTE(JSON_EXTRACT(j.payload_json,'$.action'))='resume'
+        AND JSON_UNQUOTE(JSON_EXTRACT(w.payload_json,'$.boot_id'))=? LIMIT 1 FOR SHARE`,[e.commitment_id,e.boot_id]);
+      if(prior.length)throw new WorkConflict("resumption already consumed in this runtime");
+      const [reserved]=await conn.execute<RowDataPacket[]>("SELECT soul_id,accepted,reserved_soul_id FROM soul_commitment_participant WHERE commitment_id=? FOR SHARE",[e.commitment_id]);
+      if(reserved.length!==2||e.members.some(m=>!reserved.some(r=>Number(r.soul_id)===m.soul_id&&r.accepted&&Number(r.reserved_soul_id)===m.soul_id)))
+        throw new WorkConflict("resumption reservations changed");
+    }
     if(e.kind==="fail"){
       const cancelled=e.resolution?.reason==="cancelled_owned_group_released";
       if((cancelled?options.cancellationTrialId:options.abandonmentTrialId)!==proposal.commitment_id)throw new WorkConflict("reconciliation trial not authorized");

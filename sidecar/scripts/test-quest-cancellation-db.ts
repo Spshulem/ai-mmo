@@ -132,5 +132,28 @@ try{
   assert.equal((await settle.transition(settleOp)).duplicate,true);
   console.log("PASS: native cancellation settlement requires both durable receipts and unchanged live state; terminal transition releases reservations exactly once (synthetic native producer)");
   console.log("PASS: durable cancellation intent and acknowledgement, 20 concurrent duplicates each, remapping/refusal, version race, expiry/restart and retained reservations");
+  const resumedProposal=ProposalSchema.parse({...proposal,commitment_id:randomUUID(),source_event_id:randomUUID(),deadline_ms:now+60000});
+  await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,?,'indeterminate',3,?)",
+    [resumedProposal.commitment_id,payloadHash(resumedProposal),JSON.stringify(resumedProposal),resumedProposal.deadline_ms]);
+  for(const soul of cohort)await db.execute("INSERT INTO soul_commitment_participant VALUES(?,?,TRUE,?)",[resumedProposal.commitment_id,soul,soul]);
+  const formerStart=QuestEvidenceSchema.parse({...start,event_id:randomUUID(),commitment_id:resumedProposal.commitment_id,
+    terms_hash:questTermsHash(resumedProposal),boot_id:randomUUID(),expected_version:2});
+  await db.execute("INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json) VALUES(?,7,9000,?,?)",[formerStart.event_id,payloadHash(formerStart),JSON.stringify(formerStart)]);
+  const formerOp={...operation,operation_id:randomUUID(),commitment_id:resumedProposal.commitment_id,expected_version:2,evidence_id:formerStart.event_id};
+  await db.execute("INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version) VALUES(?,?,?,?,'executing',3)",
+    [formerOp.operation_id,resumedProposal.commitment_id,payloadHash(formerOp),JSON.stringify(formerOp)]);
+  const resumeEvidence=QuestEvidenceSchema.parse({...formerStart,event_id:randomUUID(),boot_id:boot,expected_version:3,occurred_at_ms:now,kind:'resume',
+    members:formerStart.members.map(m=>({...m,objective_counts:[{entry:123,count:0}]}))});
+  const resumeConn=await db.getConnection();try{await recordQuestEvidence(resumeConn,resumeEvidence,boot,cohort,now);}finally{resumeConn.release();}
+  const resumeStore=new CommitmentStore(db,nativeQuestAuthority({resumptionTrialId:resumedProposal.commitment_id,cohort,clock:()=>now,
+    bootId:c=>registry.currentBoot(c),currentActor:(c,soul)=>registry.currentActor(c,soul)}),()=>now);
+  const resumeOp={...formerOp,operation_id:randomUUID(),action:'resume',expected_version:3,evidence_id:resumeEvidence.event_id};
+  const resumed=await Promise.all(Array.from({length:20},()=>resumeStore.transition(resumeOp)));
+  assert.equal(resumed.filter(r=>!r.duplicate).length,1);assert(resumed.every(r=>r.state==='executing'&&r.version===4));
+  const again={...resumeEvidence,event_id:randomUUID(),expected_version:4};
+  const againConn=await db.getConnection();try{await recordQuestEvidence(againConn,again,boot,cohort,now);}finally{againConn.release();}
+  await assert.rejects(()=>resumeStore.transition({...resumeOp,operation_id:randomUUID(),expected_version:4,evidence_id:again.event_id}));
+  const [stillHeld]=await db.query<mysql.RowDataPacket[]>("SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL");assert.equal(Number(stillHeld[0]!.n),2);
+  console.log('PASS: restart resume journals once across 20 concurrent duplicates, rejects second same-boot resume and retains both reservations (synthetic native producer)');
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}
