@@ -63,13 +63,15 @@ if O.enabled then
                 if N.enrolled(AI_MMO.cached_playerbot_soul(players[i])) and #enrolled<50 then enrolled[#enrolled+1]=players[i] end
             end
         end
-        -- Examine at most 32 cached mappings and 12 neighbors each tick.
+        -- Examine at most 32 cached mappings each tick. Nearby scans use 12
+        -- neighbors; rendezvous must consider the entire capped 50-member
+        -- cohort or a selected partner beyond slot 12 can starve forever.
         for i=1,math.min(n,32) do
             cursor=cursor%n+1;local a=players[cursor]
             local soul=AI_MMO.cached_playerbot_soul(a)
             if soul and N.enrolled(soul) then
                 local ok,near=pcall(function()return remote and enrolled or a:GetPlayersInRange(60)end)
-                if ok and near then for j=1,math.min(#near,12) do
+                if ok and near then for j=1,math.min(#near,remote and 50 or 12) do
                     local candidate=AI_MMO.quest_pairing.inspect(a,near[j],{rendezvous=remote})
                     if candidate and O.propose(candidate) then return end
                 end end

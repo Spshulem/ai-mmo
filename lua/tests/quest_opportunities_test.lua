@@ -28,3 +28,18 @@ requests[2].fn(200,'valid');assert(O.commitment_id==id and not O.active)
 assert(not O.propose(candidate),'success must not mint another proposal')
 O.done=false;O.enabled=false;assert(not O.propose(candidate),'flag gates manual callers too')
 print('native quest opportunities: PASS')
+-- Selected rendezvous partner must not be starved by earlier cohort entries.
+requests={};timers={}
+local population={}
+for i=1,16 do population[i]=player(i);population[i].GetTeam=function()return 0 end end
+function GetPlayersInWorld()return population end
+AI_MMO.native_sessions.enrolled=function()return true end
+local inspections=0
+AI_MMO.quest_pairing.inspect=function(x,y)
+ inspections=inspections+1
+ if x.soul==15 and y.soul==16 then return {a=x,b=y,quest_id=12,rendezvous=true} end
+end
+assert(loadfile('lua/scripts/10_quest_opportunities.lua'))()
+timers[1].fn()
+assert(#requests==1 and requests[1].body.members[2].soul_id==16,'scan reaches selected partner after first twelve')
+assert(inspections<=32*50,'rendezvous inspection work stays capped')
