@@ -60,11 +60,14 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 diff --git a/src/Ai/Base/Actions/GoAction.cpp b/src/Ai/Base/Actions/GoAction.cpp
 --- a/src/Ai/Base/Actions/GoAction.cpp
 +++ b/src/Ai/Base/Actions/GoAction.cpp
-@@ -25,2 +25,12 @@
-     std::string const param = event.getParam();
-+    if (param.rfind("reagent ", 0) == 0)
+@@ -20,1 +20,15 @@
++    // Independent souls may request this narrow action for themselves only.
++    // Keep the ordinary go command's master requirement unchanged.
++    std::string const reagentParam = event.getParam();
++    if (reagentParam.rfind("reagent ", 0) == 0)
 +    {
-+        std::istringstream args(param.substr(8));
++        if (event.getOwner() != bot) return false;
++        std::istringstream args(reagentParam.substr(8));
 +        uint64 spell = 0, item = 0;
 +        std::string extra;
 +        if (!(args >> spell >> item) || (args >> extra) ||
@@ -72,4 +75,4 @@ diff --git a/src/Ai/Base/Actions/GoAction.cpp b/src/Ai/Base/Actions/GoAction.cpp
 +            return false;
 +        return ChooseTravelTargetAction(botAI).SetReagentTarget(uint32(spell), uint32(item));
 +    }
-     if (param == "?")
+     Player* master = GetMaster();

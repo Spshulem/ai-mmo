@@ -318,13 +318,20 @@ is still required.
 
 ## Reagent travel adapter (not live-certified)
 
-The optional `go reagent <known-spell-id> <reagent-item-id>` Playerbots command
+The self-issued `go reagent <known-spell-id> <reagent-item-id>` Playerbots command
 selects an item-specific vendor through the pinned native travel manager. It
 rejects unknown/non-crafting spells, already-owned inputs (including bank stock),
 combat, groups, battleground queues, teleporting, an owned quest objective and
 existing forced travel. The selected destination must be on the current map;
 the forced travel intention expires after five minutes. It does not buy items,
 grant resources or report that a profession job has completed.
+
+This command does not require a human master, but its event owner must be the
+bot itself. Ordinary `go` commands retain their existing master requirement.
+`python3 scripts/test-reagent-travel.py` compiles the actual adapter and dispatch
+code with native doubles and sanitizers. It covers protected activities, unknown
+recipes, banked inputs, malformed/foreign commands, failed vendor selection,
+cross-map rejection and the bounded forced target; it does not prove pathfinding.
 
 This is only a native adapter. The soul dispatcher must still select it from
 fresh demand and accepted work, observe arrival/failure, and revalidate a paid
