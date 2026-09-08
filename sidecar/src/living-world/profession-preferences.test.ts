@@ -62,5 +62,6 @@ test('native planning binds observations to the current actor and preference rev
     await expect(f.store.planNative({...q,...change})).rejects.toThrow();
   expect(await f.store.planNative({...q,snapshot:{...q.snapshot,observed_ms:100000}})).toMatchObject({available:false,reason:'stale_capabilities'});
   f.oldBoot();await expect(f.store.planNative(q)).rejects.toThrow('stale profession actor');
-  expect(f.writes()).toBe(2,'planning never reserves materials or issues commands');
+  // Planning never reserves materials or issues commands.
+  expect(f.writes()).toBe(2);
 });
