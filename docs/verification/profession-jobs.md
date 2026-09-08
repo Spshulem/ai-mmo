@@ -63,6 +63,15 @@ and a rejected core purchase. This primitive is not yet connected to durable
 purchase consent/dispatch/settlement or a live job. It must never be replayed
 after an ambiguous native attempt. No purchase or earning is certified yet.
 
+The purchase bridge also passes a full pinned native image build, separate from
+activation. `validateReagentPurchase` binds operation, commitment, session, actor,
+vendor/slot, recipe and item; it requires the exact quoted money delta and one
+pack's observed inventory increase within the dispatch window, preserving gold
+and rejecting overbuying. Its focused tests cover identity substitution, unchanged
+or mismatched stock/payment and stale receipts. Validation returns neither
+command authority nor economic certification: an independent native recorder and
+durable dispatch/settlement store are still required before enabling purchases.
+
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
 intent, not command authority or a production receipt. Inputs must come from an
