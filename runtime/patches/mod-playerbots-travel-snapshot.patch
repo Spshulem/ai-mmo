@@ -1,7 +1,7 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -296,2 +296,14 @@
+@@ -296,2 +296,15 @@
              << " summon_on_group=" << sPlayerbotAIConfig.summonWhenGroup;
 +        // Read travel on the owning AI thread, never on the remote worker.
 +        auto* travel = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
@@ -14,5 +14,6 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +            << " travel_distance=" << (selected ? bot->GetDistance(*point) : -1.0f)
 +            << " strategy_travel=" << HasStrategy("travel", BOT_STATE_NON_COMBAT)
 +            << " reagent_selection=" << reagentTravel.selectionResult
-+            << " reagent_selection_ms=" << reagentTravel.selectionMs;
++            << " reagent_selection_ms=" << reagentTravel.selectionMs
++            << " reagent_reason=" << reagentTravel.selectionReason;
          std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);

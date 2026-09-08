@@ -68,19 +68,19 @@ int main(){
    "go reagent 2331 3371;logout","go reagent 0 3371","go reagent 4294967296 3371","go reagent 2331"})
    assert(!AiMmoReagentTravel::SelfCommand(true,true,text));
  ChooseTravelTargetAction action(&ai);
- auto deny=[&](){int before=mutations;assert(!action.SetReagentTarget(2331,3371)&&mutations==before);assert(ai.reagentTravel.selectionResult==2);};
+ auto deny=[&](std::string_view reason="actor_ineligible"){int before=mutations;assert(!action.SetReagentTarget(2331,3371)&&mutations==before);assert(ai.reagentTravel.selectionResult==2&&ai.reagentTravel.selectionReason==reason);};
  for(bool* flag:{&player.combat,&player.group,&player.bg,&player.queue,&player.teleport}){*flag=true;deny();*flag=false;}
  for(bool* flag:{&player.world,&player.alive,&player.known}){*flag=false;deny();*flag=true;}
  ai.rpgInfo.data=NewRpgInfo::DoQuest{};deny();ai.rpgInfo.data=0;
- old.forced=true;deny();old.forced=false;
- manager.missing=true;deny();manager.missing=false;
- player.stock=1;deny();player.stock=0;
- spell.Reagent[0]=765;deny();spell.Reagent[0]=3371;
- spell.Reagent[1]=3371;deny();spell.Reagent[1]=0;
- spell.Effects[0].Effect=1;deny();spell.Effects[0].Effect=24;
- spell.Effects.push_back({});deny();spell.Effects.pop_back();
- found=false;deny();found=true;active=false;deny();active=true;
- hasPosition=false;deny();hasPosition=true;position.map=0;deny();position.map=571;
+ old.forced=true;deny("target_protected");old.forced=false;
+ manager.missing=true;deny("spell_unavailable");manager.missing=false;
+ player.stock=1;deny("no_shortage");player.stock=0;
+ spell.Reagent[0]=765;deny("no_shortage");spell.Reagent[0]=3371;
+ spell.Reagent[1]=3371;deny("duplicate_reagent");spell.Reagent[1]=0;
+ spell.Effects[0].Effect=1;deny("unsupported_effect");spell.Effects[0].Effect=24;
+ spell.Effects.push_back({});deny("unsupported_output");spell.Effects.pop_back();
+ found=false;deny("vendor_not_found");found=true;active=false;deny("target_inactive");active=true;
+ hasPosition=false;deny("position_unavailable");hasPosition=true;position.map=0;deny("cross_map");position.map=571;
  Player stranger;
  assert(!dispatch({"reagent 2331 3371",&stranger}));
  for(auto text:{"reagent 0 3371","reagent -1 3371","reagent 2331","reagent 2331 3371 extra","reagent 4294967296 3371"})
@@ -88,6 +88,7 @@ int main(){
  assert(mutations==0);
  assert(dispatch({"reagent 2331 3371",&player}));
  assert(ai.reagentTravel.selectionResult==1&&ai.reagentTravel.selectionMs==1000);
+ assert(std::string_view(ai.reagentTravel.selectionReason)=="none");
  assert(mutations==1&&old.forced&&old.expiry==300000&&old.radius==INTERACTION_DISTANCE);
  assert(!dispatch({"reagent 2331 3371",&player})&&mutations==1);
  assert(ai.reagentTravel.Active(1001,true,29909,0));

@@ -3,7 +3,7 @@ import {parseNativeObjective} from "./native-objective.ts";
 const sample="format=native-objective-v1 captured_ms=1000 quest_id=12829 objective_index=0 target_set=1 target_distance=321.5 moving=0 in_combat=0 strategy_new_rpg=1 strategy_follow=0 stuck_attempts=2 summon_on_group=0 read_ms=1200";
 test('travel snapshot remains optional, atomic and distinct from completion',()=>{
   const selection=parseNativeObjective(sample+' reagent_selection=1 reagent_selection_ms=1100');
-  if(selection.available){expect(selection.reagent_selection).toEqual({result:'accepted',age_ms:100});expect(selection.completion_certified).toBe(false);}
+  if(selection.available){expect(selection.reagent_selection).toEqual({result:'accepted',reason:null,age_ms:100});expect(selection.completion_certified).toBe(false);}
   expect(selection.available).toBe(true);
   expect(parseNativeObjective(sample+' reagent_selection=1').available).toBe(false);
   const old=parseNativeObjective(sample);if(old.available)expect(old.travel).toBeNull();
@@ -12,6 +12,20 @@ test('travel snapshot remains optional, atomic and distinct from completion',()=
   if(current.available){expect(current.travel).toEqual({target_set:true,forced:true,entry:29909,distance:1000,strategy_enabled:false});expect(current.completion_certified).toBe(false);}
   expect(parseNativeObjective(sample+' travel_set=1').available).toBe(false);
   expect(parseNativeObjective(sample+fields.replace('travel_forced=1','travel_forced=2')).available).toBe(false);
+});
+test('reagent rejection reasons are bounded, consistent and backwards compatible',()=>{
+  const selected=sample+' reagent_selection=2 reagent_selection_ms=1100';
+  for(const reason of ['actor_ineligible','target_protected','spell_unavailable','unsupported_effect',
+    'unsupported_output','duplicate_reagent','no_shortage','vendor_not_found','target_inactive',
+    'position_unavailable','cross_map']){
+    const result=parseNativeObjective(selected+' reagent_reason='+reason);
+    expect(result.available).toBe(true);
+    if(result.available){expect(result.reagent_selection?.reason).toBe(reason);expect(result.completion_certified).toBe(false);}
+  }
+  for(const text of [selected+' reagent_reason=none',selected+' reagent_reason=pretend',
+    sample+' reagent_reason=cross_map',sample+' reagent_selection=1 reagent_selection_ms=1100 reagent_reason=cross_map'])
+    expect(parseNativeObjective(text).available).toBe(false);
+  expect(parseNativeObjective(selected).available).toBe(true);
 });
 test("native objective reports cached selection, not completion",()=>{
   const result=parseNativeObjective(sample);expect(result.available).toBe(true);

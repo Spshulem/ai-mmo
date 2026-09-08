@@ -370,3 +370,11 @@ The exact rejection predicate is not yet diagnosed. Preserve the consumed travel
 marker rather than replaying the request. The radius fix does not establish the
 cause of this earlier rejection. Vendor arrival, paid purchase, crafting and an
 earned sale remain unverified.
+
+Native reagent selection now captures a bounded rejection reason on the owning
+AI thread. The cached objective endpoint and Inspector expose recipe, protected
+target, vendor lookup, inactive/missing position and cross-map failures without
+reading mutable native objects from the remote worker. Older snapshots remain
+readable with an unknown reason; malformed or contradictory reason/result pairs
+are rejected. A reason records the last attempt, not current eligibility or
+permission to retry. Native adapter and parser tests cover these classifications.

@@ -13,16 +13,21 @@ const Snapshot=z.object({
   travel_entry:z.coerce.number().int().min(-0x80000000).max(0xffffffff).optional(),
   travel_distance:z.coerce.number().finite().min(-1).max(1000000).optional(),
   reagent_selection:z.coerce.number().int().min(0).max(2).optional(),reagent_selection_ms:u32.optional(),
+  reagent_reason:z.enum(["none","actor_ineligible","target_protected","spell_unavailable",
+    "unsupported_effect","unsupported_output","duplicate_reagent","no_shortage",
+    "vendor_not_found","target_inactive","position_unavailable","cross_map"]).optional(),
 }).strict().refine(s=>[s.travel_set,s.travel_forced,s.strategy_travel,s.travel_entry,s.travel_distance]
   .filter(v=>v!==undefined).length%5===0)
-  .refine(s=>(s.reagent_selection===undefined)===(s.reagent_selection_ms===undefined));
+  .refine(s=>(s.reagent_selection===undefined)===(s.reagent_selection_ms===undefined))
+  .refine(s=>s.reagent_reason===undefined || (s.reagent_selection!==undefined &&
+    (s.reagent_selection===2?s.reagent_reason!=="none":s.reagent_reason==="none")));
 
 /** Trusted native diagnostic only. No chat or model prose is accepted as state. */
 export function parseNativeObjective(text:string){
   if(text.length>1024)return {available:false as const,reason:"invalid"};
   const fields:Record<string,string>={};
   for(const token of text.trim().split(/\s+/)){
-    const pair=/^([a-z_]+)=([a-z0-9.+-]+)$/.exec(token);
+    const pair=/^([a-z_]+)=([a-z0-9_.+-]+)$/.exec(token);
     if(!pair||Object.hasOwn(fields,pair[1]!))return {available:false as const,reason:"invalid"};
     fields[pair[1]!]=pair[2]!;
   }
@@ -42,6 +47,7 @@ export function parseNativeObjective(text:string){
       entry:s.travel_entry,distance:s.travel_set?s.travel_distance:null,strategy_enabled:s.strategy_travel},
     reagent_selection:s.reagent_selection===undefined?null:{
       result:(["not_observed","accepted","rejected"] as const)[s.reagent_selection],
+      reason:s.reagent_reason && s.reagent_reason!=="none"?s.reagent_reason:null,
       age_ms:s.reagent_selection===0?null:(s.read_ms-s.reagent_selection_ms!+0x100000000)%0x100000000},
     summon_on_group:s.summon_on_group,completion_certified:false as const};
 }
