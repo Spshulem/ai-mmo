@@ -85,9 +85,17 @@ consent verifies a fresh quote, actual recipe reagent need, saved profession
 preference and the exact current output-demand revision. Dispatch rechecks demand
 and preference. The isolated fixture uses real proposal/acceptance transitions and
 checks duplicate observations, stale consent, invalid recipes/quantities, changed
-demand/preferences, and receipt provenance. Authenticated game transport and the
-Lua purchase dispatcher remain unwired. These tests do not certify a live purchase,
+demand/preferences, and receipt provenance. The Lua purchase dispatcher remains
+unwired. These tests do not certify a live purchase,
 craft or sale; recorded demand is not a reserved sale or guaranteed buyer.
+
+`LIVING_WORLD_PURCHASE_TRIAL_ID` now gates authenticated native purchase endpoints
+under `/living-world/native/purchase/`: `evidence`, `propose`, `accept`, `dispatch`,
+and `settle`. Empty configuration disables all five. Requests are limited to
+16 KiB, strict contracts and the exact configured commitment before database
+access; internal database errors are redacted. The endpoint tests cover required
+authentication, disabled configuration, oversized/invalid requests, wrong trial
+and error redaction. No endpoint performs the native buy itself or permits replay.
 
 The profession planner selects a supported, funded craft from known skills,
 known recipes and active demand, retaining inventory reserves. Its output is
