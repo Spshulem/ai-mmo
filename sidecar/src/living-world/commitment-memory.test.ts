@@ -39,6 +39,30 @@ test("invalid identity never queries storage", async () => {
   expect(await commitmentMemory({} as Pool, 0, 400)).toBe("");
 });
 
+test("meeting recall exposes shared purpose but not delivery claims or internal identities", async () => {
+  const meeting = ProposalSchema.parse({...proposal, terms: {kind: "rendezvous", supplier_soul_id: 24, recipient_soul_id: 40,
+    craft_operation_id: proposal.commitment_id, demand_id: proposal.source_event_id, item_id: 41510, count: 1,
+    meeting: {spawn_id: 999, map_id: 571, phase_mask: 1, x: 123.456, y: 234.567, z: 345.678}}});
+  const context = await commitmentMemory(db([{...row, proposal_json: meeting, proposal_hash: payloadHash(meeting), state: "fulfilled"}]), 24, 400, 3000);
+  expect(context).toContain('"own_role":"supplier"');
+  expect(context).toContain('"agreed_count":1');
+  expect(context).toContain("item delivery and payment are unknown from this record");
+  for (const value of [proposal.commitment_id, proposal.source_event_id, "spawn_id", "123.456", "supplier_soul_id", "recipient_soul_id"])
+    expect(context).not.toContain(value);
+});
+
+test("trade recall does not turn a fulfilled row into a receipt or expose private reserves", async () => {
+  const trade = ProposalSchema.parse({...proposal, terms: {kind: "material_trade", supplier_soul_id: 40, recipient_soul_id: 24,
+    craft_operation_id: proposal.commitment_id, demand_id: proposal.source_event_id, demand_version: 1,
+    item_id: 41510, stack_guid: 123456, count: 1, price_copper: 100, supplier_reserve: 7, recipient_gold_reserve: 500}});
+  const context = await commitmentMemory(db([{...row, proposal_json: trade, proposal_hash: payloadHash(trade), state: "fulfilled"}]), 24, 400, 3000);
+  expect(context).toContain('"own_role":"recipient"');
+  expect(context).toContain('"agreed_price_copper":100');
+  expect(context).toContain("item delivery and payment require their own verified receipt");
+  for (const value of ["stack_guid", "supplier_reserve", "recipient_gold_reserve", proposal.commitment_id, proposal.source_event_id])
+    expect(context).not.toContain(value);
+});
+
 function observationRow() {
   const evidence = {format:"native-quest-commitment-v1",event_id:proposal.source_event_id,
     boot_id:"33333333-3333-4333-8333-333333333333",commitment_id:proposal.commitment_id,
