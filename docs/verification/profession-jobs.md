@@ -109,6 +109,23 @@ does not prove travel, arrival or delivery. No autonomous coordinator invokes
 this path yet, and the private trial scope must remain disabled until callback
 safety, partial-send reconciliation and the live handoff are verified.
 
+For the pinned runtime, `World::Update` calls `MapMgr::Update` before
+`ScriptMgr::OnWorldUpdate`. `MapMgr::Update` waits for its worker requests before
+returning. ALE's `OnWorldUpdate` then runs the global timer processor and
+`HttpManager::HandleHttpResponses`; the latter invokes Lua callbacks from its
+response queue, not from HTTP workers. This source-level ordering permits
+synchronous player access in those world callbacks. Reverify it when updating
+the core or ALE pins; it is not a general guarantee for arbitrary hooks.
+
+`AI_MMO.rendezvous_dispatch.start(first, second, expected, operation, callback)`
+connects the authenticated dispatch response to the one-shot native sender on
+that world callback path. It copies intent values, captures identity references
+instead of retaining Player pointers, resolves both actors after the response,
+and suppresses late callbacks after its four-second deadline. A transport
+failure consumes this in-memory attempt; a later controller must not replay
+the persisted operation. The decision/acceptance coordinator, partial-send
+recovery and live delivery remain unfinished.
+
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
 `IsTaxi` identifies a flight-master NPC and is not a substitute. Craft trials
