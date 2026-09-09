@@ -233,6 +233,17 @@ current work, earned skill gains, crafted goods or sales. Retain the community s
 fault-injection acceptance gates. Do not count preferences or emitted plans as
 completed jobs.
 
+`craft-production.ts` defines the single-cast intent/receipt boundary for the
+missing production executor. It validates native actor/boot/generation and
+dispatch identity, a short deadline, exact reagent consumption after reserves,
+exact output increase and bounded observed skill change. Unsupported random
+outputs, input/output overlap and ambiguous inputs fail closed. Synthetic tests
+exercise identity changes, missing consumption, reserve violations, excess output
+and stale receipts. This contract is not wired to native casting or settlement
+yet: an authenticated native producer, durable dispatch, demand and inventory
+reservation, and journal settlement are still required. Even a validated receipt
+does not establish earned input provenance, recipient usefulness or a sale.
+
 Unavailable plans now include bounded prerequisite evidence: recipe not observed
 in the supplied catalog, insufficient observed skill, native output exceeding
 demand, or the exact material deficit for one craft after protected reserves.
