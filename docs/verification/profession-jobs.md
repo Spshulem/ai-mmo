@@ -12,9 +12,9 @@ Normal casts without observers do not allocate a record.
 
 The native observer unit test covers pending, success, failure, contradictory
 duplicate completion and publisher destruction. This is not a full native build
-or a live crafting result. The Lua producer still needs to bind this observer to
-the durable dispatch, use an ordinary non-triggered cast, and independently
-reconcile exact reagent consumption, output and skill changes before settlement.
+or a live crafting result. The Lua producer must bind this observer to the
+durable dispatch, use an ordinary non-triggered cast, and independently reconcile
+exact reagent consumption, output and skill changes before settlement.
 Do not set `cast_succeeded` from preparation, chat events or elapsed cast time.
 
 `Player:StartCraftRecipe(spellId, trialId)` is the staged native entry point.
@@ -27,6 +27,22 @@ This primitive is not dispatch authority: the Lua producer must still validate
 the single durable authorization and fresh actor identity before invoking it.
 Native/Lua doubles cover eligibility gates and completion after spell destruction;
 real Lua lifetime, full native compilation and live crafting remain unverified.
+
+`AI_MMO.craft_production.craft(player, spellId, demandId, demandVersion, reserves,
+callback)` now connects recorded consent, proposal, acceptance, one durable
+dispatch, a freshly validated native cast, bounded completion observation and
+settlement. `reserves` maps reagent item IDs to protected counts. Authorization
+must echo the complete intent, including nested recipe terms. The internal
+acknowledgement decoder is bounded and rejects duplicate keys and unsupported
+JSON values; it is not a general chat-text decoder.
+
+Before casting, the producer resolves the actor again and requires the same
+recipe, skill and inventory. After native success it requires exact reagent
+consumption and output increase. It never retries native execution after an
+ambiguous result, timeout or lost acknowledgement. Unsettled commitments retain
+their durable reservations. There is no autonomous caller yet; configuration
+alone does not start crafting. Lua doubles pass the success flow and failure
+paths, but do not prove native compilation, real consumption, earning or sale.
 
 ## Paid training transport (not live-certified)
 

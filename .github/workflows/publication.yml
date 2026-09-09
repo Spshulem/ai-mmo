@@ -42,3 +42,9 @@ jobs:
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD
+      - name: Native crafting Lua contracts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.2
+          lua5.2 lua/tests/production_json_test.lua
+          lua5.2 lua/tests/craft_production_test.lua
