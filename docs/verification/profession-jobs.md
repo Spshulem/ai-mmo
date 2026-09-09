@@ -892,9 +892,15 @@ dispatch and a mandatory transactional obligation verifier. It supports
 pre-dispatch expiry without requiring a still-online actor, but deliberately
 does not authorize post-dispatch cancellation, completion or recovery yet.
 
-No HTTP route exposes these offers and no native command is sent. The production
-obligation verifier, authenticated transport wiring, native waiting/results,
-and restart-aware settlement remain to be connected before enabling travel.
+The concrete commitment-store factory now installs the production obligation
+verifier. It locks and checks the craft dispatch, fulfilled settlement, matching
+native result, produced/unbound reservation, and fresh unsatisfied buyer demand.
+Historical production can survive a boot change; current buyer demand cannot.
+This justifies a meeting, not current supplier stock, payment or delivery.
+
+No HTTP route exposes these offers and no native command is sent. Authenticated
+transport wiring, native waiting/results, and restart-aware settlement remain
+to be connected before enabling travel.
 Unit fixtures exercise evidence validation and authority decisions, not MySQL
 concurrency or live gameplay. Existing pre-dispatch expiry / post-dispatch
 uncertainty rules remain unchanged.

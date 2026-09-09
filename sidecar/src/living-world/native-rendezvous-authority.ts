@@ -1,12 +1,20 @@
 import type {Pool,PoolConnection,RowDataPacket} from 'mysql2/promise';
 import {payloadHash,WorkConflict} from './actions.ts';
-import {OperationSchema,type CommitmentAuthority} from './commitments.ts';
+import {CommitmentStore,OperationSchema,type CommitmentAuthority} from './commitments.ts';
+import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
 import {readRendezvousOffer,currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {validateRendezvousOffer,validateRendezvousOffers,type RendezvousScope} from './rendezvous.ts';
 
 /** Must verify the produced obligation, intended demand owner and current
  * availability under this transaction's locks. No permissive default. */
 export type RendezvousObligationAuthority=(c:PoolConnection,scope:RendezvousScope)=>Promise<void>;
+
+/** Concrete production assembly; callers cannot substitute model consent or
+ * skip the craft/demand verifier. Still no native sending or result authority. */
+export function createRendezvousCommitmentStore(db:Pool,cohort:ReadonlySet<number>,scope:RendezvousScope,now=Date.now){
+  return new CommitmentStore(db,rendezvousCommitmentAuthority(db,cohort,scope,
+    (c,s)=>verifyRendezvousObligation(c,s,now()),now),now);
+}
 
 export function rendezvousCommitmentAuthority(db:Pool,enrolled:ReadonlySet<number>,configured:RendezvousScope,
   verifyObligation:RendezvousObligationAuthority,now=Date.now):CommitmentAuthority {
