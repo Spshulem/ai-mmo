@@ -8,6 +8,9 @@ const identity=z.object({operation_id:z.string().uuid(),commitment_id:z.string()
   boot_id:z.string().uuid(),soul_id:id,character_guid:id,generation:revision,
   expected_version:revision,spell_id:id,skill_id:id});
 const input=z.object({item_id:id,count:count.refine(n=>n>0),reserve:count}).strict();
+export const CraftProductionTerms=z.object({kind:z.literal('craft_production'),spell_id:id,skill_id:id,
+  demand_id:z.string().uuid(),demand_version:revision.refine(n=>n>0),inputs:z.array(input).min(1).max(8),
+  output:z.object({item_id:id,count:count.refine(n=>n>0)}).strict()}).strict();
 export const CraftProductionIntent=identity.extend({issued_ms:time,expires_ms:time,
   demand_id:z.string().uuid(),demand_version:revision.refine(n=>n>0),
   // One actual cast: batch repetition needs distinct durable dispatches.
@@ -23,7 +26,7 @@ export const CraftProductionReceipt=identity.extend({format:z.literal('native-cr
   skill_before:z.number().int().min(1).max(450),skill_after:z.number().int().min(1).max(450),
 }).strict();
 
-/** Receipt validation only. A future settlement writer must authenticate native
+/** Receipt validation only. The settlement authority must authenticate native
  * evidence and bind it to the reserved recipe, demand and durable one-shot
  * dispatch. Counts alone neither prove earned provenance nor authorize a cast.
  */

@@ -244,6 +244,18 @@ yet: an authenticated native producer, durable dispatch, demand and inventory
 reservation, and journal settlement are still required. Even a validated receipt
 does not establish earned input provenance, recipient usefulness or a sale.
 
+`CraftProductionStore` now binds that intent to an accepted single-crafter
+commitment and its exact recipe, reserves and demand revision. It journals an
+indeterminate state before authorizing one cast; duplicate dispatches never
+authorize another. Settlement requires fresh native actor identity, the original
+dispatch and a mandatory trusted receipt authority before releasing the actor.
+The authority must exclusively reserve demand and authenticate independent native
+consent/receipts; there is no default authority or enabled production endpoint.
+An isolated database fixture verified denied authority, changed terms/generation,
+20 concurrent dispatch/settlement retries, retained uncertainty, and no replay
+after restart. Its authority callbacks are synthetic: native casting, demand
+reservation and receipt authentication remain unwired and unverified.
+
 Unavailable plans now include bounded prerequisite evidence: recipe not observed
 in the supplied catalog, insufficient observed skill, native output exceeding
 demand, or the exact material deficit for one craft after protected reserves.
