@@ -1,6 +1,6 @@
 AI_MMO={native_sessions={confirmed=function()return true end},chat_runtime={actor_kind=function()return 'playerbot' end}}
-local function item(count,bound)
-    return {GetEntry=function()return 2840 end,GetCount=function()return count end,
+local function item(count,bound,id)
+    return {GetEntry=function()return id or 2840 end,GetCount=function()return count end,
         CanBeTraded=function()return not bound end,IsSoulBound=function()return bound end,IsBoundAccountWide=function()return false end}
 end
 local calls=0
@@ -19,6 +19,17 @@ local F=AI_MMO.profession_observation
 local s=F.snapshot(p,{2663},{[2840]=3})
 assert(s and #s.recipes==1 and s.inventory[1].count==5 and s.reserves[1].count==3)
 assert(calls==20,'bounded backpack and bag-container observations')
+local originalInventory=p.GetItemByPos
+p.GetItemByPos=function(self,bag,slot)
+    if bag==255 and slot==25 then return item(8,false,2853) end
+    if bag==255 and slot==26 then return item(20,true,2853) end
+    return originalInventory(self,bag,slot)
+end
+assert(not F.snapshot(p,{2663},{[2840]=3}),'owned output requires an explicit reserve')
+local stocked=F.snapshot(p,{2663},{[2840]=3,[2853]=2})
+assert(stocked.inventory[2].item_id==2853 and stocked.inventory[2].count==8,'only tradeable output is observed')
+assert(stocked.reserves[2].item_id==2853 and stocked.reserves[2].count==2,'output reserve survives observation')
+p.GetItemByPos=originalInventory
 assert(not F.snapshot(p,{2663},{}),'missing reserves must not default to spendable')
 assert(not F.snapshot(p,{2663,2663},{[2840]=0}),'duplicate recipe input rejected')
 p.HasQuestForItem=function()return true end

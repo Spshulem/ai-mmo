@@ -9,6 +9,32 @@ test("plans only known, skill-supported crafts within reserves and real demand",
   expect(job).toMatchObject({available:true,kind:"craft",batches:3,consumes:[{item_id:300,count:9}],
     expected_output:{item_id:100,count:6},command_authorized:false,completion_certified:false,valid_until_ms:40000});
 });
+test('existing free output reduces production without claiming delivery',()=>{
+  const s=base();s.inventory.push({item_id:100,count:5});
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:true,batches:2,
+    consumes:[{item_id:300,count:6}],expected_output:{item_id:100,count:4},
+    command_authorized:false,completion_certified:false});
+  s.inventory[1]!.count=18;
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:false,command_authorized:false,
+    blocked_by:[{reason:'existing_output_available',available_count:9}]});
+  s.recipes=[];
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:false,
+    blocked_by:[{reason:'existing_output_available',available_count:9}]});
+});
+test('protected output cannot cover demand and residual demand cannot overproduce',()=>{
+  const s=base();s.inventory.push({item_id:100,count:9});s.reserves.push({item_id:100,count:8});
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:true,batches:3});
+  s.reserves[1]!.count=1;
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:false,
+    blocked_by:[{reason:'native_batch_exceeds_demand'}]});
+  s.reserves[1]!.count=20;
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:true,batches:3});
+});
+test('self-replenishment does not deduct the same inventory twice',()=>{
+  const s=base();s.inventory.push({item_id:100,count:9});
+  expect(planProfessionJob(s,[{...demand[0]!,remaining:4,inventory_already_credited:true}],[164],11000))
+    .toMatchObject({available:true,batches:2,expected_output:{item_id:100,count:4}});
+});
 test("unknown recipe, insufficient skill, protected materials and absent demand produce no job",()=>{
   for(const mutate of [(s:ReturnType<typeof base>)=>{s.recipes=[];},(s:ReturnType<typeof base>)=>{s.skills[0]!.rank=1;},
     (s:ReturnType<typeof base>)=>{s.reserves[0]!.count=20;},(s:ReturnType<typeof base>)=>{s.inventory=[];}]){

@@ -14,6 +14,9 @@ export const ProfessionSnapshotSchema=z.object({
 export const ProfessionDemandSchema=z.array(z.object({
   demand_id:z.string().uuid(),item_id:id,remaining:quantity,
   expires_ms:z.number().int().positive().safe(),
+  // Self-replenishment shortages already deducted the owner's stock (including
+  // banked stock). External demand has not credited this crafter's free output.
+  inventory_already_credited:z.boolean().optional(),
 }).strict()).max(100);
 
 function unique<T>(values:T[],key:(v:T)=>number|string){
@@ -37,7 +40,8 @@ export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferre
     // Only whole native crafts, at most twenty at a time. Avoid overproduction
     // when the smallest native output already exceeds the outstanding request.
     return demand.filter(d=>d.item_id===recipe.output.item_id&&d.expires_ms>now).flatMap(d=>{
-      const wanted=Math.min(20,Math.floor(d.remaining/recipe.output.count));
+      const shortage=Math.max(0,d.remaining-(d.inventory_already_credited?0:(free.get(d.item_id)??0)));
+      const wanted=Math.min(20,Math.floor(shortage/recipe.output.count));
       if(!wanted)return [];
       const batches=Math.min(wanted,...recipe.reagents.map(r=>Math.floor((free.get(r.item_id)??0)/r.count)));
       if(!batches)return [];
@@ -60,11 +64,16 @@ export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferre
           return rank(a.skill_id)-rank(b.skill_id)||a.spell_id-b.spell_id;
         });
       const identity={demand_id:d.demand_id,item_id:d.item_id};
+      const availableStock=d.inventory_already_credited?0:Math.min(d.remaining,free.get(d.item_id)??0);
+      const shortage=d.remaining-availableStock;
+      // Existing free output may supply demand without another craft. This is
+      // only an opportunity: no transfer, reservation or fulfillment is implied.
+      if(!shortage)return {...identity,reason:'existing_output_available' as const,available_count:availableStock};
       if(!recipes.length)return {...identity,reason:'recipe_not_observed' as const};
       const supported=recipes.filter(r=>(skills.get(r.skill_id)??0)>=r.required_rank);
       if(!supported.length)return {...identity,reason:'insufficient_observed_skill' as const,
         skill_id:recipes[0]!.skill_id,required_rank:recipes[0]!.required_rank};
-      const recipe=supported.find(r=>r.output.count<=d.remaining);
+      const recipe=supported.find(r=>r.output.count<=shortage);
       if(!recipe)return {...identity,reason:'native_batch_exceeds_demand' as const};
       return {...identity,reason:'missing_materials' as const,spell_id:recipe.spell_id,
         // Deficit for one complete craft, after reserves. No bank withdrawal,

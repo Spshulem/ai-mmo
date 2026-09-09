@@ -12,6 +12,7 @@ local F=AI_MMO.profession_observation
 local targets={{item_id=118,desired_count=5},{item_id=999,desired_count=2}}
 local demand=F.replenishment(p,targets)
 assert(#demand==1 and demand[1].item_id==118 and demand[1].remaining==3 and demand[1].expires_ms==1030000)
+assert(demand[1].inventory_already_credited==true,'planner must not subtract owned stock twice')
 owned=5;assert(#F.replenishment(p,targets)==0)
 owned=8;assert(#F.replenishment(p,targets)==0,'surplus is not demand')
 assert(not F.replenishment(p,{{item_id=118,desired_count=21}}))

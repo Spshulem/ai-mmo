@@ -22,7 +22,8 @@ function F.replenishment(player,targets)
                     local f=io.open('/proc/sys/kernel/random/uuid','r');if not f then return end
                     local uuid=f:read('*l');f:close()
                     if not uuid or #uuid~=36 or uuid:find('[^0-9a-f%-]') then return end
-                    demand[#demand+1]={demand_id=uuid,item_id=id,remaining=wanted-owned,expires_ms=os.time()*1000+30000}
+                    demand[#demand+1]={demand_id=uuid,item_id=id,remaining=wanted-owned,expires_ms=os.time()*1000+30000,
+                        inventory_already_credited=true}
                 end
             end
         end
@@ -75,7 +76,7 @@ function F.snapshot(player,recipeIds,reserves)
     if not N or not N.confirmed or not N.confirmed(player) or C.actor_kind(player)~='playerbot'
         or type(recipeIds)~='table' or #recipeIds==0 or #recipeIds>16 or type(reserves)~='table' then return end
     local ok,result=pcall(function()
-        local recipes,skills,seen,needed={}, {}, {}, {}
+        local recipes,skills,seen,needed,tracked={}, {}, {}, {}, {}
         for _,id in ipairs(recipeIds) do
             if type(id)~='number' or id<=0 or id%1~=0 or id>4294967295 or seen[id] then return end
             seen[id]=true
@@ -83,7 +84,8 @@ function F.snapshot(player,recipeIds,reserves)
             if recipe then
                 recipes[#recipes+1]=recipe
                 skills[recipe.skill_id]=player:GetSkillValue(recipe.skill_id)
-                for _,r in ipairs(recipe.reagents) do needed[r.item_id]=true end
+                tracked[recipe.output.item_id]=true
+                for _,r in ipairs(recipe.reagents) do needed[r.item_id]=true;tracked[r.item_id]=true end
             end
         end
         local counts={}
@@ -93,7 +95,7 @@ function F.snapshot(player,recipeIds,reserves)
             local id=item:GetEntry()
             -- Equipped/banked stock is never scanned. Trading and quest checks
             -- protect bound items and currently needed quest materials.
-            if needed[id] and item:CanBeTraded() and not item:IsSoulBound()
+            if tracked[id] and item:CanBeTraded() and not item:IsSoulBound()
                 and not item:IsBoundAccountWide() and not player:HasQuestForItem(id) then
                 counts[id]=(counts[id] or 0)+item:GetCount()
             end
@@ -112,9 +114,11 @@ function F.snapshot(player,recipeIds,reserves)
             if count>100000 then return end
             inventory[#inventory+1]={item_id=id,count=count}
         end
-        for id in pairs(needed) do
-            -- Explicit reserves are mandatory for every observed reagent.
+        for id in pairs(tracked) do
+            -- Reagents and existing output require explicit reserves. An absent
+            -- output has no stock to protect; never assume owned output is free.
             local count=reserves[id]
+            if count==nil and not needed[id] and not counts[id] then count=0 end
             if type(count)~='number' or count<0 or count%1~=0 or count>100000 then return end
             protected[#protected+1]={item_id=id,count=count}
         end

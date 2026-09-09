@@ -420,3 +420,18 @@ the load limit nor guarantees headroom remains available after dispatch, and it
 does not certify movement. The database connection is released before reading
 the native snapshot. Lua and route tests cover overload, missing evidence and
 recovery to admissible headroom without duplicate dispatch.
+
+### Existing output before new production
+
+The profession planner now subtracts the crafter's observed, unreserved output
+from external demand before scheduling another craft. Fully covered demand is
+reported as `existing_output_available`, not as delivery or fulfillment. Partial
+shortages still respect native batch sizes. Native snapshots include tradeable
+backpack/bag output as well as reagents; existing output requires an explicit
+reserve, and bound, banked, equipped or quest-needed stock is excluded.
+
+Self-replenishment marks shortages whose owner inventory was already deducted,
+preventing double subtraction. Focused planner and native-observation tests cover
+surplus, partial stock, reserves, protected stock and self-replenishment. This
+does not implement stock transfer, certify provenance or prove an economic loop;
+the separate capped purchase path is not changed by this planning correction.
