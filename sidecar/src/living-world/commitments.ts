@@ -3,6 +3,7 @@ import { z } from "zod";
 import { payloadHash, WorkConflict } from "./actions.ts";
 import {CraftProductionTerms} from './craft-production.ts';
 import {MaterialTradeTerms} from './material-trade.ts';
+import {RendezvousTerms} from './rendezvous.ts';
 
 const id=z.number().int().positive().safe(), uuid=z.string().uuid();
 export const ProposalSchema=z.object({
@@ -11,6 +12,7 @@ export const ProposalSchema=z.object({
   terms:z.discriminatedUnion("kind",[
     CraftProductionTerms,
     MaterialTradeTerms,
+    RendezvousTerms,
     z.object({kind:z.literal("quest"),quest_id:id,rendezvous:z.literal("quest_objective").optional()}).strict(),
     z.object({kind:z.literal("dungeon"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
     z.object({kind:z.literal("raid"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
@@ -26,9 +28,10 @@ export const ProposalSchema=z.object({
   ]), deadline_ms:z.number().int().positive().safe(),
 }).strict().refine(p=>['training','reagent_purchase','craft_production'].includes(p.terms.kind)?p.participants.length===1:p.participants.length>=2,
   {message:'training, reagent purchases and crafting require one actor; cooperative commitments require at least two'})
-  .refine(p=>p.terms.kind!=='material_trade'||(p.participants.length===2&&
+  .refine(p=>!['material_trade','rendezvous'].includes(p.terms.kind)||
+    ((p.terms.kind==='material_trade'||p.terms.kind==='rendezvous')&&p.participants.length===2&&
     p.terms.supplier_soul_id!==p.terms.recipient_soul_id&&p.participants.includes(p.terms.supplier_soul_id)&&
-    p.participants.includes(p.terms.recipient_soul_id)),{message:'material trade requires the exact supplier and recipient'});
+    p.participants.includes(p.terms.recipient_soul_id)),{message:'material trade and rendezvous require the exact supplier and recipient'});
 export type Proposal=z.infer<typeof ProposalSchema>;
 export const OperationSchema=z.object({operation_id:uuid,commitment_id:uuid,
   expected_version:z.number().int().nonnegative(),actor_soul_id:id,evidence_id:uuid,

@@ -879,3 +879,12 @@ restart reconciliation, a safe waiting state and result transport still need
 implementation/verification before any live meeting trial. No production
 overlay enables this capability. Parser/lifecycle fixtures and clean patch
 application are not native movement or delivery proof.
+
+The sidecar now recognizes exact two-participant rendezvous proposal terms and
+has a pure bilateral observation validator. It binds the craft operation,
+demand, item/count, meeting spawn/position, current actor identities and boot;
+it rejects duplicate, stale, mismatched, cross-map/phase and over-range offers.
+This is not an authenticated evidence store or dispatch authority. The caller
+must still verify current sessions and the produced obligation transactionally.
+No route exposes these offers, no native command is sent, and the existing
+pre-dispatch expiry / post-dispatch uncertainty rules remain unchanged.
