@@ -837,3 +837,20 @@ This closes an obligation, not item-level earned provenance: fungible stock can
 change between crafting and delivery. It does not certify an auction sale,
 recipient use, autonomous supplier discovery or rendezvous. Those live gates,
 along with Inspector delivery projection, remain open.
+
+### Outstanding delivery in memory and Inspector
+
+The commitment Inspector now projects a craft's retained delivery obligation as
+awaiting delivery, reserved-but-unconfirmed, or delivery recorded. The last
+status requires matching production identity, intended buyer, trade dispatch,
+committed receipt, settlement hashes/versions and exact item/payment deltas.
+A changed or incomplete record yields unavailable obligation evidence, not
+success. These remain historical records rather than current stock or earned
+provenance certification.
+
+Private economic recall includes the supplier's own obligation status and
+prioritizes up to three outstanding deliveries over newer completed history.
+It does not expose another soul's memory or authorize travel, repeat trades, or
+promise a meeting. The native rendezvous action, autonomous negotiation and
+live delivery/recall acceptance remain unfinished. No new movement or trade
+gate is enabled by this projection.

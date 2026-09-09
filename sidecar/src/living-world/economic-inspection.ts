@@ -1,6 +1,7 @@
 import {payloadHash} from './actions.ts';
 import {CraftProductionIntent,CraftProductionReceipt,validateCraftProduction} from './craft-production.ts';
 import {MaterialTradeIntent,MaterialTradeReceipt,validateMaterialTrade} from './material-trade.ts';
+import {craftObligationInspection} from './craft-obligation-inspection.ts';
 
 const decode=(v:unknown)=>typeof v==='string'?JSON.parse(v):v;
 /** Operator-only historical projection. Never expose raw journals or treat a
@@ -33,6 +34,7 @@ export function economicInspection(row:Record<string,unknown>){
    item_id:craft?CraftProductionIntent.parse(i).output.item_id:MaterialTradeIntent.parse(i).terms.item_id,
    count:craft?CraftProductionIntent.parse(i).output.count:MaterialTradeIntent.parse(i).terms.count,
    source:'integrity_checked_commitment_journal',historical:true,
+   ...(craft&&settled?{craft_obligation:craftObligationInspection(row,i)}:{}),
    current_inventory_verified:false,earned_provenance_verified:false,
    craft_delivery_certified:false,completion_certified:false};
  }catch{return null;}

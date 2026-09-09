@@ -28,6 +28,17 @@ function fixture(craft=false){
 function db(rows:unknown[],soul=7){return {execute:async(sql:string,args:number[])=>{
  expect(sql).toContain('p.soul_id=? AND p.accepted=TRUE');expect(sql).toContain('LIMIT 3');expect(args).toEqual([soul]);return [rows,[]];
 }} as any;}
+test('a supplier recalls its unresolved delivery obligation without a new travel promise',async()=>{
+ const row=fixture(true),intent=row.dispatch_json.intent as any;
+ const obligation={craft_operation_id:id,craft_intent_hash:payloadHash(intent),craft_commitment_id:id,craft_demand_id:id,
+  craft_demand_version:1,craft_item_id:41510,craft_output_count:1,craft_delivery_state:'produced',delivery_operation_id:null,delivered_ms:null};
+ const text=await economicMemory(db([{...row,...obligation}]),7,86400000);
+ expect(text).toContain('"delivery_obligation":"awaiting_delivery"');
+ expect(text).toContain('not a current travel order');
+ expect(text).not.toContain(id);
+ const other=await economicMemory(db([{...row,...obligation,soul_id:8}],8),8,86400000);
+ expect(other).toBe('');
+});
 test('own historical production and both sides of a settled trade survive a later session',async()=>{
  expect(await economicMemory(db([fixture(true)]),7,86400000)).toContain('"action":"produced"');
  const supplied=await economicMemory(db([fixture()]),7,86400000);

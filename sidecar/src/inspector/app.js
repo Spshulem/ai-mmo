@@ -51,6 +51,10 @@ function renderCommitments(){
       const stages={dispatch_unresolved:"Dispatch unresolved · do not replay",production_recorded:"Production recorded · buyer delivery not certified",transfer_settled:"Transfer settled · not an earned-sale certification"};
       progress.append(node("div","",stages[e.stage]||"Economic evidence unavailable"));
       progress.append(node("div","muted",`Item ${e.item_id} × ${e.count} · historical journal`));
+      if(e.craft_obligation){
+        const obligations={awaiting_delivery:"Produced · delivery still owed",delivery_reserved_unconfirmed:"Delivery reserved · outcome unconfirmed · do not replay",delivery_recorded:"Delivery recorded · earned provenance not certified"};
+        progress.append(node("div","",obligations[e.craft_obligation.status]||"Delivery obligation unavailable"));
+      }
       progress.append(node("small","muted","Current inventory, earned provenance and completed community job not certified."));
     }else progress.append(node("span","muted","No validated native progress evidence"));
     row.append(node("td","",`${item.id} · v${item.version}`),state,node("td","",`${item.accepted_participants}/${item.participants} accepted · ${item.reserved_participants} reserved`),progress);root.append(row);

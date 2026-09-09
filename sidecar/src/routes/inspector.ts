@@ -10,6 +10,7 @@ import {ProfessionPreferenceSchema} from "../living-world/profession-preferences
 import {readDemandInspection} from '../living-world/demand-inspection.ts';
 import {readPurchaseHistory} from '../living-world/purchase-memory.ts';
 import {economicInspection} from '../living-world/economic-inspection.ts';
+import {craftObligationColumns,craftObligationJoins} from '../living-world/craft-obligation-inspection.ts';
 
 function commitmentProgress(row: RowDataPacket) {
   if (!row.progress_json) return null;
@@ -207,11 +208,13 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
                 le.payload_json economy_json,le.payload_hash economy_hash,
                 le.resulting_state economy_state,le.resulting_version economy_version,
                 de.payload_json dispatch_json,de.payload_hash dispatch_hash,
-                de.resulting_state dispatch_state,de.resulting_version dispatch_version
+                de.resulting_state dispatch_state,de.resulting_version dispatch_version,
+                ${craftObligationColumns}
          FROM soul_commitment c
          LEFT JOIN soul_commitment_event le ON le.commitment_id=c.commitment_id AND le.resulting_version=c.version
          LEFT JOIN soul_commitment_event de ON de.commitment_id=c.commitment_id
            AND de.operation_id=JSON_UNQUOTE(JSON_EXTRACT(le.payload_json,'$.receipt.operation_id'))
+         ${craftObligationJoins('de')}
          LEFT JOIN soul_commitment_event e ON e.commitment_id=c.commitment_id AND e.resulting_version=(
            SELECT MAX(pe.resulting_version) FROM soul_commitment_event pe WHERE pe.commitment_id=c.commitment_id
            AND JSON_UNQUOTE(JSON_EXTRACT(pe.payload_json,'$.action'))='progress')

@@ -21,9 +21,10 @@ test('commitment renderer separates economic stages from completed jobs',async()
  for(const [stage,label] of [['dispatch_unresolved','do not replay'],['production_recorded','buyer delivery not certified'],
   ['transfer_settled','not an earned-sale certification']]){
   context.fixture={available:true,window_hours:24,commitments:[{id:'fixture',state:'fulfilled',version:4,participants:2,
-   accepted_participants:2,reserved_participants:0,economy:{stage,item_id:2455,count:1}}]};
+   accepted_participants:2,reserved_participants:0,economy:{stage,item_id:2455,count:1,craft_obligation:{status:'awaiting_delivery'}}}]};
   runInContext('commitments=fixture;renderCommitments()',context);
   expect(get('commitments').textContent).toContain(label!);
+  expect(get('commitments').textContent).toContain('Produced · delivery still owed');
   expect(get('commitments').textContent).toContain('Current inventory, earned provenance and completed community job not certified');
  }
 });
