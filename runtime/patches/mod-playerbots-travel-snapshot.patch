@@ -1,7 +1,7 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -296,2 +296,15 @@
+@@ -296,2 +296,23 @@
              << " summon_on_group=" << sPlayerbotAIConfig.summonWhenGroup;
 +        // Read travel on the owning AI thread, never on the remote worker.
 +        auto* travel = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
@@ -15,5 +15,13 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +            << " strategy_travel=" << HasStrategy("travel", BOT_STATE_NON_COMBAT)
 +            << " reagent_selection=" << reagentTravel.selectionResult
 +            << " reagent_selection_ms=" << reagentTravel.selectionMs
-+            << " reagent_reason=" << reagentTravel.selectionReason;
++            << " reagent_reason=" << reagentTravel.selectionReason
++            << " reagent_lease=" << reagentTravel.valid
++            << " world_tick_max_ms=" << sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable()
++            << " activity_all=" << allowActive[ALL_ACTIVITY]
++            << " activity_all_ms=" << allowActiveCheckTimer[ALL_ACTIVITY]
++            << " activity_travel=" << allowActive[TRAVEL_ACTIVITY]
++            << " activity_travel_ms=" << allowActiveCheckTimer[TRAVEL_ACTIVITY]
++            << " activity_move=" << allowActive[DETAILED_MOVE_ACTIVITY]
++            << " activity_move_ms=" << allowActiveCheckTimer[DETAILED_MOVE_ACTIVITY];
          std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);

@@ -27,6 +27,23 @@ test('reagent rejection reasons are bounded, consistent and backwards compatible
     expect(parseNativeObjective(text).available).toBe(false);
   expect(parseNativeObjective(selected).available).toBe(true);
 });
+test('activity evidence has atomic fields and does not turn old cache into a live grant',()=>{
+  const fields=' reagent_lease=1 world_tick_max_ms=240 activity_all=0 activity_all_ms=1100 activity_travel=1 activity_travel_ms=0 activity_move=1 activity_move_ms=4294960000';
+  const result=parseNativeObjective(sample+fields);
+  expect(result.available).toBe(true);
+  if(result.available){
+    expect(result.reagent_runtime?.all).toEqual({state:'blocked',age_ms:100});
+    expect(result.reagent_runtime?.travel).toEqual({state:'not_observed',age_ms:null});
+    expect(result.reagent_runtime?.detailed_move.state).toBe('stale');
+    expect(result.reagent_runtime?.world_tick_max_ms).toBe(240);
+    expect(result.reagent_runtime?.command_authorized).toBe(false);
+  }
+  const wrap=parseNativeObjective(sample+fields.replace('activity_move_ms=4294960000','activity_move_ms=4294967200'));
+  if(wrap.available)expect(wrap.reagent_runtime?.detailed_move).toEqual({state:'allowed',age_ms:1296});
+  expect(wrap.available).toBe(true);
+  expect(parseNativeObjective(sample+' reagent_lease=1').available).toBe(false);
+  expect(parseNativeObjective(sample+fields.replace('activity_all=0','activity_all=2')).available).toBe(false);
+});
 test("native objective reports cached selection, not completion",()=>{
   const result=parseNativeObjective(sample);expect(result.available).toBe(true);
   if(result.available){expect(result.quest_id).toBe(12829);expect(result.target_distance).toBe(321.5);expect(result.age_ms).toBe(200);expect(result.completion_certified).toBe(false);}

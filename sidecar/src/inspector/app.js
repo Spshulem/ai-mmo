@@ -145,6 +145,14 @@ async function loadObjective(soulId,button,output){
     output.append(node("p","",sample.ownership_observed?`Native commitment: ${sample.commitment_id||"unowned objective"}`:"Native commitment ownership unavailable on this runtime."));
     if(sample.reagent_selection)output.append(node("p","",`Last reagent destination selection: ${sample.reagent_selection.result}${sample.reagent_selection.reason?` — ${sample.reagent_selection.reason.replaceAll("_"," ")}`:""}${sample.reagent_selection.age_ms===null?"":` (${Math.round(sample.reagent_selection.age_ms/1000)} seconds ago)`}. This is not arrival or purchase.`));
     output.append(node("p","",sample.travel?`Travel: ${sample.travel.target_set?`entry ${sample.travel.entry}, ${sample.travel.distance} yards away`:"no same-map target"} · ${sample.travel.forced?"forced intention":"ordinary intention"} · travel strategy ${sample.travel.strategy_enabled?"on":"off"}`:"Native travel target unavailable on this runtime."));
+    if(sample.reagent_runtime){
+      const runtime=sample.reagent_runtime;
+      output.append(node("p","",`Reagent allowance: ${runtime.lease_valid?"valid at capture":"inactive"} · maximum server tick ${runtime.world_tick_max_ms} ms (allowance limit 200 ms).`));
+      for(const key of ["all","travel","detailed_move"]){
+        const gate=runtime[key];
+        output.append(node("small","",`Cached ${key.replaceAll("_"," ")} activity: ${gate.state}${gate.age_ms===null?"":` (${gate.age_ms} ms old at read)`}. `));
+      }
+    }
     output.append(node("p","",`Target: ${sample.target_set?`${sample.target_distance} m away`:"not selected"} · ${sample.moving?"moving":"not moving"} · ${sample.in_combat?"in combat":"out of combat"}`));
     output.append(node("p","",`Native strategies: quest ${sample.strategy_new_rpg?"on":"off"}, follow ${sample.strategy_follow?"on":"off"} · stuck attempts ${sample.stuck_attempts}`));
     output.append(node("small","",`Snapshot age at read: ${sample.age_ms} ms · read ${new Date().toLocaleTimeString()}. Point-in-time observation; completion not certified.`));
