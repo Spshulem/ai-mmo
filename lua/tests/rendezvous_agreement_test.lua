@@ -1,0 +1,73 @@
+local id='11111111-1111-4111-8111-111111111111'
+local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
+local expected,requests,timers,outcomes,sends,claims,sequence,live
+os.getenv=function(k)if k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'elseif k=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return id end end
+os.time=function()return 10 end
+local originalOpen=io.open
+io.open=function(path,mode)
+ if path=='/proc/sys/kernel/random/uuid'then
+  sequence=sequence+1;local v=string.format('00000000-0000-4000-8000-%012d',sequence)
+  return {read=function()return v end,close=function()end}
+ end
+ return originalOpen(path,mode)
+end
+local function json(value)
+ if type(value)=='string'then return '"'..value..'"'end
+ if type(value)~='table'then return tostring(value)end
+ local parts={};for k,v in pairs(value)do parts[#parts+1]='"'..k..'":'..json(v)end
+ return '{'..table.concat(parts,',')..'}'
+end
+local function reset()
+ requests,timers,outcomes,sends,claims,sequence,live={},{},{},{},0,0,true
+ local scope={commitment_id=id,boot_id=id,supplier={soul_id=7,character_guid=70,generation=1},
+  recipient={soul_id=8,character_guid=80,generation=1},terms={kind='rendezvous',supplier_soul_id=7,recipient_soul_id=8,
+   craft_operation_id=id,demand_id=id,item_id=123,count=1,meeting={spawn_id=30,map_id=0,phase_mask=1,x=0,y=0,z=0}}}
+ expected={operation_id=id,scope=scope,expires_ms=30000}
+ AI_MMO={native_sessions={ready=true,boot_id=id,confirmed=function()return true end,generation=function()return 1 end,enrolled=function()return true end},
+  cached_playerbot_soul=function(p)return p==first and 7 or 8 end,
+  chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p:GetGUIDLow()end,
+   resolve=function(ref)if live then return ref==70 and first or second end end},
+  sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
+ for _,p in ipairs({first,second})do
+  p.ReadRendezvousReadiness=function(self)return {operation_id=id,character_guid=self:GetGUIDLow(),observed_ms=10000,
+   eligible=true,attempted=false,meeting=scope.terms.meeting,position={map_id=0,phase_mask=1,x=1,y=1,z=1}}end
+  p.Whisper=function(self,command,lang,target)assert(claims==1 and target==self and lang==0);sends[#sends+1]=command end
+ end
+ os.execute=function()claims=claims+1;return true end
+ CreateLuaEvent=function(fn,delay)timers[#timers+1]={fn=fn,delay=delay};return #timers end
+ for _,file in ipairs({'25_production_json','30_rendezvous_offers','31_rendezvous_send','32_rendezvous_dispatch','33_rendezvous_agreement'})do
+  assert(loadfile('lua/scripts/'..file..'.lua'))()
+ end
+end
+local function start(decisions)return AI_MMO.rendezvous_agreement.start(first,second,expected,decisions or {[7]='meet',[8]='meet'},function(v)outcomes[#outcomes+1]=v end)end
+local function ack(index,body)requests[index].cb(200,body)end
+local function readyDispatch()
+ assert(start() and #requests==2 and #sends==0)
+ assert(requests[1].body.actor.soul_id==7 and requests[2].body.actor.soul_id==8)
+ assert(requests[1].body.event_id~=requests[2].body.event_id)
+ ack(2,'{"duplicate":false,"command_authorized":false}');assert(#requests==2)
+ ack(1,'{"duplicate":false,"command_authorized":false}');assert(#requests==3)
+ assert(requests[3].body.source_event_id==requests[1].body.event_id)
+ ack(3,'{"state":"proposed","version":0}');assert(requests[4].body.actor_soul_id==7)
+ ack(4,'{"state":"proposed","version":1}');assert(requests[5].body.actor_soul_id==8)
+ ack(5,'{"state":"accepted","version":2}');assert(#requests==6 and #sends==0)
+ assert(requests[6].path=='/living-world/native/rendezvous/dispatch')
+end
+local function authorization(duplicate)
+ return json({state='indeterminate',version=3,duplicate=duplicate,command_authorized=not duplicate,
+  dispatch={operation_id=id,scope=expected.scope,issued_ms=10000,expires_ms=30000}})
+end
+reset();readyDispatch();ack(6,authorization(false))
+assert(#sends==2 and claims==1 and #outcomes==1 and outcomes[1]=='commands_submitted' and not start())
+for _,t in ipairs(timers)do t.fn()end;ack(6,authorization(false));assert(#sends==2 and #outcomes==1)
+reset();assert(not start({[7]='meet',[8]='decline'}) and #requests==0)
+reset();readyDispatch();ack(6,authorization(true));assert(#sends==0 and claims==0 and outcomes[1]=='not_authorized')
+reset();readyDispatch();live=false;ack(6,authorization(false));assert(#sends==0 and outcomes[1]=='actor_changed')
+reset();assert(start());timers[1].fn();ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')
+assert(#requests==2 and #sends==0 and outcomes[1]=='agreement_timeout')
+reset();assert(start());ack(1,'{"duplicate":true,"command_authorized":false}');assert(outcomes[1]=='offer_unconfirmed' and #sends==0)
+reset();assert(start());ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')
+ack(3,'{"state":"accepted","version":2}');assert(#requests==3 and outcomes[1]=='proposal_unconfirmed')
+reset();readyDispatch();second.Whisper=function()error('partial send')end;ack(6,authorization(false))
+assert(#sends==1 and claims==1 and outcomes[1]=='native_indeterminate' and not start())
+print('PASS composed rendezvous agreement: two offers, ordered bilateral acceptance, exact one-shot dispatch, refusal, stale actors, timeout and partial-send no replay; native/HTTP doubles')

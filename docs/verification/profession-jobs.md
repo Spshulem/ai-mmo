@@ -123,8 +123,18 @@ that world callback path. It copies intent values, captures identity references
 instead of retaining Player pointers, resolves both actors after the response,
 and suppresses late callbacks after its four-second deadline. A transport
 failure consumes this in-memory attempt; a later controller must not replay
-the persisted operation. The decision/acceptance coordinator, partial-send
-recovery and live delivery remain unfinished.
+the persisted operation. Autonomous decisions, partial-send recovery and live
+delivery remain unfinished.
+
+`AI_MMO.rendezvous_agreement.start(first, second, expected, decisions, callback)`
+composes the native offer publishers, proposal, ordered bilateral acceptance,
+and one-shot dispatch. `decisions` must contain each actor's explicit `meet`
+choice; the coordinator does not generate either choice. It rejects duplicate
+offers, unexpected versions, changed identities and a four-second pre-dispatch
+timeout. After handoff the dispatch component owns its own deadline. The
+composed Lua test uses the real offer/dispatch/sender components with mocked
+HTTP and native methods; it proves sequencing and failure behavior, not native
+travel. No automatic trial caller or successful trade handoff is enabled.
 
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
