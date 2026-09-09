@@ -4,8 +4,9 @@ import {createLivingWorldRoute} from '../routes/living-world.ts';
 import {createSidecarAuthMiddleware} from '../security.ts';
 import {livingWorldConfig} from './config.ts';
 import {rendezvousPaths} from './rendezvous-transport.ts';
+import type {RendezvousScope} from './rendezvous.ts';
 const uuid=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-const scope={commitment_id:uuid(1),boot_id:uuid(2),supplier:{soul_id:7,character_guid:70,generation:1},
+const scope:RendezvousScope={commitment_id:uuid(1),boot_id:uuid(2),supplier:{soul_id:7,character_guid:70,generation:1},
  recipient:{soul_id:8,character_guid:80,generation:2},terms:{kind:'rendezvous',supplier_soul_id:7,recipient_soul_id:8,
  craft_operation_id:uuid(3),demand_id:uuid(4),item_id:2455,count:1,meeting:{spawn_id:20,map_id:0,phase_mask:1,x:0,y:0,z:0}}};
 const env={LIVING_WORLD_ENABLED:'1',LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:'1',LIVING_WORLD_COHORT:'7,8',

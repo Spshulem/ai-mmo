@@ -47,7 +47,7 @@ export function validateRendezvousObligation(e:RendezvousObligationEvidence,s:Re
 /** Use inside CommitmentStore's transaction, after current actor checks.
  * Demand-before-reservation lock order matches craft delivery binding. */
 export async function verifyRendezvousObligation(c:PoolConnection,s:RendezvousScope,now=Date.now()){
-  async function one(sql:string,args:unknown[]){
+  async function one(sql:string,args:(string|number)[]){
     const [rows]=await c.execute<RowDataPacket[]>(sql,args);
     if(rows.length!==1)throw new WorkConflict('rendezvous obligation evidence missing');
     return rows[0]!;
