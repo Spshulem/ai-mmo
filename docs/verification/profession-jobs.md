@@ -1046,11 +1046,20 @@ soul/body/generation identities, and craft/demand/item/count/meeting terms.
 Both actors must already belong to the native evidence cohort. Invalid
 configuration fails without echoing its contents. Do not commit live scopes.
 
-There is no dispatch or settlement route and no native command is sent.
-Native offer generation, waiting/results, one-shot send and restart-aware
-settlement remain to be connected before enabling travel. Leave the scope empty
-until those pieces and their database tests are ready; otherwise an accepted
-agreement requires explicit pre-dispatch expiry through the `expire` endpoint.
+The implementation now includes guarded dispatch, one-shot native sending,
+paired observations, terminal-only failure reconciliation, and an atomic
+meeting-to-trade reservation handoff. These are not proof of live delivery.
+Leave the scope empty until the native build and capped runtime trial pass.
+An accepted but undispatched agreement can use explicit pre-dispatch expiry;
+an uncertain dispatch must not be expired or retried based on a timeout alone.
+
+The bounded material trial consumes the agreement's first `meeting_observed`
+callback when a rendezvous trial is configured. It checks exact actor sessions,
+craft operation, item/count and demand, refreshes the buyer's observed recipe
+deficit, then passes the meeting evidence to the normal material-trade flow.
+It never falls back to ordinary acceptance while meeting reservations are held.
+Expired evidence or changed demand stops before the one-shot marker or trade.
+This caller is an explicitly configured experiment, not an autonomous job policy.
 `sidecar/scripts/test-rendezvous-db.ts` exercises the concrete production
 agreement factory against an isolated MySQL database with synthetic craft and
 demand history. Its 20-way evidence, acceptance and dispatch retries each

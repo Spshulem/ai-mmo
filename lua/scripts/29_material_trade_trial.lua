@@ -10,15 +10,39 @@ local supplierGuid,recipientGuid=number('SUPPLIER_GUID',1,4294967295),number('RE
 local spell,itemId=number('SPELL_ID',1,4294967295),number('ITEM_ID',1,4294967295)
 local price,reserve,goldReserve=number('PRICE_COPPER',0,2147483647),number('SUPPLIER_RESERVE',0,100000),number('RECIPIENT_GOLD_RESERVE',0,2147483647)
 local deadline=number('DEADLINE_UNIX',1,9007199254740991)
+local meetingTrial=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or ''
+local meeting
 if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or #trial~=36 or trial:find('[^0-9a-f%-]')
  or (craftOperation~='' and (#craftOperation~=36 or craftOperation:find('[^0-9a-f%-]')))
  or not supplierGuid or not recipientGuid or supplierGuid==recipientGuid or not spell or not itemId or not price or not reserve or not goldReserve
  or not deadline or deadline<=os.time() or deadline>os.time()+3600 then return end
 T.enabled=true;T.outcome='waiting_for_recipe_suppliers'
 local function stop(reason)T.enabled=false;T.busy=false;T.outcome=reason;print('[ai-mmo] material_trade_trial outcome='..reason)end
+-- The agreement callback may forward only its first freshly recorded meeting.
+-- This is a capped delivery caller, not an autonomous profession policy.
+function T.meetingObserved(expected,event)
+ if not T.enabled or T.busy or meeting or meetingTrial=='' or craftOperation=='' then return false end
+ local ok,value=pcall(function()
+  local scope=expected.scope;local terms=scope.terms
+  assert(expected.operation_id==meetingTrial and type(event)=='string' and #event==36 and not event:find('[^0-9a-f%-]'))
+  assert(scope.supplier.character_guid==supplierGuid and scope.recipient.character_guid==recipientGuid)
+  assert(terms.craft_operation_id==craftOperation and terms.item_id==itemId)
+  assert(type(terms.count)=='number' and terms.count%1==0 and terms.count>0 and terms.count<=20)
+  assert(type(terms.demand_id)=='string' and scope.boot_id==AI_MMO.native_sessions.boot_id)
+  return {operation=expected.operation_id,event=event,deadline=os.time()+4,boot=scope.boot_id,
+   supplierGeneration=scope.supplier.generation,recipientGeneration=scope.recipient.generation,
+   supplierSoul=scope.supplier.soul_id,recipientSoul=scope.recipient.soul_id,count=terms.count,demand=terms.demand_id}
+ end)
+ if not ok then return false end
+ meeting=value
+ if not pcall(T.tick)then stop('native_api_unavailable')end
+ return true
+end
 function T.tick()
  if not T.enabled or T.busy then return end
  if os.time()>=deadline then stop('expired_without_attempt');return end
+ if meetingTrial~='' and not meeting then return end -- never race ordinary acceptance against meeting reservations
+ if meeting and os.time()>=meeting.deadline then stop('meeting_evidence_expired');return end
  local F,D,N,C=AI_MMO.material_trade,AI_MMO.item_demand,AI_MMO.native_sessions,AI_MMO.chat_runtime
  if not F or not D or not N or not N.ready or not C or D.busy then return end
  if F.used then stop('attempt_already_consumed');return end
@@ -30,6 +54,8 @@ function T.tick()
   end
  end
  if not s or not r then return end
+ if meeting and (N.boot_id~=meeting.boot or N.generation(s)~=meeting.supplierGeneration or N.generation(r)~=meeting.recipientGeneration
+  or AI_MMO.cached_playerbot_soul(s)~=meeting.supplierSoul or AI_MMO.cached_playerbot_soul(r)~=meeting.recipientSoul)then stop('actor_changed');return end
  if not AI_MMO.profession_body_ready(s,false) or not AI_MMO.profession_body_ready(r,false) then return end
  local supplierSoul,recipientSoul=AI_MMO.cached_playerbot_soul(s),AI_MMO.cached_playerbot_soul(r)
  if not supplierSoul or not recipientSoul or not N.enrolled(supplierSoul) or not N.enrolled(recipientSoul) then stop('participant_not_enrolled');return end
@@ -47,6 +73,7 @@ function T.tick()
   for slot=(bag==255 and 23 or 0),(bag==255 and 38 or 35)do
    local item=s:GetItemByPos(bag,slot)
    if item and item:GetEntry()==itemId and item:GetCount()<=missing and item:GetCount()>0
+    and (not meeting or item:GetCount()==meeting.count)
     and s:GetItemCount(itemId,false)-item:GetCount()>=reserve then
     chosen={bag=bag,slot=slot,guid=item:GetGUIDLow(),count=item:GetCount()};break
    end
@@ -59,9 +86,11 @@ function T.tick()
  local function result(raw)
   if handled or not T.enabled then return end;handled=true
   if os.time()>=deadline then stop('expired_without_attempt');return end
+  if meeting and os.time()>=meeting.deadline then stop('meeting_evidence_expired');return end
   local d=AI_MMO.production_decode(raw)
   if type(d)~='table' or type(d.remaining)~='number' or d.remaining<chosen.count or type(d.demand_id)~='string'
    or type(d.version)~='number' or type(d.expires_ms)~='number' or d.expires_ms<=os.time()*1000 then stop('demand_unconfirmed');return end
+  if meeting and d.demand_id~=meeting.demand then stop('meeting_demand_changed');return end
   local supplier,recipient=C.resolve(refs.s),C.resolve(refs.r)
   if not supplier or not recipient or N.boot_id~=boot or N.generation(supplier)~=sg or N.generation(recipient)~=rg then stop('actor_changed');return end
   if not AI_MMO.profession_body_ready(supplier,false) or not AI_MMO.profession_body_ready(recipient,false) then stop('trader_busy_before_dispatch');return end
@@ -71,7 +100,8 @@ function T.tick()
   -- Private atomic marker precedes any dispatch; restart cannot rearm a trial.
   local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-material-'..trial..'.once 2>/dev/null')
   if claimed~=true and claimed~=0 then stop('attempt_claim_unavailable');return end
-  if not F.trade(supplier,recipient,chosen.bag,chosen.slot,terms,stop)then stop('trade_preflight_rejected');return end
+  local handoff=meeting and {meeting_operation_id=meeting.operation,meeting_event_id=meeting.event} or nil
+  if not F.trade(supplier,recipient,chosen.bag,chosen.slot,terms,stop,handoff)then stop('trade_preflight_rejected');return end
   if T.enabled then T.enabled=false;T.busy=false;T.outcome='attempt_pending' end
  end
  if not D.publish(r,itemId,desired,function(raw)if not pcall(result,raw)then stop('native_api_unavailable')end end)then stop('demand_unavailable');return end

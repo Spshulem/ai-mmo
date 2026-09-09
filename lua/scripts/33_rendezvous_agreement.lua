@@ -76,7 +76,13 @@ function F.start(first,second,expected,decisions,callback)
       if outcome=='commands_submitted' or outcome=='native_indeterminate'then
        local watchOk,watchStarted=pcall(function()
         local p,q=current()
-        return p and q and W.start(p,q,frozen,function(status,event)pcall(callback,status,event)end)
+        return p and q and W.start(p,q,frozen,function(status,event)
+         if status=='meeting_observed' then
+          local trial=AI_MMO.material_trade_trial
+          if trial and type(trial.meetingObserved)=='function'then pcall(trial.meetingObserved,frozen,event)end
+         end
+         pcall(callback,status,event)
+        end)
        end)
        if not watchOk or not watchStarted then
         finish('dispatch_observation_unavailable');return
