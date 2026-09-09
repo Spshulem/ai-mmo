@@ -35,6 +35,21 @@ assert(not F.snapshot(p,{2663,2663},{[2840]=0}),'duplicate recipe input rejected
 p.HasQuestForItem=function()return true end
 assert(#F.snapshot(p,{2663},{[2840]=0}).inventory==0,'quest material protected')
 p.ReadCraftRecipe=nil;assert(not F.snapshot(p,{2663},{}),'missing native bridge is unavailable')
+p.HasQuestForItem=function()return false end
+local supply=F.snapshot(p,{}, {[2840]=2},{2840})
+assert(supply and #supply.recipes==0 and #supply.skills==0 and supply.inventory[1].count==5,
+    'supply-only observation uses real bags without a recipe API')
+assert(supply.reserves[1].count==2)
+assert(not F.snapshot(p,{}, {},{2840}),'supply requires explicit reserves')
+assert(not F.snapshot(p,{}, {[2840]=0},{2840,2840}),'duplicate supply IDs rejected')
+assert(not F.snapshot(p,{}, {},{}),'empty observation rejected')
+local tooMany={};for i=1,17 do tooMany[i]=i end
+assert(not F.snapshot(p,{}, {},tooMany),'bounded supply catalog')
+for _,id in ipairs({0,-1,1.5,4294967296,'2840'}) do
+    assert(not F.snapshot(p,{}, {[2840]=0},{id}),'invalid supply item rejected')
+end
+p.HasQuestForItem=function()return true end
+assert(#F.snapshot(p,{}, {[2840]=0},{2840}).inventory==0,'supply never exposes quest materials')
 AI_MMO.native_sessions.confirmed=function()return false end
 assert(not F.snapshot(p,{2663},{}),'unregistered actor rejected')
 print('Profession native observation: bounded inventory, protected stock, reserves and readiness PASS')
@@ -69,4 +84,11 @@ end
 assert(F.planCurrent(p,{2663},{},2,callback))
 assert(not F.plan(p,{2663},{},{},2,callback),'stored and preview requests share flight limit')
 request(200,'plan');assert(delivered==2)
+local observedSupply
+F.snapshot=function(_,recipes,reserves,items)
+    assert(#recipes==0 and reserves[2840]==2 and items[1]==2840)
+    observedSupply=true;return {observed_ms=1000}
+end
+assert(F.planSupplyCurrent(p,{2840},{[2840]=2},2,callback))
+request(200,'plan');assert(delivered==3 and observedSupply)
 print('Profession current-demand planning: no caller demand and shared flight limit PASS')

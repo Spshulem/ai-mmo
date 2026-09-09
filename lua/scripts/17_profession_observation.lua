@@ -36,11 +36,11 @@ function F.planReplenishment(player,recipeIds,reserves,targets,expectedVersion,c
     if not demand or #demand==0 then return false end
     return F.plan(player,recipeIds,reserves,demand,expectedVersion,callback)
 end
-local function plan(player,recipeIds,reserves,demand,expectedVersion,callback,current)
+local function plan(player,recipeIds,reserves,demand,expectedVersion,callback,current,supplyItemIds)
     if F.busy or type(callback)~='function' or type(expectedVersion)~='number'
         or expectedVersion<0 or expectedVersion%1~=0
         or (not current and (type(demand)~='table' or #demand>100)) then return false end
-    local snapshot=F.snapshot(player,recipeIds,reserves)
+    local snapshot=F.snapshot(player,recipeIds,reserves,supplyItemIds)
     if not snapshot then return false end
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
     local ref=C.capture(player);local boot=N.boot_id;local generation=N.generation(player)
@@ -71,12 +71,27 @@ end
 function F.planCurrent(player,recipeIds,reserves,expectedVersion,callback)
     return plan(player,recipeIds,reserves,nil,expectedVersion,callback,true)
 end
-function F.snapshot(player,recipeIds,reserves)
+-- Supply-only work does not require the supplier to know a crafting recipe.
+-- Explicit item IDs and reserves bound observation; current demand stays server-owned.
+function F.planSupplyCurrent(player,itemIds,reserves,expectedVersion,callback)
+    return plan(player,{},reserves,nil,expectedVersion,callback,true,itemIds)
+end
+function F.snapshot(player,recipeIds,reserves,supplyItemIds)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
     if not N or not N.confirmed or not N.confirmed(player) or C.actor_kind(player)~='playerbot'
-        or type(recipeIds)~='table' or #recipeIds==0 or #recipeIds>16 or type(reserves)~='table' then return end
+        or type(recipeIds)~='table' or #recipeIds>16 or type(reserves)~='table'
+        or (supplyItemIds~=nil and (type(supplyItemIds)~='table' or #supplyItemIds>16))
+        or (#recipeIds==0 and (not supplyItemIds or #supplyItemIds==0)) then return end
     local ok,result=pcall(function()
         local recipes,skills,seen,needed,tracked={}, {}, {}, {}, {}
+        local supplySeen={}
+        for _,id in ipairs(supplyItemIds or {}) do
+            if type(id)~='number' or id<=0 or id%1~=0 or id>4294967295 or supplySeen[id] then return end
+            supplySeen[id]=true;tracked[id]=true
+            -- An explicit supply request must always state its reserve, even
+            -- when no stock is presently in the bags.
+            needed[id]=true
+        end
         for _,id in ipairs(recipeIds) do
             if type(id)~='number' or id<=0 or id%1~=0 or id>4294967295 or seen[id] then return end
             seen[id]=true

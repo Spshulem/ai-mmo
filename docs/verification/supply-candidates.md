@@ -11,6 +11,12 @@ after the inventory observation. Current-store plans attach the recipient and
 demand version; actor boot, generation and preference version bind the response.
 An explicit refusal of profession work still produces no candidates.
 
+The Lua bridge exposes `planSupplyCurrent(player, itemIds, reserves,
+expectedVersion, callback)`. It observes at most 16 explicitly selected item IDs
+without requiring a crafting recipe. Only tradeable non-quest backpack/bag stock
+is counted, and each item requires an explicit reserve. It shares the existing
+single-flight transport and rejects callbacks after actor/session changes.
+
 This is an opportunity list, not a reservation or dispatch queue. Craft and supply
 options are alternatives, not permission to execute both against the same stock.
 Before accepting work, re-read real bag stacks, actor availability, reservations,
