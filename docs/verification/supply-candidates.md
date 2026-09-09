@@ -53,6 +53,13 @@ gold, recipes, skills, purchase requests or completed-work evidence. Freshness a
 native backpressure still apply; missed samples expire rather than becoming
 permanent demand. Empty configuration leaves the observer disabled.
 
+Run `bun run scripts/audit-supply.ts` from the sidecar environment for a read-only
+snapshot of configured-cohort session coverage, fresh active demand units and
+held actor reservations. It checks current boot, body mapping, generation and
+observation age. Output is aggregate only and explicitly leaves job selection,
+delivery and earned-sale verification false. Use it to locate an empty-input
+bottleneck before dispatch testing; it does not certify the economy.
+
 This is an opportunity list, not a reservation or dispatch queue. Craft and supply
 options are alternatives, not permission to execute both against the same stock.
 Before accepting work, re-read real bag stacks, actor availability, reservations,
