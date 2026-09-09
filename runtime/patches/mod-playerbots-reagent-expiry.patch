@@ -1,0 +1,62 @@
+diff --git a/src/Mgr/Travel/TravelMgr.h b/src/Mgr/Travel/TravelMgr.h
+--- a/src/Mgr/Travel/TravelMgr.h
++++ b/src/Mgr/Travel/TravelMgr.h
+@@ -763,3 +763,24 @@
+     void setExpireIn(uint32 expireMs) { statusTime = getExpiredTime() + expireMs; }
++    // Per-target deadline: native forced travel otherwise bypasses expiry.
++    void setReagentDeadline()
++    {
++        reagentDeadlineStarted = getMSTime();
++        reagentDeadlineEnabled = true;
++    }
++    bool expireReagentDeadline()
++    {
++        if (!reagentDeadlineEnabled || uint32(getMSTime() - reagentDeadlineStarted) < 300000)
++            return false;
++        reagentDeadlineEnabled = false;
++        forced = false;
++        setStatus(TRAVEL_STATUS_EXPIRED);
++        return true;
++    }
++
++private:
++    uint32 reagentDeadlineStarted = 0;
++    bool reagentDeadlineEnabled = false;
++
++public:
+
+     void incRetry(bool isMove)
+diff --git a/src/Mgr/Travel/TravelMgr.cpp b/src/Mgr/Travel/TravelMgr.cpp
+--- a/src/Mgr/Travel/TravelMgr.cpp
++++ b/src/Mgr/Travel/TravelMgr.cpp
+@@ -1498,3 +1498,4 @@
+ void TravelTarget::setTarget(TravelDestination* tDestination1, WorldPosition* wPosition1, bool groupCopy1)
+ {
++    reagentDeadlineEnabled = false;
+     releaseVisitors();
+@@ -1580,3 +1581,5 @@
+ bool TravelTarget::isActive()
+ {
++    if (expireReagentDeadline())
++        return false;
+     if (m_status == TRAVEL_STATUS_NONE || m_status == TRAVEL_STATUS_EXPIRED || m_status == TRAVEL_STATUS_PREPARE)
+@@ -1614,3 +1617,5 @@
+ bool TravelTarget::isTraveling()
+ {
++    if (expireReagentDeadline())
++        return false;
+     if (m_status != TRAVEL_STATUS_TRAVEL)
+@@ -1648,3 +1653,5 @@
+ bool TravelTarget::isWorking()
+ {
++    if (expireReagentDeadline())
++        return false;
+     if (m_status != TRAVEL_STATUS_WORK)
+diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
+--- a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
++++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
+@@ -56,3 +56,4 @@
+     oldTarget->setExpireIn(5 * MINUTE * IN_MILLISECONDS);
++    oldTarget->setReagentDeadline();
+     botAI->reagentTravel.Start(getMSTime(), spellId, itemId, needed, oldTarget->getEntry());
+     botAI->reagentTravel.selectionResult = 1;

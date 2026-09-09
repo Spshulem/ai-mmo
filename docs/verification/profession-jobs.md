@@ -496,3 +496,16 @@ retain native spacing. This does not extend the lease or bypass movement,
 pathfinding, collision, activity or purchase checks. The compiled lease regression
 covers these boundaries and clock wraparound. A native build and live arrival
 remain required; this geometry correction does not resolve server overload.
+
+### Forced-trip deadline
+
+Native `isActive()` returns early for a forced traveling target, before its
+ordinary timeout. Reagent trips therefore set a separate five-minute deadline on
+the owned target after copying it. Active, traveling and working checks expire
+that target and clear its forced flag at the deadline. Replacing the target
+clears the deadline; ordinary travel does not acquire one. The deadline never
+rearms itself and uses wrap-safe elapsed time. This enables native target
+selection after a failed trip; it does not retry a purchase, erase a one-shot
+marker or establish successful replanning. Compiled regression checks cover
+expiry, replacement, ordinary targets and clock wrap. Live recovery is still a
+separate acceptance test.

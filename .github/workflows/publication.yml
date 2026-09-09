@@ -37,6 +37,7 @@ jobs:
           python3 scripts/test-reagent-travel.py
           python3 scripts/test-reagent-vendor-source.py
           python3 scripts/test-reagent-priority.py
+          python3 scripts/test-reagent-expiry.py
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD
