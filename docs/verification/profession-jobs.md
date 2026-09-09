@@ -40,9 +40,20 @@ Before casting, the producer resolves the actor again and requires the same
 recipe, skill and inventory. After native success it requires exact reagent
 consumption and output increase. It never retries native execution after an
 ambiguous result, timeout or lost acknowledgement. Unsettled commitments retain
-their durable reservations. There is no autonomous caller yet; configuration
-alone does not start crafting. Lua doubles pass the success flow and failure
-paths, but do not prove native compilation, real consumption, earning or sale.
+their durable reservations. Lua doubles pass the success flow and failure paths,
+but do not prove native compilation, real consumption, earning or sale.
+
+The optional one-shot caller additionally requires `LIVING_WORLD_PRODUCTION_SOUL_ID`,
+`LIVING_WORLD_PRODUCTION_BUYER_SOUL_ID` (a distinct enrolled buyer),
+`LIVING_WORLD_PRODUCTION_SPELL_ID`, `LIVING_WORLD_PRODUCTION_DESIRED_COUNT` (1–20),
+`LIVING_WORLD_PRODUCTION_REAGENT_RESERVE` (protected count per reagent), and
+`LIVING_WORLD_PRODUCTION_DEADLINE_UNIX` (absolute expiry within the next hour).
+All default empty. It waits for existing inventory, observes the buyer's actual
+usable stock and only attempts production if the shortage covers the output.
+An atomic private runtime marker is claimed before dispatch; restart or uncertain
+execution cannot rearm the same trial. Missing participants, materials, consent
+or demand never trigger item grants. This caller is a controlled verification
+tool, not yet an autonomous recurring profession scheduler or proof of a sale.
 
 ## Paid training transport (not live-certified)
 

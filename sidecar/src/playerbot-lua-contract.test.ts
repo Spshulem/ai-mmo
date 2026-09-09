@@ -10,6 +10,12 @@ describe("Playerbot Lua production contracts", () => {
       for (const service of ["ac-worldserver", "ai-mmo-sidecar"]) {
         const section=sections.find(value=>value.startsWith(`${service}:`));
         expect(section).toContain('LIVING_WORLD_PRODUCTION_TRIAL_ID: "${LIVING_WORLD_PRODUCTION_TRIAL_ID:-}"');
+        if (service==="ac-worldserver") {
+          for (const suffix of ["SOUL_ID", "BUYER_SOUL_ID", "SPELL_ID", "DESIRED_COUNT", "REAGENT_RESERVE", "DEADLINE_UNIX"]) {
+            const key=`LIVING_WORLD_PRODUCTION_${suffix}`;
+            expect(section).toContain(`${key}: "\${${key}:-}"`);
+          }
+        }
       }
     }
   });
