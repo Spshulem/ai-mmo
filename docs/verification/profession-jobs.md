@@ -73,7 +73,7 @@ missing travel strategy, forced travel, hostile or cross-map destinations and
 destinations beyond 5,000 yards. It neither installs travel nor supplies soul
 consent. Call it in the actor's owning game callback; do not retain player
 pointers across asynchronous callbacks. The autonomous decision caller,
-one-shot durable dispatcher and meeting-to-trade handoff remain required before
+owning-callback integration and meeting-to-trade handoff remain required before
 activation. Native syntax verification is not live travel or delivery proof.
 
 `AI_MMO.rendezvous_offers.publish(actor, peer, operationId, commitmentId, terms,
@@ -96,6 +96,18 @@ or a deadline alone cannot release either actor. Settlement atomically records
 the failure and releases the meeting's actor reservations; it does not release
 the crafted-item obligation, transfer inventory, or authorize a retry. Duplicate
 failure operations acknowledge the original result without another transition.
+
+The authenticated `dispatch` endpoint commits the accepted meeting as
+indeterminate before returning its reconstructed dispatch scope and deadline.
+Only the first request can receive `command_authorized:true`; duplicate requests
+never reissue authorization, including after a lost response. The synchronous
+`AI_MMO.rendezvous_send.send(first, second, expected, reply)` consumes that reply
+in an owning game callback, rechecks both native bodies and claims one persistent
+trial marker before sending either self-whisper. A partial send remains
+indeterminate and cannot be replayed after Lua reload or restart. Submission
+does not prove travel, arrival or delivery. No autonomous coordinator invokes
+this path yet, and the private trial scope must remain disabled until callback
+safety, partial-send reconciliation and the live handoff are verified.
 
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;

@@ -40,7 +40,7 @@ test('routes enforce auth, disabled gates and bounded contracts before database 
    expect((await app.request(path,{method:'POST',headers,body:' '.repeat(20000)})).status).toBe(413);
   }
   expect(reads).toBe(0);
-  expect((await app.request('/living-world/native/rendezvous/dispatch',{method:'POST',headers,body:'{}'})).status).toBe(404);
+  expect((await app.request('/living-world/native/rendezvous/settle',{method:'POST',headers,body:'{}'})).status).toBe(404);
   if(!enabled)continue;
   const proposal={commitment_id:scope.commitment_id,source_event_id:uuid(5),participants:[7,8],terms:scope.terms,deadline_ms:30000};
   const send=(action:string,body:unknown)=>app.request(`/living-world/native/rendezvous/${action}`,{method:'POST',headers,body:JSON.stringify(body)});

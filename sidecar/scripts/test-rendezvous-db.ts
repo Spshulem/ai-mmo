@@ -9,6 +9,7 @@ import {createRendezvousCommitmentStore} from '../src/living-world/native-rendez
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
 import {readRendezvousDispatch} from '../src/living-world/rendezvous-dispatch.ts';
 import {RendezvousResultStore} from '../src/living-world/rendezvous-result-store.ts';
+import {issueRendezvous} from '../src/living-world/rendezvous-issue.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_rendezvous_test_[a-z0-9_]{8,32}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -69,8 +70,12 @@ try{
   await assert.rejects(()=>store.transition(op(7,1,'dispatch')));
   await store.transition(op(8,1,'accept'));
   const send=op(7,2,'dispatch');
-  const issued=await Promise.all(Array.from({length:20},()=>store.transition(send)));
+  const issue=()=>issueRendezvous(db,cohort,scope,send,()=>Math.max(now,Date.now()));
+  const issued=await Promise.all(Array.from({length:20},issue));
   assert.equal(issued.filter(r=>!r.duplicate).length,1);assert(issued.every(r=>r.state==='indeterminate'));
+  assert.equal(issued.filter(r=>r.command_authorized).length,1);
+  assert(issued.filter(r=>r.duplicate).every(r=>!r.command_authorized));
+  assert.equal((await issue()).command_authorized,false,'lost authorization must not be reissued');
   const inspect=async()=>{
    const c=await db.getConnection();
    try{await c.beginTransaction();const result=await readRendezvousDispatch(c,send.operation_id);await c.commit();return result;}

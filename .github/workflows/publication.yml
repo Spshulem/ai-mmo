@@ -57,3 +57,4 @@ jobs:
           lua5.2 lua/tests/production_trial_test.lua
           lua5.2 lua/tests/rendezvous_results_test.lua
           lua5.2 lua/tests/rendezvous_offers_test.lua
+          lua5.2 lua/tests/rendezvous_send_test.lua
