@@ -26,6 +26,9 @@ q.cb(200,'{"duplicate":false,"command_authorized":false,"reservations_releasable
 assert(#outcomes==1 and outcomes[1]=='observation_recorded' and not AI_MMO.rendezvous_results.busy)
 reset();sample.actors[2].character_guid=81;assert(not start() and #queue==0)
 reset();sample.actors[2].checked_ms=4999;assert(not start() and #queue==0)
+reset();sample.actors[1].state='stalled';sample.actors[1].checked_ms=1000
+sample.actors[2].state='expired';assert(start() and #queue==1)
+assert(queue[1].body.actors[1].checked_ms==1000,'terminal transition time must not be rewritten')
 reset();sample.operation_id='wrong';assert(not start() and #queue==0)
 reset();AI_MMO.native_sessions.ready=false;assert(not start() and #queue==0)
 reset();assert(start());timers[1]();queue[1].cb(200,'{"duplicate":false,"command_authorized":false,"reservations_releasable":false}')

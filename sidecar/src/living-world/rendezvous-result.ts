@@ -3,6 +3,7 @@ import {payloadHash,WorkConflict} from './actions.ts';
 import {RendezvousActor,RendezvousScopeSchema} from './rendezvous.ts';
 
 const time=z.number().int().positive().safe(),uuid=z.string().uuid();
+const terminal=new Set(['wait_expired','stalled','expired','interrupted']);
 const point=z.object({map_id:z.number().int().nonnegative().max(65535),
   phase_mask:z.number().int().positive().max(0xffffffff),x:z.number().finite(),y:z.number().finite(),z:z.number().finite()}).strict();
 const observation=z.object({actor:RendezvousActor,position:point,checked_ms:time,
@@ -31,7 +32,10 @@ export function validateRendezvousResult(rawDispatch:unknown,rawResult:unknown,n
   for(let index=0;index<2;index++){
     const a=observed[index]!;
     if(payloadHash(a.actor)!==payloadHash(expected[index]))throw new WorkConflict('rendezvous result actor changed');
-    if(a.checked_ms<d.issued_ms||a.checked_ms>r.observed_ms||now-a.checked_ms>5000)
+    // Native terminal legs are immutable and cannot restart. A fresh pair read
+    // can confirm an earlier terminal transition; it must not refresh the
+    // evaluation age of a still-traveling or waiting leg.
+    if(a.checked_ms<d.issued_ms||a.checked_ms>r.observed_ms||(!terminal.has(a.state)&&now-a.checked_ms>5000))
       throw new WorkConflict('rendezvous leg observation stale');
   }
   const distance=(a:z.infer<typeof point>,b:z.infer<typeof point>)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
@@ -40,7 +44,6 @@ export function validateRendezvousResult(rawDispatch:unknown,rawResult:unknown,n
     a.position.map_id===meeting.map_id&&b.position.map_id===meeting.map_id&&
     (a.position.phase_mask&b.position.phase_mask&meeting.phase_mask)!==0&&
     distance(a.position,meeting)<=5&&distance(b.position,meeting)<=5&&distance(a.position,b.position)<=5;
-  const terminal=new Set(['wait_expired','stalled','expired','interrupted']);
   return {status:together?'meeting_observed' as const:observed.every(a=>terminal.has(a.state))?'both_legs_ended' as const:'unconfirmed' as const,
     command_authorized:false as const,reservations_releasable:false as const,delivery_verified:false as const};
 }

@@ -118,7 +118,7 @@ try{
   for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:2,
    sequence_number:2,online:true,is_bot:true,observed_ms:now});
   const ended={...sample,event_id:uuid(),observed_ms:now,
-   actors:sample.actors.map(a=>({...a,checked_ms:now,state:'interrupted',eligible:false}))};
+   actors:sample.actors.map((a,i)=>({...a,checked_ms:i===0?sample.observed_ms:now,state:'interrupted',eligible:false}))};
   await results.record(ended);
   const failure=fail(ended.event_id);
   now+=5001;

@@ -1,6 +1,7 @@
 -- Observation publisher only. The future coordinator must call this from a
 -- verified game/map callback; no global polling timer or movement is installed.
 local F={busy=false};AI_MMO.rendezvous_results=F
+local terminal={wait_expired=true,stalled=true,expired=true,interrupted=true}
 local function id(v)return type(v)=='string' and v:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil end
 local function int(v,lo,hi)return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
 local function uuid()
@@ -31,7 +32,8 @@ function F.publish(first,second,operation,commitment,spawn,callback)
     and AI_MMO.cached_playerbot_soul(player)==actors[index].soul_id and player:GetGUIDLow()==actors[index].character_guid)
    local observed=sample.actors[index]
    assert(type(observed)=='table' and observed.character_guid==actors[index].character_guid
-    and int(observed.checked_ms,1,sample.observed_ms) and sample.observed_ms-observed.checked_ms<=5000
+    and int(observed.checked_ms,1,sample.observed_ms)
+    and (terminal[observed.state] or sample.observed_ms-observed.checked_ms<=5000)
     and type(observed.position)=='table' and type(observed.eligible)=='boolean')
   end
  end)

@@ -51,3 +51,15 @@ test('transport age and leg age share one freshness budget',()=>{
  expect(validateRendezvousResult(dispatch,result,19000).status).toBe('meeting_observed');
  expect(()=>validateRendezvousResult(dispatch,result,19001)).toThrow('leg observation stale');
 });
+test('fresh native pair read can confirm staggered immutable terminal legs, never old active legs',()=>{
+ const {dispatch,result}=fixture();
+ result.observed_ms=100000;
+ result.actors[0]!.state='stalled';result.actors[0]!.checked_ms=11000;
+ result.actors[1]!.state='expired';result.actors[1]!.checked_ms=99000;
+ expect(validateRendezvousResult(dispatch,result,100000).status).toBe('both_legs_ended');
+ expect(()=>validateRendezvousResult(dispatch,result,105001)).toThrow('result stale');
+ result.actors[0]!.state='waiting';
+ expect(()=>validateRendezvousResult(dispatch,result,100000)).toThrow('leg observation stale');
+ result.actors[0]!.state='stalled';result.actors[0]!.checked_ms=9999;
+ expect(()=>validateRendezvousResult(dispatch,result,100000)).toThrow('leg observation stale');
+});

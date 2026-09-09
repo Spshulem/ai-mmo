@@ -96,6 +96,12 @@ or a deadline alone cannot release either actor. Settlement atomically records
 the failure and releases the meeting's actor reservations; it does not release
 the crafted-item obligation, transfer inventory, or authorize a retry. Duplicate
 failure operations acknowledge the original result without another transition.
+Native terminal legs are immutable. Their transition timestamps may differ by
+more than five seconds; a fresh native pair read can confirm both without
+rewriting those timestamps. The whole paired observation must still be no more
+than five seconds old, match current sessions and follow the durable dispatch.
+Traveling/waiting legs additionally require a recent native evaluation. This
+distinction prevents staggered stops from permanently stranding reservations.
 
 The authenticated `dispatch` endpoint commits the accepted meeting as
 indeterminate before returning its reconstructed dispatch scope and deadline.
