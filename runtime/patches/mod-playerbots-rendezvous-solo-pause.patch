@@ -1,16 +1,15 @@
 diff --git a/src/Ai/World/Rpg/NewRpgInfo.h b/src/Ai/World/Rpg/NewRpgInfo.h
 --- a/src/Ai/World/Rpg/NewRpgInfo.h
 +++ b/src/Ai/World/Rpg/NewRpgInfo.h
-@@ -20,3 +20,9 @@
-     ~NewRpgInfo() = default;
-+
+@@ -24,2 +24,8 @@
 +    // A replacement variant is an identity token, not a saved navigation target.
 +    struct PausedSoloQuest
 +    {
 +        std::string operation;
 +    };
- 
++
      // RPG_GO_GRIND
+     struct GoGrind
 @@ -91,3 +97,4 @@
          DoQuest,
 +        PausedSoloQuest,
