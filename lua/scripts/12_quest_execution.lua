@@ -70,7 +70,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
             end
             if not owned or C.actor_kind(p)~='playerbot' or not p:IsInWorld() then return end
             local status=p:GetQuestRewardStatus(input.quest_id) and 'rewarded' or (p:GetQuestStatus(input.quest_id)==1 and 'complete' or (p:GetQuestStatus(input.quest_id)==3 and 'incomplete' or 'absent'))
-            if status=='absent' then return end
+            if status=='absent' and not observeOnly then return end
             local counts={}
             for _,entry in ipairs(entries) do counts[#counts+1]={entry=entry,count=p:GetReqKillOrCastCurrentCount(input.quest_id,entry)} end
             members[#members+1]={soul_id=soul,character_guid=p:GetGUIDLow(),generation=N.generation(p),is_bot=true,in_world=true,
@@ -118,6 +118,9 @@ function E.begin(input,candidate,hash,version,deadline,options)
             if os.time()*1000>=windowEnds then exhausted('deadline_reached');return end
             local good,observed=pcall(snapshot)
             if not good or not observed then finished=true;outcome('actor_group_or_deadline_changed');return end
+            if observeOnly and (observed[1].quest_status=='absent' or observed[2].quest_status=='absent') then
+                exhausted('quest_no_longer_present');return
+            end
             busy=true
             record(observed,function()
                 busy=false
@@ -146,6 +149,10 @@ function E.begin(input,candidate,hash,version,deadline,options)
     -- actor/group must not consume the entire boot's recovery slot. Claim it
     -- before the first asynchronous write; uncertain writes remain one-shot.
     if observeOnly then E.observationDone=true end
+    if observeOnly and (baseline[1].quest_status=='absent' or baseline[2].quest_status=='absent') then
+        record(baseline,function()outcome('recovery_quest_absent_requires_reconciliation')end,'uncertain')
+        return true
+    end
     record(baseline,function()
         if observeOnly then outcome('observation_resumed_no_commands');monitor();return end
         -- Persist baseline before the command, then claim commands across boots.

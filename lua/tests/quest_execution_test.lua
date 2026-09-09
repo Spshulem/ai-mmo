@@ -25,7 +25,7 @@ local function player(id)
         GetGroupInvite=function()return nil end,InBattleground=function()return mode=='pvp' end,InBattlegroundQueue=function()return false end,
         IsUsingLfg=function()return false end,GetMap=function()return {IsDungeon=function()return false end}end,
         IsInWorld=function()return true end,IsAlive=function()return true end,IsInCombat=function()return mode=='combat' end,
-        GetQuestRewardStatus=function()return false end,GetQuestStatus=function()return mode=='complete' and 1 or 3 end,
+        GetQuestRewardStatus=function()return false end,GetQuestStatus=function()return mode=='absent' and 0 or (mode=='complete' and 1 or 3) end,
         GetReqKillOrCastCurrentCount=function()return count end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
         GetPhaseMask=function()return 1 end,GetX=function()return 0 end,GetY=function()return 0 end,GetZ=function()return 0 end,
         Whisper=function(_,text)commands[#commands+1]=text end}
@@ -127,3 +127,15 @@ os.getenv=previousEnv
 local disabledResume=setup('ok')
 assert(not disabledResume.begin(input,{a=a,b=b},string.rep('a',64),4,1900000,{resume=true,group_id=50}))
 print('restart resumption opt-in, durable transition and duplicate refusal: PASS')
+local absent=setup('absent')
+assert(absent.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+assert(#requests==2 and requests[1].members[1].quest_status=='absent' and requests[2].action=='uncertain')
+assert(#commands==0 and #timers==0 and absent.outcome=='recovery_quest_absent_requires_reconciliation')
+assert(not absent.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+local lost=setup('ok')
+assert(lost.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+mode='absent';timers[1]()
+assert(requests[#requests].action=='uncertain' and #commands==0,'lost quest reconciles without commands or fulfillment')
+local noQuest=setup('absent')
+assert(not noQuest.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))
+assert(#commands==0 and #requests==0,'absent quest never starts new execution')

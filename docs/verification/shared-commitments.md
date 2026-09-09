@@ -397,6 +397,14 @@ Command-mode attempts retain their original one-shot behavior. This fixes a
 startup mismatch permanently consuming observation capacity; it does not prove
 successful recovery or relax identity and group checks.
 
+If fresh native observation finds an original participant's quest absent,
+observation-only recovery records `uncertain` rather than claiming progress or
+completion. This applies at baseline or during monitoring and still requires
+the original group, current actor identities and session generations. It retains
+reservations and never grants, accepts, abandons or replays a quest. Command-mode
+execution continues to reject an absent quest. Persisted database quest status
+alone is diagnostic, not sufficient evidence for this transition.
+
 Both reservations remain held for reconciliation. The transition does not renew the
 execution lease, extend the deadline, release the group or replay commands. If
 identity/group validation or persistence fails, no settlement is claimed. The
