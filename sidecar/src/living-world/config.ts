@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -27,5 +27,9 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   if(purchaseTrialId&&!nativeEvidence)throw new Error('purchase trial requires native evidence and an explicit cohort');
   const productionTrialId=source.LIVING_WORLD_PRODUCTION_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_PRODUCTION_TRIAL_ID):undefined;
   if(productionTrialId&&!nativeEvidence)throw new Error('crafting trial requires native evidence and an explicit cohort');
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId };
+  const materialTradeTrialId=source.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID):undefined;
+  const materialTradeCharactersSchema=source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA?
+    z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).parse(source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA):undefined;
+  if(materialTradeTrialId&&(!nativeEvidence||cohort.length<2||!materialTradeCharactersSchema))throw new Error('material trade requires native evidence, two enrolled souls and an explicit character schema');
+  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema };
 }

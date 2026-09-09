@@ -158,6 +158,19 @@ schema identifier is validated before constructing qualified queries. This is
 corroboration of the exact native commit callback, not proof of earning or a
 historical reconstruction when a bot has already spent/moved the received stock.
 
+The authenticated `/living-world/native/material-trade/` endpoints now connect
+`evidence`, `propose`, `accept`, `dispatch` and `settle` to those stores and the
+saved-state verifier. They require `LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID`, an
+explicit enrolled cohort with at least two souls, native evidence, and
+`LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA` (the operator's character database
+name). The database principal needs read access to that schema's `characters`,
+`character_inventory` and `item_instance` tables; no game-table write permission
+is needed by this verifier. Exact supplier/recipient character GUIDs additionally
+gate the native helper. All four material-trade settings are blank by default
+and pass through both Compose layers. Requests are limited to 16 KiB and redact
+database errors. The native Lua consent/dispatch/receipt caller and live trial
+remain unfinished; configuring these endpoints alone does not create commerce.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
