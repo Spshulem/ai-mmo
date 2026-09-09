@@ -26,7 +26,7 @@ load();assert(not timer)
 env={LIVING_WORLD_NATIVE_EVIDENCE_ENABLED='1',LIVING_WORLD_PURCHASE_TRIAL_ID='11111111-1111-4111-8111-111111111111',
     LIVING_WORLD_PURCHASE_SOUL_ID='7',LIVING_WORLD_PURCHASE_SPELL_ID='2331',LIVING_WORLD_PURCHASE_ITEM_ID='3371',
     LIVING_WORLD_PURCHASE_MAX_COST='100',LIVING_WORLD_PURCHASE_RESERVE_GOLD='50',LIVING_WORLD_PURCHASE_DEADLINE_UNIX='1100'}
-local demand='{"buyer_available":true,"demand":{"demand_id":"22222222-2222-4222-8222-222222222222","version":2,"item_id":2455}}'
+local demand='{"buyer_available":true,"travel_headroom_available":true,"demand":{"demand_id":"22222222-2222-4222-8222-222222222222","version":2,"item_id":2455}}'
 load();timer();ack(200,demand);ack(200,demand);timer();assert(buys==1 and AI_MMO.purchase_trial.outcome=='purchased_and_paid')
 load();timer();ack(200,'{"demand":null}');assert(buys==0 and AI_MMO.purchase_trial.enabled)
 load();timer();generation=2;ack(200,demand);assert(buys==0 and not AI_MMO.purchase_trial.enabled)
@@ -41,6 +41,10 @@ load();timer();ack(401,'');assert(not AI_MMO.purchase_trial.enabled and buys==0)
 load();AI_MMO.reagent_purchase.used=true;timer();assert(not ack and buys==0)
 load();timer();ack(200,demand:gsub('true','false'));assert(buys==0 and AI_MMO.purchase_trial.enabled)
 env.LIVING_WORLD_PURCHASE_TRAVEL_ENABLED='1';env.LIVING_WORLD_PURCHASE_DEADLINE_UNIX='1500';vendors=false
+load();timer();ack(200,demand:gsub('"travel_headroom_available":true','"travel_headroom_available":false'))
+assert(travels==0 and claims==0 and AI_MMO.purchase_trial.enabled,'overload must not consume the trip')
+timer();ack(200,demand:gsub('"travel_headroom_available":true,',''))
+assert(travels==0 and claims==0,'missing headroom must not consume the trip')
 load();timer();ack(200,demand);ack(200,demand);assert(travels==1 and claims==1 and buys==0)
 timer();ack(200,demand);assert(travels==1 and claims==1)
 vendors=true;timer();ack(200,demand);assert(buys==1 and travels==1,'arrival still uses purchase flow')

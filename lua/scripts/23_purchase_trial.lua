@@ -69,6 +69,7 @@ function T.tick()
                     end
                 end
                 if travel and not T.travelUsed and deadline-os.time()>=300 then
+                    if not (response or ''):match('"travel_headroom_available"%s*:%s*true') then return end
                     if not actor:IsAlive() or actor:IsInCombat() or actor:GetGroup() then return end
                     -- Claim before dispatch; uncertainty/restart never repeats the trip.
                     -- This private local marker is not purchase consent or completion.

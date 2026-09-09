@@ -17,8 +17,12 @@ import {ProfessionPreferenceStore} from "../living-world/profession-preferences.
 import {ItemDemandStore} from "../living-world/item-demand.ts";
 import {trainingPaths,trainingRequest} from "../living-world/training-transport.ts";
 import {purchasePaths,purchaseRequest} from "../living-world/purchase-transport.ts";
+import {readNativeObjective} from "../native-objective-reader.ts";
 
-export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date()) {
+type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
+
+export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(), clock = () => new Date(),
+  readObjective:(guid:number)=>Promise<TravelAdmissionSnapshot>=readNativeObjective) {
   const app = new Hono();
   app.use("/native/*",bodyLimit({maxSize:16384,onError:c=>c.json({error:"payload_too_large"},413)}));
   app.use("/commitments/*",bodyLimit({maxSize:16384,onError:c=>c.json({error:"payload_too_large"},413)}));
@@ -64,7 +68,14 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
           buyer_available=mapping.length===1&&Number(mapping[0]!.character_guid)===actor.character_guid&&reserved.length===0;
         }
       }
-      await conn.commit();return c.json({demand:demand??null,buyer_available,command_authorized:false});
+      await conn.commit();conn.release();conn=undefined;
+      // Do not spend a short one-trip allowance on startup overload. This is
+      // fresh read-only headroom, not a reservation or permission to act.
+      const sample=buyer_available&&demand?await readObjective(query.data.character_guid!):undefined;
+      const tick=sample?.reagent_runtime?.world_tick_max_ms;
+      const travel_headroom_available=sample?.available===true&&sample.age_ms!==undefined&&
+        sample.age_ms>=0&&sample.age_ms<=5000&&tick!==undefined&&Number.isInteger(tick)&&tick>=0&&tick<=200;
+      return c.json({demand:demand??null,buyer_available,travel_headroom_available,command_authorized:false});
     }catch(error){
       if(conn)await conn.rollback();
       return c.json({error:error instanceof WorkConflict?'native_evidence_conflict':'native_evidence_unavailable'},error instanceof WorkConflict?409:503);

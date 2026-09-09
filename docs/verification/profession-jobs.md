@@ -409,3 +409,14 @@ single buyer and invalidated the lease. Reagent activity now has its own strict
 single-ID parser. Tests cover the selected actor, other actors, null/invalid
 configuration, pair lists and overflow. The quest-pair selector is unchanged;
 the one-buyer cap and native load/protected-activity gates remain in force.
+
+The timestamped runtime diagnostic subsequently showed a valid reagent lease but
+blocked general activity with a recent maximum tick above the 200 ms allowance
+limit. Purchase-demand lookup now reports a read-only headroom hint from a fresh
+native snapshot. The trial waits for that hint before claiming its one-trip
+marker; missing, stale or overloaded readings do not consume the trip. Nearby
+vendor purchases still use the separate consent/payment flow. This neither raises
+the load limit nor guarantees headroom remains available after dispatch, and it
+does not certify movement. The database connection is released before reading
+the native snapshot. Lua and route tests cover overload, missing evidence and
+recovery to admissible headroom without duplicate dispatch.

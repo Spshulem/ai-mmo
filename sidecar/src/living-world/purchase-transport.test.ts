@@ -10,6 +10,7 @@ const other='22222222-2222-4222-8222-222222222222';
 const headers={authorization:'Bearer fixture-token','content-type':'application/json'};
 test('demand lookup excludes undersized demand and unavailable buyer sessions',async()=>{
   let reserved=false,mapped=100,generation=1;
+  let tick=150,age=100,available=true;
   const conn={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},
     execute:async(sql:string)=>{
       if(sql.includes('soul_native_runtime'))return [[{boot_id:trial}]];
@@ -21,10 +22,16 @@ test('demand lookup excludes undersized demand and unavailable buyer sessions',a
     }};
   const app=new Hono();app.use('*',createSidecarAuthMiddleware('fixture-token'));
   app.route('/living-world',createLivingWorldRoute(()=>({getConnection:async()=>conn}) as never,
-    {enabled:true,execution:false,cohort:[7],nativeEvidence:true,purchaseTrialId:trial},()=>new Date(10000)));
+    {enabled:true,execution:false,cohort:[7],nativeEvidence:true,purchaseTrialId:trial},()=>new Date(10000),
+    async()=>({available,age_ms:age,reagent_runtime:{world_tick_max_ms:tick}})));
   const path='/living-world/native/purchase-demand?boot_id='+trial+'&item_id=2455&buyer_soul_id=7&character_guid=100&generation=1';
-  const read=async(extra='')=>{const r=await app.request(path+extra,{headers});expect(r.status).toBe(200);return r.json() as Promise<{buyer_available:boolean;demand:unknown}>;};
+  const read=async(extra='')=>{const r=await app.request(path+extra,{headers});expect(r.status).toBe(200);return r.json() as Promise<{buyer_available:boolean;demand:unknown;travel_headroom_available:boolean}>;};
   expect((await read()).buyer_available).toBe(true);
+  expect((await read()).travel_headroom_available).toBe(true);
+  for(const invalid of [201,-1,NaN]){tick=invalid;expect((await read()).travel_headroom_available).toBe(false);}
+  tick=200;expect((await read()).travel_headroom_available).toBe(true);
+  age=5001;expect((await read()).travel_headroom_available).toBe(false);age=100;
+  available=false;expect((await read()).travel_headroom_available).toBe(false);available=true;
   expect((await read('&output_count=3')).demand).toBeNull();
   reserved=true;expect((await read()).buyer_available).toBe(false);reserved=false;
   mapped=101;expect((await read()).buyer_available).toBe(false);mapped=100;
