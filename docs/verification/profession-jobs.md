@@ -179,8 +179,20 @@ work, re-resolves both actor generations and checks nearby alive/noncombat actor
 the original full stack and protected reserves before execution. Each request has
 a timeout and duplicate-callback guard; no uncertain native action is retried.
 Lua fixtures cover the complete protocol, altered authorization, expiry, changed
-generation and pending/failed saves. Autonomous offer discovery, a one-shot live
-launcher, real client/core execution and earned provenance are still unfinished.
+generation and pending/failed saves. Autonomous offer discovery, real client/core
+execution and earned provenance are still unfinished.
+
+`29_material_trade_trial.lua` supplies a disabled-by-default one-shot launcher.
+In addition to the trial/body settings, configure `SPELL_ID`, `ITEM_ID`,
+`PRICE_COPPER`, `SUPPLIER_RESERVE`, `RECIPIENT_GOLD_RESERVE`, and `DEADLINE_UNIX`
+with the `LIVING_WORLD_MATERIAL_TRADE_` prefix. The deadline must be within one
+hour. It waits for nearby enrolled bots, verifies the recipient's learned recipe
+has an actual material deficit, selects an existing full supplier stack and
+publishes only that deficit as demand. It does not teleport or grant anything.
+A private atomic `.once` marker is claimed before dispatch; do not remove it to
+retry an ambiguous transfer. Lua tests verify no-deficit/distance rejection,
+duplicate callbacks, marker failure and expiry. The launcher is not live-verified
+and an operator-selected trial is not autonomous market discovery or earning.
 
 ## Paid training transport (not live-certified)
 

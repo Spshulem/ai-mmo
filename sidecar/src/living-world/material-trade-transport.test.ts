@@ -17,6 +17,10 @@ test('material trade gates reach both services and default to empty',async()=>{
     const key=`LIVING_WORLD_MATERIAL_TRADE_${suffix}`;
     expect(section).toContain(`${key}: "\${${key}:-}"`);
    }
+   if(service==='ac-worldserver')for(const suffix of ['SPELL_ID','ITEM_ID','PRICE_COPPER','SUPPLIER_RESERVE','RECIPIENT_GOLD_RESERVE','DEADLINE_UNIX']){
+    const key=`LIVING_WORLD_MATERIAL_TRADE_${suffix}`;
+    expect(section).toContain(`${key}: "\${${key}:-}"`);
+   }
   }
  }
 });
