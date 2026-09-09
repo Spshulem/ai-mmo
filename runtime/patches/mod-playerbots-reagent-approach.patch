@@ -1,10 +1,16 @@
 diff --git a/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp b/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp
 --- a/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp
 +++ b/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp
-@@ -10,1 +10,2 @@
+@@ -8,5 +8,6 @@
+ #include "ChooseRpgTargetAction.h"
+ #include "LootObjectStack.h"
  #include "Playerbots.h"
 +#include "Timer.h"
-@@ -76,1 +76,3 @@
+
+ bool MoveToTravelTargetAction::Execute(Event /*event*/)
+@@ -76,3 +77,5 @@
      float maxDistance = target->getDestination()->getRadiusMin();
 +    maxDistance = botAI->reagentTravel.ApproachRadius(maxDistance, getMSTime(),
 +        target->isForced(), target->getEntry());
+
+     // Spread bots around the target but keep the offset stable per
