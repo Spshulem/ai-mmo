@@ -37,7 +37,12 @@ assert(sent[1].actor_kind == 'human', 'observer must preserve native actor class
 local unavailable = actor(6, 7, 1)
 unavailable.GetPlayersInRange = function() error("native API unavailable") end
 handlers[13](13, unavailable, 19)
-assert(sent[2].witnesses == nil, "missing native method guessed an audience")
+assert(#sent==1 and AI_MMO.observation_delivery.witness_unavailable==1, "missing native method must not enqueue a no-op")
+local alone=actor(7,7,1);alone.GetPlayersInRange=function()return {} end
+handlers[13](13,alone,19)
+assert(#sent==1 and AI_MMO.observation_delivery.no_witnesses==1,'empty audience consumed transport capacity')
+local observedBot=actor(8,7,1);observedBot.GetPlayersInRange=function()return {actor(9,7,1,2)} end
+handlers[13](13,observedBot,19)
 assert(sent[2].actor_kind == 'playerbot', 'bot observation must not be classified as human')
 print("PASS: native witness boundary, phase/instance/distance isolation, private group exclusion, missing API")
 local originalTime,originalPrint=os.time,print
@@ -46,7 +51,7 @@ os.time=function()return now end
 print=function(message)logs[#logs+1]=message end
 AI_MMO.sidecar_post_async=function(_,_,_,cb)callback=cb;return true end
 local function observe(status,headers)
-    sequence=sequence+1;local p=actor(sequence,7,1);p.GetPlayersInRange=function()return {} end
+    sequence=sequence+1;local p=actor(sequence,7,1);p.GetPlayersInRange=function()return {actor(900,7,1,2)} end
     handlers[13](13,p,19);callback(status,nil,headers);callback(status,nil,headers)
 end
 observe(200,{})
