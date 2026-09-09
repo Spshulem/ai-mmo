@@ -34,6 +34,8 @@ jobs:
           python3 scripts/test-owned-quest-target.py
           python3 scripts/test-owned-quest-spawn.py
           python3 scripts/test-quest-grind-activity.py
+          python3 scripts/test-reagent-travel.py
+          python3 scripts/test-reagent-vendor-source.py
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD
