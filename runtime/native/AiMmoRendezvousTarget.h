@@ -5,6 +5,7 @@
 #include "Playerbots.h"
 #include "TravelMgr.h"
 #include "Timer.h"
+#include "MovementActions.h"
 #include <cstdlib>
 
 // One actor-owned travel leg. No peer pointers, teleport, trade or completion
@@ -22,7 +23,19 @@ struct AiMmoRendezvousTarget
             !std::holds_alternative<NewRpgInfo::DoQuest>(ai->rpgInfo.data);
     }
     WorldPosition point;
+    std::string operation;
+    uint32 spawnId;
     AiMmoRendezvous::Leg leg;
+    AiMmoRendezvous::Leg::State Observe(PlayerbotAI* ai)
+    {
+        auto* p = ai->GetBot();
+        auto before = leg.state;
+        bool const eligible = p && Eligible(ai) && p->GetMapId() == point.GetMapId() && p->GetPhaseMask() == destination.phase;
+        auto state = leg.Observe(getMSTime(), p ? p->GetDistance(point) : 0, eligible);
+        if (p && before == AiMmoRendezvous::Leg::State::Traveling && state == AiMmoRendezvous::Leg::State::Waiting)
+            p->StopMoving();
+        return state;
+    }
     struct Destination : TravelDestination
     {
         AiMmoRendezvousTarget* owner;
@@ -33,14 +46,15 @@ struct AiMmoRendezvousTarget
         bool isActive(Player* p) override
         {
             if (!p) return false;
-            bool const eligible = p == ai->GetBot() && Eligible(ai) && p->GetMapId() == owner->point.GetMapId() && p->GetPhaseMask() == phase;
-            return owner->leg.Observe(getMSTime(), p->GetDistance(owner->point), eligible) == AiMmoRendezvous::Leg::State::Traveling;
+            if (p != ai->GetBot()) return false;
+            auto state = owner->Observe(ai);
+            return state == AiMmoRendezvous::Leg::State::Traveling || state == AiMmoRendezvous::Leg::State::Waiting;
         }
         std::string const getName() override { return "AiMmoRendezvousDestination"; }
         std::string const getTitle() override { return "agreed meeting point"; }
     } destination;
-    AiMmoRendezvousTarget(PlayerbotAI* ai, CreatureData const& spawn)
-        : point(spawn.mapid, spawn.posX, spawn.posY, spawn.posZ, spawn.orientation), destination(this, ai)
+    AiMmoRendezvousTarget(PlayerbotAI* ai, CreatureData const& spawn, AiMmoRendezvous::Command const& command)
+        : point(spawn.mapid, spawn.posX, spawn.posY, spawn.posZ, spawn.orientation), operation(command.operation), spawnId(command.spawn), destination(this, ai)
     {
         destination.addPoint(&point);
         leg.Start(getMSTime(), ai->GetBot()->GetDistance(point));
@@ -74,7 +88,7 @@ inline bool InstallAiMmoRendezvous(PlayerbotAI* ai, std::string const& text)
     if (!faction || Unit::GetFactionReactionTo(bot->GetFactionTemplateEntry(), faction) < REP_NEUTRAL) return false;
     auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
     if (!target || target->isForced()) return false;
-    auto meeting = std::make_shared<AiMmoRendezvousTarget>(ai, *spawn);
+    auto meeting = std::make_shared<AiMmoRendezvousTarget>(ai, *spawn, command);
     if (meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling) return false;
     target->setTarget(&meeting->destination, &meeting->point);
     target->setForced(false); // Preserve native retry and inactivity checks.

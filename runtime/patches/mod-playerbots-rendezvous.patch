@@ -44,7 +44,7 @@ diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/Trav
 @@ -9,1 +9,2 @@
 +#include "AiMmoRendezvousTarget.h"
  #include "Playerbots.h"
-@@ -48,1 +49,19 @@
+@@ -48,1 +49,23 @@
 +class AiMmoRendezvousPriority : public Multiplier
 +{
 +public:
@@ -52,6 +52,10 @@ diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/Trav
 +    float GetValue(Action* action) override
 +    {
 +        auto meeting = botAI->rendezvousTarget;
++        if (!meeting || !action) return 1.0f;
++        meeting->Observe(botAI);
++        if (meeting->leg.state == AiMmoRendezvous::Leg::State::Waiting && dynamic_cast<MovementAction*>(action))
++            return 0.0f;
 +        if (!meeting || !action || action->getName() != "move to travel target" ||
 +            meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling || !AiMmoRendezvousTarget::Eligible(botAI))
 +            return 1.0f;
@@ -64,6 +68,6 @@ diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/Trav
 +};
 +
  void TravelStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
-@@ -50,1 +69,2 @@
+@@ -50,1 +73,2 @@
 +    multipliers.push_back(new AiMmoRendezvousPriority(botAI));
      multipliers.push_back(new AiMmoReagentTravelPriority(botAI));

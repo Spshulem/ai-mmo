@@ -867,8 +867,12 @@ nor trades, teleports, changes inventory, or certifies cooperation.
 The leg uses normal non-forced native travel with a five-minute deadline and a
 90-second no-progress cutoff; progress means at least two yards closer than the
 previous best distance. Detours may therefore fail rather than loop forever.
-Arrival is within five yards and is only an observed travel result. Combat or
-loss of eligibility interrupts the leg. A retained actor-owned result prevents
+Arrival within five yards now starts a 30-second waiting window. The native
+travel multiplier suppresses MovementAction-derived actions while waiting;
+combat, phase changes, loss of eligibility or leaving the radius interrupts it.
+The overall five-minute deadline still applies. Wait expiry is not a completed
+meeting or delivery. Operation and spawn identities remain on the native target
+for later result transport. A retained actor-owned result prevents
 another dispatch in that bot instance; this is not durable restart protection.
 The native travel priority stays below target selection and status updates and
 preserves the existing load/activity gates.

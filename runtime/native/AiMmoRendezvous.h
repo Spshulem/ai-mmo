@@ -43,9 +43,10 @@ inline bool Selected(char const* first, char const* second, uint32_t actor)
 }
 struct Leg
 {
-    enum class State { Unstarted, Traveling, Arrived, Stalled, Expired, Interrupted };
+    enum class State { Unstarted, Traveling, Waiting, WaitExpired, Stalled, Expired, Interrupted };
     State state = State::Unstarted;
     uint32_t started = 0, progress = 0;
+    uint32_t arrived = 0;
     float best = 0;
     bool Start(uint32_t now, float distance)
     {
@@ -54,10 +55,15 @@ struct Leg
     }
     State Observe(uint32_t now, float distance, bool eligible)
     {
-        if (state != State::Traveling) return state;
+        if (state != State::Traveling && state != State::Waiting) return state;
         if (!eligible || !std::isfinite(distance) || distance < 0) state = State::Interrupted;
         else if (uint32_t(now - started) >= 300000) state = State::Expired;
-        else if (distance <= 5) state = State::Arrived;
+        else if (state == State::Waiting)
+        {
+            if (distance > 5) state = State::Interrupted;
+            else if (uint32_t(now - arrived) >= 30000) state = State::WaitExpired;
+        }
+        else if (distance <= 5) { arrived = now; state = State::Waiting; }
         else if (best - distance >= 2) { best = distance; progress = now; }
         else if (uint32_t(now - progress) >= 90000) state = State::Stalled;
         return state;
