@@ -74,20 +74,35 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
             std::getenv("AI_MMO_RENDEZVOUS_SECOND_GUID"), ai->GetBot()->GetGUID().GetCounter());
 }
 
-inline bool InstallAiMmoRendezvous(PlayerbotAI* ai, std::string const& text)
+// Shared read-only preflight for native offers and dispatch. Reading readiness
+// never installs a target, reserves an actor, or consumes the travel attempt.
+inline CreatureData const* ReadAiMmoRendezvousReadiness(PlayerbotAI* ai, std::string const& text)
 {
     if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::Eligible(ai) || ai->rendezvousTarget ||
-        !ai->HasStrategy("travel", BOT_STATE_NON_COMBAT)) return false;
+        !ai->HasStrategy("travel", BOT_STATE_NON_COMBAT)) return nullptr;
     AiMmoRendezvous::Command command;
-    if (!AiMmoRendezvous::Parse(text, command)) return false;
+    if (!AiMmoRendezvous::Parse(text, command)) return nullptr;
     auto* bot = ai->GetBot();
     auto const* spawn = sObjectMgr->GetCreatureData(command.spawn);
-    if (!spawn || spawn->mapid != bot->GetMapId() || !(spawn->phaseMask & bot->GetPhaseMask())) return false;
+    if (!spawn || spawn->mapid != bot->GetMapId() || !(spawn->phaseMask & bot->GetPhaseMask())) return nullptr;
     auto const* info = sObjectMgr->GetCreatureTemplate(spawn->id1);
     auto const* faction = info ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;
-    if (!faction || Unit::GetFactionReactionTo(bot->GetFactionTemplateEntry(), faction) < REP_NEUTRAL) return false;
+    if (!faction || Unit::GetFactionReactionTo(bot->GetFactionTemplateEntry(), faction) < REP_NEUTRAL) return nullptr;
     auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
-    if (!target || target->isForced()) return false;
+    if (!target || target->isForced()) return nullptr;
+    WorldPosition point(spawn->mapid, spawn->posX, spawn->posY, spawn->posZ, spawn->orientation);
+    float distance = bot->GetDistance(point);
+    if (!std::isfinite(distance) || distance > 5000.0f) return nullptr;
+    return spawn;
+}
+
+inline bool InstallAiMmoRendezvous(PlayerbotAI* ai, std::string const& text)
+{
+    auto const* spawn = ReadAiMmoRendezvousReadiness(ai, text);
+    if (!spawn) return false;
+    AiMmoRendezvous::Command command;
+    if (!AiMmoRendezvous::Parse(text, command)) return false;
+    auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
     auto meeting = std::make_shared<AiMmoRendezvousTarget>(ai, *spawn, command);
     if (meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling) return false;
     target->setTarget(&meeting->destination, &meeting->point);

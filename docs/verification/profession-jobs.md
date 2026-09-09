@@ -65,6 +65,17 @@ tool, not yet an autonomous recurring profession scheduler or proof of a sale.
 
 ## Supply distribution: remaining execution gap
 
+`Player:ReadRendezvousReadiness(operationId, spawnId)` provides read-only
+native capability evidence for a meeting offer: actor identity and position,
+sample time, and the actual meeting spawn's coordinates and phase. It shares
+the dispatch preflight, rejecting occupied/protected actors, a prior rendezvous,
+missing travel strategy, forced travel, hostile or cross-map destinations and
+destinations beyond 5,000 yards. It neither installs travel nor supplies soul
+consent. Call it in the actor's owning game callback; do not retain player
+pointers across asynchronous callbacks. The bilateral decision producer,
+one-shot durable dispatcher and meeting-to-trade handoff remain required before
+activation. Native syntax verification is not live travel or delivery proof.
+
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
 `IsTaxi` identifies a flight-master NPC and is not a substitute. Craft trials
