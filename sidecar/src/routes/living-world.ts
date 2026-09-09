@@ -17,6 +17,7 @@ import {ProfessionPreferenceStore} from "../living-world/profession-preferences.
 import {ItemDemandStore} from "../living-world/item-demand.ts";
 import {trainingPaths,trainingRequest} from "../living-world/training-transport.ts";
 import {purchasePaths,purchaseRequest} from "../living-world/purchase-transport.ts";
+import {productionPaths,productionRequest} from "../living-world/production-transport.ts";
 import {readNativeObjective} from "../native-objective-reader.ts";
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
@@ -166,10 +167,13 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     trainingRequest(path,body,getDb,new Set(config.cohort),config.trainingTrialId!,()=>clock().getTime());
   for(const path of purchasePaths)handlers[`/native/purchase/${path}`]=body=>
     purchaseRequest(path,body,getDb,new Set(config.cohort),config.purchaseTrialId!,()=>clock().getTime());
+  for(const path of productionPaths)handlers[`/native/production/${path}`]=body=>
+    productionRequest(path,body,getDb,new Set(config.cohort),config.productionTrialId!,()=>clock().getTime());
   for(const [path,handler] of Object.entries(handlers))app.post(path,async c=>{
     if(!config.enabled||!config.nativeEvidence)return c.json({error:"native_evidence_disabled"},404);
     if(path.startsWith('/native/training/')&&!config.trainingTrialId)return c.json({error:'training_trial_disabled'},404);
     if(path.startsWith('/native/purchase/')&&!config.purchaseTrialId)return c.json({error:'purchase_trial_disabled'},404);
+    if(path.startsWith('/native/production/')&&!config.productionTrialId)return c.json({error:'production_trial_disabled'},404);
     let body:unknown;try{body=await c.req.json();}catch{return c.json({error:"invalid_json"},400);}
     try{return c.json(await handler(body));}catch(error){
       if(error instanceof z.ZodError)return c.json({error:"invalid_native_contract"},400);

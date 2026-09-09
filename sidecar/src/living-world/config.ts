@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -25,5 +25,7 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   if(trainingTrialId&&!nativeEvidence)throw new Error('training trial requires native evidence and an explicit cohort');
   const purchaseTrialId=source.LIVING_WORLD_PURCHASE_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_PURCHASE_TRIAL_ID):undefined;
   if(purchaseTrialId&&!nativeEvidence)throw new Error('purchase trial requires native evidence and an explicit cohort');
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId };
+  const productionTrialId=source.LIVING_WORLD_PRODUCTION_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_PRODUCTION_TRIAL_ID):undefined;
+  if(productionTrialId&&!nativeEvidence)throw new Error('crafting trial requires native evidence and an explicit cohort');
+  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId };
 }

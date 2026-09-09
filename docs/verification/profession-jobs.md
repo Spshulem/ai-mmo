@@ -278,6 +278,16 @@ alongside concurrency and restart checks. Fixture observations remain synthetic;
 HTTP transport authentication and the native recipe/casting producer are not wired
 yet, and this does not certify native crafting or earned provenance.
 
+The internal `/living-world/native/production/{evidence,propose,accept,dispatch,settle}`
+transport is now wired behind the existing sidecar authentication and request-size
+limit. It defaults off. `LIVING_WORLD_PRODUCTION_TRIAL_ID` must name one exact
+commitment UUID and requires native evidence and an explicit cohort. Wrong-trial,
+malformed, unauthenticated and disabled requests cannot dispatch work. Database
+errors return generic responses without connection details. Migration 031 is
+required before using the trial. Keep the setting empty until the native producer
+is implemented and verified; no route itself casts a spell. Focused HTTP tests
+verify these boundaries, not a live production loop.
+
 Unavailable plans now include bounded prerequisite evidence: recipe not observed
 in the supplied catalog, insufficient observed skill, native output exceeding
 demand, or the exact material deficit for one craft after protected reserves.
