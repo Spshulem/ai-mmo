@@ -1,0 +1,24 @@
+# Existing-stock supply candidates
+
+The native profession plan includes `supply_candidates` alongside its craft
+choice. A missing craft does not imply no useful work: free existing output can
+serve another actor's outstanding demand without learning or repeating a recipe.
+
+Candidates allocate observed free stock once across external demands, in expiry
+then demand-ID order. Protected reserves, expired demand and self-replenishment
+are excluded. Freshness expires at the earlier of demand expiry and 30 seconds
+after the inventory observation. Current-store plans attach the recipient and
+demand version; actor boot, generation and preference version bind the response.
+An explicit refusal of profession work still produces no candidates.
+
+This is an opportunity list, not a reservation or dispatch queue. Craft and supply
+options are alternatives, not permission to execute both against the same stock.
+Before accepting work, re-read real bag stacks, actor availability, reservations,
+demand and price. Require recipient acceptance, ordinary native movement/trade,
+and durable native settlement before counting delivery or payment. Never infer
+item provenance or completed trade from these candidates.
+
+Remaining integration: autonomous choice and acceptance, restart-aware scheduling
+for offline recipients, native meeting/trade execution and outcome-linked recall.
+The focused tests cover allocation, reserve protection, actor binding, stale
+observations and self-replenishment. They do not certify a live transaction.

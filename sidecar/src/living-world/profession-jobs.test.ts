@@ -4,6 +4,29 @@ const demand=[{demand_id:"11111111-1111-4111-8111-111111111111",item_id:100,rema
 const base=()=>({observed_ms:10000,skills:[{skill_id:164,rank:25}],
   recipes:[{spell_id:200,skill_id:164,required_rank:20,output:{item_id:100,count:2},reagents:[{item_id:300,count:3}]}],
   inventory:[{item_id:300,count:20}],reserves:[{item_id:300,count:11}]});
+test('existing output creates bounded supply work without a recipe or transfer authority',()=>{
+  const s=base();s.recipes=[];s.inventory.push({item_id:100,count:7});s.reserves.push({item_id:100,count:2});
+  expect(planProfessionJob(s,demand,[164],11000)).toMatchObject({available:false,
+    supply_candidates:[{kind:'supply',demand_id:demand[0]!.demand_id,item_id:100,count:5,
+      valid_until_ms:40000,command_authorized:false,completion_certified:false}]});
+});
+test('supply planning never allocates the same stock twice and is input-order independent',()=>{
+  const s=base();s.inventory.push({item_id:100,count:7});
+  const first={...demand[0]!,remaining:5,expires_ms:20000};
+  const second={...demand[0]!,demand_id:'22222222-2222-4222-8222-222222222222',remaining:5};
+  const a=planProfessionJob(s,[second,first],[],11000);
+  const b=planProfessionJob(s,[first,second],[],11000);
+  expect('supply_candidates' in a && a.supply_candidates).toEqual('supply_candidates' in b && b.supply_candidates);
+  expect(a).toMatchObject({supply_candidates:[{demand_id:first.demand_id,count:5},{demand_id:second.demand_id,count:2}]});
+});
+test('self replenishment, expired demand, stale stock and reserves cannot authorize supply',()=>{
+  const s=base();s.inventory.push({item_id:100,count:7});
+  expect(planProfessionJob(s,[{...demand[0]!,inventory_already_credited:true}],[],11000)).toMatchObject({supply_candidates:[]});
+  expect(planProfessionJob(s,[{...demand[0]!,expires_ms:11000}],[],11000)).toMatchObject({supply_candidates:[]});
+  expect(planProfessionJob(s,demand,[],41000)).not.toHaveProperty('supply_candidates');
+  s.reserves.push({item_id:100,count:8});
+  expect(planProfessionJob(s,demand,[],11000)).toMatchObject({supply_candidates:[]});
+});
 test("plans only known, skill-supported crafts within reserves and real demand",()=>{
   const job=planProfessionJob(base(),demand,[164],11000);
   expect(job).toMatchObject({available:true,kind:"craft",batches:3,consumes:[{item_id:300,count:9}],

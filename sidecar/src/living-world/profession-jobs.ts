@@ -35,6 +35,21 @@ export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferre
   const skills=new Map(snapshot.skills.map(v=>[v.skill_id,v.rank]));
   const reserves=new Map(snapshot.reserves.map(v=>[v.item_id,v.count]));
   const free=new Map(snapshot.inventory.map(v=>[v.item_id,Math.max(0,v.count-(reserves.get(v.item_id)??0))]));
+  // Existing output is useful work even when no recipe needs executing. Allocate
+  // a planning-only stock budget once across demands; never offer the same units
+  // to multiple recipients. Native trade still requires fresh bilateral consent.
+  const supplyBudget=new Map(free);
+  const supply_candidates=demand.filter(d=>!d.inventory_already_credited&&d.remaining>0&&d.expires_ms>now)
+    .sort((a,b)=>a.expires_ms-b.expires_ms||a.demand_id.localeCompare(b.demand_id))
+    .flatMap(d=>{
+      const count=Math.min(d.remaining,supplyBudget.get(d.item_id)??0);
+      if(!count)return [];
+      supplyBudget.set(d.item_id,(supplyBudget.get(d.item_id)??0)-count);
+      return [{kind:'supply' as const,demand_id:d.demand_id,item_id:d.item_id,count,
+        capabilities_observed_ms:snapshot.observed_ms,
+        valid_until_ms:Math.min(d.expires_ms,snapshot.observed_ms+30000),
+        command_authorized:false as const,completion_certified:false as const}];
+    });
   const options=snapshot.recipes.flatMap(recipe=>{
     if((skills.get(recipe.skill_id)??0)<recipe.required_rank)return [];
     // Only whole native crafts, at most twenty at a time. Avoid overproduction
@@ -81,10 +96,10 @@ export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferre
         materials:recipe.reagents.map(r=>({item_id:r.item_id,count:Math.max(0,r.count-(free.get(r.item_id)??0))}))
           .filter(r=>r.count>0)};
     });
-    return {...unavailable('no_supported_funded_demand'),blocked_by};
+    return {...unavailable('no_supported_funded_demand'),blocked_by,supply_candidates};
   }
   const {preference,deadline,...job}=selected;
-  return {available:true as const,kind:"craft" as const,...job,capabilities_observed_ms:snapshot.observed_ms,
+  return {available:true as const,kind:"craft" as const,...job,supply_candidates,capabilities_observed_ms:snapshot.observed_ms,
     valid_until_ms:Math.min(deadline,snapshot.observed_ms+30000),command_authorized:false as const,
     completion_certified:false as const};
 }

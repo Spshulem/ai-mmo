@@ -95,8 +95,13 @@ export class ProfessionPreferenceStore {
         reason:version?'profession_work_declined':'preference_not_initialized',command_authorized:false as const}:
         planProfessionJob(q.snapshot,demand,preferred,this.now());
       const selected=plan.available?current.find(d=>d.demand_id===plan.demand_id):undefined;
+      const supply_candidates='supply_candidates' in plan?(plan.supply_candidates??[]).map(candidate=>{
+        const stored=current.find(d=>d.demand_id===candidate.demand_id);
+        return {...candidate,...(currentDemand?{demand_revision:stored?{
+          demand_id:stored.demand_id,version:stored.version,soul_id:stored.soul_id}:null}:{})};
+      }):[];
       await c.commit();
-      return {...plan,soul_id:q.soul_id,boot_id:boot,generation:q.generation,preference_version:version,
+      return {...plan,supply_candidates,soul_id:q.soul_id,boot_id:boot,generation:q.generation,preference_version:version,
         completion_certified:false as const,...(currentDemand?{demand_source:'native_store' as const,
           demand_revision:selected?{demand_id:selected.demand_id,version:selected.version,soul_id:selected.soul_id}:null}:{})};
     }catch(error){await c.rollback();throw error;}finally{c.release();}

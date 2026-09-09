@@ -58,6 +58,10 @@ test('native planning binds observations to the current actor and preference rev
     demand:[{demand_id:uuid,item_id:2853,remaining:2,expires_ms:20000}]};
   expect(await f.store.planNative(q)).toMatchObject({available:true,batches:2,soul_id:7,generation:2,
     preference_version:1,command_authorized:false,completion_certified:false});
+  const supplied=await f.store.planNative({...q,snapshot:{...q.snapshot,recipes:[],
+    inventory:[{item_id:2853,count:2}],reserves:[]}});
+  expect(supplied).toMatchObject({available:false,soul_id:7,boot_id:uuid,generation:2,
+    supply_candidates:[{kind:'supply',demand_id:uuid,item_id:2853,count:2,command_authorized:false}]});
   for(const change of [{generation:3},{character_guid:71},{expected_version:0},{soul_id:8}])
     await expect(f.store.planNative({...q,...change})).rejects.toThrow();
   expect(await f.store.planNative({...q,snapshot:{...q.snapshot,observed_ms:100000}})).toMatchObject({available:false,reason:'stale_capabilities'});
