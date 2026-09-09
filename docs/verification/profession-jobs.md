@@ -11,8 +11,9 @@ is rejected; missing completion stays pending; the first terminal result wins.
 Normal casts without observers do not allocate a record.
 
 The native observer unit test covers pending, success, failure, contradictory
-duplicate completion and publisher destruction. This is not a full native build
-or a live crafting result. The Lua producer must bind this observer to the
+duplicate completion and publisher destruction. The observer and crafting entry
+point also pass a full pinned worldserver build with Playerbots and ALE. Neither
+result certifies live crafting. The Lua producer must bind this observer to the
 durable dispatch, use an ordinary non-triggered cast, and independently reconcile
 exact reagent consumption, output and skill changes before settlement.
 Do not set `cast_succeeded` from preparation, chat events or elapsed cast time.
@@ -25,8 +26,9 @@ and returns a Lua completion reader reporting `pending`, `succeeded` or `failed`
 The reader owns only the completion record, not a player or spell pointer.
 This primitive is not dispatch authority: the Lua producer must still validate
 the single durable authorization and fresh actor identity before invoking it.
-Native/Lua doubles cover eligibility gates and completion after spell destruction;
-real Lua lifetime, full native compilation and live crafting remain unverified.
+Native/Lua doubles cover eligibility gates and completion after spell destruction.
+The pinned native build and staged deployment are verified; real Lua completion
+reader lifetime during a craft and live crafting remain unverified.
 
 `AI_MMO.craft_production.craft(player, spellId, demandId, demandVersion, reserves,
 callback)` now connects recorded consent, proposal, acceptance, one durable
@@ -54,6 +56,28 @@ An atomic private runtime marker is claimed before dispatch; restart or uncertai
 execution cannot rearm the same trial. Missing participants, materials, consent
 or demand never trigger item grants. This caller is a controlled verification
 tool, not yet an autonomous recurring profession scheduler or proof of a sale.
+
+## Supply distribution: remaining execution gap
+
+A crafter without materials does not imply a realm without materials. Inspect
+both its available inventory and potential suppliers before choosing gathering,
+training or purchasing. Persisted inventory is candidate-selection evidence only:
+it can include banked, reserved or pre-existing stock and does not prove earning.
+Likewise, possession of a skill does not establish knowledge of a usable recipe.
+
+The pinned `SellVendorItemsVisitor` accepts both `ITEM_USAGE_VENDOR` and
+`ITEM_USAGE_AH`. Consequently, auction classification alone does not preserve
+goods for a community market. Do not disable vending globally: unbounded retained
+stock can exhaust bags and prevent normal progression.
+
+The remaining supply path must connect a fresh recipe deficit to a witnessed
+supplier offer, bilateral consent, bounded native inventory reservations, ordinary
+transfer or auction fulfillment, and both participants' memory. Protect quest and
+personal profession reserves; reconcile custody and payment, release reservations
+only on authoritative outcomes, and preserve uncertainty across restart. A gift
+can supply crafting but is not a sale. Operator-wide inventory audits must not
+silently give souls knowledge of unseen private inventories. Verify this path
+with existing stock before claiming that more gathering or population is needed.
 
 ## Paid training transport (not live-certified)
 
