@@ -161,8 +161,14 @@ accepted trade. There is no unreserved interval. The item, quantity, craft
 operation, demand and participants must match the meeting obligation. Duplicate
 handoffs never authorize game commands. The ordinary trade issuer must still
 validate the accepted journal, current demand and craft-delivery binding before
-authorizing one native transfer. The Lua trade caller is not yet wired to this
-endpoint; no successful live handoff or sale is established by the storage API.
+authorizing one native transfer. The Lua trade caller accepts an optional final
+handoff argument with `meeting_operation_id` and `meeting_event_id`. It records
+both trade offers and proposes the trade, then uses this atomic endpoint instead
+of ordinary acceptance. Only a nonduplicate acknowledgment advances to normal
+trade dispatch. The matching meeting watcher stops after handoff confirmation;
+this is not delivery confirmation. Existing trades without the argument retain
+their ordinary acceptance path. Both paths have Lua contract coverage, but the
+automatic delivery caller and a successful live handoff/sale remain unverified.
 
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;

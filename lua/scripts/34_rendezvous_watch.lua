@@ -22,9 +22,16 @@ function F.start(first,second,expected,callback)
  end)
  if not ok then return false end
  F.used=true;F.busy=true;local done,meeting,settling=false,false,false
+ local meetingEvent
  local deadline=os.time()+310 -- native leg max is five minutes; bounded observation grace
  local function emit(outcome,event)pcall(callback,outcome,event)end
  local function finish(outcome)if done then return end;done=true;F.busy=false;emit(outcome)end
+ -- Called only after the trade caller receives an authenticated, nonduplicate
+ -- atomic handoff acknowledgment. Stops observation; never authorizes trade.
+ F.handoffConfirmed=function(op,event)
+  if done or settling or not meeting or op~=operation or event~=meetingEvent then return false end
+  finish('meeting_handed_off');return true
+ end
  local function schedule(fn,delay)
   local scheduled,timer=pcall(CreateLuaEvent,fn,delay,1)
   if not scheduled or not timer then finish('observation_unconfirmed');return false end
@@ -63,7 +70,7 @@ function F.start(first,second,expected,callback)
    if done or handled then return end;handled=true
    if outcome=='observation_recorded' and projection=='both_legs_ended'then fail(event);return end
    if outcome=='observation_recorded' and projection=='meeting_observed' and not meeting then
-    meeting=true;emit('meeting_observed',event)
+    meeting=true;meetingEvent=event;emit('meeting_observed',event)
    end
    again()
   end)

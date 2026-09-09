@@ -8,7 +8,7 @@ local function uuid()
  local f=io.open('/proc/sys/kernel/random/uuid','r');if not f then return end
  local v=f:read('*l');f:close();if id(v)then return v end
 end
-function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
+function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
  local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
  local equal,decode=AI_MMO.production_equal,AI_MMO.production_decode
  if F.used or not id(trial) or os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1'
@@ -21,6 +21,13 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
   or not int(terms.item_id,1,4294967295) or not int(terms.stack_guid,1,4294967295)
   or not int(terms.count,1,100000) or not int(terms.price_copper,0,2147483647)
   or not int(terms.supplier_reserve,0,100000) or not int(terms.recipient_gold_reserve,0,2147483647) then return false end
+ local handoff
+ if rawHandoff~=nil then
+  if type(rawHandoff)~='table' or not id(rawHandoff.meeting_operation_id) or not id(rawHandoff.meeting_event_id)
+   or rawHandoff.meeting_operation_id~=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or not terms.craft_operation_id then return false end
+  handoff={meeting_operation_id=rawHandoff.meeting_operation_id,meeting_event_id=rawHandoff.meeting_event_id,operation_id=uuid()}
+  if not handoff.operation_id then return false end
+ end
  local refs,actors,offers={},{},{}
  local boot=N.boot_id;local observed=os.time()*1000
  local ok=pcall(function()
@@ -66,7 +73,8 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
    local parsed=status==200 and decode(response) or nil
    if type(parsed)~='table'then finish('transport_unconfirmed');return end;cb(parsed)
   end
-  local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/material-trade/'..path,body,nil,ack)
+  local route=path=='rendezvous-handoff' and '/living-world/native/rendezvous/handoff' or '/living-world/native/material-trade/'..path
+  local sent,queued=pcall(AI_MMO.sidecar_post_async,route,body,nil,ack)
   if not sent or not queued then ack(0,nil)end
   CreateLuaEvent(function()ack(0,nil)end,4000,1)
  end
@@ -80,7 +88,7 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
  post('evidence',offers.recipient,function()
  post('propose',{commitment_id=trial,source_event_id=offers.supplier.event_id,participants={actors.supplier.soul_id,actors.recipient.soul_id},terms=terms,deadline_ms=observed+30000},function(p)
   if p.state~='proposed' or p.version~=0 then finish('proposal_unconfirmed');return end
-  accept('supplier',acceptS,0,function()accept('recipient',acceptR,1,function()
+  local function dispatch()
    local intent={operation_id=operation,commitment_id=trial,boot_id=boot,expected_version=2,supplier=actors.supplier,
     recipient=actors.recipient,terms=terms,issued_ms=os.time()*1000,expires_ms=observed+30000}
    post('dispatch',intent,function(auth)
@@ -113,7 +121,24 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
     end
     poll()
    end)
-  end)end)
+  end
+  if handoff then
+   post('rendezvous-handoff',{operation_id=handoff.operation_id,meeting_operation_id=handoff.meeting_operation_id,
+    meeting_event_id=handoff.meeting_event_id,trade_commitment_id=trial,
+    supplier_acceptance={operation_id=acceptS,commitment_id=trial,expected_version=0,actor_soul_id=actors.supplier.soul_id,
+     evidence_id=offers.supplier.event_id,action='accept'},
+    recipient_acceptance={operation_id=acceptR,commitment_id=trial,expected_version=1,actor_soul_id=actors.recipient.soul_id,
+     evidence_id=offers.recipient.event_id,action='accept'}},function(r)
+    if r.command_authorized~=false or r.duplicate~=false or r.trade_version~=2 then finish('handoff_unconfirmed');return end
+    local watcher=AI_MMO.rendezvous_watch
+    if watcher and type(watcher.handoffConfirmed)=='function'then
+     pcall(watcher.handoffConfirmed,handoff.meeting_operation_id,handoff.meeting_event_id)
+    end
+    dispatch()
+   end)
+  else
+   accept('supplier',acceptS,0,function()accept('recipient',acceptR,1,dispatch)end)
+  end
  end)end)end)
  return true
 end

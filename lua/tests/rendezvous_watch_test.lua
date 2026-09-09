@@ -35,4 +35,8 @@ reset();assert(start());tick();samples[1]('observation_recorded',id,'both_legs_e
 posts[1].cb(200,'{"state":"failed","version":4,"duplicate":false}')
 assert(outcomes[1][1]=='failure_unconfirmed' and #outcomes==1 and #posts==1)
 reset();CreateLuaEvent=function()return nil end;assert(not start() and #samples==0)
+reset();assert(start());tick();samples[1]('observation_recorded',id,'meeting_observed')
+assert(not AI_MMO.rendezvous_watch.handoffConfirmed(id,'wrong'))
+assert(AI_MMO.rendezvous_watch.handoffConfirmed(id,id));tick()
+assert(#samples==1 and #posts==0 and outcomes[2][1]=='meeting_handed_off')
 print('PASS rendezvous watch: meeting != delivery, terminal-only failure request, stale/duplicate suppression, bounded lifetime, identity loss and no failure replay; doubles only')

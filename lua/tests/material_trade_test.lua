@@ -1,6 +1,6 @@
 local trial='11111111-1111-4111-8111-111111111111'
 local getenv,open=os.getenv,io.open
-os.getenv=function(k)if k=='LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID'then return trial elseif k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end return getenv(k)end
+os.getenv=function(k)if k=='LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID' or k=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return trial elseif k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end return getenv(k)end
 local serial=0;io.open=function(path,mode)if path=='/proc/sys/kernel/random/uuid'then serial=serial+1;return {read=function()return string.format('22222222-2222-4222-8222-%012d',serial)end,close=function()end}end return open(path,mode)end
 local function encode(v)
  if type(v)=='string'then return '"'..v..'"'end;if type(v)~='table'then return tostring(v)end
@@ -28,7 +28,7 @@ local function reset()
  sidecar_post_async=function(path,body,_,cb)queue[#queue+1]={path=path,body=body,cb=cb};return true end}
  assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/25_profession_readiness.lua'))();assert(loadfile('lua/scripts/28_material_trade.lua'))()
 end
-local function start()return AI_MMO.material_trade.trade(supplier,buyer,0,23,terms,function(r)outcomes[#outcomes+1]=r end)end
+local function start(handoff)return AI_MMO.material_trade.trade(supplier,buyer,0,23,terms,function(r)outcomes[#outcomes+1]=r end,handoff)end
 local function ack(path,response)
  local q=table.remove(queue,1);assert(q and q.path=='/living-world/native/material-trade/'..path)
  q.cb(200,encode(response or {}));q.cb(200,encode(response or {}));return q
@@ -50,4 +50,24 @@ reset();prepare();persistence='pending';ack('dispatch',auth());assert(calls==1 a
 persistence='committed';timers[#timers]();assert(#queue==1)
 reset();prepare();persistence='failed';ack('dispatch',auth());assert(calls==1 and #queue==0 and outcomes[1]=='save_unconfirmed')
 reset();prepare();now=51;ack('dispatch',auth());assert(calls==0)
+local meeting={meeting_operation_id=trial,meeting_event_id=trial}
+local function prepareHandoff()
+ terms.craft_operation_id=trial
+ assert(start(meeting));ack('evidence');ack('evidence');ack('propose',{state='proposed',version=0})
+ local q=table.remove(queue,1);assert(q.path=='/living-world/native/rendezvous/handoff')
+ assert(q.body.supplier_acceptance.actor_soul_id==7 and q.body.recipient_acceptance.actor_soul_id==8)
+ assert(q.body.supplier_acceptance.expected_version==0 and q.body.recipient_acceptance.expected_version==1)
+ return q
+end
+reset();local q=prepareHandoff();local stopped=0
+AI_MMO.rendezvous_watch={handoffConfirmed=function(op,event)assert(op==trial and event==trial);stopped=stopped+1 end}
+q.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}));assert(calls==0 and stopped==1)
+q.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}));assert(#queue==1)
+ack('dispatch',auth());assert(calls==1);ack('evidence');ack('settle',{state='fulfilled'});assert(outcomes[1]=='trade_reconciled')
+reset();q=prepareHandoff();q.cb(200,encode({command_authorized=false,duplicate=true,trade_version=2}))
+assert(calls==0 and #queue==0 and outcomes[1]=='handoff_unconfirmed')
+reset();q=prepareHandoff();for _,fn in ipairs(timers)do fn()end
+q.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}));assert(calls==0 and #queue==0)
+reset();q=prepareHandoff();generation=2;q.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}))
+ack('dispatch',auth());assert(calls==0)
 print('PASS material trade coordinator: bilateral sequence, exact authorization, duplicate/expiry/generation guards, committed receipt')
