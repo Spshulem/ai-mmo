@@ -877,6 +877,13 @@ another dispatch in that bot instance; this is not durable restart protection.
 The native travel priority stays below target selection and status updates and
 preserves the existing load/activity gates.
 
+The cached native objective diagnostic includes a present meeting's operation,
+spawn, leg state, last state-check time and current distance. The sidecar parses
+these fields atomically and reports leg freshness separately from snapshot age.
+A fresh snapshot containing an old waiting state is not fresh meeting evidence.
+This read-only diagnostic neither advances the leg nor authorizes dispatch,
+releases reservations, proves a bilateral meeting, or settles delivery.
+
 Do not enable the rendezvous environment gates yet. Native compilation, durable
 bilateral agreement and actor reservation, one-shot journal/marker dispatch,
 restart reconciliation, a safe waiting state and result transport still need

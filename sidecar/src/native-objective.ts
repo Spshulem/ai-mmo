@@ -17,10 +17,15 @@ const Snapshot=z.object({
   activity_all:bit.optional(),activity_all_ms:u32.optional(),
   activity_travel:bit.optional(),activity_travel_ms:u32.optional(),
   activity_move:bit.optional(),activity_move_ms:u32.optional(),
+  rendezvous_operation:z.string().uuid().optional(),rendezvous_spawn:u32.refine(n=>n>0).optional(),
+  rendezvous_state:z.enum(['traveling','waiting','wait_expired','stalled','expired','interrupted']).optional(),
+  rendezvous_checked_ms:u32.optional(),rendezvous_distance:z.coerce.number().finite().min(-1).max(1000000).optional(),
   reagent_reason:z.enum(["none","actor_ineligible","target_protected","spell_unavailable",
     "unsupported_effect","unsupported_output","duplicate_reagent","no_shortage",
     "vendor_not_found","target_inactive","position_unavailable","cross_map"]).optional(),
-}).strict().refine(s=>[s.travel_set,s.travel_forced,s.strategy_travel,s.travel_entry,s.travel_distance]
+}).strict().refine(s=>[s.rendezvous_operation,s.rendezvous_spawn,s.rendezvous_state,s.rendezvous_checked_ms,s.rendezvous_distance]
+  .filter(v=>v!==undefined).length%5===0)
+  .refine(s=>[s.travel_set,s.travel_forced,s.strategy_travel,s.travel_entry,s.travel_distance]
   .filter(v=>v!==undefined).length%5===0)
   .refine(s=>[s.reagent_lease,s.world_tick_max_ms,s.activity_all,s.activity_all_ms,
     s.activity_travel,s.activity_travel_ms,s.activity_move,s.activity_move_ms].filter(v=>v!==undefined).length%8===0)
@@ -54,6 +59,11 @@ export function parseNativeObjective(text:string){
     ownership_observed:s.commitment_id!==undefined,
     target_set:s.target_set,target_distance:s.target_set?s.target_distance:null,moving:s.moving,in_combat:s.in_combat,
     strategy_new_rpg:s.strategy_new_rpg,strategy_follow:s.strategy_follow,stuck_attempts:s.stuck_attempts,
+    rendezvous:s.rendezvous_operation===undefined?null:{operation_id:s.rendezvous_operation,spawn_id:s.rendezvous_spawn!,
+      state:s.rendezvous_state!,checked_age_ms:(s.read_ms-s.rendezvous_checked_ms!+0x100000000)%0x100000000,
+      fresh:(s.read_ms-s.rendezvous_checked_ms!+0x100000000)%0x100000000<=5000,
+      distance:s.rendezvous_distance!<0?null:s.rendezvous_distance!,command_authorized:false as const,
+      meeting_verified:false as const,delivery_verified:false as const},
     reagent_runtime:s.reagent_lease===undefined?null:{lease_valid:s.reagent_lease,
       world_tick_max_ms:s.world_tick_max_ms,
       all:activity(s.activity_all!,s.activity_all_ms!),travel:activity(s.activity_travel!,s.activity_travel_ms!),

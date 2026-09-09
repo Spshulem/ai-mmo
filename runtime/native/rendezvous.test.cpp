@@ -31,10 +31,12 @@ int main()
     assert(progress.Observe(80000, 497, true) == Leg::State::Traveling);
     assert(progress.Observe(100000, 496, true) == Leg::State::Traveling);
     assert(progress.Observe(110000, 5, true) == Leg::State::Waiting);
+    assert(std::string(progress.Name()) == "waiting" && progress.checked == 110000);
     assert(progress.arrived == 110000);
     assert(progress.Observe(139999, 4, true) == Leg::State::Waiting);
     assert(progress.Observe(140000, 4, true) == Leg::State::WaitExpired);
     assert(progress.Observe(140001, 0, true) == Leg::State::WaitExpired);
+    assert(std::string(progress.Name()) == "wait_expired" && progress.checked == 140000);
     assert(!progress.Start(150000, 4));
     Leg displaced;
     assert(displaced.Start(1000, 5));

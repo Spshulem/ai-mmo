@@ -13,6 +13,18 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 @@ -6,1 +6,2 @@
 +#include "AiMmoRendezvousTarget.h"
  #include "PlayerbotAI.h"
+@@ -320,1 +321,11 @@
++        if (rendezvousTarget)
++        {
++            auto const& meeting = *rendezvousTarget;
++            out << " rendezvous_operation=" << meeting.operation
++                << " rendezvous_spawn=" << meeting.spawnId
++                << " rendezvous_state=" << meeting.leg.Name()
++                << " rendezvous_checked_ms=" << meeting.leg.checked
++                << " rendezvous_distance=" << (bot->GetMapId() == meeting.point.GetMapId() ? bot->GetDistance(meeting.point) : -1.0f);
++        }
++        // Diagnostic snapshot only; never dispatch or advance meeting state here.
+         std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
 @@ -1015,3 +1016,9 @@
  void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
  {

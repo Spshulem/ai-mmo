@@ -47,15 +47,17 @@ struct Leg
     State state = State::Unstarted;
     uint32_t started = 0, progress = 0;
     uint32_t arrived = 0;
+    uint32_t checked = 0;
     float best = 0;
     bool Start(uint32_t now, float distance)
     {
         if (state != State::Unstarted || !std::isfinite(distance) || distance < 0 || distance > 5000) return false;
-        started = progress = now; best = distance; state = State::Traveling; return true;
+        started = progress = checked = now; best = distance; state = State::Traveling; return true;
     }
     State Observe(uint32_t now, float distance, bool eligible)
     {
         if (state != State::Traveling && state != State::Waiting) return state;
+        checked = now;
         if (!eligible || !std::isfinite(distance) || distance < 0) state = State::Interrupted;
         else if (uint32_t(now - started) >= 300000) state = State::Expired;
         else if (state == State::Waiting)
@@ -67,6 +69,20 @@ struct Leg
         else if (best - distance >= 2) { best = distance; progress = now; }
         else if (uint32_t(now - progress) >= 90000) state = State::Stalled;
         return state;
+    }
+    char const* Name() const
+    {
+        switch (state)
+        {
+            case State::Unstarted: return "unstarted";
+            case State::Traveling: return "traveling";
+            case State::Waiting: return "waiting";
+            case State::WaitExpired: return "wait_expired";
+            case State::Stalled: return "stalled";
+            case State::Expired: return "expired";
+            case State::Interrupted: return "interrupted";
+        }
+        return "invalid";
     }
 };
 }

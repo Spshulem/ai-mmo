@@ -1,6 +1,22 @@
 import {expect,test} from "bun:test";
 import {parseNativeObjective} from "./native-objective.ts";
 const sample="format=native-objective-v1 captured_ms=1000 quest_id=12829 objective_index=0 target_set=1 target_distance=321.5 moving=0 in_combat=0 strategy_new_rpg=1 strategy_follow=0 stuck_attempts=2 summon_on_group=0 read_ms=1200";
+test('meeting observations are atomic, age-scoped and never delivery evidence',()=>{
+  const fields=' rendezvous_operation=11111111-1111-4111-8111-111111111111 rendezvous_spawn=30 rendezvous_state=waiting rendezvous_checked_ms=1100 rendezvous_distance=4';
+  const parsed=parseNativeObjective(sample+fields);
+  expect(parsed.available).toBe(true);
+  if(parsed.available)expect(parsed.rendezvous).toMatchObject({state:'waiting',fresh:true,checked_age_ms:100,
+    distance:4,command_authorized:false,meeting_verified:false,delivery_verified:false});
+  const stale=parseNativeObjective(sample+fields.replace('checked_ms=1100','checked_ms=4294960000'));
+  if(stale.available)expect(stale.rendezvous?.fresh).toBe(false);else throw Error('expected stale leg in fresh snapshot');
+  const old=parseNativeObjective(sample);if(old.available)expect(old.rendezvous).toBeNull();
+  for(const bad of [fields.replace(' rendezvous_spawn=30',''),fields.replace('state=waiting','state=delivered'),
+    fields.replace('spawn=30','spawn=0'),fields.replace('distance=4','distance=nan')])
+    expect(parseNativeObjective(sample+bad).available).toBe(false);
+  const terminal=parseNativeObjective(sample+fields.replace('state=waiting','state=wait_expired').replace('distance=4','distance=-1'));
+  expect(terminal.available).toBe(true);
+  if(terminal.available){expect(terminal.rendezvous?.distance).toBeNull();expect(terminal.rendezvous?.meeting_verified).toBe(false);}
+});
 test('travel snapshot remains optional, atomic and distinct from completion',()=>{
   const selection=parseNativeObjective(sample+' reagent_selection=1 reagent_selection_ms=1100');
   if(selection.available){expect(selection.reagent_selection).toEqual({result:'accepted',reason:null,age_ms:100});expect(selection.completion_certified).toBe(false);}
