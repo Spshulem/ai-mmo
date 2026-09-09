@@ -153,6 +153,17 @@ duplicate projection. Watcher outcomes are subsequent callback events after
 the initial dispatch outcome; `meeting_observed` is not delivery. A successful
 meeting-to-trade handoff and reconciliation of never-started legs remain open.
 
+The authenticated `/living-world/native/rendezvous/handoff` endpoint requires
+both configured rendezvous and material-trade trials. Given a fresh recorded
+meeting, an existing proposed trade and both native trade acceptances, it
+atomically fulfills the meeting and transfers both actor reservations into the
+accepted trade. There is no unreserved interval. The item, quantity, craft
+operation, demand and participants must match the meeting obligation. Duplicate
+handoffs never authorize game commands. The ordinary trade issuer must still
+validate the accepted journal, current demand and craft-delivery binding before
+authorizing one native transfer. The Lua trade caller is not yet wired to this
+endpoint; no successful live handoff or sale is established by the storage API.
+
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
 `IsTaxi` identifies a flight-master NPC and is not a substitute. Craft trials

@@ -12,6 +12,19 @@ const scope:RendezvousScope={commitment_id:uuid(1),boot_id:uuid(2),supplier:{sou
 const env={LIVING_WORLD_ENABLED:'1',LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:'1',LIVING_WORLD_COHORT:'7,8',
  LIVING_WORLD_RENDEZVOUS_SCOPE:JSON.stringify(scope)};
 const headers={authorization:'Bearer fixture-token','content-type':'application/json'};
+test('handoff requires both configured trials and authentication before database access',async()=>{
+ for(const enabled of [false,true]){
+  let reads=0;const app=new Hono();app.use('*',createSidecarAuthMiddleware('fixture-token'));
+  const config=livingWorldConfig({...env,...(enabled?{LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID:uuid(7),
+   LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA:'fixture_characters'}:{})});
+  app.route('/living-world',createLivingWorldRoute(()=>{reads++;throw Error('must not read');},config));
+  const path='/living-world/native/rendezvous/handoff';
+  expect((await app.request(path,{method:'POST',body:'{}'})).status).toBe(401);
+  expect((await app.request(path,{method:'POST',headers,body:'{}'})).status).toBe(enabled?400:404);
+  expect((await app.request(path,{method:'POST',headers,body:' '.repeat(20000)})).status).toBe(413);
+  expect(reads).toBe(0);
+ }
+});
 test('compose passes only a disabled-by-default sidecar agreement scope',async()=>{
  for(const file of ['runtime/docker-compose.override.yml','runtime/community-policy.override.yml']){
   const source=await Bun.file(new URL(`../../../${file}`,import.meta.url)).text();

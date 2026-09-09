@@ -10,6 +10,10 @@ import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
 import {readRendezvousDispatch} from '../src/living-world/rendezvous-dispatch.ts';
 import {RendezvousResultStore} from '../src/living-world/rendezvous-result-store.ts';
 import {issueRendezvous} from '../src/living-world/rendezvous-issue.ts';
+import {handoffRendezvous} from '../src/living-world/rendezvous-handoff.ts';
+import {CommitmentStore} from '../src/living-world/commitments.ts';
+import {MaterialTradeEvidenceStore,materialTradeCommitmentAuthority,nativeMaterialTradeAuthority} from '../src/living-world/native-material-trade-authority.ts';
+import {MaterialTradeStore} from '../src/living-world/material-trade-store.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_rendezvous_test_[a-z0-9_]{8,32}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -94,6 +98,41 @@ try{
   assert(samples.every(r=>r.command_authorized===false&&r.reservations_releasable===false));
   await assert.rejects(()=>results.record({...sample,spawn_id:31}));
   await assert.rejects(()=>results.record({...sample,event_id:uuid(),boot_id:uuid()}));
+  if(process.env.LIVING_WORLD_RENDEZVOUS_TEST_HANDOFF==='1'){
+   const tradeId=uuid(),terms={kind:'material_trade',supplier_soul_id:7,recipient_soul_id:8,
+    craft_operation_id:intent.operation_id,demand_id:intent.demand_id,demand_version:1,item_id:2455,
+    stack_guid:123,count:1,price_copper:10,supplier_reserve:0,recipient_gold_reserve:0};
+   const tradeOffers=[scope.supplier,scope.recipient].map((a,i)=>({kind:'material_trade_offer',event_id:uuid(),commitment_id:tradeId,
+    decision:'trade',role:i===0?'supplier':'recipient',boot_id:boot,soul_id:a.soul_id,character_guid:a.character_guid,generation:a.generation,
+    observed_ms:now,terms,own_item_count:i===0?1:0,own_money:1000,offered_stack_count:i===0?1:0,
+    peer_character_guid:i===0?80:70,peer_generation:2,peer_nearby:true,can_trade:true,attempted:false}));
+   const nativeTrade=new MaterialTradeEvidenceStore(db,cohort,()=>now);
+   for(const offer of tradeOffers)await nativeTrade.record(offer);
+   const agreement=new CommitmentStore(db,materialTradeCommitmentAuthority(db,cohort,tradeId,()=>now),()=>now);
+   await agreement.propose({commitment_id:tradeId,source_event_id:tradeOffers[0]!.event_id,participants:[7,8],terms,deadline_ms:now+20000});
+   const acceptance=(i:number)=>({operation_id:uuid(),commitment_id:tradeId,expected_version:i,actor_soul_id:i===0?7:8,
+    evidence_id:tradeOffers[i]!.event_id,action:'accept'});
+   const handoff={operation_id:uuid(),meeting_operation_id:send.operation_id,meeting_event_id:sample.event_id,
+    trade_commitment_id:tradeId,supplier_acceptance:acceptance(0),recipient_acceptance:acceptance(1)};
+   const transfer=(body:unknown=handoff)=>handoffRendezvous(db,cohort,scope,tradeId,body,()=>now);
+   await assert.rejects(()=>agreement.transition(handoff.supplier_acceptance),'ordinary acceptance cannot steal meeting reservation');
+   await assert.rejects(()=>transfer({...handoff,meeting_event_id:uuid()}));
+   now+=5001;await assert.rejects(()=>transfer(),'stale meeting cannot hand off');now-=5001;
+   const transfers=await Promise.all(Array.from({length:20},()=>transfer()));
+   assert.equal(transfers.filter(r=>!r.duplicate).length,1);assert(transfers.every(r=>!r.command_authorized&&r.trade_version===2));
+   const [owners]=await db.query<mysql.RowDataPacket[]>('SELECT commitment_id,COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL GROUP BY commitment_id');
+   assert.equal(owners.length,1);assert.equal(owners[0]!.commitment_id,tradeId);assert.equal(Number(owners[0]!.n),2);
+   const [meeting]=await db.query<mysql.RowDataPacket[]>('SELECT state,version FROM soul_commitment WHERE commitment_id=?',[scope.commitment_id]);
+   assert.equal(meeting[0]!.state,'fulfilled');assert.equal(Number(meeting[0]!.version),4);
+   await assert.rejects(()=>transfer({...handoff,meeting_event_id:uuid()}),'changed duplicate rejected');
+   const trader=new MaterialTradeStore(db,cohort,nativeMaterialTradeAuthority(async()=>{throw Error('no native receipt in fixture');},()=>now),()=>now);
+   const tradeIntent={operation_id:uuid(),commitment_id:tradeId,boot_id:boot,expected_version:2,supplier:scope.supplier,
+    recipient:scope.recipient,terms,issued_ms:now,expires_ms:now+10000};
+   assert.equal((await trader.issue(tradeIntent)).command_authorized,true,'normal trade authority must recheck the handed-off commitment');
+   assert.equal((await trader.issue(tradeIntent)).command_authorized,false);
+   assert.equal((await transfer()).duplicate,true,'old handoff never reissues native authority');
+   console.log('PASS atomic rendezvous handoff: fresh bilateral consent, 20-way exactly-once reservation transfer, stale/missing rejection and normal downstream trade issue; no native transfer proof');
+  }else{
   const fail=(evidence_id:string)=>({...op(7,3,'fail'),evidence_id});
   await assert.rejects(()=>store.transition(fail(sample.event_id)),'waiting is not terminal');
   const partial={...sample,event_id:uuid(),actors:sample.actors.map((a,i)=>({...a,state:i===0?'interrupted':'waiting'}))};
@@ -135,5 +174,6 @@ try{
   assert.equal((await restarted.transition(failure)).duplicate,true,'failure retry remains acknowledgement only');
   await assert.rejects(inspect,'settled meeting cannot reconstruct a send');
   console.log('PASS rendezvous database: bilateral acceptance, concurrent dispatch/results/failure, no replay, terminal-only actor release and preserved craft obligation; native movement unverified');
+  }
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}
