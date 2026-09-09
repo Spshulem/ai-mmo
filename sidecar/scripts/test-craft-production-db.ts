@@ -13,14 +13,14 @@ try{
  await admin.query(`CREATE DATABASE \`${name}\``);created=true;
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
-  for(const file of ['027_living_world_commitments.sql','028_native_actor_sessions.sql']){
+  for(const file of ['027_living_world_commitments.sql','028_native_actor_sessions.sql','030_item_demand.sql','031_craft_demand_reservation.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
   await db.query('CREATE TABLE soul_playerbot(soul_id BIGINT PRIMARY KEY,character_guid BIGINT UNIQUE)');
-  await db.query('INSERT INTO soul_playerbot VALUES(7,70)');
+  await db.query('INSERT INTO soul_playerbot VALUES(7,70),(8,80),(9,90)');
   let now=20000,allowOffer=false,allowReceipt=false;
-  const cohort=new Set([7]),boot=randomUUID(),native=new NativeSessionStore(db,cohort,()=>now);
+  const cohort=new Set([7,8,9]),boot=randomUUID(),native=new NativeSessionStore(db,cohort,()=>now);
   await native.boot({boot_id:boot,started_ms:now});
   await native.observe({boot_id:boot,soul_id:7,character_guid:70,generation:1,sequence_number:1,online:true,is_bot:true,observed_ms:now});
   const terms={kind:'craft_production',spell_id:2331,skill_id:171,demand_id:randomUUID(),demand_version:1,
@@ -35,6 +35,8 @@ try{
     receipt:async()=>{if(!allowReceipt)throw Error('fixture authority denied receipt');},
   },()=>now);
   const {kind,...craft}=terms;
+  await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
+    VALUES(7,2455,?,1,1,20000,50000,?,70,1)`,[terms.demand_id,boot]);
   const intent={...craft,operation_id:randomUUID(),commitment_id:proposal.commitment_id,boot_id:boot,soul_id:7,
     character_guid:70,generation:1,expected_version:1,issued_ms:now,expires_ms:40000};
   await assert.rejects(()=>store.issue(intent));
@@ -43,6 +45,8 @@ try{
   await assert.rejects(()=>store.issue({...intent,generation:2}));
   const issued=await Promise.all(Array.from({length:20},()=>store.issue(intent)));
   assert.equal(issued.filter(r=>r.command_authorized).length,1);
+  const [reserved]=await db.query<mysql.RowDataPacket[]>('SELECT state,output_count FROM soul_craft_demand_reservation');
+  assert.equal(reserved.length,1);assert.equal(reserved[0]!.state,'reserved');
   await assert.rejects(()=>store.issue({...intent,operation_id:randomUUID()}));
   const receipt={format:'native-craft-production-v1',operation_id:intent.operation_id,commitment_id:intent.commitment_id,
     boot_id:boot,soul_id:7,character_guid:70,generation:1,expected_version:1,spell_id:2331,skill_id:171,
@@ -58,9 +62,37 @@ try{
   assert.equal(settled.filter(r=>!r.duplicate).length,1);
   const [done]=await db.query<mysql.RowDataPacket[]>('SELECT c.state,p.reserved_soul_id FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)');
   assert.equal(done[0]!.state,'fulfilled');assert.equal(done[0]!.reserved_soul_id,null);
+  const [produced]=await db.query<mysql.RowDataPacket[]>('SELECT state,output_count FROM soul_craft_demand_reservation');
+  assert.equal(produced[0]!.state,'produced');assert.equal(Number(produced[0]!.output_count),1);
+  const second={...proposal,commitment_id:randomUUID(),source_event_id:randomUUID()};
+  await commitments.propose(second);
+  await commitments.transition({operation_id:randomUUID(),commitment_id:second.commitment_id,expected_version:0,
+    actor_soul_id:7,evidence_id:second.source_event_id,action:'accept'});
+  await assert.rejects(()=>store.issue({...intent,operation_id:randomUUID(),commitment_id:second.commitment_id}));
+  // Independent commitments/crafters compete for one shared shortage.
+  const raceDemand=randomUUID();
+  await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
+    VALUES(7,2456,?,1,1,20000,50000,?,70,1)`,[raceDemand,boot]);
+  const racers=[];
+  for(const soul of [8,9]){
+    await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:1,sequence_number:1,online:true,is_bot:true,observed_ms:now});
+    const p={...proposal,commitment_id:randomUUID(),source_event_id:randomUUID(),participants:[soul],
+      terms:{...terms,demand_id:raceDemand,output:{item_id:2456,count:1}}};
+    await commitments.propose(p);
+    await commitments.transition({operation_id:randomUUID(),commitment_id:p.commitment_id,expected_version:0,
+      actor_soul_id:soul,evidence_id:p.source_event_id,action:'accept'});
+    racers.push({...intent,operation_id:randomUUID(),commitment_id:p.commitment_id,soul_id:soul,
+      character_guid:soul*10,demand_id:raceDemand,output:p.terms.output});
+  }
+  const raced=await Promise.allSettled(racers.map(i=>store.issue(i)));
+  assert.equal(raced.filter(r=>r.status==='fulfilled'&&r.value.command_authorized).length,1);
+  const loser=raced.findIndex(r=>r.status==='rejected');assert.notEqual(loser,-1);
+  await assert.rejects(()=>store.issue(racers[loser]));
+  const [raceHeld]=await db.execute<mysql.RowDataPacket[]>('SELECT output_count FROM soul_craft_demand_reservation WHERE demand_id=?',[raceDemand]);
+  assert.equal(raceHeld.length,1);assert.equal(Number(raceHeld[0]!.output_count),1);
   now=60000;await native.boot({boot_id:randomUUID(),started_ms:now});
   assert.equal((await store.issue(intent)).command_authorized,false);
   assert.equal((await store.settle(ack)).duplicate,true);
-  console.log('PASS: isolated crafting storage, authority denial, exact terms, 20 dispatch/settlement retries, retained uncertainty and restart no-replay; native casting unverified');
+  console.log('PASS: isolated crafting storage, authority denial, exact terms, 20 dispatch/settlement retries, competing-crafter reservation, retained production capacity and restart no-replay; native casting unverified');
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}

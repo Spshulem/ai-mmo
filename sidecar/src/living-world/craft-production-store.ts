@@ -4,14 +4,15 @@ import {CraftProductionIntent,CraftProductionReceipt,validateCraftProduction} fr
 import {ProposalSchema} from './commitments.ts';
 import {NativeSessionStore} from './native-sessions.ts';
 import {payloadHash,WorkConflict} from './actions.ts';
+import {reserveCraftDemand,recordCraftProduction} from './craft-demand.ts';
 type Intent=z.infer<typeof CraftProductionIntent>;
 type Receipt=z.infer<typeof CraftProductionReceipt>;
 export interface ProductionAuthority {
-  // Must verify native consent, recipe and inventory, and exclusively reserve
-  // the selected demand revision in this transaction. No permissive defaults.
+  // Must verify native consent, recipe and inventory in the same transaction
+  // as the store-owned demand reservation. No permissive defaults.
   offer(c:PoolConnection,intent:Intent):Promise<void>;
   // Must match independently authenticated native evidence to the dispatch and
-  // reconcile the demand reservation. Output is not delivery or earned proof.
+  // validate actual casting. Output is not delivery or earned proof.
   receipt(c:PoolConnection,intent:Intent,receipt:Receipt):Promise<void>;
 }
 const Ack=z.object({receipt_id:z.string().uuid(),receipt:CraftProductionReceipt}).strict();
@@ -69,7 +70,8 @@ export class CraftProductionStore {
         return {intent:i,duplicate:true,command_authorized:false};
       }
       if(this.now()<i.issued_ms||this.now()>=i.expires_ms)throw new WorkConflict('crafting intent expired');
-      await this.actor(c,i);await this.agreement(c,i,'accepted',i.expected_version);await this.authority.offer(c,i);
+      await this.actor(c,i);await this.agreement(c,i,'accepted',i.expected_version);
+      await reserveCraftDemand(c,i,this.cohort,this.now());await this.authority.offer(c,i);
       await c.execute("UPDATE soul_commitment SET state='indeterminate',version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE commitment_id=?",[i.commitment_id]);
       await this.journal(c,i.operation_id,i,payload,'indeterminate',i.expected_version+1);
       return {intent:i,duplicate:false,command_authorized:true};
@@ -94,6 +96,7 @@ export class CraftProductionStore {
       const i=CraftProductionIntent.parse(dispatch.payload.intent);
       if(!validateCraftProduction(i,r,this.now()).acknowledged)throw new WorkConflict('crafting evidence unresolved');
       await this.actor(c,i);await this.agreement(c,i,'indeterminate',i.expected_version+1);await this.authority.receipt(c,i,r);
+      await recordCraftProduction(c,i);
       await c.execute("UPDATE soul_commitment SET state='fulfilled',version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE commitment_id=?",[i.commitment_id]);
       await c.execute('UPDATE soul_commitment_participant SET reserved_soul_id=NULL WHERE commitment_id=?',[i.commitment_id]);
       await this.journal(c,q.receipt_id,i,payload,'fulfilled',i.expected_version+2);

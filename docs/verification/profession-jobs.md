@@ -249,12 +249,23 @@ commitment and its exact recipe, reserves and demand revision. It journals an
 indeterminate state before authorizing one cast; duplicate dispatches never
 authorize another. Settlement requires fresh native actor identity, the original
 dispatch and a mandatory trusted receipt authority before releasing the actor.
-The authority must exclusively reserve demand and authenticate independent native
-consent/receipts; there is no default authority or enabled production endpoint.
+The authority must authenticate independent native consent/receipts; there is no
+default authority or enabled production endpoint.
 An isolated database fixture verified denied authority, changed terms/generation,
 20 concurrent dispatch/settlement retries, retained uncertainty, and no replay
 after restart. Its authority callbacks are synthetic: native casting, demand
-reservation and receipt authentication remain unwired and unverified.
+reservation and receipt authentication were not covered by that initial fixture.
+
+Migration 031 adds durable crafting demand obligations. Dispatch now locks a
+fresh, same-boot demand revision and reserves only its uncovered quantity within
+the commitment transaction. Competing crafters read current locked reservations,
+not an earlier repeatable-read snapshot. Settlement marks the obligation produced
+but does not reduce observed buyer demand or release production capacity: neither
+crafting nor expiry proves delivery. The isolated fixture additionally verifies
+two independent crafters competing for one shortage and rejection of another
+craft after output is produced but undelivered. There is intentionally no
+automatic reservation-release path. Native receipt authentication, actual casting
+and verified delivery reconciliation still need implementation before enablement.
 
 Unavailable plans now include bounded prerequisite evidence: recipe not observed
 in the supplied catalog, insufficient observed skill, native output exceeding
