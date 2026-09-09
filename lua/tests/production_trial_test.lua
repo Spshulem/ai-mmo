@@ -11,14 +11,16 @@ function CreateLuaEvent(fn)timers[#timers+1]=fn end
 function GetPlayersInWorld()return players end
 local crafter={soul=7,ReadCraftRecipe=function()return {reagents={{item_id=3371,count=1}},output={item_id=2455,count=1}}end,
     GetItemCount=function()return stock end}
-local buyer={soul=8}
+local buyerStock,buyerRecipe
+local buyer={soul=8,ReadCraftRecipe=function()return buyerRecipe end,GetItemCount=function()return buyerStock end}
 local function reset()
     env={LIVING_WORLD_NATIVE_EVIDENCE_ENABLED='1',LIVING_WORLD_PRODUCTION_TRIAL_ID=trial,
         LIVING_WORLD_PRODUCTION_SOUL_ID='7',LIVING_WORLD_PRODUCTION_BUYER_SOUL_ID='8',
-        LIVING_WORLD_PRODUCTION_SPELL_ID='2331',LIVING_WORLD_PRODUCTION_DESIRED_COUNT='1',
+        LIVING_WORLD_PRODUCTION_SPELL_ID='2331',LIVING_WORLD_PRODUCTION_BUYER_SPELL_ID='999',LIVING_WORLD_PRODUCTION_DESIRED_COUNT='1',
         LIVING_WORLD_PRODUCTION_REAGENT_RESERVE='2',LIVING_WORLD_PRODUCTION_DEADLINE_UNIX='100'}
     now,players,stock,marked,claims,casts,requests,timers,generation,craftAccepted=20,{crafter,buyer},3,false,0,0,0,{},1,true
     publishCallback=nil
+    buyerStock=0;buyerRecipe={spell_id=999,reagents={{item_id=2455,count=1}}}
     AI_MMO={native_sessions={ready=true,boot_id=trial,enrolled=function()return true end,confirmed=function()return true end,generation=function()return generation end},
         chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end},
         cached_playerbot_soul=function(p)return p.soul end,
@@ -49,5 +51,12 @@ reset();t=load();t.tick();generation=2;reply();assert(casts==0 and claims==0)
 reset();t=load();t.tick();now=100;reply();assert(casts==0 and claims==0)
 reset();t=load();t.tick();timers[#timers]();reply();assert(casts==0 and t.outcome=='demand_timeout')
 reset();t=load();craftAccepted=false;t.tick();reply();assert(marked and t.outcome=='craft_preflight_rejected')
+reset();env.LIVING_WORLD_PRODUCTION_BUYER_SPELL_ID='';assert(not load().enabled)
+reset();t=load();buyerRecipe=nil;t.tick();assert(requests==0 and claims==0)
+reset();t=load();buyerRecipe.reagents[1].item_id=1;t.tick();assert(requests==0 and claims==0)
+reset();t=load();env.LIVING_WORLD_PRODUCTION_DESIRED_COUNT='2';t=load();t.tick();assert(requests==0 and claims==0)
+reset();t=load();buyerStock=1;t.tick();assert(requests==0 and claims==0)
+reset();t=load();t.tick();buyerStock=1;reply();assert(casts==0 and claims==0 and t.outcome=='buyer_recipe_need_changed')
+reset();t=load();t.tick();buyerRecipe=nil;reply();assert(casts==0 and claims==0)
 os.getenv,os.time,os.execute=getenv,time,execute
 print('PASS: production trial uses observed buyer demand, bounded identities/deadline, reserves and restart-safe single attempt; doubles only')

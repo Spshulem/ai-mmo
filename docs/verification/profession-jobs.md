@@ -48,10 +48,16 @@ but do not prove native compilation, real consumption, earning or sale.
 The optional one-shot caller additionally requires `LIVING_WORLD_PRODUCTION_SOUL_ID`,
 `LIVING_WORLD_PRODUCTION_BUYER_SOUL_ID` (a distinct enrolled buyer),
 `LIVING_WORLD_PRODUCTION_SPELL_ID`, `LIVING_WORLD_PRODUCTION_DESIRED_COUNT` (1–20),
+`LIVING_WORLD_PRODUCTION_BUYER_SPELL_ID` (the buyer's learned consuming recipe),
 `LIVING_WORLD_PRODUCTION_REAGENT_RESERVE` (protected count per reagent), and
 `LIVING_WORLD_PRODUCTION_DEADLINE_UNIX` (absolute expiry within the next hour).
-All default empty. It waits for existing inventory, observes the buyer's actual
-usable stock and only attempts production if the shortage covers the output.
+All default empty. This recipe-supply trial requires the configured desired
+count to equal a reagent count in the buyer's learned recipe. It waits for
+existing inventory, observes the buyer's actual usable stock and only attempts
+production if that recipe shortage covers the output. The buyer's identity,
+recipe and shortage are rechecked after the demand callback, before dispatch.
+An arbitrary stock target is not evidence of demand. Consumable use, equipment
+upgrades and other demand types need their own grounded callers.
 An atomic private runtime marker is claimed before dispatch; restart or uncertain
 execution cannot rearm the same trial. Missing participants, materials, consent
 or demand never trigger item grants. This caller is a controlled verification
