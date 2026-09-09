@@ -884,7 +884,17 @@ The sidecar now recognizes exact two-participant rendezvous proposal terms and
 has a pure bilateral observation validator. It binds the craft operation,
 demand, item/count, meeting spawn/position, current actor identities and boot;
 it rejects duplicate, stale, mismatched, cross-map/phase and over-range offers.
-This is not an authenticated evidence store or dispatch authority. The caller
-must still verify current sessions and the produced obligation transactionally.
-No route exposes these offers, no native command is sent, and the existing
-pre-dispatch expiry / post-dispatch uncertainty rules remain unchanged.
+The native-only evidence store records each offer against the configured pair,
+current boot, online sessions and body mappings. Retries acknowledge an exact
+stored record without granting action authority; changed event contents fail.
+The commitment authority requires matching recorded bilateral acceptances at
+dispatch and a mandatory transactional obligation verifier. It supports
+pre-dispatch expiry without requiring a still-online actor, but deliberately
+does not authorize post-dispatch cancellation, completion or recovery yet.
+
+No HTTP route exposes these offers and no native command is sent. The production
+obligation verifier, authenticated transport wiring, native waiting/results,
+and restart-aware settlement remain to be connected before enabling travel.
+Unit fixtures exercise evidence validation and authority decisions, not MySQL
+concurrency or live gameplay. Existing pre-dispatch expiry / post-dispatch
+uncertainty rules remain unchanged.

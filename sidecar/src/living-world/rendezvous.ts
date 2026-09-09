@@ -27,30 +27,33 @@ export interface RendezvousScope {
  * must load authenticated observations, current sessions and the outstanding
  * production obligation transactionally. Model-provided offers cannot consent.
  * A later native recheck must still reject quest/combat/target changes. */
-export function validateRendezvousOffers(raw:unknown,scope:RendezvousScope,now=Date.now()) {
-  const offers=z.array(RendezvousOffer).length(2).parse(raw);
+export function validateRendezvousOffer(raw:unknown,scope:RendezvousScope,now=Date.now()) {
+  const offer=RendezvousOffer.parse(raw);
   const terms=RendezvousTerms.parse(scope.terms);
   const supplier=RendezvousActor.parse(scope.supplier),recipient=RendezvousActor.parse(scope.recipient);
   uuid.parse(scope.commitment_id);uuid.parse(scope.boot_id);time.parse(now);
   if(supplier.soul_id===recipient.soul_id||supplier.character_guid===recipient.character_guid||
     terms.supplier_soul_id!==supplier.soul_id||terms.recipient_soul_id!==recipient.soul_id)
     throw new WorkConflict('rendezvous actor scope changed');
+  const actor=offer.actor.soul_id===supplier.soul_id?supplier:recipient;
+  const peer=actor===supplier?recipient:supplier;
+  if(offer.commitment_id!==scope.commitment_id||offer.boot_id!==scope.boot_id||
+    payloadHash(offer.actor)!==payloadHash(actor)||payloadHash(offer.peer)!==payloadHash(peer)||
+    payloadHash(offer.terms)!==payloadHash(terms))throw new WorkConflict('rendezvous consent changed');
+  if(offer.observed_ms>now||now-offer.observed_ms>5000)throw new WorkConflict('rendezvous consent stale');
+  const p=offer.position,m=terms.meeting;
+  // Use unsigned bitmask overlap, matching the native phase eligibility check.
+  if(p.map_id!==m.map_id||(p.phase_mask&m.phase_mask)===0||
+    Math.hypot(p.x-m.x,p.y-m.y,p.z-m.z)>5000)throw new WorkConflict('rendezvous destination unreachable');
+  return offer;
+}
+
+export function validateRendezvousOffers(raw:unknown,scope:RendezvousScope,now=Date.now()) {
+  const offers=z.array(RendezvousOffer).length(2).parse(raw).map(o=>validateRendezvousOffer(o,scope,now));
   if(offers[0]!.event_id===offers[1]!.event_id||offers[0]!.actor.soul_id===offers[1]!.actor.soul_id)
     throw new WorkConflict('bilateral rendezvous consent missing');
-  if((offers[0]!.position.phase_mask&offers[1]!.position.phase_mask&terms.meeting.phase_mask)===0)
+  if((offers[0]!.position.phase_mask&offers[1]!.position.phase_mask&scope.terms.meeting.phase_mask)===0)
     throw new WorkConflict('rendezvous actors cannot share a phase');
-  for(const offer of offers){
-    const actor=offer.actor.soul_id===supplier.soul_id?supplier:recipient;
-    const peer=actor===supplier?recipient:supplier;
-    if(offer.commitment_id!==scope.commitment_id||offer.boot_id!==scope.boot_id||
-      payloadHash(offer.actor)!==payloadHash(actor)||payloadHash(offer.peer)!==payloadHash(peer)||
-      payloadHash(offer.terms)!==payloadHash(terms))throw new WorkConflict('rendezvous consent changed');
-    if(offer.observed_ms>now||now-offer.observed_ms>5000)throw new WorkConflict('rendezvous consent stale');
-    const p=offer.position,m=terms.meeting;
-    // Use unsigned bitmask overlap, matching the native phase eligibility check.
-    if(p.map_id!==m.map_id||(p.phase_mask&m.phase_mask)===0||
-      Math.hypot(p.x-m.x,p.y-m.y,p.z-m.z)>5000)throw new WorkConflict('rendezvous destination unreachable');
-  }
-  return {supplier:offers.find(o=>o.actor.soul_id===supplier.soul_id)!,
-    recipient:offers.find(o=>o.actor.soul_id===recipient.soul_id)!,command_authorized:false as const};
+  return {supplier:offers.find(o=>o.actor.soul_id===scope.supplier.soul_id)!,
+    recipient:offers.find(o=>o.actor.soul_id===scope.recipient.soul_id)!,command_authorized:false as const};
 }
