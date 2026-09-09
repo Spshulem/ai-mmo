@@ -131,7 +131,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-production.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTrade.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTrade.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTradeLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTradeLua.h"
-apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-trade.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-trade.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "StartMaterialTrade", &LuaPlayer::StartMaterialTrade }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRendezvousLua.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch"
 

@@ -897,6 +897,15 @@ ingestion, altered-result rejection and reservation retention. The native
 producer and settlement authority remain unfinished; all ingestion outcomes
 keep reservation-release and command authority false.
 
+The native `Player:ReadRendezvousPair(peer, operation, spawn)` primitive now
+returns both configured bots' states, positions and original check timestamps
+in one synchronous call. It requires matching native travel identities and the
+same map, and never advances either leg. The owning-map Lua callback must add
+the confirmed soul/session identities and send the authenticated result; that
+producer and its callback/threading verification are not yet implemented.
+The pinned Lua-engine translation unit passed syntax compilation. This does
+not prove a full native link, correct live scheduling, or a completed meeting.
+
 Do not enable the rendezvous environment gates yet. Native compilation, durable
 bilateral agreement and actor reservation, one-shot journal/marker dispatch,
 restart reconciliation, a safe waiting state and result transport still need
