@@ -94,6 +94,11 @@ assert(invalidated.outcome=='actor_group_or_deadline_changed' and #commands==0)
 local changed=setup('disabled')
 assert(not changed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=51}))
 assert(#commands==0 and #requests==0,'recovery must retain original group identity')
+assert(not changed.observationDone,'failed preflight must not consume observation capacity')
+assert(changed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}))
+assert(changed.observationDone and #requests==2 and #commands==0,'validated recovery claims before evidence writes')
+assert(not changed.begin(input,{a=a,b=b},string.rep('a',64),4,1,{observation_only=true,group_id=50}),
+    'claimed observation cannot duplicate its evidence writes')
 local remote=setup('ok');input.rendezvous='quest_objective'
 AI_MMO.chat_runtime.near=function()return false end
 assert(remote.begin(input,{a=a,b=b},string.rep('a',64),4,1900000))

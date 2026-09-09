@@ -37,7 +37,7 @@ function E.begin(input,candidate,hash,version,deadline,options)
     local id=input.opportunity_id
     if type(id)~='string' or #id~=36 or id:find('[^0-9a-f%-]')
         or type(input.quest_id)~='number' or input.quest_id<=0 or input.quest_id%1~=0 or input.quest_id>2147483647 then return false end
-    if observeOnly then E.observationDone=true else E.done=true end
+    if not observeOnly then E.done=true end
     local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
     local function outcome(value)E.outcome=value;print('[ai-mmo] quest_execution outcome='..value)end
     -- Query once per trial, numeric ID only. Missing native catalog fails closed.
@@ -142,6 +142,10 @@ function E.begin(input,candidate,hash,version,deadline,options)
     end
     local valid,baseline=pcall(snapshot)
     if not valid or not baseline then outcome('actor_or_group_changed');return false end
+    -- No observation was dispatched before this point. A transient missing
+    -- actor/group must not consume the entire boot's recovery slot. Claim it
+    -- before the first asynchronous write; uncertain writes remain one-shot.
+    if observeOnly then E.observationDone=true end
     record(baseline,function()
         if observeOnly then outcome('observation_resumed_no_commands');monitor();return end
         -- Persist baseline before the command, then claim commands across boots.

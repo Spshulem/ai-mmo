@@ -388,8 +388,16 @@ that has not fulfilled the agreement is transitioned to `indeterminate`. Both
 the ten-sample cap and a five-minute wall-clock deadline bound the window; a
 delayed game timer closes it on the next valid callback, not ten callbacks later.
 This is not a guarantee of timely execution while the native event loop is stalled.
-Both
-reservations remain held for reconciliation. The transition does not renew the
+
+The observation-only adapter claims its per-boot slot only after validating a
+fresh actor/group baseline, immediately before the first asynchronous evidence
+write. Failed preflight may be observed again without commands or writes. Once
+dispatch begins, failures retain the claim to avoid duplicate journal work.
+Command-mode attempts retain their original one-shot behavior. This fixes a
+startup mismatch permanently consuming observation capacity; it does not prove
+successful recovery or relax identity and group checks.
+
+Both reservations remain held for reconciliation. The transition does not renew the
 execution lease, extend the deadline, release the group or replay commands. If
 identity/group validation or persistence fails, no settlement is claimed. The
 Inspector and participant commitment recall can then distinguish uncertain work
