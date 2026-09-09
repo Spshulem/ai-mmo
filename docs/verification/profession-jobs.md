@@ -435,3 +435,18 @@ preventing double subtraction. Focused planner and native-observation tests cove
 surplus, partial stock, reserves, protected stock and self-replenishment. This
 does not implement stock transfer, certify provenance or prove an economic loop;
 the separate capped purchase path is not changed by this planning correction.
+
+### Reagent movement scheduling
+
+Pinned travel movement has relevance 1, below ordinary RPG wandering/grinding at
+3. A reagent-only multiplier raises that movement to 5 during a selected, valid
+five-minute lease. Status updates (11) and target selection (6) remain higher.
+Other actions and actors retain their original relevance. Protected quest/group/
+human-master/combat work, expiry, acquired stock, changed target and overload
+fall back to native scheduling. Native movement usefulness and pathfinding checks
+still run; this is not a teleport, movement permission or a lease extension.
+
+The compiled multiplier regression covers these boundaries. This corrects a
+scheduling conflict visible in the pinned rules; live vendor arrival and the
+separate CPU bottleneck remain unverified. A full native build and a fresh capped
+trial are required before claiming it improves gameplay.
