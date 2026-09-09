@@ -18,12 +18,20 @@ int main()
     assert(!Selected("1", "2", 3));
     assert(Selected("1", "2", 1) && Selected("1", "2", 2));
     Leg leg;
+    assert(!leg.AllowsActivity(1000, true, true, true, 100));
     assert(!leg.Start(1000, std::numeric_limits<float>::quiet_NaN()));
     assert(!leg.Start(1000, 5001));
     assert(leg.Start(1000, 500));
+    assert(leg.AllowsActivity(1001, true, true, true, 200));
+    assert(!leg.AllowsActivity(1001, false, true, true, 100));
+    assert(!leg.AllowsActivity(1001, true, false, true, 100));
+    assert(!leg.AllowsActivity(1001, true, true, false, 100));
+    assert(!leg.AllowsActivity(1001, true, true, true, 201));
+    assert(!leg.AllowsActivity(301000, true, true, true, 100));
     assert(!leg.Start(2000, 400));
     assert(leg.Observe(80000, 499, true) == Leg::State::Traveling);
     assert(leg.Observe(91000, 499, true) == Leg::State::Stalled);
+    assert(!leg.AllowsActivity(91000, true, true, true, 100));
     assert(leg.Observe(92000, 4, true) == Leg::State::Stalled);
     assert(!leg.Start(92000, 4));
     Leg progress;
@@ -33,6 +41,8 @@ int main()
     assert(progress.Observe(110000, 5, true) == Leg::State::Waiting);
     assert(std::string(progress.Name()) == "waiting" && progress.checked == 110000);
     assert(progress.arrived == 110000);
+    assert(progress.AllowsActivity(139999, true, true, true, 100));
+    assert(!progress.AllowsActivity(140000, true, true, true, 100));
     assert(progress.Observe(139999, 4, true) == Leg::State::Waiting);
     assert(progress.Observe(140000, 4, true) == Leg::State::WaitExpired);
     assert(progress.Observe(140001, 0, true) == Leg::State::WaitExpired);
@@ -54,6 +64,7 @@ int main()
     assert(interrupted.Observe(1001, 490, false) == Leg::State::Interrupted);
     Leg wrap;
     assert(wrap.Start(0xfffffff0u, 500));
+    assert(wrap.AllowsActivity(10, true, true, true, 100));
     assert(wrap.Observe(10, 497, true) == Leg::State::Traveling);
     assert(wrap.Observe(uint32_t(0xfffffff0u + 300000u), 490, true) == Leg::State::Expired);
 }

@@ -1060,6 +1060,11 @@ deficit, then passes the meeting evidence to the normal material-trade flow.
 It never falls back to ordinary acceptance while meeting reservations are held.
 Expired evidence or changed demand stops before the one-shot marker or trade.
 This caller is an explicitly configured experiment, not an autonomous job policy.
+Installed native meetings now have a bounded activity allowance for the exact
+authorized pair and owned destination. It expires with the travel/wait leg and
+falls back to normal scheduling above the 200 ms world-update guard. It neither
+admits other actors nor suspends an existing quest: ordinary-work yielding and
+restoration remain separate prerequisites when a participant is busy.
 The disabled-by-default `35_rendezvous_trial.lua` supplies the live entrypoint.
 An operator's private worldserver overlay must explicitly set
 `AI_MMO_RENDEZVOUS_TRIAL_ENABLED=1`, `AI_MMO_RENDEZVOUS_TRIAL_ID` and

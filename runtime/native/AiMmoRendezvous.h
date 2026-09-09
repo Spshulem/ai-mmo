@@ -49,6 +49,12 @@ struct Leg
     uint32_t arrived = 0;
     uint32_t checked = 0;
     float best = 0;
+    bool AllowsActivity(uint32_t now, bool authorized, bool eligible, bool ownsDestination, uint32_t worldTickMs) const
+    {
+        if (!authorized || !eligible || !ownsDestination || worldTickMs > 200 || uint32_t(now - started) >= 300000)
+            return false;
+        return state == State::Traveling || (state == State::Waiting && uint32_t(now - arrived) < 30000);
+    }
     bool Start(uint32_t now, float distance)
     {
         if (state != State::Unstarted || !std::isfinite(distance) || distance < 0 || distance > 5000) return false;
