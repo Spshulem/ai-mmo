@@ -12,13 +12,20 @@ diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
 diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
 --- a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
 +++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
-@@ -12,1 +12,41 @@
+@@ -12,1 +12,48 @@
 +// Actor-owned points and visitor counts: never enable the unused global RPG
 +// catalogue or share mutable destinations between independent bot threads.
 +struct AiMmoReagentVendor
 +{
++    // The pinned RPG base deliberately exposes entry zero. A reagent trip
++    // needs its real vendor identity for activity and arrival validation.
++    struct Destination : RpgTravelDestination
++    {
++        using RpgTravelDestination::RpgTravelDestination;
++        int32 getEntry() override { return entry; }
++    };
 +    WorldPosition point;
-+    RpgTravelDestination destination;
++    Destination destination;
 +    explicit AiMmoReagentVendor(CreatureData const& spawn)
 +        : point(spawn.mapid, spawn.posX, spawn.posY, spawn.posZ, spawn.orientation),
 +          destination(spawn.id1, INTERACTION_DISTANCE, INTERACTION_DISTANCE)
@@ -54,7 +61,7 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 +}
 +
  bool ChooseTravelTargetAction::SetReagentTarget(uint32 spellId, uint32 itemId)
-@@ -44,3 +84,6 @@
+@@ -44,3 +91,6 @@
 -    TravelTarget next(botAI);
 -    if (!SetNpcFlagTarget(&next, {UNIT_NPC_FLAG_VENDOR}, "", {itemId})) return reject("vendor_not_found");
 +    auto vendor = SelectAiMmoReagentVendor(bot, itemId);
@@ -63,7 +70,7 @@ diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Acti
 +    next.setTarget(&vendor->destination, &vendor->point);
 +    next.setForced(true);
      if (!next.isActive()) return reject("target_inactive");
-@@ -49,2 +92,4 @@
+@@ -49,2 +99,4 @@
      setNewTarget(&next, oldTarget);
 +    // Keep the previous destination alive until copyTarget releases it.
 +    botAI->reagentVendor = vendor;

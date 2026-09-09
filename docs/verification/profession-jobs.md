@@ -393,3 +393,11 @@ native doubles, including missing/far/hostile/wrong-map vendors and separate act
 ownership. Spawn/catalogue presence is not live stock, path reachability or a
 receipt: arrival and the purchase flow still recheck the actual creature, stock,
 recipe, money and inventory. Live success remains unverified.
+
+The spawn-based live trial accepted a target about 1,077 yards away, but reported
+entry zero and no movement. The pinned `RpgTravelDestination::getEntry()` returns
+zero, preventing the reagent activity lease from becoming valid. The reagent-only
+destination subclass now exposes its actual entry; ordinary RPG destinations are
+unchanged. The selector test models the native zero-returning base and checks
+virtual dispatch through that base. This fixes identity propagation, not proof
+of arrival, pathfinding or payment.

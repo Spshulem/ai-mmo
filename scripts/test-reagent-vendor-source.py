@@ -14,6 +14,7 @@ source = r'''
 #include <memory>
 #include <vector>
 using uint32=unsigned;
+using int32=int;
 constexpr int INTERACTION_DISTANCE=5,UNIT_NPC_FLAG_VENDOR=128,REP_NEUTRAL=4;
 struct CreatureData {uint32 id1,mapid;float posX,posY=0,posZ=0,orientation=0;};
 std::vector<CreatureData const*> spawns;
@@ -29,6 +30,8 @@ struct RpgTravelDestination {
  uint32 entry;WorldPosition* point=nullptr;
  RpgTravelDestination(uint32 e,int a,int b):entry(e){assert(a==5&&b==5);}
  void addPoint(WorldPosition* p){point=p;}
+ virtual int32 getEntry(){return 0;} // Pinned native RPG base behavior.
+ virtual ~RpgTravelDestination()=default;
 };
 struct Info {int npcflag=128;uint32 faction=4;};
 struct Offer {uint32 item;};
@@ -48,6 +51,7 @@ int main(){
  spawns={&far,&otherMap,&near,&outside};
  auto a=SelectAiMmoReagentVendor(&bot,3371);assert(a&&a->destination.entry==2);
  assert(a->destination.point==&a->point);
+ RpgTravelDestination* native=&a->destination;assert(native->getEntry()==2);
  auto b=SelectAiMmoReagentVendor(&bot,3371);assert(b&&a!=b&&a->destination.point!=b->destination.point);
  // A different bot's destination remains valid after the first is released.
  a.reset();assert(b->point.x==100&&b->destination.point==&b->point);
