@@ -467,3 +467,20 @@ memory rather than breaking delivery. Regression tests cover forged/mismatched,
 future, expired-at-settlement, duplicate and missing evidence. Real cross-session
 recall still requires a settled live purchase and a client conversation; the
 complete memory/Inspector and economic-loop acceptance gates remain open.
+
+### Inspecting settled purchase history
+
+The authenticated Inspector provides **Inspect settled purchases** for each soul,
+including offline souls. It uses the same validated projection as private recall:
+at most three recent receipt candidates, received quantities, copper paid and
+observation times. Rejected candidates are counted separately. An unavailable
+database returns HTTP 503 and an unavailable state, not an empty-success result.
+Responses are not cached; changing credentials or reloading the dashboard drops
+stale replies, and an authentication failure clears the private view.
+
+Focused route and DOM tests cover authentication, invalid soul IDs, empty history,
+unavailable storage, rejected candidates and stale responses. Browser fixture
+checks exercised empty, unavailable and successful-history rendering using the
+real Inspector assets and synthetic data. These checks verify the interface, not
+a live purchase or gameplay outcome. Live receipt recall, current inventory,
+earned provenance, crafting and auction-sale certification remain separate gates.

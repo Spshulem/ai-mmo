@@ -34,6 +34,23 @@ function fakeDb() {
 }
 
 describe("Soul Inspector", () => {
+  test('purchase history requires authentication and distinguishes unavailable from empty',async()=>{
+    let queries=0;
+    const app=new Hono();app.use('*',createSidecarAuthMiddleware('test-internal-token'));
+    app.route('/inspector',createInspectorRoute(()=>({execute:async(_sql:string,args:number[])=>{
+      queries++;expect(args).toEqual([7]);return [[],[]];
+    }}) as never));
+    expect((await app.request('/inspector/api/purchases/7')).status).toBe(401);expect(queries).toBe(0);
+    const headers={authorization:'Bearer test-internal-token'};
+    expect((await app.request('/inspector/api/purchases/0',{headers})).status).toBe(400);
+    const response=await app.request('/inspector/api/purchases/7',{headers});
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toMatchObject({available:true,soul_id:7,records:[],rejected_records:0,
+      current_inventory_verified:false,completion_certified:false});
+    const unavailable=createInspectorRoute(()=>({execute:async()=>{throw Error('offline');}}) as never);
+    const failed=await unavailable.request('/api/purchases/7');
+    expect(failed.status).toBe(503);expect(await failed.json()).toMatchObject({available:false,records:[]});
+  });
   test("profession choices require authentication and expose only validated preference data",async()=>{
     const queries:unknown[][]=[];
     const app=new Hono();app.use("*",createSidecarAuthMiddleware("test-internal-token"));

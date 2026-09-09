@@ -72,7 +72,31 @@ function objectivePanel(soul){
   const demandButton=node("button","","Inspect recorded item needs"),demandOutput=node("div","muted","No item needs loaded.");
   demandButton.type="button";
   demandButton.addEventListener("click",()=>loadDemand(soul.id,demandButton,demandOutput));
-  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput);return panel;
+  const purchaseButton=node("button","","Inspect settled purchases"),purchaseOutput=node("div","muted","No purchase history loaded.");
+  purchaseButton.type="button";
+  purchaseButton.addEventListener("click",()=>loadPurchases(soul.id,purchaseButton,purchaseOutput));
+  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput);return panel;
+}
+async function loadPurchases(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading settled purchase history…";
+  try{
+    const response=await fetch(`/inspector/api/purchases/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    const sample=response.ok?await response.json():null;
+    if(token!==requestToken||sequence!==loadSequence)return;
+    if(response.status===401){loadSequence++;snapshot=null;commitments=null;renderEmpty();setStatus(false,"Token rejected");return;}
+    clear(output);
+    if(!sample?.available){output.textContent="Purchase history unavailable—not evidence of no purchases.";return;}
+    if(!sample.records.length)output.append(node("p","","No verified settled purchases in this sample."));
+    for(const record of sample.records){
+      output.append(node("p","",`Item ${record.item_id}: received ${record.received_count} · spent ${record.spent_copper} copper`));
+      output.append(node("small","",`Observed ${record.observed_at}`));
+    }
+    if(sample.rejected_records)output.append(node("p","",`${sample.rejected_records} sampled records could not be validated.`));
+    output.append(node("p","","Up to three recent records. Same validated history used for private soul recall; not current inventory, earned provenance, crafting or auction-sale certification."));
+  }catch{if(token===requestToken&&sequence===loadSequence)output.textContent="Purchase history unavailable—not evidence of no purchases.";}
+  finally{button.disabled=false;}
 }
 async function loadDemand(soulId,button,output){
   if(!token||button.disabled)return;
