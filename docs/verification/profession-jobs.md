@@ -889,10 +889,13 @@ sample of both actors, bound to exact dispatch/commitment/boot/spawn identities.
 Both actors must be freshly checked, eligible, waiting, within five yards of
 the meeting point and each other, and in a shared phase before it reports a
 meeting observation. Both legs ending is distinct from meeting successfully.
-This validator is not yet wired to a native producer or settlement authority;
-all outcomes keep reservation-release and command authority false. Native
-authentication, current-session revalidation, journal attribution and durable
-settlement still surround any eventual result ingestion.
+The authenticated `result` endpoint reconstructs the durable dispatch, checks
+current sessions and journals the paired observation exactly once. Restart
+retries acknowledge the existing result without refreshing its timestamp or
+returning a new success claim. Isolated MySQL fixtures verify 20-way duplicate
+ingestion, altered-result rejection and reservation retention. The native
+producer and settlement authority remain unfinished; all ingestion outcomes
+keep reservation-release and command authority false.
 
 Do not enable the rendezvous environment gates yet. Native compilation, durable
 bilateral agreement and actor reservation, one-shot journal/marker dispatch,
@@ -920,7 +923,8 @@ Historical production can survive a boot change; current buyer demand cannot.
 This justifies a meeting, not current supplier stock, payment or delivery.
 
 Authenticated native transport now exposes only `evidence`, `propose`, `accept`
-and `expire` under `/living-world/native/rendezvous/`. The sidecar-only
+and `expire`, plus observation-only `result`, under
+`/living-world/native/rendezvous/`. The sidecar-only
 `LIVING_WORLD_RENDEZVOUS_SCOPE` is empty by default in both Compose overrides.
 When supplied privately it must be a bounded JSON object matching
 `RendezvousScopeSchema`: exact commitment and boot UUIDs, supplier/recipient
