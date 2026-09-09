@@ -123,6 +123,9 @@ fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-pvp-trial.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCraftCast.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-production.patch"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTrade.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTrade.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTradeLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTradeLua.h"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-trade.patch"
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"

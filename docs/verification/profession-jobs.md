@@ -120,8 +120,7 @@ application/reversal and compiled the actual patched observer API for lifetime,
 late-attachment and terminal-state tests. Full core compilation, executor wiring
 and live persistence fault tests are still required; this patch is not deployed.
 
-`AiMmoMaterialTrade.h` provides the world-thread native transfer helper. It is
-not exposed to Lua or installed into a callable production route yet. Its exact
+`AiMmoMaterialTrade.h` provides the world-thread native transfer helper. Its exact
 trial and supplier/recipient GUID environment gates default to disabled; both
 actors must be bots. After durable sidecar authorization, it rechecks proximity,
 full inventory stack, funds and reserves, opens an ordinary trade, sets only the
@@ -130,6 +129,17 @@ guard prevents a second attempt. A retained commit observer plus before/after
 snapshots is returned without calling the transfer successful. Isolated native
 doubles verify guards, handler order, payment/stock deltas, rejected offers and
 duplicate prevention; they do not prove real core integration or gameplay.
+
+The installer now registers the guarded `Player:StartMaterialTrade(recipient,
+item, count, price, supplierReserve, recipientGoldReserve, trialId)` Lua primitive.
+It allocates its retained reader before execution and stores only snapshots and
+the shared transaction observer, never player/item pointers. The reader returns
+`attempted`, `persistence` (`unconfirmed`, `pending`, `committed`, or `failed`) and
+both inventory/wallet before/after pairs. Native-double tests cover pending to
+committed reads and handle destruction; isolated patch checks preserve crafting
+installation compatibility. Actual Lua garbage collection, the full native build
+with this bridge, authenticated sidecar transport and live settlement remain
+unverified. No trial is enabled by default and this bridge is not deployed.
 
 ## Paid training transport (not live-certified)
 

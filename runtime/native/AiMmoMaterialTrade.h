@@ -45,8 +45,8 @@ inline Snapshot Observe(Player* supplier, Player* recipient, uint32 item)
     return {supplier->GetItemCount(item), recipient->GetItemCount(item), supplier->GetMoney(), recipient->GetMoney()};
 }
 // Called only on the world thread AFTER the sidecar's durable one-shot dispatch
-// authorization. This helper is not exposed to Lua/model tools yet. Native env
-// gates and an in-boot one-shot guard are additional limits, not durable consent.
+// authorization. Its Lua bridge is an internal trial primitive, not a model
+// tool. Native env gates and the in-boot guard do not replace durable consent.
 inline Result Execute(Player* supplier, Player* recipient, Terms const& terms)
 {
     Result result;

@@ -1,0 +1,11 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -26,2 +26,3 @@
+ #include "CreatureMethods.h"
++#include "AiMmoMaterialTradeLua.h"
+ #include "GroupMethods.h"
+@@ -646,2 +647,3 @@
++    { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },
+     { "StartCraftRecipe", &LuaPlayer::StartCraftRecipe },
+     { "QuoteCraftRecipe", &LuaPlayer::QuoteCraftRecipe },

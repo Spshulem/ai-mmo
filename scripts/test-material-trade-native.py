@@ -15,7 +15,7 @@ struct ObjectGuid {uint32 value;uint32 GetCounter()const{return value;}bool oper
 enum {CMSG_INITIATE_TRADE,CMSG_BEGIN_TRADE,CMSG_SET_TRADE_ITEM,CMSG_SET_TRADE_GOLD,CMSG_ACCEPT_TRADE};
 enum TradeSlots {TRADE_SLOT_COUNT=7};
 struct WorldPacket {std::vector<uint32> values;WorldPacket(int,int=0){} WorldPacket& operator<<(uint32 v){values.push_back(v);return *this;} WorldPacket& operator<<(ObjectGuid v){return *this<<v.value;}};
-struct Item {uint32 count=5;ObjectGuid owner{1};ObjectGuid GetOwnerGUID(){return owner;}uint32 GetEntry(){return 2589;}uint32 GetCount(){return count;}uint8 GetBagSlot(){return 0;}uint8 GetSlot(){return 20;}bool CanBeTraded(bool,bool){return true;}bool IsInTrade(){return false;}};
+struct Item {uint32 count=5;ObjectGuid owner{1};ObjectGuid GetGUID(){return {100};}ObjectGuid GetOwnerGUID(){return owner;}uint32 GetEntry(){return 2589;}uint32 GetCount(){return count;}uint8 GetBagSlot(){return 0;}uint8 GetSlot(){return 20;}bool CanBeTraded(bool,bool){return true;}bool IsInTrade(){return false;}};
 struct Player;
 struct TradeData {Player* peer;Item* item=nullptr;uint32 money=0;bool accepted=false;std::shared_ptr<AiMmoTradeCompletion> completion;
  Player* GetTrader(){return peer;}uint32 GetMoney(){return money;}uint32 GetSpell(){return 0;}Item* GetItem(TradeSlots slot){return int(slot)==0?item:nullptr;}
@@ -44,6 +44,25 @@ inline void WorldSession::HandleAcceptTradeOpcode(WorldPacket&){++accepts;auto* 
 test = r'''
 #include "AiMmoMaterialTrade.h"
 #include <cassert>
+#include <map>
+struct lua_State {void* memory=nullptr;Player* recipient=nullptr;Item* item=nullptr;std::string trial;
+ std::string top;std::map<std::string,std::string> fields;int(*reader)(lua_State*)=nullptr;};
+void* lua_touserdata(lua_State* l,int){return l->memory;}int lua_upvalueindex(int n){return n;}
+void lua_newtable(lua_State* l){l->top="table";}void lua_pushboolean(lua_State* l,bool b){l->top=b?"true":"false";}
+void lua_setfield(lua_State* l,int,const char* name){l->fields[name]=l->top;}
+void lua_pushstring(lua_State* l,const char* s){l->top=s;}void lua_pushnumber(lua_State* l,double n){l->top=std::to_string(n);}
+void lua_pushnil(lua_State* l){l->top="nil";}void* lua_newuserdata(lua_State* l,size_t n){return l->memory=std::malloc(n);}
+int luaL_newmetatable(lua_State*,const char*){return 1;}void lua_pushcfunction(lua_State*,int(*)(lua_State*)){}
+void lua_setmetatable(lua_State*,int){}void lua_pushcclosure(lua_State* l,int(*f)(lua_State*),int){l->reader=f;}
+namespace ALE {
+template<class T>T* CHECKOBJ(lua_State*,int);
+template<>Player* CHECKOBJ<Player>(lua_State* l,int){return l->recipient;}
+template<>Item* CHECKOBJ<Item>(lua_State* l,int){return l->item;}
+template<class T>T CHECKVAL(lua_State*,int);
+template<>uint32 CHECKVAL<uint32>(lua_State*,int n){return n==4?5:n==5?20:n==6?2:100;}
+template<>std::string CHECKVAL<std::string>(lua_State* l,int){return l->trial;}
+}
+#include "AiMmoMaterialTradeLua.h"
 int main(){
  using namespace AiMmoMaterialTrade;
  Item stock;Player supplier{1,100,7},buyer{2,120,1};supplier.item=&stock;recipient=&buyer;
@@ -67,6 +86,12 @@ int main(){
  rejectItem=true;auto rejected=Execute(&supplier,&buyer,t);assert(rejected.attempted&&accepts==2&&!supplier.trade&&!buyer.trade);
  assert(rejected.completion->Read()==AiMmoTradeCompletion::State::Pending);
  assert(!Execute(&supplier,&buyer,t).attempted&&starts==2);
+ rejectItem=false;lua_State l;l.recipient=&buyer;l.item=&stock;l.trial="33333333-3333-4333-8333-333333333333";
+ setenv("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID",l.trial.c_str(),1);
+ assert(LuaPlayer::StartMaterialTrade(&l,&supplier)==1&&l.reader);
+ l.reader(&l);assert(l.fields["attempted"]=="true"&&l.fields["persistence"]=="pending");
+ pending->Complete(true);l.reader(&l);assert(l.fields["persistence"]=="committed");
+ LuaPlayer::DestroyMaterialTrade(&l);std::free(l.memory);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='aimmo-native-material-') as directory:
