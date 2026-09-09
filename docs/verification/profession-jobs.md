@@ -854,3 +854,28 @@ It does not expose another soul's memory or authorize travel, repeat trades, or
 promise a meeting. The native rendezvous action, autonomous negotiation and
 live delivery/recall acceptance remain unfinished. No new movement or trade
 gate is enabled by this projection.
+
+### Native rendezvous travel leg — disabled, not certified
+
+The pinned runtime installer includes an actor-owned meeting destination. The
+native self-command is restricted to an exact private operation ID, two selected
+bot bodies and one configured creature spawn. It rejects unrelated senders,
+hostile or cross-map/phase destinations, protected forced travel, active quests,
+groups, PvP, combat, casting and human-owned bots. It neither creates a group
+nor trades, teleports, changes inventory, or certifies cooperation.
+
+The leg uses normal non-forced native travel with a five-minute deadline and a
+90-second no-progress cutoff; progress means at least two yards closer than the
+previous best distance. Detours may therefore fail rather than loop forever.
+Arrival is within five yards and is only an observed travel result. Combat or
+loss of eligibility interrupts the leg. A retained actor-owned result prevents
+another dispatch in that bot instance; this is not durable restart protection.
+The native travel priority stays below target selection and status updates and
+preserves the existing load/activity gates.
+
+Do not enable the rendezvous environment gates yet. Native compilation, durable
+bilateral agreement and actor reservation, one-shot journal/marker dispatch,
+restart reconciliation, a safe waiting state and result transport still need
+implementation/verification before any live meeting trial. No production
+overlay enables this capability. Parser/lifecycle fixtures and clean patch
+application are not native movement or delivery proof.

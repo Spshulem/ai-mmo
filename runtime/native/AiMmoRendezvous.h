@@ -1,0 +1,66 @@
+#pragma once
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace AiMmoRendezvous
+{
+inline bool Uuid(std::string_view value)
+{
+    if (value.size() != 36) return false;
+    for (size_t i = 0; i < value.size(); ++i)
+    {
+        bool const dash = i == 8 || i == 13 || i == 18 || i == 23;
+        if (dash ? value[i] != '-' : !((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))
+            return false;
+    }
+    return true;
+}
+inline bool Number(std::string_view value, uint32_t& result)
+{
+    if (value.empty() || value.size() > 10) return false;
+    auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
+    return parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && result;
+}
+struct Command { std::string operation; uint32_t spawn = 0; };
+inline bool Parse(std::string_view text, Command& command)
+{
+    constexpr std::string_view prefix = "go rendezvous ";
+    if (text.substr(0, prefix.size()) != prefix) return false;
+    auto rest = text.substr(prefix.size());
+    if (rest.size() < 38 || rest[36] != ' ' || !Uuid(rest.substr(0, 36))) return false;
+    uint32_t spawn = 0;
+    if (!Number(rest.substr(37), spawn)) return false;
+    command = {std::string(rest.substr(0, 36)), spawn};
+    return true;
+}
+inline bool Selected(char const* first, char const* second, uint32_t actor)
+{
+    uint32_t a = 0, b = 0;
+    return first && second && Number(first, a) && Number(second, b) && a != b && (actor == a || actor == b);
+}
+struct Leg
+{
+    enum class State { Unstarted, Traveling, Arrived, Stalled, Expired, Interrupted };
+    State state = State::Unstarted;
+    uint32_t started = 0, progress = 0;
+    float best = 0;
+    bool Start(uint32_t now, float distance)
+    {
+        if (state != State::Unstarted || !std::isfinite(distance) || distance < 0 || distance > 5000) return false;
+        started = progress = now; best = distance; state = State::Traveling; return true;
+    }
+    State Observe(uint32_t now, float distance, bool eligible)
+    {
+        if (state != State::Traveling) return state;
+        if (!eligible || !std::isfinite(distance) || distance < 0) state = State::Interrupted;
+        else if (uint32_t(now - started) >= 300000) state = State::Expired;
+        else if (distance <= 5) state = State::Arrived;
+        else if (best - distance >= 2) { best = distance; progress = now; }
+        else if (uint32_t(now - progress) >= 90000) state = State::Stalled;
+        return state;
+    }
+};
+}

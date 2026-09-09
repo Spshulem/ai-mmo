@@ -91,16 +91,22 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.h" "AiMmoQuestActivity::Lease questActivity;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-atomic.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoReagentTravel.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoReagentTravel.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvous.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvous.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousTarget.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvousTarget.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-activity.patch" \
   "src/Bot/PlayerbotAI.h" "std::shared_ptr<AiMmoReagentVendor> reagentVendor;"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-vendor-source.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-vendor-source.patch" \
+  "src/Ai/Base/Actions/ChooseTravelTargetAction.cpp" "SelectAiMmoReagentVendor(Player* bot, uint32 item)"
 # Earlier vendor-source installs can already have the marker above but still
 # contain the quest-pair selector. Upgrade that exact gate without replaying the
 # base activity patch or disturbing unrelated runtime changes.
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-single-buyer-upgrade.patch" \
   "src/Bot/PlayerbotAI.cpp" 'AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID")'
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-self-command.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-priority.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-self-command.patch" \
+  "src/Bot/PlayerbotAI.cpp" "AiMmoReagentTravel::SelfCommand(fromPlayer == bot"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-priority.patch" \
+  "src/Ai/Base/Strategy/TravelStrategy.cpp" "class AiMmoReagentTravelPriority : public Multiplier"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-approach.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-expiry.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch"
