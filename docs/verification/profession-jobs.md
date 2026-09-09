@@ -1060,6 +1060,19 @@ deficit, then passes the meeting evidence to the normal material-trade flow.
 It never falls back to ordinary acceptance while meeting reservations are held.
 Expired evidence or changed demand stops before the one-shot marker or trade.
 This caller is an explicitly configured experiment, not an autonomous job policy.
+The disabled-by-default `35_rendezvous_trial.lua` supplies the live entrypoint.
+An operator's private worldserver overlay must explicitly set
+`AI_MMO_RENDEZVOUS_TRIAL_ENABLED=1`, `AI_MMO_RENDEZVOUS_TRIAL_ID` and
+`AI_MMO_RENDEZVOUS_DEADLINE_UNIX` (at most one hour after startup), together with
+the native exact-pair/spawn gates. After boot and actor registration, atomically
+place a private `ai-mmo-rendezvous-<trial UUID>.json` in the mounted logs directory.
+Its fields are `operation_id`, `scope` (the exact sidecar `RendezvousScopeSchema`),
+`expires_ms` (at most five minutes ahead), and `decisions` mapping each soul ID
+string to its controller's explicit `meet` decision. Never synthesize decisions
+from nearby presence or roleplay. A missing manifest waits; an invalid or retired
+manifest stops. A persistent controller `.once` directory prevents restarting
+an uncertain agreement. Keep both manifest and markers private and untracked;
+do not remove markers to retry. This runner does not enable autonomous jobs.
 The material-trade Lua test composes this real caller with the real trade
 coordinator through demand observation, both offers, atomic handoff, dispatch,
 persisted-result publication and settlement. Native APIs and HTTP responses are
