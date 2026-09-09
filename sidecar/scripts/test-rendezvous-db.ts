@@ -7,6 +7,7 @@ import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {RendezvousEvidenceStore} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
+import {readRendezvousDispatch} from '../src/living-world/rendezvous-dispatch.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_rendezvous_test_[a-z0-9_]{8,32}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -69,15 +70,26 @@ try{
   const send=op(7,2,'dispatch');
   const issued=await Promise.all(Array.from({length:20},()=>store.transition(send)));
   assert.equal(issued.filter(r=>!r.duplicate).length,1);assert(issued.every(r=>r.state==='indeterminate'));
+  const inspect=async()=>{
+   const c=await db.getConnection();
+   try{await c.beginTransaction();const result=await readRendezvousDispatch(c,send.operation_id);await c.commit();return result;}
+   catch(error){await c.rollback();throw error;}finally{c.release();}
+  };
+  const recovered=await inspect();
+  assert.deepEqual(recovered.dispatch.scope,scope);assert.equal(recovered.command_authorized,false);
+  assert.equal(recovered.version,3);
   const restarted=createRendezvousCommitmentStore(db,cohort,scope,()=>now);
   now+=60000;
   assert.equal((await restarted.transition(send)).duplicate,true);
+  assert.deepEqual((await inspect()).dispatch,recovered.dispatch,'recovery reads historical scope without refreshing its lease');
   await assert.rejects(()=>restarted.transition(op(7,3,'expire')));
   await assert.rejects(()=>restarted.transition(op(7,3,'dispatch')));
   const [held]=await db.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL');
   assert.equal(Number(held[0]!.n),2);
   const [events]=await db.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM soul_commitment_event WHERE commitment_id=?',[scope.commitment_id]);
   assert.equal(Number(events[0]!.n),3);
+  await db.execute('UPDATE soul_commitment_event SET payload_hash=? WHERE operation_id=?',['0'.repeat(64),accept.operation_id]);
+  await assert.rejects(inspect,'corrupt acceptance journal must not reconstruct a dispatch');
   console.log('PASS rendezvous database: exact evidence retries, bilateral acceptance, 20-way dispatch, restart no replay and retained reservations; native movement unverified');
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}
