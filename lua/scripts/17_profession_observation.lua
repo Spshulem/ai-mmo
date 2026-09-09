@@ -42,6 +42,8 @@ local function plan(player,recipeIds,reserves,demand,expectedVersion,callback,cu
         or (not current and (type(demand)~='table' or #demand>100)) then return false end
     local snapshot=F.snapshot(player,recipeIds,reserves,supplyItemIds)
     if not snapshot then return false end
+    local observedReserves={}
+    for _,v in ipairs(snapshot.reserves or {})do observedReserves[v.item_id]=v.count end
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
     local ref=C.capture(player);local boot=N.boot_id;local generation=N.generation(player)
     local soul=AI_MMO.cached_playerbot_soul(player)
@@ -56,6 +58,9 @@ local function plan(player,recipeIds,reserves,demand,expectedVersion,callback,cu
             or AI_MMO.cached_playerbot_soul(actor)~=soul then return end
         -- Return a planning response only. The caller may never treat this as
         -- casting permission, reserved inventory, demand proof or output credit.
+        if current and supplyItemIds and AI_MMO.supply_jobs then
+            pcall(AI_MMO.supply_jobs.consider,actor,status==200 and response or nil,expectedVersion,observedReserves)
+        end
         callback(status==200 and response or nil)
     end
     local path=current and '/living-world/native/profession-plan-current' or '/living-world/native/profession-plan'

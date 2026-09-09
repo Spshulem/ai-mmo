@@ -21,6 +21,16 @@ without requiring a crafting recipe. Only tradeable non-quest backpack/bag stock
 is counted, and each item requires an explicit reserve. It shares the existing
 single-flight transport and rejects callbacks after actor/session changes.
 
+Successful supply-only callbacks feed `AI_MMO.supply_jobs.consider`. It selects
+the first valid external candidate in planner order and retains one expiring
+`considering_supply` intention per enrolled actor (at most 50). The record includes
+the recipient, item/count, demand/preference revisions, actor generation and
+observed reserve. `supply_jobs.current(player)` rechecks tradeable bag stock and
+returns a copy; expiry, stock loss, changed body/session and restart invalidate
+the intention. It explicitly reports no recipient acceptance or command authority.
+No timer or chat message is introduced: callers still have to initiate planning,
+and the acceptance/dispatch scheduler remains unfinished.
+
 This is an opportunity list, not a reservation or dispatch queue. Craft and supply
 options are alternatives, not permission to execute both against the same stock.
 Before accepting work, re-read real bag stacks, actor availability, reservations,

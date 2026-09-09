@@ -87,8 +87,14 @@ request(200,'plan');assert(delivered==2)
 local observedSupply
 F.snapshot=function(_,recipes,reserves,items)
     assert(#recipes==0 and reserves[2840]==2 and items[1]==2840)
-    observedSupply=true;return {observed_ms=1000}
+    observedSupply=true;return {observed_ms=1000,reserves={{item_id=2840,count=2}}}
 end
-assert(F.planSupplyCurrent(p,{2840},{[2840]=2},2,callback))
+local considered=false
+AI_MMO.supply_jobs={consider=function(actor,raw,version,reserves)
+ assert(actor==p and raw=='plan' and version==2 and reserves[2840]==2);considered=true
+end}
+local reserves={[2840]=2}
+assert(F.planSupplyCurrent(p,{2840},reserves,2,callback));reserves[2840]=0
 request(200,'plan');assert(delivered==3 and observedSupply)
+assert(considered,'current supply callback selects with immutable observed reserves')
 print('Profession current-demand planning: no caller demand and shared flight limit PASS')
