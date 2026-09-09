@@ -1,0 +1,64 @@
+local operation='11111111-1111-4111-8111-111111111111'
+local event='22222222-2222-4222-8222-222222222222'
+local originalOpen=io.open
+io.open=function(path,mode)
+ if path=='/proc/sys/kernel/random/uuid'then return {read=function()return event end,close=function()end}end
+ return originalOpen(path,mode)
+end
+os.getenv=function(key)
+ if key=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end
+ if key=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return operation end
+end
+os.time=function()return 10 end
+local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
+local terms,sample,timers,requests,outcomes,generation
+local function reset()
+ timers,requests,outcomes,generation={},{},{},1
+ terms={kind='rendezvous',supplier_soul_id=7,recipient_soul_id=8,craft_operation_id=operation,demand_id=event,item_id=123,count=1,
+  meeting={spawn_id=30,map_id=0,phase_mask=1,x=10,y=20,z=30}}
+ sample={operation_id=operation,character_guid=70,observed_ms=10000,eligible=true,attempted=false,
+  position={map_id=0,phase_mask=1,x=1,y=2,z=3},meeting={spawn_id=30,map_id=0,phase_mask=1,x=10,y=20,z=30}}
+ first.ReadRendezvousReadiness=function()return sample end
+ second.ReadRendezvousReadiness=function()sample.character_guid=80;return sample end
+ CreateLuaEvent=function(fn)timers[#timers+1]=fn;return #timers end
+ AI_MMO={native_sessions={ready=true,boot_id=operation,confirmed=function()return true end,enrolled=function()return true end,generation=function()return generation end},
+  chat_runtime={actor_kind=function()return 'playerbot'end},cached_playerbot_soul=function(p)return p==first and 7 or 8 end,
+  sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
+ assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/30_rendezvous_offers.lua'))()
+end
+local function start(decision)
+ return AI_MMO.rendezvous_offers.publish(first,second,operation,operation,terms,decision or 'meet',function(v,id)outcomes[#outcomes+1]={v,id}end)
+end
+reset();assert(start());assert(not start());assert(#requests==1)
+local r=requests[1];assert(r.path=='/living-world/native/rendezvous/evidence' and r.body.actor.soul_id==7 and r.body.peer.soul_id==8)
+terms.count=9;sample.position.x=999;sample.meeting.x=999
+assert(r.body.terms.count==1 and r.body.position.x==1 and r.body.terms.meeting.x==10)
+r.cb(200,'{"duplicate":false,"command_authorized":false}');timers[1]()
+assert(#outcomes==1 and outcomes[1][1]=='offer_recorded' and outcomes[1][2]==event)
+reset();assert(not start('decline') and #requests==0)
+reset();sample.eligible=false;assert(not start() and #requests==0)
+reset();sample.attempted=true;assert(not start() and #requests==0)
+reset();sample.character_guid=81;assert(not start() and #requests==0)
+reset();sample.meeting.x=11;assert(not start() and #requests==0)
+reset();sample.observed_ms=5999;assert(not start() and #requests==0)
+reset();sample.observed_ms=11000;assert(not start() and #requests==0)
+reset();sample.position.x=0/0;assert(not start() and #requests==0)
+reset();first.ReadRendezvousReadiness=function()generation=2;return sample end;assert(not start() and #requests==0)
+reset();first.ReadRendezvousReadiness=function()AI_MMO.native_sessions.ready=false;return sample end;assert(not start() and #requests==0)
+reset();AI_MMO.native_sessions.enrolled=function()return false end;assert(not start() and #requests==0)
+reset();CreateLuaEvent=function()error('unavailable')end;assert(not start() and #requests==0 and not next(AI_MMO.rendezvous_offers.pending))
+reset();AI_MMO.sidecar_post_async=function()error('unavailable')end;assert(start());timers[1]()
+assert(#outcomes==1 and outcomes[1][1]=='offer_unconfirmed' and not next(AI_MMO.rendezvous_offers.pending))
+reset();assert(start());timers[1]();requests[1].cb(200,'{"duplicate":false,"command_authorized":false}')
+assert(#outcomes==1 and outcomes[1][1]=='offer_unconfirmed' and #requests==1)
+reset();assert(start());requests[1].cb(200,'{"duplicate":false,"command_authorized":true}')
+assert(outcomes[1][1]=='offer_unconfirmed')
+reset();assert(start());requests[1].cb(200,'{"duplicate":true,"command_authorized":false}')
+assert(outcomes[1][1]=='offer_duplicate')
+-- Each actor must be checked separately; the first request never offers for its peer.
+reset();assert(start());assert(#requests==1)
+event='33333333-3333-4333-8333-333333333333'
+assert(AI_MMO.rendezvous_offers.publish(second,first,operation,operation,terms,'meet',function()end))
+assert(#requests==2 and requests[2].body.actor.soul_id==8 and requests[2].body.peer.soul_id==7)
+assert(requests[1].body.event_id~=requests[2].body.event_id)
+print('PASS rendezvous offers: native readiness, actor-scoped choice, exact terms, identity refresh, copied payload, timeout and no movement authority; doubles only')

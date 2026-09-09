@@ -72,9 +72,21 @@ the dispatch preflight, rejecting occupied/protected actors, a prior rendezvous,
 missing travel strategy, forced travel, hostile or cross-map destinations and
 destinations beyond 5,000 yards. It neither installs travel nor supplies soul
 consent. Call it in the actor's owning game callback; do not retain player
-pointers across asynchronous callbacks. The bilateral decision producer,
+pointers across asynchronous callbacks. The autonomous decision caller,
 one-shot durable dispatcher and meeting-to-trade handoff remain required before
 activation. Native syntax verification is not live travel or delivery proof.
+
+`AI_MMO.rendezvous_offers.publish(actor, peer, operationId, commitmentId, terms,
+decision, callback)` publishes one actor's explicit `meet` choice, after checking
+native readiness against those exact terms and refreshing both session identities.
+The actor's controller must invoke it from an owning game callback after making
+its decision; it does not choose for either actor or automatically accept offers.
+Only one request per actor may be outstanding, with a four-second acknowledgement
+deadline and no automatic retries. The authenticated sidecar independently checks
+the configured trial, sessions and freshness before recording. A recorded or
+duplicate offer is not a commitment acceptance or movement authorization. Lua
+contract tests use doubles; the autonomous caller and live bilateral flow remain
+unverified.
 
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
