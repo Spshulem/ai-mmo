@@ -106,6 +106,8 @@ int main(){
  AiMmoReagentTravel::Lease lease;
  assert(lease.ApproachRadius(50,1001,true,29909)==50);
  lease.Start(1000,2331,3371,1,29909);
+ // The installed actor-owned vendor uses INTERACTION_DISTANCE, not RPG spacing.
+ assert(lease.ApproachRadius(INTERACTION_DISTANCE,1001,true,29909)==2);
  assert(lease.ApproachRadius(50,1001,true,29909)==2);
  assert(lease.ApproachRadius(1,1001,true,29909)==1);
  assert(lease.ApproachRadius(0,1001,true,29909)==0);

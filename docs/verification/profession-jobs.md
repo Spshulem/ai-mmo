@@ -487,15 +487,16 @@ earned provenance, crafting and auction-sale certification remain separate gates
 
 ### Reagent approach geometry
 
-The native movement action spreads arrivals around a destination's default
-radius. That radius is independent of the reagent target's five-yard arrival
-radius, so ordinary NPC spacing can leave a buyer outside interaction range.
-An active reagent lease now limits this approach offset to two yards for its
-matching forced vendor target. Expired, invalid, replaced and ordinary targets
-retain native spacing. This does not extend the lease or bypass movement,
-pathfinding, collision, activity or purchase checks. The compiled lease regression
-covers these boundaries and clock wraparound. A native build and live arrival
-remain required; this geometry correction does not resolve server overload.
+The native movement action spreads arrivals around a destination's radius.
+The installed actor-owned reagent vendor already sets that radius to five yards;
+it does not use the larger ordinary RPG radius. An active reagent lease now
+limits the approach offset to two yards, adding margin inside interaction range
+for its matching forced vendor target. This is an approach refinement, not a
+verified cause or fix for the failed long-distance trial. Expired, invalid,
+replaced and ordinary targets retain native spacing. This does not extend the
+lease or bypass movement, pathfinding, collision, activity or purchase checks.
+The compiled lease regression covers these boundaries and clock wraparound.
+A native build and live arrival remain required; this does not resolve overload.
 
 ### Forced-trip deadline
 
