@@ -89,7 +89,7 @@ try{
   const raceDemand=randomUUID();
   await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
     VALUES(7,2456,?,1,1,20000,50000,?,70,1)`,[raceDemand,boot]);
-  const racers=[];
+  const racers: Array<typeof intent>=[];
   for(const soul of [8,9]){
     await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:1,sequence_number:1,online:true,is_bot:true,observed_ms:now});
     const p={...proposal,commitment_id:randomUUID(),source_event_id:randomUUID(),participants:[soul],
