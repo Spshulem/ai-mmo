@@ -40,4 +40,11 @@ reset();CreateLuaEvent=nil;assert(not start() and #queue==0 and not AI_MMO.rende
 reset();CreateLuaEvent=function()error('scheduler unavailable')end;assert(not start() and #queue==0 and not AI_MMO.rendezvous_results.busy)
 reset();CreateLuaEvent=function()return nil end;assert(not start() and #queue==0 and not AI_MMO.rendezvous_results.busy)
 reset();AI_MMO.sidecar_post_async=function()error('transport unavailable')end;assert(start());timers[1]();assert(#outcomes==1 and outcomes[1]=='observation_unconfirmed' and not AI_MMO.rendezvous_results.busy)
+for _,duplicate in ipairs({false,true})do
+ reset();local projection,eventId
+ assert(AI_MMO.rendezvous_results.publish(first,second,operation,operation,30,function(_,event,status)projection=status;eventId=event end))
+ queue[1].cb(200,'{"duplicate":'..tostring(duplicate)..',"command_authorized":false,"reservations_releasable":false,"status":"both_legs_ended"}')
+ assert(eventId=='22222222-2222-4222-8222-222222222222')
+ if duplicate then assert(projection==nil)else assert(projection=='both_legs_ended')end
+end
 print('PASS rendezvous observation publisher: native identity, copied sample, bounded outstanding request, timeout and no command authority')

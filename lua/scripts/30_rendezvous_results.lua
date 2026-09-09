@@ -56,7 +56,12 @@ function F.publish(first,second,operation,commitment,spawn,callback)
    and reply.reservations_releasable==false and type(reply.duplicate)=='boolean' then
    outcome=reply.duplicate and 'observation_duplicate' or 'observation_recorded'
   end
-  pcall(callback,outcome)
+  local projection=parsed and type(reply)=='table' and reply.status or nil
+  if projection~='meeting_observed' and projection~='both_legs_ended' and projection~='unconfirmed' then projection=nil end
+  -- Only a newly recorded result carries a fresh projection. Duplicate
+  -- acknowledgements must not be interpreted as a new meeting or stop.
+  if outcome~='observation_recorded'then projection=nil end
+  pcall(callback,outcome,event,projection)
  end
  -- Install the deadline before transport: a missing/failed scheduler must not
  -- leave an outstanding request permanently busy or send an unbounded request.

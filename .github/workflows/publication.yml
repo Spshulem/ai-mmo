@@ -60,3 +60,4 @@ jobs:
           lua5.2 lua/tests/rendezvous_send_test.lua
           lua5.2 lua/tests/rendezvous_dispatch_test.lua
           lua5.2 lua/tests/rendezvous_agreement_test.lua
+          lua5.2 lua/tests/rendezvous_watch_test.lua

@@ -13,9 +13,10 @@ local function copy(v,depth)
  return out
 end
 function F.start(first,second,expected,decisions,callback)
- local N,C,O,D=AI_MMO.native_sessions,AI_MMO.chat_runtime,AI_MMO.rendezvous_offers,AI_MMO.rendezvous_dispatch
+ local N,C,O,D,W=AI_MMO.native_sessions,AI_MMO.chat_runtime,AI_MMO.rendezvous_offers,AI_MMO.rendezvous_dispatch,AI_MMO.rendezvous_watch
  if F.used or F.busy or not N or not N.ready or not C or not O or not D or type(callback)~='function'
   or type(CreateLuaEvent)~='function' or type(AI_MMO.sidecar_post_async)~='function'
+  or not W or type(W.start)~='function'
   or type(AI_MMO.production_decode)~='function' or os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' then return false end
  local frozen,refs,accepts
  local ok=pcall(function()
@@ -71,7 +72,18 @@ function F.start(first,second,expected,decisions,callback)
       actor_soul_id=s.supplier.soul_id,evidence_id=events[1],action='dispatch'}
      -- The dispatch component has its own timeout. Stop the agreement timeout
      -- before handing over; its callback owns the final result from here.
-     local started=D.start(a,b,frozen,op,finish)
+     local started=D.start(a,b,frozen,op,function(outcome)
+      if outcome=='commands_submitted' or outcome=='native_indeterminate'then
+       local watchOk,watchStarted=pcall(function()
+        local p,q=current()
+        return p and q and W.start(p,q,frozen,function(status,event)pcall(callback,status,event)end)
+       end)
+       if not watchOk or not watchStarted then
+        finish('dispatch_observation_unavailable');return
+       end
+      end
+      finish(outcome)
+     end)
      if not started then finish('dispatch_preflight_rejected')else advanced='dispatching'end
     end)
    end

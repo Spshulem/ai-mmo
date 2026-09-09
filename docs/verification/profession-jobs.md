@@ -142,6 +142,17 @@ composed Lua test uses the real offer/dispatch/sender components with mocked
 HTTP and native methods; it proves sequencing and failure behavior, not native
 travel. No automatic trial caller or successful trade handoff is enabled.
 
+After submitted or indeterminate native sends, the agreement coordinator starts
+`AI_MMO.rendezvous_watch`. It resolves current actor references for each paired
+sample, reports a newly observed meeting once, and monitors for at most 310
+seconds. Only a newly recorded `both_legs_ended` result can trigger one failure
+settlement request. Duplicate observations, missing actors, transport failures
+and the monitoring deadline cannot release reservations. The publisher exposes
+the recorded event ID and fresh projection to the watcher without replaying a
+duplicate projection. Watcher outcomes are subsequent callback events after
+the initial dispatch outcome; `meeting_observed` is not delivery. A successful
+meeting-to-trade handoff and reconciliation of never-started legs remain open.
+
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
 `IsTaxi` identifies a flight-master NPC and is not a substitute. Craft trials
