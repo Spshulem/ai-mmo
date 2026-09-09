@@ -912,6 +912,12 @@ Native offer generation, waiting/results, one-shot send and restart-aware
 settlement remain to be connected before enabling travel. Leave the scope empty
 until those pieces and their database tests are ready; otherwise an accepted
 agreement requires explicit pre-dispatch expiry through the `expire` endpoint.
-Unit fixtures exercise evidence validation and authority decisions, not MySQL
-concurrency or live gameplay. Existing pre-dispatch expiry / post-dispatch
-uncertainty rules remain unchanged.
+`sidecar/scripts/test-rendezvous-db.ts` exercises the concrete production
+agreement factory against an isolated MySQL database with synthetic craft and
+demand history. Its 20-way evidence, acceptance and dispatch retries each
+produce one durable write. Recreating the store after the deadline preserves
+both uncertain reservations and rejects replay/expiry. The script requires a
+new `ai_mmo_rendezvous_test_...` database name and drops only the database it
+created, including on failure. Never point fixture scripts at realm data.
+This verifies database coordination, not native movement or live gameplay.
+Existing pre-dispatch expiry / post-dispatch uncertainty rules remain unchanged.
