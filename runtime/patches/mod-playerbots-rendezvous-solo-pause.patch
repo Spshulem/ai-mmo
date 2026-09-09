@@ -1,0 +1,31 @@
+diff --git a/src/Ai/World/Rpg/NewRpgInfo.h b/src/Ai/World/Rpg/NewRpgInfo.h
+--- a/src/Ai/World/Rpg/NewRpgInfo.h
++++ b/src/Ai/World/Rpg/NewRpgInfo.h
+@@ -20,3 +20,9 @@
+     ~NewRpgInfo() = default;
++
++    // A replacement variant is an identity token, not a saved navigation target.
++    struct PausedSoloQuest
++    {
++        std::string operation;
++    };
+ 
+     // RPG_GO_GRIND
+@@ -91,3 +97,4 @@
+         DoQuest,
++        PausedSoloQuest,
+         Rest,
+         TravelFlight,
+diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/TravelStrategy.cpp
+--- a/src/Ai/Base/Strategy/TravelStrategy.cpp
++++ b/src/Ai/Base/Strategy/TravelStrategy.cpp
+@@ -58,3 +58,9 @@
+         meeting->Observe(botAI);
++        // Suppress only autonomous solo RPG selection during this owned leg.
++        // Command handling and combat actions retain normal precedence.
++        if ((meeting->leg.state == AiMmoRendezvous::Leg::State::Traveling ||
++             meeting->leg.state == AiMmoRendezvous::Leg::State::Waiting) &&
++            action->getName().rfind("new rpg ", 0) == 0)
++            return 0.0f;
+         if (meeting->leg.state == AiMmoRendezvous::Leg::State::Waiting && dynamic_cast<MovementAction*>(action))
+             return 0.0f;

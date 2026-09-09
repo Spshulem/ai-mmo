@@ -15,19 +15,42 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text);
 // enabling the private trial gate. Restart never authorizes a replay.
 struct AiMmoRendezvousTarget
 {
-    static bool Eligible(PlayerbotAI* ai)
+    static bool Eligible(PlayerbotAI* ai, bool allowSoloQuest = false)
     {
         auto* p = ai->GetBot();
+        auto const* quest = std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);
         return p && p->IsInWorld() && p->IsAlive() && !p->IsInCombat() && !p->GetGroup() &&
             !p->InBattleground() && !p->InBattlegroundQueue() && !p->IsBeingTeleported() &&
             !p->IsInFlight() && !p->GetTradeData() && !p->IsNonMeleeSpellCast(false) &&
             !ai->HasRealPlayerMaster() && WorldPosition(p).isOverworld() &&
-            !std::holds_alternative<NewRpgInfo::DoQuest>(ai->rpgInfo.data);
+            (!quest || (allowSoloQuest && quest->questId && quest->commitmentId.empty() &&
+                p->GetQuestStatus(quest->questId) == QUEST_STATUS_INCOMPLETE));
     }
     WorldPosition point;
     std::string operation;
     uint32 spawnId;
     AiMmoRendezvous::Leg leg;
+    AiMmoRendezvous::SoloPause pause;
+    bool OwnsPause(PlayerbotAI* ai) const
+    {
+        auto const* marker = std::get_if<NewRpgInfo::PausedSoloQuest>(&ai->rpgInfo.data);
+        return marker && marker->operation == operation;
+    }
+    void ResumeSolo(PlayerbotAI* ai)
+    {
+        if (!pause.quest) return;
+        bool const owns = OwnsPause(ai);
+        auto const* quest = sObjectMgr->GetQuestTemplate(pause.quest);
+        uint32 const resume = pause.Finish(owns, Eligible(ai), quest &&
+            ai->GetBot()->GetQuestStatus(pause.quest) == QUEST_STATUS_INCOMPLETE);
+        if (!owns) return; // A newer selection always wins, even in the same tick.
+        if (resume)
+        {
+            ai->rpgInfo.ChangeToDoQuest(resume, quest);
+            ai->rpgInfo.SetMoveFarTo(WorldPosition(ai->GetBot()));
+        }
+        else ai->rpgInfo.ChangeToIdle();
+    }
     AiMmoRendezvous::Leg::State Observe(PlayerbotAI* ai)
     {
         auto* p = ai->GetBot();
@@ -36,10 +59,13 @@ struct AiMmoRendezvousTarget
         leg.CheckOwnership(getMSTime(), AiMmoRendezvousAuthorized(ai,
             "go rendezvous " + operation + " " + std::to_string(spawnId)),
             target && target->getDestination() == &destination);
-        bool const eligible = p && Eligible(ai) && p->GetMapId() == point.GetMapId() && p->GetPhaseMask() == destination.phase;
+        bool const eligible = p && Eligible(ai) && (!pause.quest || OwnsPause(ai)) &&
+            p->GetMapId() == point.GetMapId() && p->GetPhaseMask() == destination.phase;
         auto state = leg.Observe(getMSTime(), p ? p->GetDistance(point) : 0, eligible);
         if (p && before == AiMmoRendezvous::Leg::State::Traveling && state == AiMmoRendezvous::Leg::State::Waiting)
             p->StopMoving();
+        if (state != AiMmoRendezvous::Leg::State::Traveling && state != AiMmoRendezvous::Leg::State::Waiting)
+            ResumeSolo(ai);
         return state;
     }
     struct Destination : TravelDestination
@@ -84,7 +110,7 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
 // never installs a target, reserves an actor, or consumes the travel attempt.
 inline CreatureData const* ReadAiMmoRendezvousReadiness(PlayerbotAI* ai, std::string const& text)
 {
-    if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::Eligible(ai) || ai->rendezvousTarget ||
+    if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::Eligible(ai, true) || ai->rendezvousTarget ||
         !ai->HasStrategy("travel", BOT_STATE_NON_COMBAT)) return nullptr;
     AiMmoRendezvous::Command command;
     if (!AiMmoRendezvous::Parse(text, command)) return nullptr;
@@ -111,6 +137,11 @@ inline bool InstallAiMmoRendezvous(PlayerbotAI* ai, std::string const& text)
     auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
     auto meeting = std::make_shared<AiMmoRendezvousTarget>(ai, *spawn, command);
     if (meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling) return false;
+    if (auto const* quest = std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data))
+    {
+        if (!meeting->pause.Capture(quest->questId, quest->commitmentId.empty())) return false;
+        ai->rpgInfo.data = NewRpgInfo::PausedSoloQuest{command.operation};
+    }
     target->setTarget(&meeting->destination, &meeting->point);
     target->setForced(false); // Preserve native retry and inactivity checks.
     target->setRadius(5.0f);

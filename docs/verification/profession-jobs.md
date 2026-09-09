@@ -1062,24 +1062,26 @@ Expired evidence or changed demand stops before the one-shot marker or trade.
 This caller is an explicitly configured experiment, not an autonomous job policy.
 Installed native meetings now have a bounded activity allowance for the exact
 authorized pair and owned destination. It expires with the travel/wait leg and
-falls back to normal scheduling above the 200 ms world-update guard. It neither
-admits other actors nor suspends an existing quest: ordinary-work yielding and
-restoration remain separate prerequisites when a participant is busy.
+falls back to normal scheduling above the 200 ms world-update guard. It does not
+admit other actors or displace a shared quest.
 Every live leg observation also rechecks exact authorization and destination
 ownership. Replacement or revocation permanently interrupts the leg; later
 arrival cannot revive it or count as meeting progress. This does not release a
 durable reservation or prove a partially sent peer command was cancelled.
 
-The remaining solo-work handoff must preserve the quest log and inventory:
-capture only an unowned ordinary objective, use an explicit selection generation
-to detect replacement, suppress competing solo selection only during the owned
-meeting, and leave combat and human/shared work in control. On termination,
-resume only if the selection generation is unchanged and the quest is still
-incomplete; recompute navigation and progress timers rather than restoring stale
-coordinates. Restart must discard the in-memory pause without replaying dispatch.
-Required tests include ownership changes, same-tick replacement, quest completion
-while paused, combat interruption, meeting expiry and restart. This pause/resume
-mechanism is not implemented or certified yet.
+The solo-work handoff preserves the quest log and inventory. It captures only an
+unowned incomplete quest and replaces its selected objective with an in-memory
+`PausedSoloQuest` variant carrying the exact meeting identity. Every ordinary
+selection replaces that variant, so even same-tick changes invalidate resumption
+without relying on timestamps. The travel multiplier suppresses autonomous
+`new rpg` actions only while the meeting owns an active leg; combat and commands
+retain their normal paths. On termination the one-shot pause is consumed. Only
+an unchanged marker, eligible solo actor and still-incomplete quest may resume.
+The native planner recomputes the objective, route and progress timers instead
+of restoring stale coordinates. Protected actors return to ordinary scheduling
+without resuming the old objective. Restart loses the in-memory pause and never
+replays dispatch. Focused policy tests cover replacement, completion, protection
+and restart; native integration and live travel/resumption remain release gates.
 
 The disabled-by-default `35_rendezvous_trial.lua` supplies the live entrypoint.
 An operator's private worldserver overlay must explicitly set

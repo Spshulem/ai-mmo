@@ -6,6 +6,21 @@ int main()
 {
     std::string const id = "11111111-1111-4111-8111-111111111111";
     Command command;
+    SoloPause solo;
+    assert(!solo.Capture(123, false)); // Shared commitments may not yield.
+    assert(!solo.Capture(0, true));
+    assert(solo.Capture(123, true));
+    assert(!solo.Capture(456, true));
+    assert(solo.Finish(true, true, true) == 123);
+    assert(solo.Finish(true, true, true) == 0); // No terminal replay.
+    assert(solo.Capture(123, true));
+    assert(solo.Finish(false, true, true) == 0); // Same-tick replacement wins.
+    assert(solo.Capture(123, true));
+    assert(solo.Finish(true, false, true) == 0); // Combat/group/human interruption.
+    assert(solo.Capture(123, true));
+    assert(solo.Finish(true, true, false) == 0); // Completed/abandoned quest.
+    SoloPause restarted;
+    assert(restarted.Finish(true, true, true) == 0);
     assert(Parse("go rendezvous " + id + " 123", command));
     assert(command.operation == id && command.spawn == 123);
     for (auto const& suffix : {"0", "-1", "+1", "1 extra", "4294967296", "1;go home", "1.0", " 1", "1 "})

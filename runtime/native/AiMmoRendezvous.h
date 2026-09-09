@@ -25,6 +25,23 @@ inline bool Number(std::string_view value, uint32_t& result)
     return parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && result;
 }
 struct Command { std::string operation; uint32_t spawn = 0; };
+// In-memory, one-shot resumption authority. The quest log is never modified.
+struct SoloPause
+{
+    uint32_t quest = 0;
+    bool Capture(uint32_t id, bool unowned)
+    {
+        if (quest || !id || !unowned) return false;
+        quest = id;
+        return true;
+    }
+    uint32_t Finish(bool ownsSelection, bool eligible, bool incomplete)
+    {
+        uint32_t const resume = ownsSelection && eligible && incomplete ? quest : 0;
+        quest = 0;
+        return resume;
+    }
+};
 inline bool Parse(std::string_view text, Command& command)
 {
     constexpr std::string_view prefix = "go rendezvous ";
