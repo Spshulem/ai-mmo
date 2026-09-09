@@ -1,0 +1,83 @@
+// Synthetic isolated database fixtures. No game commands or native proof.
+import mysql from 'mysql2/promise';
+import assert from 'node:assert/strict';
+import {randomUUID as uuid} from 'node:crypto';
+import {payloadHash} from '../src/living-world/actions.ts';
+import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
+import {RendezvousEvidenceStore} from '../src/living-world/native-rendezvous-evidence.ts';
+import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
+import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
+const name=process.env.LIVING_WORLD_TEST_DB??'';
+if(!/^ai_mmo_rendezvous_test_[a-z0-9_]{8,32}$/.test(name))throw Error('explicit isolated database required');
+const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
+const admin=await mysql.createConnection(opts);let created=false;
+try{
+ await admin.query(`CREATE DATABASE \`${name}\``);created=true;
+ const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
+ try{
+  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql',
+   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql']){
+   const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
+   assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
+  }
+  await db.query('CREATE TABLE soul_playerbot(soul_id BIGINT PRIMARY KEY,character_guid BIGINT UNIQUE)');
+  await db.query('INSERT INTO soul_playerbot VALUES(7,70),(8,80)');
+  let now=Date.now();const at=now-1000,boot=uuid(),cohort=new Set([7,8]);
+  const identity={operation_id:uuid(),commitment_id:uuid(),boot_id:uuid(),soul_id:7,character_guid:70,
+   generation:1,expected_version:1,spell_id:2331,skill_id:171};
+  const intent={...identity,issued_ms:at-500,expires_ms:at+10000,demand_id:uuid(),demand_version:1,
+   inputs:[{item_id:765,count:5,reserve:0}],output:{item_id:2455,count:1}};
+  const receipt={...identity,format:'native-craft-production-v1',observed_ms:at,attempted:true,cast_succeeded:true,
+   inputs:[{item_id:765,before:5,after:0}],output:{item_id:2455,before:0,after:1},skill_before:25,skill_after:25};
+  const dispatch={kind:'craft_production_dispatch',intent},settlement={kind:'craft_production_settlement',receipt};
+  const result={kind:'craft_production_result',event_id:intent.operation_id,receipt};
+  await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,CAST(? AS JSON),'fulfilled',3,?)",
+   [intent.commitment_id,payloadHash(intent),JSON.stringify(intent),intent.expires_ms]);
+  for(const [operation,payload,state,version] of [[intent.operation_id,dispatch,'indeterminate',2],[uuid(),settlement,'fulfilled',3]] as const)
+   await db.execute('INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version,created_at) VALUES(?,?,?,CAST(? AS JSON),?,?,FROM_UNIXTIME(?/1000))',
+    [operation,intent.commitment_id,payloadHash(payload),JSON.stringify(payload),state,version,at+100]);
+  await db.execute('INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json) VALUES(?,7,?,?,CAST(? AS JSON))',
+   [intent.operation_id,at,payloadHash(result),JSON.stringify(result)]);
+  await db.execute('INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation) VALUES(8,2455,?,1,1,?,?,?,80,2)',
+   [intent.demand_id,now,now+30000,boot]);
+  await db.execute("INSERT INTO soul_craft_demand_reservation(operation_id,commitment_id,intent_hash,demand_id,demand_version,item_id,output_count,state) VALUES(?,?,?,?,1,2455,1,'produced')",
+   [intent.operation_id,intent.commitment_id,payloadHash(intent),intent.demand_id]);
+  const native=new NativeSessionStore(db,cohort,()=>now);await native.boot({boot_id:boot,started_ms:now});
+  for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:2,
+   sequence_number:1,online:true,is_bot:true,observed_ms:now});
+  const scope:RendezvousScope={commitment_id:uuid(),boot_id:boot,supplier:{soul_id:7,character_guid:70,generation:2},
+   recipient:{soul_id:8,character_guid:80,generation:2},terms:{kind:'rendezvous',supplier_soul_id:7,recipient_soul_id:8,
+    craft_operation_id:intent.operation_id,demand_id:intent.demand_id,item_id:2455,count:1,
+    meeting:{spawn_id:30,map_id:0,phase_mask:1,x:0,y:0,z:0}}};
+  const offers=[scope.supplier,scope.recipient].map((actor,i)=>({kind:'rendezvous_offer',event_id:uuid(),commitment_id:scope.commitment_id,
+   boot_id:boot,actor,peer:i===0?scope.recipient:scope.supplier,observed_ms:now,decision:'meet',terms:scope.terms,
+   position:{map_id:0,phase_mask:1,x:10,y:0,z:0},eligible:true,attempted:false}));
+  const evidence=new RendezvousEvidenceStore(db,cohort,scope,()=>now);
+  const recorded=await Promise.all(Array.from({length:20},()=>evidence.record(offers[0])));
+  assert.equal(recorded.filter(r=>!r.duplicate).length,1);
+  await evidence.record(offers[1]);
+  const store=createRendezvousCommitmentStore(db,cohort,scope,()=>now);
+  const proposal={commitment_id:scope.commitment_id,source_event_id:offers[0]!.event_id,participants:[7,8],terms:scope.terms,deadline_ms:now+20000};
+  await store.propose(proposal);
+  const op=(actor:number,version:number,action:string)=>({operation_id:uuid(),commitment_id:scope.commitment_id,
+   expected_version:version,actor_soul_id:actor,evidence_id:offers[actor===7?0:1]!.event_id,action});
+  const accept=op(7,0,'accept');
+  const accepted=await Promise.all(Array.from({length:20},()=>store.transition(accept)));
+  assert.equal(accepted.filter(r=>!r.duplicate).length,1);
+  await assert.rejects(()=>store.transition(op(7,1,'dispatch')));
+  await store.transition(op(8,1,'accept'));
+  const send=op(7,2,'dispatch');
+  const issued=await Promise.all(Array.from({length:20},()=>store.transition(send)));
+  assert.equal(issued.filter(r=>!r.duplicate).length,1);assert(issued.every(r=>r.state==='indeterminate'));
+  const restarted=createRendezvousCommitmentStore(db,cohort,scope,()=>now);
+  now+=60000;
+  assert.equal((await restarted.transition(send)).duplicate,true);
+  await assert.rejects(()=>restarted.transition(op(7,3,'expire')));
+  await assert.rejects(()=>restarted.transition(op(7,3,'dispatch')));
+  const [held]=await db.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL');
+  assert.equal(Number(held[0]!.n),2);
+  const [events]=await db.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM soul_commitment_event WHERE commitment_id=?',[scope.commitment_id]);
+  assert.equal(Number(events[0]!.n),3);
+  console.log('PASS rendezvous database: exact evidence retries, bilateral acceptance, 20-way dispatch, restart no replay and retained reservations; native movement unverified');
+ }finally{await db.end();}
+}finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}
