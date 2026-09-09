@@ -24,6 +24,7 @@ local function reset()
  cached_playerbot_soul=function(p)return p==s and 7 or 8 end,
  material_trade={trade=function(supplier,recipient,bag,slot,terms,cb)
   assert(supplier==s and recipient==r and bag==255 and slot==23 and terms.count==5 and terms.price_copper==20)
+  assert(terms.craft_operation_id==(env.LIVING_WORLD_MATERIAL_TRADE_CRAFT_OPERATION_ID~='' and env.LIVING_WORLD_MATERIAL_TRADE_CRAFT_OPERATION_ID or nil))
   attempts=attempts+1;callback=cb;return true end},
  item_demand={publish=function(p,id,desired,cb)assert(p==r and id==2589 and desired==5);published=published+1;callback=cb;return true end}}
  assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/25_profession_readiness.lua'))();assert(loadfile('lua/scripts/29_material_trade_trial.lua'))()
@@ -38,4 +39,6 @@ reset();owned=5;AI_MMO.material_trade_trial.tick();assert(published==0 and AI_MM
 reset();marker=false;AI_MMO.material_trade_trial.tick();callback(receipt);assert(attempts==0 and claimed==1)
 reset();AI_MMO.material_trade_trial.tick();now=101;callback(receipt);assert(attempts==0 and claimed==0)
 reset();env.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID='';assert(loadfile('lua/scripts/29_material_trade_trial.lua'))();assert(not AI_MMO.material_trade_trial.enabled)
+reset();env.LIVING_WORLD_MATERIAL_TRADE_CRAFT_OPERATION_ID=trial;assert(loadfile('lua/scripts/29_material_trade_trial.lua'))();AI_MMO.material_trade_trial.tick();callback(receipt);assert(attempts==1)
+reset();env.LIVING_WORLD_MATERIAL_TRADE_CRAFT_OPERATION_ID='invalid';assert(loadfile('lua/scripts/29_material_trade_trial.lua'))();assert(not AI_MMO.material_trade_trial.enabled)
 print('PASS material trial: existing recipe deficit, nearby stock, demand, one-shot marker, duplicate callbacks and expiry')

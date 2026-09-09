@@ -4,6 +4,7 @@ import {MaterialTradeIntent,MaterialTradeReceipt,validateMaterialTrade} from './
 import {ProposalSchema} from './commitments.ts';
 import {NativeSessionStore} from './native-sessions.ts';
 import {payloadHash,WorkConflict} from './actions.ts';
+import {bindCraftDelivery,recordCraftDelivery} from './craft-delivery.ts';
 type Intent=z.infer<typeof MaterialTradeIntent>;
 type Receipt=z.infer<typeof MaterialTradeReceipt>;
 export interface MaterialTradeAuthority {
@@ -73,6 +74,7 @@ export class MaterialTradeStore {
       const now=this.now();
       if(!Number.isSafeInteger(now)||now<i.issued_ms||now>=i.expires_ms)throw new WorkConflict('trade intent expired');
       await this.actors(c,i);await this.agreement(c,i,'accepted',i.expected_version);await this.authority.offer(c,i);
+      await bindCraftDelivery(c,i);
       await c.execute("UPDATE soul_commitment SET state='indeterminate',version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE commitment_id=?",[i.commitment_id]);
       await this.journal(c,i.operation_id,i,payload,'indeterminate',i.expected_version+1);
       return {intent:i,duplicate:false,command_authorized:true};
@@ -97,6 +99,7 @@ export class MaterialTradeStore {
       const i=MaterialTradeIntent.parse(dispatch.payload.intent);
       if(!validateMaterialTrade(i,r,this.now()).acknowledged)throw new WorkConflict('trade evidence unresolved');
       await this.actors(c,i);await this.agreement(c,i,'indeterminate',i.expected_version+1);await this.authority.receipt(c,i,r);
+      await recordCraftDelivery(c,i,r,this.now());
       await c.execute("UPDATE soul_commitment SET state='fulfilled',version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE commitment_id=?",[i.commitment_id]);
       await c.execute('UPDATE soul_commitment_participant SET reserved_soul_id=NULL WHERE commitment_id=?',[i.commitment_id]);
       await this.journal(c,q.receipt_id,i,payload,'fulfilled',i.expected_version+2);

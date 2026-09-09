@@ -7,6 +7,7 @@ const revision=z.number().int().nonnegative().safe();
 const time=z.number().int().positive().safe();
 const actor=z.object({soul_id:id,character_guid:id,generation:revision}).strict();
 export const MaterialTradeTerms=z.object({kind:z.literal('material_trade'),supplier_soul_id:id,recipient_soul_id:id,
+  craft_operation_id:z.string().uuid().optional(),
   demand_id:z.string().uuid(),demand_version:revision.refine(n=>n>0),
   item_id:id,stack_guid:id,count:count.refine(n=>n>0),price_copper:copper,
   supplier_reserve:count,recipient_gold_reserve:copper}).strict();

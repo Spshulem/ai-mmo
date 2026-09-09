@@ -5,11 +5,13 @@ local function number(key,lo,hi)
  local n=tonumber(os.getenv('LIVING_WORLD_MATERIAL_TRADE_'..key));if n and n%1==0 and n>=lo and n<=hi then return n end
 end
 local trial=os.getenv('LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID') or ''
+local craftOperation=os.getenv('LIVING_WORLD_MATERIAL_TRADE_CRAFT_OPERATION_ID') or ''
 local supplierGuid,recipientGuid=number('SUPPLIER_GUID',1,4294967295),number('RECIPIENT_GUID',1,4294967295)
 local spell,itemId=number('SPELL_ID',1,4294967295),number('ITEM_ID',1,4294967295)
 local price,reserve,goldReserve=number('PRICE_COPPER',0,2147483647),number('SUPPLIER_RESERVE',0,100000),number('RECIPIENT_GOLD_RESERVE',0,2147483647)
 local deadline=number('DEADLINE_UNIX',1,9007199254740991)
 if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or #trial~=36 or trial:find('[^0-9a-f%-]')
+ or (craftOperation~='' and (#craftOperation~=36 or craftOperation:find('[^0-9a-f%-]')))
  or not supplierGuid or not recipientGuid or supplierGuid==recipientGuid or not spell or not itemId or not price or not reserve or not goldReserve
  or not deadline or deadline<=os.time() or deadline>os.time()+3600 then return end
 T.enabled=true;T.outcome='waiting_for_recipe_suppliers'
@@ -65,6 +67,7 @@ function T.tick()
   if not AI_MMO.profession_body_ready(supplier,false) or not AI_MMO.profession_body_ready(recipient,false) then stop('trader_busy_before_dispatch');return end
   local terms={kind='material_trade',supplier_soul_id=supplierSoul,recipient_soul_id=recipientSoul,demand_id=d.demand_id,demand_version=d.version,
    item_id=itemId,stack_guid=chosen.guid,count=chosen.count,price_copper=price,supplier_reserve=reserve,recipient_gold_reserve=goldReserve}
+  if craftOperation~='' then terms.craft_operation_id=craftOperation end
   -- Private atomic marker precedes any dispatch; restart cannot rearm a trial.
   local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-material-'..trial..'.once 2>/dev/null')
   if claimed~=true and claimed~=0 then stop('attempt_claim_unavailable');return end

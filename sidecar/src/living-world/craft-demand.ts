@@ -2,6 +2,7 @@ import type {PoolConnection,RowDataPacket} from 'mysql2/promise';
 import {z} from 'zod';
 import {CraftProductionIntent} from './craft-production.ts';
 import {payloadHash,WorkConflict} from './actions.ts';
+import {craftObligationOutstanding} from './craft-delivery.ts';
 type Intent=z.infer<typeof CraftProductionIntent>;
 /** Caller owns the commitment transaction. No native actions here. */
 export async function reserveCraftDemand(c:PoolConnection,i:Intent,cohort:ReadonlySet<number>,now:number){
@@ -19,11 +20,14 @@ export async function reserveCraftDemand(c:PoolConnection,i:Intent,cohort:Readon
    ||now-Number(d!.actor_observed_ms)>=30000||Number(d!.actor_observed_ms)>now+5000)
    throw new WorkConflict('craft demand unavailable or changed');
  // The demand row lock serializes every claimant, including across revisions.
- // Produced stock still holds capacity until verified delivery is implemented.
+ // Produced stock holds capacity until delivery and newer demand are verified.
  // A locking current read is required under MySQL repeatable-read: an older
  // transaction snapshot may predate the claimant that just released the lock.
- const [held]=await c.execute<RowDataPacket[]>('SELECT output_count FROM soul_craft_demand_reservation WHERE demand_id=? FOR UPDATE',[i.demand_id]);
- const used=held.reduce((sum,row)=>sum+Number(row.output_count),0),remaining=Number(d!.remaining);
+ // Delivery frees capacity only after a newer native inventory observation.
+ // Otherwise stale pre-trade demand could manufacture a second production job.
+ const [held]=await c.execute<RowDataPacket[]>('SELECT output_count,state,delivered_ms FROM soul_craft_demand_reservation WHERE demand_id=? FOR UPDATE',[i.demand_id]);
+ const outstanding=held.filter(r=>craftObligationOutstanding(r,Number(d!.observed_ms)));
+ const used=outstanding.reduce((sum,row)=>sum+Number(row.output_count),0),remaining=Number(d!.remaining);
  if(!Number.isSafeInteger(used)||!Number.isSafeInteger(remaining)||used<0||remaining-used<i.output.count)
    throw new WorkConflict('craft demand already reserved');
  await c.execute(`INSERT INTO soul_craft_demand_reservation(operation_id,commitment_id,demand_id,demand_version,item_id,output_count,intent_hash)

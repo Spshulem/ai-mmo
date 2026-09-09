@@ -818,3 +818,22 @@ result releases demand reservations, grants materials, retries native actions,
 or certifies delivery or earning. Craft persistence callbacks and verified
 buyer delivery remain unfinished. The unit suite covers split stacks, missing
 output, stale balances, duplicate custody, changed owners and invalid receipts.
+
+### Explicit production delivery
+
+Migration `032_craft_delivery.sql` must precede the updated sidecar. Material
+trade terms may name `craft_operation_id`; the bounded Lua trial accepts it via
+`LIVING_WORLD_MATERIAL_TRADE_CRAFT_OPERATION_ID`. Omit it for an ordinary trade.
+The server checks the full produced obligation, original producer/body,
+intended buyer demand and exact item/count before reserving that obligation for
+one trade dispatch. Partial delivery is not supported yet. Uncertain dispatch
+retains this binding; neither expiry nor restart rearms it.
+
+Only native trade completion with committed custody and payment corroboration
+marks the obligation delivered, atomically with trade settlement. Delivered
+capacity remains held until a newer native demand observation accounts for the
+recipient's inventory. No demand quantities or game inventory are fabricated.
+This closes an obligation, not item-level earned provenance: fungible stock can
+change between crafting and delivery. It does not certify an auction sale,
+recipient use, autonomous supplier discovery or rendezvous. Those live gates,
+along with Inspector delivery projection, remain open.

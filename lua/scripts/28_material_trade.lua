@@ -17,6 +17,7 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
  -- Copy immutable terms before scheduling callbacks; caller mutation is not consent.
  local terms={};for k,v in pairs(rawTerms)do if type(v)=='table'then return false end;terms[k]=v end
  if terms.kind~='material_trade' or not id(terms.demand_id) or not int(terms.demand_version,1,9007199254740991)
+  or (terms.craft_operation_id~=nil and not id(terms.craft_operation_id))
   or not int(terms.item_id,1,4294967295) or not int(terms.stack_guid,1,4294967295)
   or not int(terms.count,1,100000) or not int(terms.price_copper,0,2147483647)
   or not int(terms.supplier_reserve,0,100000) or not int(terms.recipient_gold_reserve,0,2147483647) then return false end

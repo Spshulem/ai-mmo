@@ -7,6 +7,7 @@ import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {CommitmentStore} from '../src/living-world/commitments.ts';
 import {MaterialTradeEvidenceStore,materialTradeCommitmentAuthority,nativeMaterialTradeAuthority} from '../src/living-world/native-material-trade-authority.ts';
 import {materialTradePersistence} from '../src/living-world/material-trade-persistence.ts';
+import {payloadHash} from '../src/living-world/actions.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_trade_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -15,7 +16,7 @@ try{
  await admin.query(`CREATE DATABASE \`${name}\``);created=true;
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
-  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql','030_item_demand.sql']){
+  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -33,6 +34,7 @@ try{
   for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:1,
    sequence_number:1,online:true,is_bot:true,observed_ms:now});
   const terms={kind:'material_trade',supplier_soul_id:7,recipient_soul_id:8,demand_id:randomUUID(),demand_version:1,
+   craft_operation_id:randomUUID(),
    item_id:2589,stack_guid:100,count:5,price_copper:20,supplier_reserve:2,recipient_gold_reserve:100};
   const p={commitment_id:randomUUID(),source_event_id:randomUUID(),participants:[7,8],terms,deadline_ms:50000};
   const evidence=new MaterialTradeEvidenceStore(db,cohort,()=>now);
@@ -69,8 +71,24 @@ try{
   await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
    VALUES(8,2589,?,1,5,20000,50000,?,80,1)`,[terms.demand_id,boot]);
   now=26000;await assert.rejects(()=>store.issue(i));now=20000; // Consent has a five-second window.
+  await assert.rejects(()=>store.issue(i)); // Missing explicit production obligation.
+  // Synthetic production journal only; never native production evidence.
+  const craft={operation_id:terms.craft_operation_id,commitment_id:randomUUID(),boot_id:boot,soul_id:7,
+   character_guid:70,generation:1,expected_version:1,spell_id:2331,skill_id:171,issued_ms:10000,expires_ms:19000,
+   demand_id:terms.demand_id,demand_version:1,inputs:[{item_id:765,count:1,reserve:0}],output:{item_id:2589,count:5}};
+  const dispatch={kind:'craft_production_dispatch',intent:craft};
+  await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,CAST(? AS JSON),'fulfilled',3,19000)",
+   [craft.commitment_id,payloadHash({}),JSON.stringify({})]);
+  await db.execute("INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version) VALUES(?,?,?,CAST(? AS JSON),'indeterminate',2)",
+   [craft.operation_id,craft.commitment_id,payloadHash(dispatch),JSON.stringify(dispatch)]);
+  await db.execute('INSERT INTO soul_craft_demand_reservation(operation_id,commitment_id,demand_id,demand_version,item_id,output_count,intent_hash) VALUES(?,?,?,1,2589,5,?)',
+   [craft.operation_id,craft.commitment_id,terms.demand_id,payloadHash(craft)]);
+  await assert.rejects(()=>store.issue(i)); // A dispatched cast is not produced stock.
+  await db.execute("UPDATE soul_craft_demand_reservation SET state='produced' WHERE operation_id=?",[craft.operation_id]);
   const results=await Promise.all(Array.from({length:20},()=>store.issue(i)));
   assert.equal(results.filter(r=>r.command_authorized).length,1);
+  const [bound]=await db.query<mysql.RowDataPacket[]>('SELECT state,delivery_operation_id,delivered_ms FROM soul_craft_demand_reservation');
+  assert.equal(bound[0]!.state,'produced');assert.equal(bound[0]!.delivery_operation_id,i.operation_id);assert.equal(bound[0]!.delivered_ms,null);
   await assert.rejects(()=>store.issue({...i,operation_id:randomUUID()}));
   const restarted=new MaterialTradeStore(db,cohort,authority,()=>now);
   assert.equal((await restarted.issue(i)).command_authorized,false);
@@ -101,6 +119,8 @@ try{
   await assert.rejects(()=>restarted.settle({...ack,receipt:{...receipt,recipient_money:{before:120,after:120}}}));
   const settled=await Promise.all(Array.from({length:20},()=>restarted.settle(ack)));
   assert.equal(settled.filter(r=>!r.duplicate).length,1);
+  const [delivered]=await db.query<mysql.RowDataPacket[]>('SELECT state,delivery_operation_id,delivered_ms FROM soul_craft_demand_reservation');
+  assert.equal(delivered[0]!.state,'delivered');assert.equal(delivered[0]!.delivery_operation_id,i.operation_id);assert.equal(Number(delivered[0]!.delivered_ms),now);
   const [done]=await db.query<mysql.RowDataPacket[]>('SELECT c.state,p.reserved_soul_id FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)');
   for(const row of done){assert.equal(row.state,'fulfilled');assert.equal(row.reserved_soul_id,null);}
   now=50000;assert.equal((await restarted.issue(i)).command_authorized,false);
