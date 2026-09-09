@@ -24,6 +24,7 @@ import { publicChatPrompt } from "../playerbot-public-context.ts";
 import { commitmentMemory } from "../living-world/commitment-memory.ts";
 import { professionMemory } from "../living-world/profession-memory.ts";
 import { purchaseMemory } from "../living-world/purchase-memory.ts";
+import { economicMemory } from "../living-world/economic-memory.ts";
 import { demandMemory } from '../living-world/demand-memory.ts';
 import { complete } from "../llm.ts";
 import { env } from "../env.ts";
@@ -322,7 +323,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
       // projection in public channels or fall back to cross-participant data.
       const commitmentContext = (await Promise.all([
         commitmentMemory(db, soul.id, req.player_guid),professionMemory(db,soul.id),demandMemory(db,soul.id),
-        purchaseMemory(db,soul.id),
+        purchaseMemory(db,soul.id),economicMemory(db,soul.id),
       ])).filter(Boolean).join('\n\n');
       const result = await buildConversation(db, {
         soul,

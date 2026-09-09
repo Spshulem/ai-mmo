@@ -214,6 +214,17 @@ This view does not certify earned inputs, buyer use or craft delivery. Produced
 demand obligations remain reserved until a separate delivery reconciler exists.
 Browser layout and a live economic outcome still require verification.
 
+Private whisper context also includes up to three validated historical craft or
+trade outcomes for the speaking soul. Recall requires its accepted participation,
+matching proposal/dispatch/settlement hashes and a corroborating native result.
+Supplier and recipient roles remain distinct; receipt times are historical, not
+fresh inventory. The projection omits raw journals, actor/session identifiers and
+instructions to repeat actions. It shares the Inspector's economic validation
+and additionally checks native corroboration and participant ownership. Public
+chat does not receive this private history. Fixtures cover later-session recall,
+cross-soul rejection, uncertainty, duplicates and unavailable storage; actual
+cross-session conversational recall still needs live verification.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
