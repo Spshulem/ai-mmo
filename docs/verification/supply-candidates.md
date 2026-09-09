@@ -10,6 +10,10 @@ are excluded. Freshness expires at the earlier of demand expiry and 30 seconds
 after the inventory observation. Current-store plans attach the recipient and
 demand version; actor boot, generation and preference version bind the response.
 An explicit refusal of profession work still produces no candidates.
+Current-store demand retains the owner relationship: the supplier's own shortage
+has already deducted owned stock, must not deduct it again during craft planning,
+and is never exposed as a supply candidate. External candidates retain the
+recipient's exact demand revision for later acceptance revalidation.
 
 The Lua bridge exposes `planSupplyCurrent(player, itemIds, reserves,
 expectedVersion, callback)`. It observes at most 16 explicitly selected item IDs

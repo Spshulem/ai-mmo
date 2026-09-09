@@ -3,8 +3,9 @@ import {ProfessionPreferenceStore,ProfessionPreferenceSchema} from "./profession
 const uuid="11111111-1111-4111-8111-111111111111";
 const input={event_id:uuid,boot_id:uuid,soul_id:7,character_guid:70,generation:2,expected_version:0,observed_ms:10000,preferred_skills:[164]};
 function fixture(){
-  let state:any=null,event:any=null,learned=true,actorBoot=uuid,writes=0;
+  let state:any=null,event:any=null,learned=true,actorBoot=uuid,writes=0,demands:any[]=[];
   const execute=async(sql:string,args:any[]=[])=>{
+    if(sql.includes('FROM soul_item_demand d JOIN'))return [demands,[]];
     if(sql.startsWith('SELECT boot_id'))return [[{boot_id:uuid}],[]];
     if(sql.startsWith('SELECT character_guid'))return [[{character_guid:70}],[]];
     if(sql.includes('SELECT payload_hash'))return [event?.event_id===args[0]?[event]:[],[]];
@@ -17,8 +18,25 @@ function fixture(){
   };
   const db={execute,getConnection:async()=>({execute,beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{}})};
   return {store:new ProfessionPreferenceStore(db as never,new Set([7]),()=>11000),
+    demands:(rows:any[])=>{demands=rows;},
     unknownSkill:()=>{learned=false;},oldBoot:()=>{actorBoot="22222222-2222-4222-8222-222222222222";},writes:()=>writes};
 }
+test('current demand retains self-shortage semantics and external recipient revisions',async()=>{
+  const f=fixture();await f.store.update(input);
+  const own={demand_id:uuid,soul_id:7,item_id:2853,version:2,remaining:2,expires_ms:20000};
+  const other={...own,demand_id:'22222222-2222-4222-8222-222222222222',soul_id:8,version:3};
+  const q={boot_id:uuid,soul_id:7,character_guid:70,generation:2,expected_version:1,
+    snapshot:{observed_ms:10000,skills:[{skill_id:164,rank:25}],
+      recipes:[{spell_id:2663,skill_id:164,required_rank:1,output:{item_id:2853,count:1},reagents:[{item_id:2840,count:2}]}],
+      inventory:[{item_id:2840,count:4},{item_id:2853,count:2}],reserves:[]}};
+  f.demands([own]);
+  expect(await f.store.planNative(q,true)).toMatchObject({available:true,batches:2,supply_candidates:[],
+    demand_revision:{soul_id:7,version:2}});
+  f.demands([other]);
+  expect(await f.store.planNative(q,true)).toMatchObject({available:false,
+    supply_candidates:[{count:2,demand_revision:{soul_id:8,version:3,demand_id:other.demand_id}}]});
+  expect(f.writes()).toBe(2);
+});
 test('preferences round-trip storage and exact retries do not write again',async()=>{
   const f=fixture();expect(await f.store.update(input)).toEqual({version:1,duplicate:false,command_authorized:false});
   expect(await f.store.read(7)).toMatchObject({preferred_skills:[164],version:1,command_authorized:false});

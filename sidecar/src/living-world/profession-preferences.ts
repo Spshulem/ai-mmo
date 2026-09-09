@@ -90,7 +90,9 @@ export class ProfessionPreferenceStore {
       if(version!==q.expected_version)throw new WorkConflict('preference version changed');
       const preferred=row?skills.parse(typeof row.skills_json==='string'?JSON.parse(row.skills_json):row.skills_json):[];
       const current=currentDemand?await new ItemDemandStore(this.db,this.cohort,this.now).current(c,boot):[];
-      const demand=currentDemand?current.map(({soul_id,version,...entry})=>entry):q.demand;
+      const demand=currentDemand?current.map(({soul_id,version,...entry})=>({
+        ...entry,inventory_already_credited:soul_id===q.soul_id,
+      })):q.demand;
       const plan=!version||!preferred.length?{available:false as const,
         reason:version?'profession_work_declined':'preference_not_initialized',command_authorized:false as const}:
         planProfessionJob(q.snapshot,demand,preferred,this.now());
