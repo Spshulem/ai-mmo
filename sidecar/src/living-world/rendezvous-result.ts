@@ -31,7 +31,7 @@ export function validateRendezvousResult(rawDispatch:unknown,rawResult:unknown,n
   for(let index=0;index<2;index++){
     const a=observed[index]!;
     if(payloadHash(a.actor)!==payloadHash(expected[index]))throw new WorkConflict('rendezvous result actor changed');
-    if(a.checked_ms<d.issued_ms||a.checked_ms>r.observed_ms||r.observed_ms-a.checked_ms>5000)
+    if(a.checked_ms<d.issued_ms||a.checked_ms>r.observed_ms||now-a.checked_ms>5000)
       throw new WorkConflict('rendezvous leg observation stale');
   }
   const distance=(a:z.infer<typeof point>,b:z.infer<typeof point>)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);

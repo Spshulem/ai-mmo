@@ -41,3 +41,13 @@ test('terminal observations never silently release reservations or replay',()=>{
  result.actors[0]!.state='wait_expired';result.actors[1]!.state='interrupted';
  expect(validateRendezvousResult(dispatch,result,12000)).toMatchObject({status:'both_legs_ended',reservations_releasable:false,command_authorized:false});
 });
+test('transport age and leg age share one freshness budget',()=>{
+ const {dispatch,result}=fixture();
+ result.observed_ms=15000;
+ for(const actor of result.actors)actor.checked_ms=10000;
+ // Each separate interval would be below five seconds, but their sum is not.
+ expect(()=>validateRendezvousResult(dispatch,result,19000)).toThrow('leg observation stale');
+ for(const actor of result.actors)actor.checked_ms=14000;
+ expect(validateRendezvousResult(dispatch,result,19000).status).toBe('meeting_observed');
+ expect(()=>validateRendezvousResult(dispatch,result,19001)).toThrow('leg observation stale');
+});
