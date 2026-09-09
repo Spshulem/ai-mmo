@@ -450,3 +450,20 @@ The compiled multiplier regression covers these boundaries. This corrects a
 scheduling conflict visible in the pinned rules; live vendor arrival and the
 separate CPU bottleneck remain unverified. A full native build and a fresh capped
 trial are required before claiming it improves gameplay.
+
+### Historical purchase recall
+
+Private directed conversation now reads up to three of the soul's own settled
+vendor purchases. A record must link the accepted single-buyer commitment,
+dispatch, final settlement and independent native receipt, with matching hashes,
+identities, revisions, inventory/payment deltas and historical settlement time.
+Unsettled or inconsistent evidence yields no recall. A later session may recall
+an old receipt without treating its expired dispatch as new permission.
+
+The projection excludes other participants' experiences and explicitly separates
+past purchases from current stock, crafting, earned provenance and auction sales.
+It is not added to public/party chat. Optional database failure yields no purchase
+memory rather than breaking delivery. Regression tests cover forged/mismatched,
+future, expired-at-settlement, duplicate and missing evidence. Real cross-session
+recall still requires a settled live purchase and a client conversation; the
+complete memory/Inspector and economic-loop acceptance gates remain open.
