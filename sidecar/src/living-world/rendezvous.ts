@@ -22,6 +22,11 @@ export interface RendezvousScope {
   commitment_id:string; boot_id:string; supplier:Actor; recipient:Actor;
   terms:RendezvousTermsValue;
 }
+export const RendezvousScopeSchema=z.object({commitment_id:uuid,boot_id:uuid,supplier:RendezvousActor,
+  recipient:RendezvousActor,terms:RendezvousTerms}).strict().refine(s=>
+  s.supplier.soul_id!==s.recipient.soul_id&&s.supplier.character_guid!==s.recipient.character_guid&&
+  s.terms.supplier_soul_id===s.supplier.soul_id&&s.terms.recipient_soul_id===s.recipient.soul_id,
+  {message:'rendezvous requires distinct exact actors'});
 
 /** Pure evidence validation, not an authority or a native command. The caller
  * must load authenticated observations, current sessions and the outstanding

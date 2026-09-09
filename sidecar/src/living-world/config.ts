@@ -1,6 +1,7 @@
 import { z } from "zod";
+import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string;rendezvousScope?:RendezvousScope}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -31,5 +32,14 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   const materialTradeCharactersSchema=source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA?
     z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).parse(source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA):undefined;
   if(materialTradeTrialId&&(!nativeEvidence||cohort.length<2||!materialTradeCharactersSchema))throw new Error('material trade requires native evidence, two enrolled souls and an explicit character schema');
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema };
+  let rendezvousScope:RendezvousScope|undefined;
+  if(source.LIVING_WORLD_RENDEZVOUS_SCOPE){
+    try{
+      if(source.LIVING_WORLD_RENDEZVOUS_SCOPE.length>4096)throw new Error('oversize');
+      rendezvousScope=RendezvousScopeSchema.parse(JSON.parse(source.LIVING_WORLD_RENDEZVOUS_SCOPE));
+      if(!nativeEvidence||!cohort.includes(rendezvousScope.supplier.soul_id)||!cohort.includes(rendezvousScope.recipient.soul_id))
+        throw new Error('scope');
+    }catch{throw new Error('invalid rendezvous scope: require native evidence and two exact enrolled actors');}
+  }
+  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema,rendezvousScope };
 }

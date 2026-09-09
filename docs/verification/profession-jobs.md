@@ -898,9 +898,20 @@ native result, produced/unbound reservation, and fresh unsatisfied buyer demand.
 Historical production can survive a boot change; current buyer demand cannot.
 This justifies a meeting, not current supplier stock, payment or delivery.
 
-No HTTP route exposes these offers and no native command is sent. Authenticated
-transport wiring, native waiting/results, and restart-aware settlement remain
-to be connected before enabling travel.
+Authenticated native transport now exposes only `evidence`, `propose`, `accept`
+and `expire` under `/living-world/native/rendezvous/`. The sidecar-only
+`LIVING_WORLD_RENDEZVOUS_SCOPE` is empty by default in both Compose overrides.
+When supplied privately it must be a bounded JSON object matching
+`RendezvousScopeSchema`: exact commitment and boot UUIDs, supplier/recipient
+soul/body/generation identities, and craft/demand/item/count/meeting terms.
+Both actors must already belong to the native evidence cohort. Invalid
+configuration fails without echoing its contents. Do not commit live scopes.
+
+There is no dispatch or settlement route and no native command is sent.
+Native offer generation, waiting/results, one-shot send and restart-aware
+settlement remain to be connected before enabling travel. Leave the scope empty
+until those pieces and their database tests are ready; otherwise an accepted
+agreement requires explicit pre-dispatch expiry through the `expire` endpoint.
 Unit fixtures exercise evidence validation and authority decisions, not MySQL
 concurrency or live gameplay. Existing pre-dispatch expiry / post-dispatch
 uncertainty rules remain unchanged.
