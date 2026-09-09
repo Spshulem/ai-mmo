@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {MaterialTradeStore} from '../src/living-world/material-trade-store.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {CommitmentStore} from '../src/living-world/commitments.ts';
+import {MaterialTradeEvidenceStore,materialTradeCommitmentAuthority,nativeMaterialTradeAuthority} from '../src/living-world/native-material-trade-authority.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_trade_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -13,7 +14,7 @@ try{
  await admin.query(`CREATE DATABASE \`${name}\``);created=true;
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
-  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql']){
+  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql','030_item_demand.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -27,19 +28,38 @@ try{
   const terms={kind:'material_trade',supplier_soul_id:7,recipient_soul_id:8,demand_id:randomUUID(),demand_version:1,
    item_id:2589,stack_guid:100,count:5,price_copper:20,supplier_reserve:2,recipient_gold_reserve:100};
   const p={commitment_id:randomUUID(),source_event_id:randomUUID(),participants:[7,8],terms,deadline_ms:50000};
-  // Deliberately synthetic authority: tests store transactions, not native consent.
-  const commitments=new CommitmentStore(db,async()=>{},()=>now);
+  const evidence=new MaterialTradeEvidenceStore(db,cohort,()=>now);
+  const offer={kind:'material_trade_offer',event_id:p.source_event_id,commitment_id:p.commitment_id,decision:'trade',
+   role:'supplier',boot_id:boot,soul_id:7,character_guid:70,generation:1,observed_ms:now,terms,
+   own_item_count:7,own_money:100,offered_stack_count:5,peer_character_guid:80,peer_generation:1,
+   peer_nearby:true,can_trade:true,attempted:false};
+  const buyer={...offer,event_id:randomUUID(),role:'recipient',soul_id:8,character_guid:80,
+   own_item_count:1,own_money:120,offered_stack_count:0,peer_character_guid:70};
+  const commitments=new CommitmentStore(db,materialTradeCommitmentAuthority(db,cohort,p.commitment_id,()=>now),()=>now);
+  await assert.rejects(()=>commitments.propose(p));
+  await evidence.record(offer);
+  await assert.rejects(()=>evidence.record({...offer,own_money:101}));
   await commitments.propose(p);
   const accept=(soul:number,version:number)=>commitments.transition({operation_id:randomUUID(),commitment_id:p.commitment_id,
-   expected_version:version,actor_soul_id:soul,evidence_id:randomUUID(),action:'accept'});
+   expected_version:version,actor_soul_id:soul,evidence_id:soul===7?offer.event_id:buyer.event_id,action:'accept'});
   await accept(7,0);
-  const authority={offer:async()=>{if(!allowOffer)throw Error('offer denied');},receipt:async()=>{if(!allowReceipt)throw Error('receipt denied');}};
+  // Persisted core receipt remains synthetic here. This fixture certifies neither
+  // transport authentication nor actual trade execution/database settlement.
+  const verified=nativeMaterialTradeAuthority(async()=>{if(!allowReceipt)throw Error('persisted receipt denied');},()=>now);
+  const authority:typeof verified={offer:async(c,i)=>{if(!allowOffer)throw Error('offer denied');await verified.offer(c,i);},receipt:verified.receipt};
   const store=new MaterialTradeStore(db,cohort,authority,()=>now);
   const i={operation_id:randomUUID(),commitment_id:p.commitment_id,boot_id:boot,expected_version:2,
    supplier:{soul_id:7,character_guid:70,generation:1},recipient:{soul_id:8,character_guid:80,generation:1},terms,issued_ms:now,expires_ms:40000};
   allowOffer=true;await assert.rejects(()=>store.issue({...i,expected_version:1})); // One acceptance is insufficient.
+  await assert.rejects(()=>accept(8,1)); // Supplier cannot supply recipient consent.
+  await assert.rejects(()=>evidence.record({...buyer,own_money:119}));
+  await evidence.record(buyer);
   await accept(8,1);allowOffer=false;await assert.rejects(()=>store.issue(i));allowOffer=true;
   await assert.rejects(()=>store.issue({...i,recipient:{...i.recipient,generation:2}}));
+  await assert.rejects(()=>store.issue(i)); // Native demand is required independently.
+  await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
+   VALUES(8,2589,?,1,5,20000,50000,?,80,1)`,[terms.demand_id,boot]);
+  now=26000;await assert.rejects(()=>store.issue(i));now=20000; // Consent has a five-second window.
   const results=await Promise.all(Array.from({length:20},()=>store.issue(i)));
   assert.equal(results.filter(r=>r.command_authorized).length,1);
   await assert.rejects(()=>store.issue({...i,operation_id:randomUUID()}));
@@ -51,6 +71,8 @@ try{
    supplier_money:{before:100,after:120},recipient_money:{before:120,after:100}};
   const ack={receipt_id:randomUUID(),receipt};
   await assert.rejects(()=>restarted.settle(ack));
+  await evidence.record({kind:'material_trade_result',event_id:i.operation_id,receipt});
+  await assert.rejects(()=>restarted.settle(ack)); // Recorded completion is not persisted settlement.
   const [held]=await db.query<mysql.RowDataPacket[]>('SELECT c.state,p.reserved_soul_id FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)');
   assert.equal(held.length,2);for(const row of held){assert.equal(row.state,'indeterminate');assert.ok(row.reserved_soul_id);}
   allowReceipt=true;

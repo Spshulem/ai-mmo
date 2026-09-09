@@ -96,8 +96,17 @@ The isolated `sidecar/scripts/test-material-trade-db.ts` fixture passed bilatera
 reservation, 20-way dispatch/settlement races, restart, denied authority and
 incorrect-payment checks. Those observations are synthetic, not game outcomes.
 
-Bilateral native consent, inventory protection, the ordinary trade-window
-executor and the independent persisted-settlement authority remain unfinished.
+`MaterialTradeEvidenceStore` and `materialTradeCommitmentAuthority` now verify
+separate recorded supplier and recipient decisions. Each decision describes only
+that actor's own holdings, binds the peer's body/generation and identical terms,
+and expires for authorization after five seconds. Dispatch requires both accepted
+decision records and the recipient's current native demand revision. Missing or
+altered evidence, underfunded decisions, stale consent and missing demand were
+rejected in the isolated database fixture. Recording native completion still
+cannot settle without the mandatory independent persisted-transaction verifier.
+
+Native decision generation/transport, inventory protection, the ordinary
+trade-window executor and the independent persisted-settlement verifier remain unfinished.
 There is no enabled material-trade route or autonomous executor in this stage.
 
 ## Paid training transport (not live-certified)
