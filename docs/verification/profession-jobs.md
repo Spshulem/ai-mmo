@@ -120,6 +120,17 @@ application/reversal and compiled the actual patched observer API for lifetime,
 late-attachment and terminal-state tests. Full core compilation, executor wiring
 and live persistence fault tests are still required; this patch is not deployed.
 
+`AiMmoMaterialTrade.h` provides the world-thread native transfer helper. It is
+not exposed to Lua or installed into a callable production route yet. Its exact
+trial and supplier/recipient GUID environment gates default to disabled; both
+actors must be bots. After durable sidecar authorization, it rechecks proximity,
+full inventory stack, funds and reserves, opens an ordinary trade, sets only the
+agreed item/payment and invokes normal acceptance handlers. An in-boot trial
+guard prevents a second attempt. A retained commit observer plus before/after
+snapshots is returned without calling the transfer successful. Isolated native
+doubles verify guards, handler order, payment/stock deltas, rejected offers and
+duplicate prevention; they do not prove real core integration or gameplay.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment

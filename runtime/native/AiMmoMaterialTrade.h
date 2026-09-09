@@ -1,0 +1,122 @@
+#ifndef AI_MMO_MATERIAL_TRADE_H
+#define AI_MMO_MATERIAL_TRADE_H
+
+#include "Player.h"
+#include "Item.h"
+#include "TradeData.h"
+#include "WorldSession.h"
+#include "WorldPacket.h"
+#include "Opcodes.h"
+#include <cstdlib>
+#include <string>
+#include <unordered_set>
+
+namespace AiMmoMaterialTrade
+{
+struct Terms
+{
+    std::string trial;
+    ObjectGuid stack;
+    uint32 item, count, price, supplierReserve, recipientGoldReserve;
+};
+struct Snapshot
+{
+    uint32 supplierItems, recipientItems, supplierGold, recipientGold;
+};
+struct Result
+{
+    bool attempted = false;
+    std::shared_ptr<AiMmoTradeCompletion const> completion;
+    Snapshot before{}, after{};
+};
+inline bool Configured(char const* key, std::string const& expected)
+{
+    char const* value = std::getenv(key);
+    return value && !expected.empty() && expected == value;
+}
+inline bool Ready(Player* p)
+{
+    return p && p->GetSession() && p->GetSession()->IsBot() && p->IsInWorld() && p->IsAlive() &&
+        !p->IsInCombat() && !p->isMoving() && !p->IsInFlight() && !p->GetTradeData() &&
+        !p->IsNonMeleeSpellCast(false);
+}
+inline Snapshot Observe(Player* supplier, Player* recipient, uint32 item)
+{
+    return {supplier->GetItemCount(item), recipient->GetItemCount(item), supplier->GetMoney(), recipient->GetMoney()};
+}
+// Called only on the world thread AFTER the sidecar's durable one-shot dispatch
+// authorization. This helper is not exposed to Lua/model tools yet. Native env
+// gates and an in-boot one-shot guard are additional limits, not durable consent.
+inline Result Execute(Player* supplier, Player* recipient, Terms const& terms)
+{
+    Result result;
+    if (terms.trial.size() != 36 || !Configured("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID", terms.trial) ||
+        !Configured("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED", "1") || !Ready(supplier) || !Ready(recipient) ||
+        supplier == recipient || supplier->GetGUID() == recipient->GetGUID() ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID", std::to_string(supplier->GetGUID().GetCounter())) ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_RECIPIENT_GUID", std::to_string(recipient->GetGUID().GetCounter())) ||
+        !terms.item || !terms.count || terms.count > 100000 || terms.price > 2147483647 ||
+        terms.supplierReserve > 100000 || terms.recipientGoldReserve > 2147483647 ||
+        supplier->GetTeamId() != recipient->GetTeamId() || !supplier->IsWithinDistInMap(recipient, 5.0f, false))
+        return result;
+    Item* item = supplier->GetItemByGuid(terms.stack);
+    result.before = Observe(supplier, recipient, terms.item);
+    if (!item || item->GetOwnerGUID() != supplier->GetGUID() || item->GetEntry() != terms.item ||
+        item->GetCount() != terms.count || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot()) ||
+        !item->CanBeTraded(false, true) || item->IsInTrade() ||
+        uint64(result.before.supplierItems) < uint64(terms.count) + terms.supplierReserve ||
+        uint64(result.before.recipientGold) < uint64(terms.price) + terms.recipientGoldReserve ||
+        uint64(result.before.supplierGold) + terms.price > 2147483647)
+        return result;
+
+    // Mark before any native handler. A rejected/interrupted trial cannot be
+    // replayed in this boot; the durable sidecar journal protects restarts.
+    static std::unordered_set<std::string> attemptedTrials;
+    if (!attemptedTrials.insert(terms.trial).second)
+        return result;
+    uint8 const bagSlot = item->GetBagSlot(), itemSlot = item->GetSlot();
+    result.attempted = true;
+    WorldPacket begin(CMSG_INITIATE_TRADE);
+    begin << recipient->GetGUID();
+    supplier->GetSession()->HandleInitiateTradeOpcode(begin);
+    auto pair = [&]() {
+        return supplier->GetTradeData() && recipient->GetTradeData() &&
+            supplier->GetTradeData()->GetTrader() == recipient && recipient->GetTradeData()->GetTrader() == supplier;
+    };
+    if (!pair()) return result;
+    auto cancel = [&]() { if (pair()) supplier->TradeCancel(true); };
+    result.completion = supplier->GetTradeData()->ObserveAiMmoCompletion();
+    if (!result.completion) { cancel(); return result; }
+    WorldPacket open(CMSG_BEGIN_TRADE);
+    recipient->GetSession()->HandleBeginTradeOpcode(open);
+    WorldPacket stock(CMSG_SET_TRADE_ITEM, 3);
+    stock << uint8(0) << bagSlot << itemSlot;
+    supplier->GetSession()->HandleSetTradeItemOpcode(stock);
+    WorldPacket payment(CMSG_SET_TRADE_GOLD, 4);
+    payment << terms.price;
+    recipient->GetSession()->HandleSetTradeGoldOpcode(payment);
+    if (!pair()) return result;
+    auto* s = supplier->GetTradeData();
+    auto* r = recipient->GetTradeData();
+    bool exact = s->GetMoney() == 0 && r->GetMoney() == terms.price && !s->GetSpell() && !r->GetSpell();
+    for (uint8 slot = 0; slot < TRADE_SLOT_COUNT; ++slot)
+        exact = exact && s->GetItem(TradeSlots(slot)) == (slot == 0 ? item : nullptr) && !r->GetItem(TradeSlots(slot));
+    // No event-loop yield between these checks and ordinary acceptance handlers.
+    Snapshot current = Observe(supplier, recipient, terms.item);
+    Item* currentItem = supplier->GetItemByGuid(terms.stack);
+    if (!exact || !currentItem || currentItem != item || currentItem->GetCount() != terms.count || current.supplierItems != result.before.supplierItems ||
+        current.recipientItems != result.before.recipientItems || current.supplierGold != result.before.supplierGold ||
+        current.recipientGold != result.before.recipientGold) { cancel(); return result; }
+    WorldPacket acceptSupplier(CMSG_ACCEPT_TRADE);
+    supplier->GetSession()->HandleAcceptTradeOpcode(acceptSupplier);
+    if (!pair()) { result.after = Observe(supplier, recipient, terms.item); return result; }
+    WorldPacket acceptRecipient(CMSG_ACCEPT_TRADE);
+    recipient->GetSession()->HandleAcceptTradeOpcode(acceptRecipient);
+    result.after = Observe(supplier, recipient, terms.item);
+    // Commit callback, both deltas and independently recorded settlement are
+    // still required. Neither attempted nor disappearance of TradeData is success.
+    cancel();
+    return result;
+}
+}
+#endif
