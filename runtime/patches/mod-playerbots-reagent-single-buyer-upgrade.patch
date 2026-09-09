@@ -1,0 +1,7 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4702,2 +4702,2 @@
+-        bool const allowed = AiMmoQuestActivity::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID"), bot->GetGUID().GetCounter()) &&
++        bool const allowed = AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID"), bot->GetGUID().GetCounter()) &&
+             bot->IsAlive() && !bot->GetGroup() && !bot->InBattleground() && !bot->InBattlegroundQueue() &&

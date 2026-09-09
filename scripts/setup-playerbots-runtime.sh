@@ -90,6 +90,11 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoReagentTravel.h" "$RUNTIME/mod
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-activity.patch" \
   "src/Bot/PlayerbotAI.h" "std::shared_ptr<AiMmoReagentVendor> reagentVendor;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-vendor-source.patch"
+# Earlier vendor-source installs can already have the marker above but still
+# contain the quest-pair selector. Upgrade that exact gate without replaying the
+# base activity patch or disturbing unrelated runtime changes.
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-single-buyer-upgrade.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID")'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-self-command.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-target.patch"
