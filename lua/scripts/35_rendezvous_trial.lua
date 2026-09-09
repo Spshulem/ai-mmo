@@ -39,6 +39,21 @@ function T.tick()
   end
  end
  if not actors[1] or not actors[2]then return end
+ -- Waiting for ordinary work to finish must not consume the durable attempt.
+ -- The agreement and sender independently recheck readiness before dispatch.
+ local ready=pcall(function()
+  local spawn=scope.terms.meeting.spawn_id
+  for _,p in ipairs(actors)do
+   local sample=p:ReadRendezvousReadiness(trial,spawn)
+   assert(type(sample)=='table' and sample.operation_id==trial and sample.character_guid==p:GetGUIDLow()
+    and sample.eligible==true and sample.attempted==false and type(sample.observed_ms)=='number'
+    -- os.time has second resolution; the native sample has milliseconds.
+    -- Server-side evidence validation still uses its millisecond clock.
+    and sample.observed_ms<(os.time()+1)*1000 and os.time()*1000-sample.observed_ms<=5000
+    and type(sample.meeting)=='table' and sample.meeting.spawn_id==spawn)
+  end
+ end)
+ if not ready then T.outcome='waiting_for_native_readiness';return end
  -- A reload/restart cannot rearm an uncertain proposal or native send.
  local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-rendezvous-controller-'..trial..'.once 2>/dev/null')
  if claimed~=true and claimed~=0 then stop('attempt_claim_unavailable');return end

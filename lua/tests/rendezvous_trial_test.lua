@@ -1,5 +1,5 @@
 local id='11111111-1111-4111-8111-111111111111'
-local env,now,manifest,claims,calls,marker,online
+local env,now,manifest,claims,calls,marker,online,ready
 os.getenv=function(k)return env[k]end;os.time=function()return now end
 local originalOpen=io.open
 io.open=function(path,mode)
@@ -16,10 +16,16 @@ local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=functi
 GetPlayersInWorld=function()return online and {first,second} or {first}end
 local function reset()
  now,claims,calls,marker,online=10,0,0,true,true
+ ready=true
+ for _,p in ipairs({first,second})do p.ReadRendezvousReadiness=function(self,operation,spawn)
+  if not ready then return nil end
+  return {operation_id=operation,character_guid=self:GetGUIDLow(),eligible=true,attempted=false,
+   observed_ms=now*1000+500,meeting={spawn_id=spawn}}
+ end end
  env={AI_MMO_RENDEZVOUS_TRIAL_ENABLED='1',LIVING_WORLD_NATIVE_EVIDENCE_ENABLED='1',
   AI_MMO_RENDEZVOUS_TRIAL_ID=id,AI_MMO_RENDEZVOUS_DEADLINE_UNIX='100'}
  manifest={operation_id=id,expires_ms=50000,scope={boot_id=id,supplier={soul_id=7,character_guid=70,generation=1},
-  recipient={soul_id=8,character_guid=80,generation=1}},decisions={['7']='meet',['8']='meet'}}
+  recipient={soul_id=8,character_guid=80,generation=1},terms={meeting={spawn_id=123}}},decisions={['7']='meet',['8']='meet'}}
  AI_MMO={native_sessions={ready=true,boot_id=id,enrolled=function()return true end,confirmed=function()return true end,generation=function()return 1 end},
   chat_runtime={actor_kind=function()return 'playerbot'end},cached_playerbot_soul=function(p)return p==first and 7 or 8 end,
   production_decode=function()return manifest end,rendezvous_agreement={start=function(a,b,intent,decisions,cb)
@@ -36,6 +42,9 @@ reset();online=false;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==
 reset();manifest.scope.recipient.generation=2;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
 reset();now=100;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
 reset();marker=false;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==1)
+reset();ready=false;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0 and AI_MMO.rendezvous_trial.enabled)
+ready=true;AI_MMO.rendezvous_trial.tick();assert(calls==1 and claims==1)
+reset();second.ReadRendezvousReadiness=function()return nil end;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
 reset();env.AI_MMO_RENDEZVOUS_TRIAL_ENABLED='0';assert(loadfile('lua/scripts/35_rendezvous_trial.lua'))()
 assert(not AI_MMO.rendezvous_trial.enabled)
 print('PASS rendezvous trial: explicit bilateral decisions, current sessions, expiry and persistent one-attempt guard; doubles only')
