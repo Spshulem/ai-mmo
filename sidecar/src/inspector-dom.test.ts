@@ -13,6 +13,20 @@ class Element {
   removeChild(node:Element){this.children=this.children.filter(c=>c!==node);}
   addEventListener(){}
 }
+test('commitment renderer separates economic stages from completed jobs',async()=>{
+ const elements=new Map<string,Element>();
+ const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
+ const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date});
+ runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
+ for(const [stage,label] of [['dispatch_unresolved','do not replay'],['production_recorded','buyer delivery not certified'],
+  ['transfer_settled','not an earned-sale certification']]){
+  context.fixture={available:true,window_hours:24,commitments:[{id:'fixture',state:'fulfilled',version:4,participants:2,
+   accepted_participants:2,reserved_participants:0,economy:{stage,item_id:2455,count:1}}]};
+  runInContext('commitments=fixture;renderCommitments()',context);
+  expect(get('commitments').textContent).toContain(label!);
+  expect(get('commitments').textContent).toContain('Current inventory, earned provenance and completed community job not certified');
+ }
+});
 test('purchase panel separates history, empty, rejected and unavailable evidence',async()=>{
   const elements=new Map<string,Element>();
   const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};

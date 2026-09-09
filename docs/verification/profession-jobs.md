@@ -194,6 +194,20 @@ retry an ambiguous transfer. Lua tests verify no-deficit/distance rejection,
 duplicate callbacks, marker failure and expiry. The launcher is not live-verified
 and an operator-selected trial is not autonomous market discovery or earning.
 
+## Operator visibility for production and trade
+
+The Inspector commitment table distinguishes unresolved dispatch, recorded
+production and settled transfer. It projects only matching, integrity-checked
+dispatch/settlement journals at the current commitment revision. Historical
+receipts are checked against their observation time; old records are not current
+inventory observations. Raw actor/session identities and journal payloads are
+not returned. Fixtures exercise malformed hashes, mismatched revisions, pending
+database saves and rendering of all three stages.
+
+This view does not certify earned inputs, buyer use or craft delivery. Produced
+demand obligations remain reserved until a separate delivery reconciler exists.
+Browser layout and a live economic outcome still require verification.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
