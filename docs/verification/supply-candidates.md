@@ -28,8 +28,17 @@ the recipient, item/count, demand/preference revisions, actor generation and
 observed reserve. `supply_jobs.current(player)` rechecks tradeable bag stock and
 returns a copy; expiry, stock loss, changed body/session and restart invalidate
 the intention. It explicitly reports no recipient acceptance or command authority.
-No timer or chat message is introduced: callers still have to initiate planning,
-and the acceptance/dispatch scheduler remains unfinished.
+The optional scheduler initiates supply planning when `LIVING_WORLD_SUPPLY_POLICY`
+contains a JSON array of 1–16 `{ "item_id": 123, "reserve": 5 }` entries. Empty
+configuration disables it. It scans at most 32 of 1,200 visible players per tick,
+starts at most one request chain every five seconds, requires a confirmed enrolled
+bot, and applies a 60-second per-actor cooldown. Each request rereads the saved
+preference version; an empty preference clears the intention and declines work.
+The native planner remains single-flight. A 25-second timeout releases scheduler
+capacity and late preference callbacks cannot start work. Counters distinguish
+attempted planning, plan callbacks and preference declines, not transactions.
+It adds no model calls, chat, travel or inventory writes. The acceptance/dispatch
+scheduler and a live selected-intention audit remain unfinished.
 
 This is an opportunity list, not a reservation or dispatch queue. Craft and supply
 options are alternatives, not permission to execute both against the same stock.
