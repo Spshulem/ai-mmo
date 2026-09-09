@@ -33,6 +33,14 @@ struct Lease
     // Last selection attempt, not travel completion or a purchase receipt.
     uint32_t selectionResult = 0, selectionMs = 0;
     char const* selectionReason = "none";
+    float ApproachRadius(float nativeRadius, uint32_t now, bool forced, uint32_t selectedVendor) const
+    {
+        // Only the current reagent intention approaches within interaction range.
+        // Keep native arrival, movement, collision and pathfinding checks intact.
+        if (!valid || uint32_t(now - started) >= 300000 || !forced || selectedVendor != vendor)
+            return nativeRadius;
+        return nativeRadius < 2.0f ? nativeRadius : 2.0f;
+    }
     void Start(uint32_t now, uint32_t recipe, uint32_t reagent, uint32_t count, uint32_t entry)
     {
         started = now; spell = recipe; item = reagent; needed = count; vendor = entry;

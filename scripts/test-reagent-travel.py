@@ -104,6 +104,17 @@ int main(){
  assert(!ai.reagentTravel.Active(301000,true,29909,0));
  assert(!ai.reagentTravel.Active(1001,true,29909,0)); // cannot resurrect after expiry
  AiMmoReagentTravel::Lease lease;
+ assert(lease.ApproachRadius(50,1001,true,29909)==50);
+ lease.Start(1000,2331,3371,1,29909);
+ assert(lease.ApproachRadius(50,1001,true,29909)==2);
+ assert(lease.ApproachRadius(1,1001,true,29909)==1);
+ assert(lease.ApproachRadius(0,1001,true,29909)==0);
+ assert(lease.ApproachRadius(50,301000,true,29909)==50);
+ assert(lease.ApproachRadius(50,1001,false,29909)==50);
+ assert(lease.ApproachRadius(50,1001,true,123)==50);
+ // Reading an approach radius never renews or mutates the lease.
+ assert(lease.started==1000&&lease.valid);
+ lease.valid=false;
  assert(!lease.Active(1,true,29909,0)); // no activity after restart
  for(int failure=0;failure<3;failure++){
    lease.Start(1000,2331,3371,1,29909);
@@ -111,6 +122,7 @@ int main(){
    assert(!lease.Active(1002,true,29909,0));
  }
  lease.Start(0xfffffff0,2331,3371,1,29909);assert(lease.Active(10,true,29909,0));
+ assert(lease.ApproachRadius(50,10,true,29909)==2);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='aimmo-reagent-travel-') as directory:
