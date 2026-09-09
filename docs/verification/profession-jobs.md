@@ -141,6 +141,13 @@ installation compatibility. Actual Lua garbage collection, the full native build
 with this bridge, authenticated sidecar transport and live settlement remain
 unverified. No trial is enabled by default and this bridge is not deployed.
 
+Material-trade receipts must explicitly carry `persistence: "committed"` from
+that retained native transaction observer. Correct inventory/payment deltas and
+`native_trade_completed: true` cannot replace it: pending, failed, unconfirmed
+and legacy receipts missing persistence are rejected before settlement authority
+runs. This check supplements independently recorded evidence; a caller-supplied
+string alone is not trusted proof of a save.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment

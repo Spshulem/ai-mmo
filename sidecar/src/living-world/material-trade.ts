@@ -22,6 +22,7 @@ export const MaterialTradeReceipt=z.object({format:z.literal('native-material-tr
   operation_id:z.string().uuid(),commitment_id:z.string().uuid(),boot_id:z.string().uuid(),expected_version:revision,
   supplier:actor,recipient:actor,item_id:id,stack_guid:id,count:count.refine(n=>n>0),observed_ms:time,
   attempted:z.boolean(),native_trade_completed:z.boolean(),
+  persistence:z.enum(['unconfirmed','pending','committed','failed']),
   supplier_inventory:inventory,recipient_inventory:inventory,supplier_money:balance,recipient_money:balance,
 }).strict();
 
@@ -42,6 +43,7 @@ export function validateMaterialTrade(rawIntent:unknown,rawReceipt:unknown,now=D
   if(now<i.issued_ms||now>=i.expires_ms||r.observed_ms<i.issued_ms||r.observed_ms>now||now-r.observed_ms>5000)
     return fail('stale');
   if(!r.attempted||!r.native_trade_completed)return fail('native_trade_unconfirmed');
+  if(r.persistence!=='committed')return fail('persistence_unconfirmed');
   if(r.supplier_inventory.before-r.supplier_inventory.after!==t.count||r.supplier_inventory.after<t.supplier_reserve||
     r.recipient_inventory.after-r.recipient_inventory.before!==t.count)return fail('custody_unreconciled');
   if(r.supplier_money.after-r.supplier_money.before!==t.price_copper||

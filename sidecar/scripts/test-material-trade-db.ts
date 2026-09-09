@@ -67,7 +67,7 @@ try{
   assert.equal((await restarted.issue(i)).command_authorized,false);
   const receipt={format:'native-material-trade-v1',operation_id:i.operation_id,commitment_id:p.commitment_id,boot_id:boot,
    expected_version:2,supplier:i.supplier,recipient:i.recipient,item_id:2589,stack_guid:100,count:5,observed_ms:now,
-   attempted:true,native_trade_completed:true,supplier_inventory:{before:7,after:2},recipient_inventory:{before:1,after:6},
+   attempted:true,native_trade_completed:true,persistence:'committed',supplier_inventory:{before:7,after:2},recipient_inventory:{before:1,after:6},
    supplier_money:{before:100,after:120},recipient_money:{before:120,after:100}};
   const ack={receipt_id:randomUUID(),receipt};
   await assert.rejects(()=>restarted.settle(ack));
@@ -76,6 +76,8 @@ try{
   const [held]=await db.query<mysql.RowDataPacket[]>('SELECT c.state,p.reserved_soul_id FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)');
   assert.equal(held.length,2);for(const row of held){assert.equal(row.state,'indeterminate');assert.ok(row.reserved_soul_id);}
   allowReceipt=true;
+  for(const persistence of ['pending','unconfirmed','failed'])
+   await assert.rejects(()=>restarted.settle({...ack,receipt:{...receipt,persistence}}));
   await assert.rejects(()=>restarted.settle({...ack,receipt:{...receipt,recipient_money:{before:120,after:120}}}));
   const settled=await Promise.all(Array.from({length:20},()=>restarted.settle(ack)));
   assert.equal(settled.filter(r=>!r.duplicate).length,1);

@@ -8,7 +8,7 @@ const intent={operation_id:uuid,commitment_id:uuid,boot_id:uuid,expected_version
  demand_id:uuid,demand_version:1,item_id:2589,stack_guid:100,count:5,price_copper:20,supplier_reserve:2,recipient_gold_reserve:100}};
 const receipt={format:'native-material-trade-v1',operation_id:uuid,commitment_id:uuid,boot_id:uuid,expected_version:2,
  supplier:intent.supplier,recipient:intent.recipient,item_id:2589,stack_guid:100,count:5,observed_ms:12000,
- attempted:true,native_trade_completed:true,supplier_inventory:{before:7,after:2},recipient_inventory:{before:1,after:6},
+ attempted:true,native_trade_completed:true,persistence:'committed',supplier_inventory:{before:7,after:2},recipient_inventory:{before:1,after:6},
  supplier_money:{before:100,after:120},recipient_money:{before:120,after:100}};
 test('trade commitments require exactly the named independent participants',()=>{
  const proposal={commitment_id:uuid,source_event_id:uuid,participants:[1,2],terms:intent.terms,deadline_ms:40000};
@@ -39,4 +39,10 @@ test('preserves reserves and bounded fresh observations',()=>{
  for(const now of [11000,18000,40000,NaN])expect(validateMaterialTrade(intent,receipt,now).acknowledged).toBe(false);
  expect(MaterialTradeIntent.safeParse({...intent,recipient:intent.supplier}).success).toBe(false);
  expect(MaterialTradeIntent.safeParse({...intent,expires_ms:40001}).success).toBe(false);
+});
+test('client completion and correct deltas never substitute for persisted completion',()=>{
+ for(const persistence of ['pending','unconfirmed','failed'])
+  expect(validateMaterialTrade(intent,{...receipt,persistence},13000)).toMatchObject({acknowledged:false,reason:'persistence_unconfirmed'});
+ const {persistence,...legacy}=receipt;
+ expect(validateMaterialTrade(intent,legacy,13000)).toMatchObject({acknowledged:false,reason:'invalid'});
 });
