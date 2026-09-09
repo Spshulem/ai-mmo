@@ -36,7 +36,12 @@ bot, and applies a 60-second per-actor cooldown. Each request rereads the saved
 preference version; an empty preference clears the intention and declines work.
 The native planner remains single-flight. A 25-second timeout releases scheduler
 capacity and late preference callbacks cannot start work. Counters distinguish
-attempted planning, plan callbacks and preference declines, not transactions.
+attempts, validated plan responses, selected intentions, no candidate, preference
+declines, failures, timeouts and stale actors. Failed/nil/malformed callbacks are
+never counted as successful plans. `supply_scheduler.status()` returns an aggregate
+copy with command authority and completion certification false. A fixed-field
+aggregate log is emitted once per minute while enabled; counters reset on runtime
+restart, contain no identities or chat, and measure attempts rather than unique jobs.
 It adds no model calls, chat, travel or inventory writes. The acceptance/dispatch
 scheduler and a live selected-intention audit remain unfinished.
 
