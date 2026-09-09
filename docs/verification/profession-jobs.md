@@ -109,6 +109,17 @@ Native decision generation/transport, inventory protection, the ordinary
 trade-window executor and the independent persisted-settlement verifier remain unfinished.
 There is no enabled material-trade route or autonomous executor in this stage.
 
+The opt-in native trade observer (`azerothcore-trade-completion.patch`) attaches
+before either actor accepts and retains no player/trade pointers after cleanup.
+Observed trades use the core's asynchronous inventory/gold transaction callback:
+only its successful commit sets `Committed`. Client `TRADE_COMPLETE` is not that
+proof. Failed commits set `Failed`; abandoned callbacks stay `Pending`, including
+session loss. Unobserved trades retain the existing save path. The installer now
+includes this patch. An isolated check against the pinned core passed patch
+application/reversal and compiled the actual patched observer API for lifetime,
+late-attachment and terminal-state tests. Full core compilation, executor wiring
+and live persistence fault tests are still required; this patch is not deployed.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
