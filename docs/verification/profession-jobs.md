@@ -148,6 +148,16 @@ and legacy receipts missing persistence are rejected before settlement authority
 runs. This check supplements independently recorded evidence; a caller-supplied
 string alone is not trusted proof of a save.
 
+`materialTradePersistence(charactersSchema)` supplies a read-only saved-state
+check after the independently recorded native receipt. It compares both saved
+wallets and carried-item totals using the pinned `GetItemCount(item, false)`
+slot rules, including equipped inventory bags and keyring/currency slots but
+excluding bank, bank bags, mail and auctions. Missing characters, wrong item
+ownership, duplicate custody rows or changed totals preserve uncertainty. The
+schema identifier is validated before constructing qualified queries. This is
+corroboration of the exact native commit callback, not proof of earning or a
+historical reconstruction when a bot has already spent/moved the received stock.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment

@@ -6,6 +6,7 @@ import {MaterialTradeStore} from '../src/living-world/material-trade-store.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {CommitmentStore} from '../src/living-world/commitments.ts';
 import {MaterialTradeEvidenceStore,materialTradeCommitmentAuthority,nativeMaterialTradeAuthority} from '../src/living-world/native-material-trade-authority.ts';
+import {materialTradePersistence} from '../src/living-world/material-trade-persistence.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_trade_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -20,6 +21,12 @@ try{
   }
   await db.query('CREATE TABLE soul_playerbot(soul_id BIGINT PRIMARY KEY,character_guid BIGINT UNIQUE)');
   await db.query('INSERT INTO soul_playerbot VALUES(7,70),(8,80)');
+  await db.query('CREATE TABLE characters(guid BIGINT PRIMARY KEY,money BIGINT NOT NULL)');
+  await db.query('CREATE TABLE character_inventory(guid BIGINT,bag BIGINT,slot INT,item BIGINT UNIQUE)');
+  await db.query('CREATE TABLE item_instance(guid BIGINT PRIMARY KEY,itemEntry INT,count INT,owner_guid BIGINT)');
+  await db.query('INSERT INTO characters VALUES(70,100),(80,120)');
+  await db.query('INSERT INTO character_inventory VALUES(70,0,23,100),(80,0,23,101),(80,0,39,102),(80,103,0,104),(80,0,67,103)');
+  await db.query('INSERT INTO item_instance VALUES(100,2589,7,70),(101,2589,1,80),(102,2589,99,80),(103,999,1,80),(104,2589,99,80)');
   let now=20000,allowOffer=false,allowReceipt=false;
   const cohort=new Set([7,8]),boot=randomUUID(),native=new NativeSessionStore(db,cohort,()=>now);
   await native.boot({boot_id:boot,started_ms:now});
@@ -43,9 +50,11 @@ try{
   const accept=(soul:number,version:number)=>commitments.transition({operation_id:randomUUID(),commitment_id:p.commitment_id,
    expected_version:version,actor_soul_id:soul,evidence_id:soul===7?offer.event_id:buyer.event_id,action:'accept'});
   await accept(7,0);
-  // Persisted core receipt remains synthetic here. This fixture certifies neither
-  // transport authentication nor actual trade execution/database settlement.
-  const verified=nativeMaterialTradeAuthority(async()=>{if(!allowReceipt)throw Error('persisted receipt denied');},()=>now);
+  // Game tables below are synthetic and isolated. This verifies the actual
+  // persisted-state reader, not native execution or transport authentication.
+  const persisted=materialTradePersistence(name);
+  assert.throws(()=>materialTradePersistence('invalid.schema'));
+  const verified=nativeMaterialTradeAuthority(async(c,i,r)=>{if(!allowReceipt)throw Error('persisted receipt denied');await persisted(c,i,r);},()=>now);
   const authority:typeof verified={offer:async(c,i)=>{if(!allowOffer)throw Error('offer denied');await verified.offer(c,i);},receipt:verified.receipt};
   const store=new MaterialTradeStore(db,cohort,authority,()=>now);
   const i={operation_id:randomUUID(),commitment_id:p.commitment_id,boot_id:boot,expected_version:2,
@@ -76,6 +85,17 @@ try{
   const [held]=await db.query<mysql.RowDataPacket[]>('SELECT c.state,p.reserved_soul_id FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)');
   assert.equal(held.length,2);for(const row of held){assert.equal(row.state,'indeterminate');assert.ok(row.reserved_soul_id);}
   allowReceipt=true;
+  await assert.rejects(()=>restarted.settle(ack)); // Native callback alone cannot replace saved balances.
+  await db.query('UPDATE characters SET money=CASE guid WHEN 70 THEN 120 ELSE 100 END');
+  await assert.rejects(()=>restarted.settle(ack)); // Wallet saved, inventory not yet corroborated.
+  await db.query('UPDATE item_instance SET count=CASE guid WHEN 100 THEN 2 ELSE 6 END WHERE guid IN(100,101)');
+  await db.query('UPDATE item_instance SET owner_guid=70 WHERE guid=101');
+  await assert.rejects(()=>restarted.settle(ack));
+  await db.query('UPDATE item_instance SET owner_guid=80 WHERE guid=101');
+  // Equivalent carried stock split across backpack, an equipped bag and keyring.
+  await db.query('UPDATE item_instance SET count=2 WHERE guid=101');
+  await db.query('INSERT INTO character_inventory VALUES(80,0,19,105),(80,105,0,106),(80,0,86,107)');
+  await db.query('INSERT INTO item_instance VALUES(105,999,1,80),(106,2589,2,80),(107,2589,2,80)');
   for(const persistence of ['pending','unconfirmed','failed'])
    await assert.rejects(()=>restarted.settle({...ack,receipt:{...receipt,persistence}}));
   await assert.rejects(()=>restarted.settle({...ack,receipt:{...receipt,recipient_money:{before:120,after:120}}}));
