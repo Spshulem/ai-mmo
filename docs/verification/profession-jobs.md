@@ -79,6 +79,16 @@ can supply crafting but is not a sale. Operator-wide inventory audits must not
 silently give souls knowledge of unseen private inventories. Verify this path
 with existing stock before claiming that more gathering or population is needed.
 
+The staged `material_trade` commitment contract binds exactly the named supplier
+and recipient, one complete stack, demand revision, price and protected reserves.
+`validateMaterialTrade` reconciles both inventories and wallets against the same
+operation, boot and actor generations. Zero-price transfers are gifts, never
+sales. Its tests reject partial payment, unmatched custody, identity substitution,
+stale observations and reserve violations. These are validation primitives only:
+bilateral native consent, durable dispatch, inventory protection, the ordinary
+trade-window executor and independently recorded settlement remain unfinished.
+There is no enabled material-trade route or autonomous executor in this stage.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
