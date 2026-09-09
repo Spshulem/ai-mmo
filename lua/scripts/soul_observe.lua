@@ -16,6 +16,26 @@ local AI_MMO_ENTRY_MAX = 99999
 
 local OBSERVE_COOLDOWN = 10 -- seconds per player
 local lastObserve = {}      -- player_guid:event_kind -> next-allowed timestamp
+-- Fixed-cardinality, boot-local counters. Never log request bodies, raw native
+-- errors, names, addresses or credentials; observation failures are not retried.
+local delivery={started_ms=os.time()*1000,attempted=0,succeeded=0,local_backpressure=0,
+    timeout=0,http_request_unavailable=0,internal_token_unavailable=0,http_error=0,transport_error=0}
+AI_MMO.observation_delivery=delivery
+local nextFailureLog=0
+local allowedFailure={local_backpressure=true,timeout=true,http_request_unavailable=true,internal_token_unavailable=true}
+local function recordDelivery(status,headers)
+    status=tonumber(status) or 0
+    if status>=200 and status<300 then delivery.succeeded=delivery.succeeded+1;return end
+    local errorKind=type(headers)=='table' and headers.error or nil
+    local reason=allowedFailure[errorKind] and errorKind or (status>0 and 'http_error' or 'transport_error')
+    delivery[reason]=delivery[reason]+1
+    local now=os.time()
+    if now<nextFailureLog then return end
+    nextFailureLog=now+30
+    print(string.format('[ai-mmo] observation_delivery started_ms=%d attempted=%d succeeded=%d backpressure=%d timeout=%d http_unavailable=%d token_unavailable=%d http_error=%d transport_error=%d',
+        delivery.started_ms,delivery.attempted,delivery.succeeded,delivery.local_backpressure,delivery.timeout,
+        delivery.http_request_unavailable,delivery.internal_token_unavailable,delivery.http_error,delivery.transport_error))
+end
 
 local function WitnessSnapshot(player)
     local ok, result = pcall(function()
@@ -97,11 +117,11 @@ local function ObserveNearby(player, eventKind, observation, reactionAnim)
         observation = observation,
         witnesses = WitnessSnapshot(player),
     }
-    AI_MMO.sidecar_post_async("/soul/observe", body, nil, function(status)
-        if status < 200 or status >= 300 then
-            print(string.format("[ai-mmo] soul observation write failed kind=%s status=%d",
-                eventKind, tonumber(status) or 0))
-        end
+    delivery.attempted=delivery.attempted+1
+    local completed=false
+    AI_MMO.sidecar_post_async("/soul/observe", body, nil, function(status,_,headers)
+        if completed then return end;completed=true
+        recordDelivery(status,headers)
     end)
 end
 
