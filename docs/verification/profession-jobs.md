@@ -17,6 +17,17 @@ the durable dispatch, use an ordinary non-triggered cast, and independently
 reconcile exact reagent consumption, output and skill changes before settlement.
 Do not set `cast_succeeded` from preparation, chat events or elapsed cast time.
 
+`Player:StartCraftRecipe(spellId, trialId)` is the staged native entry point.
+It requires an exact configured production trial and native evidence enabled,
+a valid observed recipe and an alive, stationary, non-combat character outside
+flight, groups, trade and another cast. It prepares a normal non-triggered spell
+and returns a Lua completion reader reporting `pending`, `succeeded` or `failed`.
+The reader owns only the completion record, not a player or spell pointer.
+This primitive is not dispatch authority: the Lua producer must still validate
+the single durable authorization and fresh actor identity before invoking it.
+Native/Lua doubles cover eligibility gates and completion after spell destruction;
+real Lua lifetime, full native compilation and live crafting remain unverified.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
