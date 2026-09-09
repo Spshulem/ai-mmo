@@ -40,6 +40,19 @@ attempted planning, plan callbacks and preference declines, not transactions.
 It adds no model calls, chat, travel or inventory writes. The acceptance/dispatch
 scheduler and a live selected-intention audit remain unfinished.
 
+`LIVING_WORLD_RECIPE_DEMAND_POLICY` optionally contains an array of up to 16
+native recipe spell IDs. Its ongoing observer rotates through enrolled online
+bots and publishes one reagent requirement per tick using the existing native
+demand bridge. Recipes must be learned and supported by the observed skill;
+requirements are for one craft, combining overlapping alternatives by maximum,
+not summing them. More than 20 units per reagent or 16 distinct items is unsupported.
+The bridge subtracts actual bank-inclusive inventory and publishes satisfied or
+unusable targets too, clearing old shortages. This is an explicit replenishment
+policy, not proof of a bot's accepted crafting commitment. It creates no stock,
+gold, recipes, skills, purchase requests or completed-work evidence. Freshness and
+native backpressure still apply; missed samples expire rather than becoming
+permanent demand. Empty configuration leaves the observer disabled.
+
 This is an opportunity list, not a reservation or dispatch queue. Craft and supply
 options are alternatives, not permission to execute both against the same stock.
 Before accepting work, re-read real bag stacks, actor availability, reservations,
