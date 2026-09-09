@@ -59,6 +59,8 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-lua52.patch"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-curl.patch"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSpellCompletion.h" "$RUNTIME/src/server/game/Spells/AiMmoSpellCompletion.h"
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-spell-completion.patch"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.patch" \
   "src/server/game/Chat/Channels/Channel.h" "bool CanSay(ObjectGuid who) const;"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-moderation.patch" \

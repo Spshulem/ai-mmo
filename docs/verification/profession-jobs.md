@@ -1,5 +1,22 @@
 # Profession jobs: implementation and verification boundary
 
+## Native crafting completion (integration in progress)
+
+The standard Lua `CastSpell` method discards the core preparation result, and
+the player spell-cast event runs before execution. Neither proves production.
+The optional `Spell::ObserveAiMmoCompletion()` observer must be attached before
+`prepare()`. It retains a read-only record of that exact spell's terminal
+`finish(bool)` result without retaining a native spell pointer. A late observer
+is rejected; missing completion stays pending; the first terminal result wins.
+Normal casts without observers do not allocate a record.
+
+The native observer unit test covers pending, success, failure, contradictory
+duplicate completion and publisher destruction. This is not a full native build
+or a live crafting result. The Lua producer still needs to bind this observer to
+the durable dispatch, use an ordinary non-triggered cast, and independently
+reconcile exact reagent consumption, output and skill changes before settlement.
+Do not set `cast_succeeded` from preparation, chat events or elapsed cast time.
+
 ## Paid training transport (not live-certified)
 
 `LIVING_WORLD_TRAINING_TRIAL_ID` is empty by default. Setting an exact commitment
