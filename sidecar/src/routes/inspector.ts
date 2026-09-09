@@ -11,6 +11,19 @@ import {readDemandInspection} from '../living-world/demand-inspection.ts';
 import {readPurchaseHistory} from '../living-world/purchase-memory.ts';
 import {economicInspection} from '../living-world/economic-inspection.ts';
 import {craftObligationColumns,craftObligationJoins} from '../living-world/craft-obligation-inspection.ts';
+import {ProposalSchema} from '../living-world/commitments.ts';
+
+function commitmentPurpose(row: RowDataPacket) {
+  const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_json));
+  if (!proposal.success || proposal.data.commitment_id !== row.commitment_id ||
+      payloadHash(proposal.data) !== row.proposal_hash) return null;
+  const kind = proposal.data.terms.kind;
+  return {kind, source: "integrity_checked_agreement", gameplay_certified: false,
+    outcome_scope: kind === "rendezvous" ? "Meeting only; delivery and payment require separate receipts."
+      : kind === "material_trade" ? "Trade agreement; recorded state alone does not verify delivery or payment."
+      : kind === "dungeon" || kind === "raid" ? "Run agreement; boss kills, contribution and loot require native evidence."
+      : "Agreement only; recorded state does not certify gameplay results."};
+}
 
 function commitmentProgress(row: RowDataPacket) {
   if (!row.progress_json) return null;
@@ -200,7 +213,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
     c.header("Cache-Control", "no-store");
     try {
       const [rows] = await getDb().execute<RowDataPacket[]>(
-        `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at,
+        `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at, c.proposal_json, c.proposal_hash,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id) participants,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.accepted=TRUE) accepted,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.reserved_soul_id IS NOT NULL) reserved,
@@ -230,6 +243,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
           deadline_ms: Number(row.deadline_ms), updated_at: row.updated_at,
           participants: Number(row.participants), accepted_participants: Number(row.accepted),
           reserved_participants: Number(row.reserved),
+          agreement: commitmentPurpose(row),
           progress: commitmentProgress(row),
           economy: economicInspection(row),
         })),

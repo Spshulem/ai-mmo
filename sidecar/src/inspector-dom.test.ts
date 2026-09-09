@@ -28,6 +28,21 @@ test('commitment renderer separates economic stages from completed jobs',async()
   expect(get('commitments').textContent).toContain('Current inventory, earned provenance and completed community job not certified');
  }
 });
+test('fulfilled meeting remains distinct from delivery in the rendered Inspector',async()=>{
+ const elements=new Map<string,Element>();
+ const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
+ const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date});
+ runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
+ context.fixture={available:true,window_hours:24,commitments:[{id:'fixture',state:'fulfilled',version:4,
+  participants:2,accepted_participants:2,reserved_participants:0,
+  agreement:{kind:'rendezvous',outcome_scope:'Meeting only; delivery and payment require separate receipts.'}}]};
+ runInContext('commitments=fixture;renderCommitments()',context);
+ expect(get('commitments').textContent).toContain('Meeting only; delivery and payment require separate receipts.');
+ expect(get('commitments').textContent).toContain('No validated native progress evidence');
+ runInContext('fixture.commitments[0].agreement=null;renderCommitments()',context);
+ expect(get('commitments').textContent).toContain('Agreement details unavailable');
+ expect(get('commitments').textContent).not.toContain('Meeting only;');
+});
 test('purchase panel separates history, empty, rejected and unavailable evidence',async()=>{
   const elements=new Map<string,Element>();
   const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};

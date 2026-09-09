@@ -37,6 +37,11 @@ function renderCommitments(){
   $("commitment-status").textContent=`${commitments.commitments.length} recently updated commitments${commitments.truncated?" (sample capped)":""} · ${commitments.window_hours}h window`;
   for(const item of commitments.commitments){
     const row=node("tr"),state=node("td","",item.state),progress=node("td");
+    if(item.agreement){
+      const labels={quest:"Shared quest",dungeon:"Dungeon",raid:"Raid",service:"Service",training:"Training",reagent_purchase:"Reagent purchase",craft_production:"Craft production",material_trade:"Material trade",rendezvous:"Meeting"};
+      state.append(node("div","muted",labels[item.agreement.kind]||"Agreement"));
+      progress.append(node("div","muted",item.agreement.outcome_scope));
+    }else state.append(node("div","muted","Agreement details unavailable"));
     if(item.deadline_ms<Date.now()&&!["fulfilled","failed","declined","cancelled","expired"].includes(item.state))state.append(node("div","muted","Overdue · reconciliation required"));
     if(item.progress){
       const p=item.progress;
