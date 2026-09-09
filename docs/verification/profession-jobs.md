@@ -799,3 +799,22 @@ selection after a failed trip; it does not retry a purchase, erase a one-shot
 marker or establish successful replanning. Compiled regression checks cover
 expiry, replacement, ordinary targets and clock wrap. Live recovery is still a
 separate acceptance test.
+
+### Read-only saved craft audit
+
+Run `bun scripts/audit-craft-production.ts <commitment-uuid>` from the sidecar
+directory using the operator's existing database environment. Set
+`CHARACTERS_DATABASE` when the character schema is not `acore_characters`.
+The command validates the historical dispatch, settlement and matching native
+event, then compares all reagent and output totals in one consistent read-only
+database snapshot. It includes carried/equipped stock and excludes bank, mail
+and auction custody. No player names, host configuration or raw journals are
+printed. Invalid or unavailable evidence exits nonzero with a redacted error.
+
+`matches_receipt` is saved-balance corroboration only, not proof of the cast's
+own database transaction. `differs_from_receipt` can mean delayed saving or
+subsequent gameplay; it does not alone prove loss or justify retrying. Neither
+result releases demand reservations, grants materials, retries native actions,
+or certifies delivery or earning. Craft persistence callbacks and verified
+buyer delivery remain unfinished. The unit suite covers split stacks, missing
+output, stale balances, duplicate custody, changed owners and invalid receipts.
