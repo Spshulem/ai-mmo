@@ -1,6 +1,7 @@
 local trial='11111111-1111-4111-8111-111111111111'
 local getenv,open=os.getenv,io.open
-os.getenv=function(k)if k=='LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID' or k=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return trial elseif k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end return getenv(k)end
+local trialEnv={}
+os.getenv=function(k)if trialEnv[k]then return trialEnv[k]elseif k=='LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID' or k=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return trial elseif k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end return getenv(k)end
 local serial=0;io.open=function(path,mode)if path=='/proc/sys/kernel/random/uuid'then serial=serial+1;return {read=function()return string.format('22222222-2222-4222-8222-%012d',serial)end,close=function()end}end return open(path,mode)end
 local function encode(v)
  if type(v)=='string'then return '"'..v..'"'end;if type(v)~='table'then return tostring(v)end
@@ -70,4 +71,34 @@ reset();q=prepareHandoff();for _,fn in ipairs(timers)do fn()end
 q.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}));assert(calls==0 and #queue==0)
 reset();q=prepareHandoff();generation=2;q.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}))
 ack('dispatch',auth());assert(calls==0)
+-- Compose the actual bounded caller and actual trade coordinator. Only native
+-- APIs, demand transport and HTTP responses are doubles; no live sale claim.
+reset()
+for k,v in pairs({SUPPLIER_GUID=70,RECIPIENT_GUID=80,SPELL_ID=2963,ITEM_ID=2589,PRICE_COPPER=20,
+ SUPPLIER_RESERVE=2,RECIPIENT_GOLD_RESERVE=100,DEADLINE_UNIX=100,CRAFT_OPERATION_ID=trial})do
+ trialEnv['LIVING_WORLD_MATERIAL_TRADE_'..k]=tostring(v)
+end
+AI_MMO.native_sessions.ready=true
+GetPlayersInWorld=function()return {supplier,buyer}end
+buyer.ReadCraftRecipe=function()return {spell_id=2963,reagents={{item_id=2589,count=6}}}end
+local demandCallback
+AI_MMO.item_demand={publish=function(p,id,count,cb)assert(p==buyer and id==2589 and count==6);demandCallback=cb;return true end}
+local originalExecute=os.execute;local markerClaims=0
+os.execute=function()markerClaims=markerClaims+1;return true end
+assert(loadfile('lua/scripts/29_material_trade_trial.lua'))()
+local intent={operation_id=trial,scope={boot_id=trial,supplier={soul_id=7,character_guid=70,generation=1},
+ recipient={soul_id=8,character_guid=80,generation=1},terms={craft_operation_id=trial,item_id=2589,count=5,demand_id=trial}}}
+AI_MMO.material_trade_trial.tick();assert(not demandCallback and #queue==0)
+assert(AI_MMO.material_trade_trial.meetingObserved(intent,trial));assert(demandCallback and markerClaims==0)
+demandCallback(encode({demand_id=trial,version=1,remaining=5,expires_ms=50000}))
+assert(markerClaims==1 and calls==0)
+ack('evidence');ack('evidence');ack('propose',{state='proposed',version=0})
+local handoffRequest=table.remove(queue,1)
+assert(handoffRequest.path=='/living-world/native/rendezvous/handoff' and handoffRequest.body.meeting_event_id==trial)
+handoffRequest.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}))
+ack('dispatch',auth());assert(calls==1)
+ack('evidence');ack('settle',{state='fulfilled'})
+assert(AI_MMO.material_trade_trial.outcome=='trade_reconciled')
+assert(not AI_MMO.material_trade_trial.meetingObserved(intent,trial) and calls==1 and markerClaims==1)
+os.execute=originalExecute
 print('PASS material trade coordinator: bilateral sequence, exact authorization, duplicate/expiry/generation guards, committed receipt')

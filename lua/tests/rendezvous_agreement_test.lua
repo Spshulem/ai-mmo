@@ -1,6 +1,6 @@
 local id='11111111-1111-4111-8111-111111111111'
 local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
-local expected,requests,timers,outcomes,sends,claims,sequence,live
+local expected,requests,timers,outcomes,sends,claims,sequence,live,watchCallback
 os.getenv=function(k)if k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'elseif k=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return id end end
 os.time=function()return 10 end
 local originalOpen=io.open
@@ -19,6 +19,7 @@ local function json(value)
 end
 local function reset()
  requests,timers,outcomes,sends,claims,sequence,live={},{},{},{},0,0,true
+ watchCallback=nil
  local scope={commitment_id=id,boot_id=id,supplier={soul_id=7,character_guid=70,generation=1},
   recipient={soul_id=8,character_guid=80,generation=1},terms={kind='rendezvous',supplier_soul_id=7,recipient_soul_id=8,
    craft_operation_id=id,demand_id=id,item_id=123,count=1,meeting={spawn_id=30,map_id=0,phase_mask=1,x=0,y=0,z=0}}}
@@ -28,7 +29,7 @@ local function reset()
   chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p:GetGUIDLow()end,
    resolve=function(ref)if live then return ref==70 and first or second end end},
   sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end,
-  rendezvous_watch={start=function(a,b,intent,cb)assert(a==first and b==second and intent.operation_id==id);return true end}}
+  rendezvous_watch={start=function(a,b,intent,cb)assert(a==first and b==second and intent.operation_id==id);watchCallback=cb;return true end}}
  for _,p in ipairs({first,second})do
   p.ReadRendezvousReadiness=function(self)return {operation_id=id,character_guid=self:GetGUIDLow(),observed_ms=10000,
    eligible=true,attempted=false,meeting=scope.terms.meeting,position={map_id=0,phase_mask=1,x=1,y=1,z=1}}end
@@ -71,4 +72,15 @@ reset();assert(start());ack(1,'{"duplicate":false,"command_authorized":false}');
 ack(3,'{"state":"accepted","version":2}');assert(#requests==3 and outcomes[1]=='proposal_unconfirmed')
 reset();readyDispatch();second.Whisper=function()error('partial send')end;ack(6,authorization(false))
 assert(#sends==1 and claims==1 and outcomes[1]=='native_indeterminate' and not start())
+reset();local deliveries=0
+AI_MMO.material_trade_trial={meetingObserved=function(intent,event)
+ assert(intent.operation_id==id and intent.scope.terms.item_id==123 and event==id);deliveries=deliveries+1;return true
+end}
+readyDispatch();ack(6,authorization(false));assert(watchCallback and deliveries==0)
+-- The request owner cannot change delivery terms after agreement captured them.
+expected.scope.terms.item_id=999
+watchCallback('observation_unconfirmed',id);assert(deliveries==0)
+watchCallback('meeting_observed',id);assert(deliveries==1 and outcomes[#outcomes]=='meeting_observed')
+AI_MMO.material_trade_trial.meetingObserved=function()error('delivery unavailable')end
+watchCallback('meeting_observed',id);assert(outcomes[#outcomes]=='meeting_observed')
 print('PASS composed rendezvous agreement: two offers, ordered bilateral acceptance, exact one-shot dispatch, refusal, stale actors, timeout and partial-send no replay; native/HTTP doubles')

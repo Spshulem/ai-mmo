@@ -1060,6 +1060,12 @@ deficit, then passes the meeting evidence to the normal material-trade flow.
 It never falls back to ordinary acceptance while meeting reservations are held.
 Expired evidence or changed demand stops before the one-shot marker or trade.
 This caller is an explicitly configured experiment, not an autonomous job policy.
+The material-trade Lua test composes this real caller with the real trade
+coordinator through demand observation, both offers, atomic handoff, dispatch,
+persisted-result publication and settlement. Native APIs and HTTP responses are
+test doubles: a passing test does not certify a live transfer. The agreement
+test also verifies that later caller mutations cannot change delivery terms and
+that a delivery-handler exception does not hide the meeting observation.
 `sidecar/scripts/test-rendezvous-db.ts` exercises the concrete production
 agreement factory against an isolated MySQL database with synthetic craft and
 demand history. Its 20-way evidence, acceptance and dispatch retries each
