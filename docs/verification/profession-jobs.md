@@ -884,6 +884,16 @@ A fresh snapshot containing an old waiting state is not fresh meeting evidence.
 This read-only diagnostic neither advances the leg nor authorizes dispatch,
 releases reservations, proves a bilateral meeting, or settles delivery.
 
+The separate `native-rendezvous-result-v1` validator requires a single native
+sample of both actors, bound to exact dispatch/commitment/boot/spawn identities.
+Both actors must be freshly checked, eligible, waiting, within five yards of
+the meeting point and each other, and in a shared phase before it reports a
+meeting observation. Both legs ending is distinct from meeting successfully.
+This validator is not yet wired to a native producer or settlement authority;
+all outcomes keep reservation-release and command authority false. Native
+authentication, current-session revalidation, journal attribution and durable
+settlement still surround any eventual result ingestion.
+
 Do not enable the rendezvous environment gates yet. Native compilation, durable
 bilateral agreement and actor reservation, one-shot journal/marker dispatch,
 restart reconciliation, a safe waiting state and result transport still need
