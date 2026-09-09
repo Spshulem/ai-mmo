@@ -16,7 +16,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +    if (reagentTravel.valid)
 +    {
 +        auto* target = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
-+        bool const allowed = AiMmoQuestActivity::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID"), bot->GetGUID().GetCounter()) &&
++        bool const allowed = AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID"), bot->GetGUID().GetCounter()) &&
 +            bot->IsAlive() && !bot->GetGroup() && !bot->InBattleground() && !bot->InBattlegroundQueue() &&
 +            !HasRealPlayerMaster() && WorldPosition(bot).isOverworld() &&
 +            !std::holds_alternative<NewRpgInfo::DoQuest>(rpgInfo.data) &&

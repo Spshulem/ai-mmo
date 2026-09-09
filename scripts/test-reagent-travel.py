@@ -5,6 +5,9 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 patch = (root / 'runtime/patches/mod-playerbots-reagent-travel.patch').read_text()
+activity = (root / 'runtime/patches/mod-playerbots-reagent-activity.patch').read_text()
+assert 'AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID")' in activity
+assert 'AiMmoQuestActivity::Selected' not in activity
 start = patch.index('+bool ChooseTravelTargetAction::SetReagentTarget')
 end = patch.index(' bool ChooseTravelTargetAction::Execute', start)
 method = '\n'.join(line[1:] for line in patch[start:end].splitlines() if line.startswith('+'))
@@ -61,6 +64,12 @@ bool dispatch(Event event){Player* bot=&player;AI* botAI=&ai;
  return false; // Original non-reagent command still follows the original master gate.
 }
 int main(){
+ assert(AiMmoReagentTravel::Selected("100050",100050));
+ assert(!AiMmoReagentTravel::Selected("100050",100051));
+ assert(!AiMmoReagentTravel::Selected(nullptr,100050));
+ assert(!AiMmoReagentTravel::Selected("1",0x100000001ULL));
+ for(auto text:{"","0","100050,100051"," 100050","100050 ","+100050","-100050","4294967296"})
+   assert(!AiMmoReagentTravel::Selected(text,100050));
  assert(AiMmoReagentTravel::SelfCommand(true,true,"go reagent 2331 3371"));
  assert(!AiMmoReagentTravel::SelfCommand(false,true,"go reagent 2331 3371"));
  assert(!AiMmoReagentTravel::SelfCommand(true,false,"go reagent 2331 3371"));

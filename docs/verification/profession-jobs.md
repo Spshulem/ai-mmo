@@ -401,3 +401,11 @@ destination subclass now exposes its actual entry; ordinary RPG destinations are
 unchanged. The selector test models the native zero-returning base and checks
 virtual dispatch through that base. This fixes identity propagation, not proof
 of arrival, pathfinding or payment.
+
+With vendor identity corrected, the next trial selected entry 29909 but remained
+stationary. Source inspection found the reagent activity gate reused the quest
+selector, which requires exactly two participant IDs; it rejected the configured
+single buyer and invalidated the lease. Reagent activity now has its own strict
+single-ID parser. Tests cover the selected actor, other actors, null/invalid
+configuration, pair lists and overflow. The quest-pair selector is unchanged;
+the one-buyer cap and native load/protected-activity gates remain in force.

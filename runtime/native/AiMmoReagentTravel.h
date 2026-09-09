@@ -4,6 +4,15 @@
 #include <charconv>
 namespace AiMmoReagentTravel
 {
+inline bool Selected(char const* config, uint64_t actor)
+{
+    if (!config || !actor || actor > 0xffffffffULL) return false;
+    std::string_view value(config);
+    if (value.empty() || value.size() > 10) return false;
+    uint32_t selected = 0;
+    auto parsed = std::from_chars(value.data(), value.data() + value.size(), selected);
+    return parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && selected == actor;
+}
 inline bool SelfCommand(bool sameActor, bool whisper, std::string_view text)
 {
     if (!sameActor || !whisper || text.substr(0, 11) != "go reagent ") return false;
