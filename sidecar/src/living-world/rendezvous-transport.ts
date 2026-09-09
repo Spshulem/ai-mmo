@@ -4,16 +4,23 @@ import {OperationSchema,ProposalSchema} from './commitments.ts';
 import {RendezvousOffer,RendezvousScopeSchema,validateRendezvousOffer,type RendezvousScope} from './rendezvous.ts';
 import {RendezvousEvidenceStore} from './native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from './native-rendezvous-authority.ts';
+import {RendezvousResult} from './rendezvous-result.ts';
+import {RendezvousResultStore} from './rendezvous-result-store.ts';
 
 // Dispatch is intentionally not exposed until one-shot native transport and
 // post-dispatch reconciliation can retain/release both actors correctly.
-export const rendezvousPaths=['evidence','propose','accept','expire'] as const;
+export const rendezvousPaths=['evidence','propose','accept','expire','result'] as const;
 export type RendezvousPath=typeof rendezvousPaths[number];
 export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()=>Pool,
   cohort:ReadonlySet<number>,configured:RendezvousScope,now=Date.now){
   const scope=RendezvousScopeSchema.parse(configured);
   if(!cohort.has(scope.supplier.soul_id)||!cohort.has(scope.recipient.soul_id))
     throw new WorkConflict('rendezvous actors not enrolled');
+  if(path==='result'){
+    const result=RendezvousResult.parse(raw);
+    if(result.commitment_id!==scope.commitment_id)throw new WorkConflict('rendezvous result outside configured trial');
+    return new RendezvousResultStore(getDb(),cohort,scope.commitment_id,now).record(result);
+  }
   const body=path==='evidence'?RendezvousOffer.parse(raw):path==='propose'?ProposalSchema.parse(raw):OperationSchema.parse(raw);
   if(body.commitment_id!==scope.commitment_id)throw new WorkConflict('rendezvous outside configured trial');
   if('terms' in body&&payloadHash(body.terms)!==payloadHash(scope.terms))throw new WorkConflict('rendezvous terms changed');

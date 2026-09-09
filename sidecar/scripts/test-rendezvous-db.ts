@@ -8,6 +8,7 @@ import {RendezvousEvidenceStore} from '../src/living-world/native-rendezvous-evi
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
 import {readRendezvousDispatch} from '../src/living-world/rendezvous-dispatch.ts';
+import {RendezvousResultStore} from '../src/living-world/rendezvous-result-store.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_rendezvous_test_[a-z0-9_]{8,32}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -78,8 +79,21 @@ try{
   const recovered=await inspect();
   assert.deepEqual(recovered.dispatch.scope,scope);assert.equal(recovered.command_authorized,false);
   assert.equal(recovered.version,3);
+  now=Math.max(now,recovered.dispatch.issued_ms)+1;
+  const results=new RendezvousResultStore(db,cohort,scope.commitment_id,()=>now);
+  const sample={format:'native-rendezvous-result-v1',event_id:uuid(),operation_id:send.operation_id,
+   commitment_id:scope.commitment_id,boot_id:boot,spawn_id:30,observed_ms:now,
+   actors:[scope.supplier,scope.recipient].map(actor=>({actor,position:{map_id:0,phase_mask:1,x:0,y:0,z:0},checked_ms:now,state:'waiting',eligible:true}))};
+  const samples=await Promise.all(Array.from({length:20},()=>results.record(sample)));
+  assert.equal(samples.filter(r=>!r.duplicate).length,1);
+  assert(samples.every(r=>r.command_authorized===false&&r.reservations_releasable===false));
+  await assert.rejects(()=>results.record({...sample,spawn_id:31}));
+  await assert.rejects(()=>results.record({...sample,event_id:uuid(),boot_id:uuid()}));
   const restarted=createRendezvousCommitmentStore(db,cohort,scope,()=>now);
   now+=60000;
+  const resumedResults=new RendezvousResultStore(db,cohort,scope.commitment_id,()=>now);
+  assert.equal((await resumedResults.record(sample)).duplicate,true);
+  await assert.rejects(()=>resumedResults.record({...sample,event_id:uuid()}),'a new stale result is not a retry');
   assert.equal((await restarted.transition(send)).duplicate,true);
   assert.deepEqual((await inspect()).dispatch,recovered.dispatch,'recovery reads historical scope without refreshing its lease');
   await assert.rejects(()=>restarted.transition(op(7,3,'expire')));
