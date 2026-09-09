@@ -79,14 +79,25 @@ can supply crafting but is not a sale. Operator-wide inventory audits must not
 silently give souls knowledge of unseen private inventories. Verify this path
 with existing stock before claiming that more gathering or population is needed.
 
-The staged `material_trade` commitment contract binds exactly the named supplier
+The `material_trade` commitment contract binds exactly the named supplier
 and recipient, one complete stack, demand revision, price and protected reserves.
 `validateMaterialTrade` reconciles both inventories and wallets against the same
 operation, boot and actor generations. Zero-price transfers are gifts, never
 sales. Its tests reject partial payment, unmatched custody, identity substitution,
-stale observations and reserve violations. These are validation primitives only:
-bilateral native consent, durable dispatch, inventory protection, the ordinary
-trade-window executor and independently recorded settlement remain unfinished.
+stale observations and reserve violations.
+
+`MaterialTradeStore` journals uncertainty before returning a one-shot dispatch
+authorization. Both accepted participants must remain reserved and match the
+current native boot, body and generation. A duplicate dispatch never authorizes a
+second command, including after a store restart or expiry. Settlement requires
+an injected authority to verify native completion and persisted custody/payment;
+there is no permissive default. Only a reconciled settlement releases both actors.
+The isolated `sidecar/scripts/test-material-trade-db.ts` fixture passed bilateral
+reservation, 20-way dispatch/settlement races, restart, denied authority and
+incorrect-payment checks. Those observations are synthetic, not game outcomes.
+
+Bilateral native consent, inventory protection, the ordinary trade-window
+executor and the independent persisted-settlement authority remain unfinished.
 There is no enabled material-trade route or autonomous executor in this stage.
 
 ## Paid training transport (not live-certified)
