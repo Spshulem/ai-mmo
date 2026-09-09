@@ -9,7 +9,7 @@ import {RendezvousResultStore} from './rendezvous-result-store.ts';
 
 // Dispatch is intentionally not exposed until one-shot native transport and
 // post-dispatch reconciliation can retain/release both actors correctly.
-export const rendezvousPaths=['evidence','propose','accept','expire','result'] as const;
+export const rendezvousPaths=['evidence','propose','accept','expire','result','fail'] as const;
 export type RendezvousPath=typeof rendezvousPaths[number];
 export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()=>Pool,
   cohort:ReadonlySet<number>,configured:RendezvousScope,now=Date.now){
@@ -25,7 +25,7 @@ export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()
   if(body.commitment_id!==scope.commitment_id)throw new WorkConflict('rendezvous outside configured trial');
   if('terms' in body&&payloadHash(body.terms)!==payloadHash(scope.terms))throw new WorkConflict('rendezvous terms changed');
   if('observed_ms' in body)validateRendezvousOffer(body,scope,body.observed_ms);
-  if('action' in body&&(body.action!==path||!['accept','expire'].includes(path)||
+  if('action' in body&&(body.action!==path||!['accept','expire','fail'].includes(path)||
     ![scope.supplier.soul_id,scope.recipient.soul_id].includes(body.actor_soul_id)))
     throw new WorkConflict('unsupported rendezvous operation');
   const db=getDb();

@@ -116,7 +116,8 @@ test('pre-dispatch expiry does not depend on retired sessions; no completion aut
     actor_soul_id:1,evidence_id:f.offer.event_id,action:'expire'});
   f.setBoot(uuid(99));f.setNow(20000);
   await authority(f.c,p,op);expect(verified).toBe(0);
-  for(const action of ['fulfill','fail','resume','start','cancel'] as const)
+  await expect(authority(f.c,p,{...op,action:'fail'})).rejects.toThrow('terminal evidence missing');
+  for(const action of ['fulfill','resume','start','cancel'] as const)
     await expect(authority(f.c,p,{...op,action})).rejects.toThrow('unsupported');
   // State/deadline enforcement remains in CommitmentStore, not this adapter.
 });

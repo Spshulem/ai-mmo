@@ -4,6 +4,7 @@ import {CommitmentStore,OperationSchema,type CommitmentAuthority} from './commit
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
 import {readRendezvousOffer,currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {validateRendezvousOffer,validateRendezvousOffers,type RendezvousScope} from './rendezvous.ts';
+import {verifyRendezvousFailure} from './rendezvous-failure.ts';
 
 /** Must verify the produced obligation, intended demand owner and current
  * availability under this transaction's locks. No permissive default. */
@@ -28,6 +29,10 @@ export function rendezvousCommitmentAuthority(db:Pool,enrolled:ReadonlySet<numbe
     // CommitmentStore independently checks deadline and pre-dispatch state.
     // Retired sessions must not strand a never-dispatched accepted agreement.
     if(op?.action==='expire')return;
+    if(op?.action==='fail'){
+      await verifyRendezvousFailure(db,c,cohort,scope,op,now);
+      return;
+    }
     if(op&&op.action!=='accept'&&op.action!=='dispatch')throw new WorkConflict('unsupported rendezvous transition');
     const source=await readRendezvousOffer(c,p.source_event_id);
     validateRendezvousOffer(source,scope,now());

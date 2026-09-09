@@ -88,6 +88,15 @@ duplicate offer is not a commitment acceptance or movement authorization. Lua
 contract tests use doubles; the autonomous caller and live bilateral flow remain
 unverified.
 
+Failed-meeting recovery uses the authenticated rendezvous `fail` endpoint with
+an ordinary versioned commitment operation referencing a recorded native pair
+result. Both legs must have ended, with fresh samples from the original dispatch
+and current boot/body sessions. Waiting, a single terminal leg, stale evidence,
+or a deadline alone cannot release either actor. Settlement atomically records
+the failure and releases the meeting's actor reservations; it does not release
+the crafted-item obligation, transfer inventory, or authorize a retry. Duplicate
+failure operations acknowledge the original result without another transition.
+
 Profession callers use registered ALE methods for idle-body prechecks. Flight
 uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
 `IsTaxi` identifies a flight-master NPC and is not a substitute. Craft trials

@@ -89,6 +89,11 @@ try{
   assert(samples.every(r=>r.command_authorized===false&&r.reservations_releasable===false));
   await assert.rejects(()=>results.record({...sample,spawn_id:31}));
   await assert.rejects(()=>results.record({...sample,event_id:uuid(),boot_id:uuid()}));
+  const fail=(evidence_id:string)=>({...op(7,3,'fail'),evidence_id});
+  await assert.rejects(()=>store.transition(fail(sample.event_id)),'waiting is not terminal');
+  const partial={...sample,event_id:uuid(),actors:sample.actors.map((a,i)=>({...a,state:i===0?'interrupted':'waiting'}))};
+  await results.record(partial);
+  await assert.rejects(()=>store.transition(fail(partial.event_id)),'one stopped actor cannot release either reservation');
   const restarted=createRendezvousCommitmentStore(db,cohort,scope,()=>now);
   now+=60000;
   const resumedResults=new RendezvousResultStore(db,cohort,scope.commitment_id,()=>now);
@@ -104,6 +109,26 @@ try{
   assert.equal(Number(events[0]!.n),3);
   await db.execute('UPDATE soul_commitment_event SET payload_hash=? WHERE operation_id=?',['0'.repeat(64),accept.operation_id]);
   await assert.rejects(inspect,'corrupt acceptance journal must not reconstruct a dispatch');
-  console.log('PASS rendezvous database: exact evidence retries, bilateral acceptance, 20-way dispatch, restart no replay and retained reservations; native movement unverified');
+  await db.execute('UPDATE soul_commitment_event SET payload_hash=? WHERE operation_id=?',[payloadHash(accept),accept.operation_id]);
+  for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:2,
+   sequence_number:2,online:true,is_bot:true,observed_ms:now});
+  const ended={...sample,event_id:uuid(),observed_ms:now,
+   actors:sample.actors.map(a=>({...a,checked_ms:now,state:'interrupted',eligible:false}))};
+  await results.record(ended);
+  const failure=fail(ended.event_id);
+  now+=5001;
+  await assert.rejects(()=>store.transition(failure),'stale terminal evidence cannot release reservations');
+  now-=5001;
+  const failed=await Promise.all(Array.from({length:20},()=>restarted.transition(failure)));
+  assert.equal(failed.filter(r=>!r.duplicate).length,1);
+  assert(failed.every(r=>r.state==='failed'&&r.version===4));
+  const [released]=await db.query<mysql.RowDataPacket[]>('SELECT COUNT(*) n FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL');
+  assert.equal(Number(released[0]!.n),0);
+  const [craft]=await db.query<mysql.RowDataPacket[]>('SELECT state,delivery_operation_id FROM soul_craft_demand_reservation WHERE operation_id=?',[intent.operation_id]);
+  assert.equal(craft[0]!.state,'produced');assert.equal(craft[0]!.delivery_operation_id,null);
+  now+=60000;
+  assert.equal((await restarted.transition(failure)).duplicate,true,'failure retry remains acknowledgement only');
+  await assert.rejects(inspect,'settled meeting cannot reconstruct a send');
+  console.log('PASS rendezvous database: bilateral acceptance, concurrent dispatch/results/failure, no replay, terminal-only actor release and preserved craft obligation; native movement unverified');
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}
