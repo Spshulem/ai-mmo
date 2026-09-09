@@ -378,3 +378,18 @@ reading mutable native objects from the remote worker. Older snapshots remain
 readable with an unknown reason; malformed or contradictory reason/result pairs
 are rejected. A reason records the last attempt, not current eligibility or
 permission to retry. Native adapter and parser tests cover these classifications.
+
+The next diagnostic trial returned `vendor_not_found`. Inspection of the pinned
+source found that `SetNpcFlagTarget` reads `rpgNpcs`, populated only by
+`LoadQuestTravelTable`, which has no callers in that source. Current navigation
+uses a separate initialization path. The reagent-only replacement searches native
+spawn data within 5,000 yards on the same map, filtering vendor flags, catalogued
+stock and non-hostile faction reaction. It does not enable the legacy catalogue.
+Each actor owns its destination and point; mutable visitor state is not shared.
+The old destination survives until the active target has released it.
+
+`python3 scripts/test-reagent-vendor-source.py` exercises the actual selector with
+native doubles, including missing/far/hostile/wrong-map vendors and separate actor
+ownership. Spawn/catalogue presence is not live stock, path reachability or a
+receipt: arrival and the purchase flow still recheck the actual creature, stock,
+recipe, money and inventory. Live success remains unverified.
