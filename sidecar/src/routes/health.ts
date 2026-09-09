@@ -14,7 +14,8 @@ export function createHealthRoute(getDb: typeof pool = pool) {
       // Known additive schemas remain compatible during staged feature rollout.
       // Unknown revisions still fail closed; a larger number is not proof of compatibility.
       if (revision !== "026_soul_duel_commitments.sql" && revision !== "027_living_world_commitments.sql" && revision !== "028_native_actor_sessions.sql"
-        && revision !== "029_profession_preferences.sql" && revision !== "030_item_demand.sql") {
+        && revision !== "029_profession_preferences.sql" && revision !== "030_item_demand.sql"
+        && revision !== "031_craft_demand_reservation.sql") {
         return c.json({
           ok: false,
           service: "ai-mmo-sidecar",
