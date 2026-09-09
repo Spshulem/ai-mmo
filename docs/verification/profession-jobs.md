@@ -267,6 +267,17 @@ craft after output is produced but undelivered. There is intentionally no
 automatic reservation-release path. Native receipt authentication, actual casting
 and verified delivery reconciliation still need implementation before enablement.
 
+The crafting evidence store and commitment authority now require independently
+recorded, hash-checked native offers/results tied to current body mappings and
+boot/generation. Proposal and dispatch recheck explicit crafting consent, retained
+profession preference, supported observed rank and funded inputs after reserves.
+Settlement matches the recorded result to the exact dispatch receipt. The isolated
+database fixture now exercises these authorities, including missing consent,
+missing preference, changed event content and settlement without a saved result,
+alongside concurrency and restart checks. Fixture observations remain synthetic;
+HTTP transport authentication and the native recipe/casting producer are not wired
+yet, and this does not certify native crafting or earned provenance.
+
 Unavailable plans now include bounded prerequisite evidence: recipe not observed
 in the supplied catalog, insufficient observed skill, native output exceeding
 demand, or the exact material deficit for one craft after protected reserves.

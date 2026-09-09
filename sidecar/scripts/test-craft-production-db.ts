@@ -1,10 +1,12 @@
-// Storage-only fixture: authority callbacks below are synthetic, not native proof.
+// Isolated journal/authentication fixture. Submitted observations are synthetic,
+// not evidence of native game execution or HTTP transport authentication.
 import mysql from 'mysql2/promise';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {CraftProductionStore} from '../src/living-world/craft-production-store.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {CommitmentStore} from '../src/living-world/commitments.ts';
+import {ProductionEvidenceStore,nativeProductionAuthority,productionCommitmentAuthority} from '../src/living-world/native-production-authority.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_production_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -13,7 +15,7 @@ try{
  await admin.query(`CREATE DATABASE \`${name}\``);created=true;
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
-  for(const file of ['027_living_world_commitments.sql','028_native_actor_sessions.sql','030_item_demand.sql','031_craft_demand_reservation.sql']){
+  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql','029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -26,13 +28,24 @@ try{
   const terms={kind:'craft_production',spell_id:2331,skill_id:171,demand_id:randomUUID(),demand_version:1,
     inputs:[{item_id:3371,count:1,reserve:2}],output:{item_id:2455,count:1}};
   const proposal={commitment_id:randomUUID(),source_event_id:randomUUID(),participants:[7],terms,deadline_ms:50000};
-  const commitments=new CommitmentStore(db,async()=>{},()=>now);
+  const evidence=new ProductionEvidenceStore(db,cohort,()=>now),authority=nativeProductionAuthority(()=>now);
+  const commitments=new CommitmentStore(db,(c,p,op)=>productionCommitmentAuthority(db,cohort,p.commitment_id,()=>now)(c,p,op),()=>now);
+  const offerFor=(p:typeof proposal,soul=7)=>({kind:'craft_production_offer',event_id:p.source_event_id,
+    commitment_id:p.commitment_id,decision:'craft',boot_id:boot,soul_id:soul,character_guid:soul*10,generation:1,
+    observed_ms:now,terms:p.terms,known_recipe:true,skill_rank:25,required_rank:25,
+    inventory:[{item_id:3371,count:3}],attempted:false});
+  await assert.rejects(()=>commitments.propose(proposal)); // Caller terms are not native consent.
+  await evidence.record(offerFor(proposal));
+  await assert.rejects(()=>evidence.record({...offerFor(proposal),inventory:[{item_id:3371,count:4}]}));
+  await assert.rejects(()=>commitments.propose(proposal)); // Missing retained profession preference.
+  await db.execute('INSERT INTO soul_profession_preference VALUES(7,1,CAST(? AS JSON),?),(8,1,CAST(? AS JSON),?),(9,1,CAST(? AS JSON),?)',
+    ['[171]',now,'[171]',now,'[171]',now]);
   await commitments.propose(proposal);
   await commitments.transition({operation_id:randomUUID(),commitment_id:proposal.commitment_id,expected_version:0,
     actor_soul_id:7,evidence_id:proposal.source_event_id,action:'accept'});
   const store=new CraftProductionStore(db,cohort,{
-    offer:async()=>{if(!allowOffer)throw Error('fixture authority denied offer');},
-    receipt:async()=>{if(!allowReceipt)throw Error('fixture authority denied receipt');},
+    offer:async(c,i)=>{if(!allowOffer)throw Error('fixture authority denied offer');await authority.offer(c,i);},
+    receipt:async(c,i,r)=>{if(!allowReceipt)throw Error('fixture authority denied receipt');await authority.receipt(c,i,r);},
   },()=>now);
   const {kind,...craft}=terms;
   await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
@@ -57,6 +70,8 @@ try{
   const [held]=await db.query<mysql.RowDataPacket[]>('SELECT c.state,p.reserved_soul_id FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)');
   assert.equal(held[0]!.state,'indeterminate');assert.equal(Number(held[0]!.reserved_soul_id),7);
   allowReceipt=true;
+  await assert.rejects(()=>store.settle(ack)); // Receipt body alone is insufficient.
+  await evidence.record({kind:'craft_production_result',event_id:intent.operation_id,receipt});
   await assert.rejects(()=>store.settle({...ack,receipt:{...receipt,inputs:[{item_id:3371,before:3,after:3}]}}));
   const settled=await Promise.all(Array.from({length:20},()=>store.settle(ack)));
   assert.equal(settled.filter(r=>!r.duplicate).length,1);
@@ -65,6 +80,7 @@ try{
   const [produced]=await db.query<mysql.RowDataPacket[]>('SELECT state,output_count FROM soul_craft_demand_reservation');
   assert.equal(produced[0]!.state,'produced');assert.equal(Number(produced[0]!.output_count),1);
   const second={...proposal,commitment_id:randomUUID(),source_event_id:randomUUID()};
+  await evidence.record(offerFor(second));
   await commitments.propose(second);
   await commitments.transition({operation_id:randomUUID(),commitment_id:second.commitment_id,expected_version:0,
     actor_soul_id:7,evidence_id:second.source_event_id,action:'accept'});
@@ -78,6 +94,7 @@ try{
     await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:1,sequence_number:1,online:true,is_bot:true,observed_ms:now});
     const p={...proposal,commitment_id:randomUUID(),source_event_id:randomUUID(),participants:[soul],
       terms:{...terms,demand_id:raceDemand,output:{item_id:2456,count:1}}};
+    await evidence.record(offerFor(p,soul));
     await commitments.propose(p);
     await commitments.transition({operation_id:randomUUID(),commitment_id:p.commitment_id,expected_version:0,
       actor_soul_id:soul,evidence_id:p.source_event_id,action:'accept'});
