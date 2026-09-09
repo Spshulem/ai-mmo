@@ -168,8 +168,19 @@ name). The database principal needs read access to that schema's `characters`,
 is needed by this verifier. Exact supplier/recipient character GUIDs additionally
 gate the native helper. All four material-trade settings are blank by default
 and pass through both Compose layers. Requests are limited to 16 KiB and redact
-database errors. The native Lua consent/dispatch/receipt caller and live trial
-remain unfinished; configuring these endpoints alone does not create commerce.
+database errors. The coordinator below connects those endpoints, but a live trial
+remains unverified; configuring these endpoints alone does not create commerce.
+
+`28_material_trade.lua` now connects a caller-provided witnessed offer and demand
+to separate native supplier/recipient decisions, both acceptance records, exact
+dispatch authorization, the ordinary trade primitive, committed observation,
+native result evidence and saved-state settlement. It copies terms before async
+work, re-resolves both actor generations and checks nearby alive/noncombat actors,
+the original full stack and protected reserves before execution. Each request has
+a timeout and duplicate-callback guard; no uncertain native action is retried.
+Lua fixtures cover the complete protocol, altered authorization, expiry, changed
+generation and pending/failed saves. Autonomous offer discovery, a one-shot live
+launcher, real client/core execution and earned provenance are still unfinished.
 
 ## Paid training transport (not live-certified)
 

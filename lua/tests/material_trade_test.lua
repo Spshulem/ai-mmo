@@ -1,0 +1,52 @@
+local trial='11111111-1111-4111-8111-111111111111'
+local getenv,open=os.getenv,io.open
+os.getenv=function(k)if k=='LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID'then return trial elseif k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end return getenv(k)end
+local serial=0;io.open=function(path,mode)if path=='/proc/sys/kernel/random/uuid'then serial=serial+1;return {read=function()return string.format('22222222-2222-4222-8222-%012d',serial)end,close=function()end}end return open(path,mode)end
+local function encode(v)
+ if type(v)=='string'then return '"'..v..'"'end;if type(v)~='table'then return tostring(v)end
+ local out={};local array=#v>0;for k,x in pairs(v)do out[#out+1]=(array and '' or '"'..k..'":')..encode(x)end
+ return (array and '[' or '{')..table.concat(out,',')..(array and ']' or '}')
+end
+local queue,timers,outcomes,calls,generation,now,persistence
+os.time=function()return now end
+function CreateLuaEvent(fn)timers[#timers+1]=fn end
+local item={GetGUIDLow=function()return 100 end,GetEntry=function()return 2589 end,GetCount=function()return 5 end}
+local function actor(id,items,gold)return {GetGUIDLow=function()return id end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
+ IsAlive=function()return true end,IsInCombat=function()return false end,IsInFlight=function()return false end,
+ GetDistance=function()return 2 end,GetItemByPos=function()return item end,GetItemCount=function()return items end,GetCoinage=function()return gold end}end
+local supplier,buyer=actor(70,7,100),actor(80,1,120)
+supplier.StartMaterialTrade=function()calls=calls+1;return function()return {attempted=true,persistence=persistence,
+ supplier_inventory={before=7,after=2},recipient_inventory={before=1,after=6},supplier_money={before=100,after=120},recipient_money={before=120,after=100}}end end
+local terms={kind='material_trade',supplier_soul_id=7,recipient_soul_id=8,demand_id=trial,demand_version=1,item_id=2589,stack_guid=100,count=5,
+ price_copper=20,supplier_reserve=2,recipient_gold_reserve=100}
+local function reset()
+ queue,timers,outcomes,calls,generation,now,persistence={},{},{},0,1,20,'committed'
+ AI_MMO={native_sessions={boot_id=trial,confirmed=function()return true end,enrolled=function()return true end,generation=function()return generation end},
+ chat_runtime={capture=function(p)return p end,resolve=function(p)return p end,actor_kind=function()return 'playerbot'end},
+ cached_playerbot_soul=function(p)return p==supplier and 7 or 8 end,
+ sidecar_post_async=function(path,body,_,cb)queue[#queue+1]={path=path,body=body,cb=cb};return true end}
+ assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/28_material_trade.lua'))()
+end
+local function start()return AI_MMO.material_trade.trade(supplier,buyer,0,23,terms,function(r)outcomes[#outcomes+1]=r end)end
+local function ack(path,response)
+ local q=table.remove(queue,1);assert(q and q.path=='/living-world/native/material-trade/'..path)
+ q.cb(200,encode(response or {}));q.cb(200,encode(response or {}));return q
+end
+local function prepare()
+ assert(start());ack('evidence');ack('evidence');ack('propose',{state='proposed',version=0})
+ ack('accept',{state='proposed',version=1});ack('accept',{state='accepted',version=2})
+end
+local function auth()return {command_authorized=true,duplicate=false,intent=queue[1].body}end
+reset();prepare();ack('dispatch',auth());assert(calls==1)
+local receipt=ack('evidence').body.receipt;assert(receipt.persistence=='committed' and receipt.recipient_inventory.after==6)
+ack('settle',{state='fulfilled'});assert(outcomes[1]=='trade_reconciled' and not start())
+for _,fn in ipairs(timers)do fn()end;assert(calls==1 and #outcomes==1)
+reset();prepare();local a=auth();a.duplicate=true;ack('dispatch',a);assert(calls==0)
+reset();prepare();local a=auth();a.intent.terms.price_copper=21; -- Simulate changed network response without mutating captured intent.
+local changed=encode(a);a.intent.terms.price_copper=20;local q=table.remove(queue,1);q.cb(200,changed);assert(calls==0)
+reset();prepare();generation=2;ack('dispatch',auth());assert(calls==0)
+reset();prepare();persistence='pending';ack('dispatch',auth());assert(calls==1 and #queue==0)
+persistence='committed';timers[#timers]();assert(#queue==1)
+reset();prepare();persistence='failed';ack('dispatch',auth());assert(calls==1 and #queue==0 and outcomes[1]=='save_unconfirmed')
+reset();prepare();now=51;ack('dispatch',auth());assert(calls==0)
+print('PASS material trade coordinator: bilateral sequence, exact authorization, duplicate/expiry/generation guards, committed receipt')
