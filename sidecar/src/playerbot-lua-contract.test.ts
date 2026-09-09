@@ -3,6 +3,16 @@ import { describe, expect, test } from "bun:test";
 const luaRoot = new URL("../../lua/scripts/", import.meta.url);
 
 describe("Playerbot Lua production contracts", () => {
+  test("crafting trials reach both containers and stay disabled by default", async () => {
+    for (const path of ["runtime/docker-compose.override.yml", "runtime/community-policy.override.yml"]) {
+      const source=await Bun.file(new URL(`../../${path}`,import.meta.url)).text();
+      const sections=source.split(/^  (?=[a-z][a-z-]*:)/m);
+      for (const service of ["ac-worldserver", "ai-mmo-sidecar"]) {
+        const section=sections.find(value=>value.startsWith(`${service}:`));
+        expect(section).toContain('LIVING_WORLD_PRODUCTION_TRIAL_ID: "${LIVING_WORLD_PRODUCTION_TRIAL_ID:-}"');
+      }
+    }
+  });
   test("normal-travel trials disable native group auto-summoning at every setup layer", async () => {
     const setup=await Bun.file(new URL("../../scripts/setup-playerbots-runtime.sh",import.meta.url)).text();
     const compose=await Bun.file(new URL("../../runtime/docker-compose.override.yml",import.meta.url)).text();
