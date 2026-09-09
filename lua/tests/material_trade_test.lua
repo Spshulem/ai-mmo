@@ -12,7 +12,8 @@ os.time=function()return now end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
 local item={GetGUIDLow=function()return 100 end,GetEntry=function()return 2589 end,GetCount=function()return 5 end}
 local function actor(id,items,gold)return {GetGUIDLow=function()return id end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
- IsAlive=function()return true end,IsInCombat=function()return false end,IsInFlight=function()return false end,
+ IsAlive=function()return true end,IsInCombat=function()return false end,IsMoving=function()return false end,
+ HasUnitState=function(_,state)assert(state==0x100);return false end,IsCasting=function()return false end,
  GetDistance=function()return 2 end,GetItemByPos=function()return item end,GetItemCount=function()return items end,GetCoinage=function()return gold end}end
 local supplier,buyer=actor(70,7,100),actor(80,1,120)
 supplier.StartMaterialTrade=function()calls=calls+1;return function()return {attempted=true,persistence=persistence,
@@ -25,7 +26,7 @@ local function reset()
  chat_runtime={capture=function(p)return p end,resolve=function(p)return p end,actor_kind=function()return 'playerbot'end},
  cached_playerbot_soul=function(p)return p==supplier and 7 or 8 end,
  sidecar_post_async=function(path,body,_,cb)queue[#queue+1]={path=path,body=body,cb=cb};return true end}
- assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/28_material_trade.lua'))()
+ assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/25_profession_readiness.lua'))();assert(loadfile('lua/scripts/28_material_trade.lua'))()
 end
 local function start()return AI_MMO.material_trade.trade(supplier,buyer,0,23,terms,function(r)outcomes[#outcomes+1]=r end)end
 local function ack(path,response)

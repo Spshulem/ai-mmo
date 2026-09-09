@@ -6,6 +6,8 @@ function CreateLuaEvent()end
 local item={GetEntry=function()return 2589 end,GetCount=function()return 5 end,GetGUIDLow=function()return 100 end}
 local function actor(guid)
  return {GetGUIDLow=function()return guid end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
+ IsAlive=function()return true end,IsInCombat=function()return false end,IsMoving=function()return false end,
+ IsCasting=function()return false end,HasUnitState=function(_,state)assert(state==0x100);return false end,
  GetDistance=function()return near and 2 or 20 end,GetCoinage=function()return 120 end,
  GetItemCount=function()return guid==70 and 7 or owned end,
  GetItemByPos=function(_,bag,slot)if guid==70 and bag==255 and slot==23 then return item end end,
@@ -24,7 +26,7 @@ local function reset()
   assert(supplier==s and recipient==r and bag==255 and slot==23 and terms.count==5 and terms.price_copper==20)
   attempts=attempts+1;callback=cb;return true end},
  item_demand={publish=function(p,id,desired,cb)assert(p==r and id==2589 and desired==5);published=published+1;callback=cb;return true end}}
- assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/29_material_trade_trial.lua'))()
+ assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/25_profession_readiness.lua'))();assert(loadfile('lua/scripts/29_material_trade_trial.lua'))()
 end
 local receipt='{"demand_id":"'..trial..'","version":1,"remaining":5,"expires_ms":50000}'
 reset();AI_MMO.material_trade_trial.tick();assert(published==1 and attempts==0)

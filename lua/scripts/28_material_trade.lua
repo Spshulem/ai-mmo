@@ -38,7 +38,7 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback)
  end
  local function measure()
   local s,r=current('supplier'),current('recipient');assert(s and r)
-  assert(s:IsAlive() and r:IsAlive() and not s:IsInCombat() and not r:IsInCombat() and not s:IsInFlight() and not r:IsInFlight())
+  assert(AI_MMO.profession_body_ready(s,false) and AI_MMO.profession_body_ready(r,false))
   assert(s:GetMapId()==r:GetMapId() and s:GetInstanceId()==r:GetInstanceId() and s:GetDistance(r)<=5)
   local item=s:GetItemByPos(bag,slot);assert(item and item:GetGUIDLow()==terms.stack_guid and item:GetEntry()==terms.item_id and item:GetCount()==terms.count)
   local si,ri,sg,rg=s:GetItemCount(terms.item_id,false),r:GetItemCount(terms.item_id,false),s:GetCoinage(),r:GetCoinage()

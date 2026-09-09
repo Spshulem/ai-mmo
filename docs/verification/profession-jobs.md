@@ -65,6 +65,15 @@ tool, not yet an autonomous recurring profession scheduler or proof of a sale.
 
 ## Supply distribution: remaining execution gap
 
+Profession callers use registered ALE methods for idle-body prechecks. Flight
+uses `HasUnitState(0x00000100)`, matching the pinned native `IsInFlight` guard;
+`IsTaxi` identifies a flight-master NPC and is not a substitute. Craft trials
+wait for an alive, idle, noncombat, ungrouped crafter before observing demand and
+recheck before claiming their one-shot marker. Native guards remain authoritative
+if activity changes during the subsequent handshake. Validate bindings against
+the installed core with `python3 scripts/test-profession-lua-bindings.py PATH_TO_CORE`.
+Lua doubles alone do not prove that an API exists in the runtime.
+
 A crafter without materials does not imply a realm without materials. Inspect
 both its available inventory and potential suppliers before choosing gathering,
 training or purchasing. Persisted inventory is candidate-selection evidence only:

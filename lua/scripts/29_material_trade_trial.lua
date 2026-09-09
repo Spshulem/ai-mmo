@@ -28,6 +28,7 @@ function T.tick()
   end
  end
  if not s or not r then return end
+ if not AI_MMO.profession_body_ready(s,false) or not AI_MMO.profession_body_ready(r,false) then return end
  local supplierSoul,recipientSoul=AI_MMO.cached_playerbot_soul(s),AI_MMO.cached_playerbot_soul(r)
  if not supplierSoul or not recipientSoul or not N.enrolled(supplierSoul) or not N.enrolled(recipientSoul) then stop('participant_not_enrolled');return end
  if s:GetMapId()~=r:GetMapId() or s:GetInstanceId()~=r:GetInstanceId() or s:GetDistance(r)>5 then return end
@@ -61,6 +62,7 @@ function T.tick()
    or type(d.version)~='number' or type(d.expires_ms)~='number' or d.expires_ms<=os.time()*1000 then stop('demand_unconfirmed');return end
   local supplier,recipient=C.resolve(refs.s),C.resolve(refs.r)
   if not supplier or not recipient or N.boot_id~=boot or N.generation(supplier)~=sg or N.generation(recipient)~=rg then stop('actor_changed');return end
+  if not AI_MMO.profession_body_ready(supplier,false) or not AI_MMO.profession_body_ready(recipient,false) then stop('trader_busy_before_dispatch');return end
   local terms={kind='material_trade',supplier_soul_id=supplierSoul,recipient_soul_id=recipientSoul,demand_id=d.demand_id,demand_version=d.version,
    item_id=itemId,stack_guid=chosen.guid,count=chosen.count,price_copper=price,supplier_reserve=reserve,recipient_gold_reserve=goldReserve}
   -- Private atomic marker precedes any dispatch; restart cannot rearm a trial.

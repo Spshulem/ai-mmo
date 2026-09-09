@@ -11,6 +11,10 @@ function CreateLuaEvent(fn)timers[#timers+1]=fn end
 function GetPlayersInWorld()return players end
 local crafter={soul=7,ReadCraftRecipe=function()return {reagents={{item_id=3371,count=1}},output={item_id=2455,count=1}}end,
     GetItemCount=function()return stock end}
+local moving=false
+crafter.IsAlive=function()return true end;crafter.IsInCombat=function()return false end
+crafter.IsMoving=function()return moving end;crafter.IsCasting=function()return false end
+crafter.HasUnitState=function(_,state)assert(state==0x100);return false end;crafter.GetGroup=function()return nil end
 local buyerStock,buyerRecipe
 local buyer={soul=8,ReadCraftRecipe=function()return buyerRecipe end,GetItemCount=function()return buyerStock end}
 local function reset()
@@ -20,6 +24,7 @@ local function reset()
         LIVING_WORLD_PRODUCTION_REAGENT_RESERVE='2',LIVING_WORLD_PRODUCTION_DEADLINE_UNIX='100'}
     now,players,stock,marked,claims,casts,requests,timers,generation,craftAccepted=20,{crafter,buyer},3,false,0,0,0,{},1,true
     publishCallback=nil
+    moving=false
     buyerStock=0;buyerRecipe={spell_id=999,reagents={{item_id=2455,count=1}}}
     AI_MMO={native_sessions={ready=true,boot_id=trial,enrolled=function()return true end,confirmed=function()return true end,generation=function()return generation end},
         chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end},
@@ -32,6 +37,7 @@ local function reset()
             casts=casts+1;if craftAccepted then callback('crafted_and_reconciled')end;return craftAccepted
         end}}
     assert(loadfile('lua/scripts/25_production_json.lua'))()
+    assert(loadfile('lua/scripts/25_profession_readiness.lua'))()
 end
 local function load()assert(loadfile('lua/scripts/27_production_trial.lua'))();return AI_MMO.production_trial end
 local function reply(remaining)
@@ -58,5 +64,7 @@ reset();t=load();env.LIVING_WORLD_PRODUCTION_DESIRED_COUNT='2';t=load();t.tick()
 reset();t=load();buyerStock=1;t.tick();assert(requests==0 and claims==0)
 reset();t=load();t.tick();buyerStock=1;reply();assert(casts==0 and claims==0 and t.outcome=='buyer_recipe_need_changed')
 reset();t=load();t.tick();buyerRecipe=nil;reply();assert(casts==0 and claims==0)
+reset();t=load();moving=true;t.tick();assert(requests==0 and claims==0 and t.enabled)
+moving=false;t.tick();assert(requests==1);moving=true;reply();assert(casts==0 and claims==0 and t.outcome=='crafter_busy_before_dispatch')
 os.getenv,os.time,os.execute=getenv,time,execute
 print('PASS: production trial uses observed buyer demand, bounded identities/deadline, reserves and restart-safe single attempt; doubles only')

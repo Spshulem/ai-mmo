@@ -46,6 +46,7 @@ function T.tick()
         end
     end
     if not crafter or not customer then return end
+    if not AI_MMO.profession_body_ready(crafter,true) then return end
     local recipe=crafter:ReadCraftRecipe(spell)
     if type(recipe)~='table' then return end
     if not needsOutput(customer,recipe.output) then stop('buyer_recipe_need_unconfirmed');return end
@@ -68,6 +69,7 @@ function T.tick()
         local actor=C.resolve(ref)
         if not actor or N.boot_id~=boot or N.generation(actor)~=generation or not N.confirmed(actor)
             or C.actor_kind(actor)~='playerbot' or AI_MMO.cached_playerbot_soul(actor)~=soul then stop('actor_changed');return end
+        if not AI_MMO.profession_body_ready(actor,true) then stop('crafter_busy_before_dispatch');return end
         local currentBuyer=C.resolve(buyerRef)
         if not currentBuyer or N.generation(currentBuyer)~=buyerGeneration or not N.confirmed(currentBuyer)
             or C.actor_kind(currentBuyer)~='playerbot' or AI_MMO.cached_playerbot_soul(currentBuyer)~=buyer
