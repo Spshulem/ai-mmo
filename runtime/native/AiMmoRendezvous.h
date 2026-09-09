@@ -49,6 +49,14 @@ struct Leg
     uint32_t arrived = 0;
     uint32_t checked = 0;
     float best = 0;
+    void CheckOwnership(uint32_t now, bool authorized, bool ownsDestination)
+    {
+        if ((state == State::Traveling || state == State::Waiting) && (!authorized || !ownsDestination))
+        {
+            checked = now;
+            state = State::Interrupted;
+        }
+    }
     bool AllowsActivity(uint32_t now, bool authorized, bool eligible, bool ownsDestination, uint32_t worldTickMs) const
     {
         if (!authorized || !eligible || !ownsDestination || worldTickMs > 200 || uint32_t(now - started) >= 300000)

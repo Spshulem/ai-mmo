@@ -1065,6 +1065,22 @@ authorized pair and owned destination. It expires with the travel/wait leg and
 falls back to normal scheduling above the 200 ms world-update guard. It neither
 admits other actors nor suspends an existing quest: ordinary-work yielding and
 restoration remain separate prerequisites when a participant is busy.
+Every live leg observation also rechecks exact authorization and destination
+ownership. Replacement or revocation permanently interrupts the leg; later
+arrival cannot revive it or count as meeting progress. This does not release a
+durable reservation or prove a partially sent peer command was cancelled.
+
+The remaining solo-work handoff must preserve the quest log and inventory:
+capture only an unowned ordinary objective, use an explicit selection generation
+to detect replacement, suppress competing solo selection only during the owned
+meeting, and leave combat and human/shared work in control. On termination,
+resume only if the selection generation is unchanged and the quest is still
+incomplete; recompute navigation and progress timers rather than restoring stale
+coordinates. Restart must discard the in-memory pause without replaying dispatch.
+Required tests include ownership changes, same-tick replacement, quest completion
+while paused, combat interruption, meeting expiry and restart. This pause/resume
+mechanism is not implemented or certified yet.
+
 The disabled-by-default `35_rendezvous_trial.lua` supplies the live entrypoint.
 An operator's private worldserver overlay must explicitly set
 `AI_MMO_RENDEZVOUS_TRIAL_ENABLED=1`, `AI_MMO_RENDEZVOUS_TRIAL_ID` and

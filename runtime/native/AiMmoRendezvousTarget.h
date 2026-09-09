@@ -8,6 +8,8 @@
 #include "MovementActions.h"
 #include <cstdlib>
 
+inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text);
+
 // One actor-owned travel leg. No peer pointers, teleport, trade or completion
 // credit. The durable bilateral meeting dispatcher must be implemented before
 // enabling the private trial gate. Restart never authorizes a replay.
@@ -30,6 +32,10 @@ struct AiMmoRendezvousTarget
     {
         auto* p = ai->GetBot();
         auto before = leg.state;
+        auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+        leg.CheckOwnership(getMSTime(), AiMmoRendezvousAuthorized(ai,
+            "go rendezvous " + operation + " " + std::to_string(spawnId)),
+            target && target->getDestination() == &destination);
         bool const eligible = p && Eligible(ai) && p->GetMapId() == point.GetMapId() && p->GetPhaseMask() == destination.phase;
         auto state = leg.Observe(getMSTime(), p ? p->GetDistance(point) : 0, eligible);
         if (p && before == AiMmoRendezvous::Leg::State::Traveling && state == AiMmoRendezvous::Leg::State::Waiting)
