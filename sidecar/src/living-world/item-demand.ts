@@ -20,6 +20,18 @@ export function demandRemaining(raw:unknown,now=Date.now()){
 }
 export class ItemDemandStore{
   constructor(private db:Pool,private cohort:ReadonlySet<number>,private now=Date.now){}
+  /** Scheduling hints only: refresh native recipe/stock observations for goods
+   * already produced and still owed. Never resurrect stale demand as authority. */
+  async owedRefreshHints(c:PoolConnection){
+    if(!this.cohort.size)return [];
+    const [rows]=await c.execute<RowDataPacket[]>(`SELECT DISTINCT d.soul_id,d.item_id,d.observed_ms
+      FROM soul_craft_demand_reservation r JOIN soul_item_demand d ON d.demand_id=r.demand_id AND d.item_id=r.item_id
+      WHERE r.state='produced' AND r.delivery_operation_id IS NULL AND r.delivered_ms IS NULL AND r.output_count>0
+        AND d.soul_id IN (${[...this.cohort].map(()=>'?').join(',')})
+      ORDER BY d.observed_ms,d.soul_id,d.item_id LIMIT 50`,[...this.cohort]);
+    return rows.map(row=>({soul_id:integer.positive().parse(Number(row.soul_id)),
+      item_id:integer.positive().max(0xffffffff).parse(Number(row.item_id))}));
+  }
   async revision(soulId:number,itemId:number){
     if(!this.cohort.has(soulId))throw new WorkConflict('actor not enrolled');
     integer.positive().max(0xffffffff).parse(itemId);

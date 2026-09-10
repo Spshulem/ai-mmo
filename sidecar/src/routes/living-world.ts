@@ -43,6 +43,21 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  app.get('/native/owed-demand-hints',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);
+    const boot=z.string().uuid().safeParse(c.req.query('boot_id'));
+    if(!boot.success)return c.json({error:'invalid_native_contract'},400);
+    let conn:import('mysql2/promise').PoolConnection|undefined;
+    try{
+      conn=await getDb().getConnection();await conn.beginTransaction();
+      if(await native().currentBoot(conn)!==boot.data)throw new WorkConflict('retired runtime');
+      const hints=await new ItemDemandStore(getDb(),new Set(config.cohort)).owedRefreshHints(conn);
+      if(hints.length>50||hints.some(h=>!config.cohort.includes(h.soul_id)))throw new WorkConflict('hint outside cohort');
+      await conn.commit();return c.json({boot_id:boot.data,hints,observation_only:true,command_authorized:false});
+    }catch{if(conn)await conn.rollback();return c.json({error:'demand_hints_unavailable'},409);}
+    finally{conn?.release();}
+  });
   app.get('/native/purchase-demand',async c=>{
     c.header('Cache-Control','no-store');
     if(!config.enabled||!config.nativeEvidence||!config.purchaseTrialId)return c.json({error:'purchase_trial_disabled'},404);

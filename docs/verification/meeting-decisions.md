@@ -62,6 +62,16 @@ do not add coordinate tolerances to compensate for serialization loss.
 `lua/tests/json_number_roundtrip_test.lua` exercises the actual encoder and HTTP
 path, including meeting coordinates, large safe integers and invalid numbers.
 
+Recipe-demand scheduling reserves at most one of every four available
+observation turns for items tied to produced, undelivered obligations. The
+private `/living-world/native/owed-demand-hints` endpoint supplies only bounded,
+boot-bound soul/item hints; stale demand is never promoted into authority.
+The native scheduler must still find a fresh enrolled bot, read a learned recipe
+and its required skill, and publish actual owned stock through the normal
+versioned demand protocol. Missing recipes, expired hints and changed boots
+fall back to ordinary observation. Other recipe needs retain round-robin turns.
+This prioritizes observation of owed work, not acceptance, travel or delivery.
+
 ## Meeting outcome recall
 
 Directed whispers also load pair-scoped, historical meeting observations after a
