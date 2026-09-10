@@ -80,6 +80,27 @@ This prioritizes observation of owed work, not acceptance, travel or delivery.
 
 ## Meeting outcome recall
 
+### Independent model-choice evaluator
+
+`bun run scripts/decide-meeting.ts --preview SOUL_ID` loads one participant's
+preferences and own meeting history with a verified produced-but-undelivered
+obligation. It requires a private current rendezvous scope, current native actors,
+no participant reservations, and no already-proposed or consumed commitment.
+Preview does not call a model. `--evaluate` explicitly makes one budgeted model
+request using the configured DM model, a 600-token ceiling and a 15-second abort.
+Repeated invocations are separate budgeted requests; this is not a durable worker.
+
+The evaluator chooses only for that participant. It returns meet, decline or
+defer with bounded reason codes; no invented travel time or free-time estimate is
+supplied. Post-inference revalidation rejects changed actors, obligations or
+reservations. Errors and budget denials defer without leaking provider output.
+Neither output nor historical memory is native consent. Fresh native readiness,
+bilateral offer publication and durable agreement checks still gate execution.
+
+This executable evaluator is not yet an autonomous meeting loop: durable choice
+deduplication, opportunity discovery and game-side consumption remain open. No
+live model-choice or native follow-through certification is claimed by its tests.
+
 ### Live travel capacity gate
 
 The first lossless live trial reached bilateral acceptance and native dispatch,
