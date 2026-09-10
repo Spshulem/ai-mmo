@@ -301,7 +301,7 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 32 }, (_, index) => index + 1),
+      Array.from({ length: 33 }, (_, index) => index + 1),
     );
     expect(basename(names.at(-1)!)).toBe("033_rendezvous_lossless_evidence.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
