@@ -10,7 +10,8 @@ local function reset()
   sidecar_request_async=function(method,path,body,headers,cb)requests[#requests+1]={method,path,cb};return true end,
   meeting_permits={request=function(a,b,operation,cb)assert(a==first and b==second and operation==id);permit=cb;return true end},
   meeting_agreement={start=function(a,b,intent,cb)assert(a==first and b==second and intent.operation_id==id);agreement=cb;return true end},
-  meeting_watch={start=function(a,b,intent,cb)assert(a==first and b==second and intent.operation_id==id);watch=cb;return true end}}
+  meeting_watch={start=function(a,b,intent,cb)assert(a==first and b==second and intent.operation_id==id);watch=cb;return true end},
+  dynamic_delivery={start=function(a,b,intent,event,cb)assert(a==first and b==second and intent.operation_id==id and event==id);cb('trade_reconciled');return true end}}
  CreateLuaEvent=function(fn,delay,repeats)timers[#timers+1]={fn,delay,repeats};return #timers end
  assert(loadfile('lua/scripts/37_meeting_scheduler.lua'))()
 end
@@ -20,7 +21,7 @@ reset();assert(AI_MMO.meeting_scheduler.tick() and #requests==1)
 assert(requests[1][1]=='GET' and requests[1][2]=='/living-world/native/meeting-plans/ready?boot_id='..boot);requests[1][3](200,ready)
 permit('permit_installed',{operation_id=id,scope=scope,expires_ms=20000});agreement('commands_submitted',{operation_id=id,scope=scope,expires_ms=20000})
 assert(watch and AI_MMO.meeting_scheduler.outcome=='watch_started' and AI_MMO.meeting_scheduler.started==1)
-watch('meeting_observed',id);assert(AI_MMO.meeting_scheduler.outcome=='meeting_observed')
+watch('meeting_observed',id);assert(AI_MMO.meeting_scheduler.outcome=='trade_reconciled')
 assert(AI_MMO.meeting_scheduler.tick());requests[2][3](200,ready);assert(AI_MMO.meeting_scheduler.outcome=='no_ready_plan')
 reset();assert(AI_MMO.meeting_scheduler.tick());requests[1][3](200,{boot_id=boot,revalidation_required=true,command_authorized=true,native_offer_required=true,plans={}})
 assert(AI_MMO.meeting_scheduler.outcome=='ready_plans_unconfirmed')

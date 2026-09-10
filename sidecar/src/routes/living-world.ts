@@ -18,9 +18,9 @@ import {ItemDemandStore} from "../living-world/item-demand.ts";
 import {trainingPaths,trainingRequest} from "../living-world/training-transport.ts";
 import {purchasePaths,purchaseRequest} from "../living-world/purchase-transport.ts";
 import {productionPaths,productionRequest} from "../living-world/production-transport.ts";
-import {materialTradePaths,materialTradeRequest} from "../living-world/material-trade-transport.ts";
+import {dynamicMaterialTradeRequest,materialTradePaths,materialTradeRequest} from "../living-world/material-trade-transport.ts";
 import {rendezvousPaths,rendezvousRequest} from '../living-world/rendezvous-transport.ts';
-import {RendezvousHandoff,handoffRendezvous} from '../living-world/rendezvous-handoff.ts';
+import {RendezvousHandoff,handoffDynamicRendezvous,handoffRendezvous} from '../living-world/rendezvous-handoff.ts';
 import {readNativeObjective} from "../native-objective-reader.ts";
 import {consumeMeetingChoices} from '../living-world/meeting-choice-consumption.ts';
 import {discoverDeliveryOpportunities} from '../living-world/delivery-opportunities.ts';
@@ -29,6 +29,7 @@ import {MeetingPlanRequest,MeetingPlanStore} from '../living-world/meeting-plan.
 import {readMeetingPlanIntent} from '../living-world/meeting-plan-intent.ts';
 import {meetingRendezvousRequest} from '../living-world/meeting-rendezvous-transport.ts';
 import {listReadyMeetingPlans} from '../living-world/ready-meeting-plans.ts';
+import {prepareDynamicDelivery} from '../living-world/dynamic-delivery-plan.ts';
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
 
@@ -212,6 +213,8 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     productionRequest(path,body,getDb,new Set(config.cohort),config.productionTrialId!,()=>clock().getTime());
   for(const path of materialTradePaths)handlers[`/native/material-trade/${path}`]=body=>
     materialTradeRequest(path,body,getDb,new Set(config.cohort),config.materialTradeTrialId!,config.materialTradeCharactersSchema!,()=>clock().getTime());
+  for(const path of materialTradePaths)handlers[`/native/meeting-delivery/${path}`]=body=>
+    dynamicMaterialTradeRequest(path,body,getDb,new Set(config.cohort),config.materialTradeCharactersSchema!,()=>clock().getTime());
   for(const path of rendezvousPaths)handlers[`/native/rendezvous/${path}`]=body=>
     rendezvousRequest(path,body,getDb,new Set(config.cohort),config.rendezvousScope!,()=>clock().getTime());
   for(const path of rendezvousPaths)handlers[`/native/meeting-rendezvous/${path}`]=body=>
@@ -231,12 +234,17 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     if(q.trade_commitment_id!==config.materialTradeTrialId)throw new WorkConflict('rendezvous handoff outside trade trial');
     return handoffRendezvous(getDb(),new Set(config.cohort),config.rendezvousScope!,config.materialTradeTrialId!,q,()=>clock().getTime());
   };
+  handlers['/native/meeting-delivery/prepare']=body=>
+    prepareDynamicDelivery(getDb(),new Set(config.cohort),body,()=>clock().getTime());
+  handlers['/native/meeting-delivery/handoff']=body=>
+    handoffDynamicRendezvous(getDb(),new Set(config.cohort),RendezvousHandoff.parse(body),()=>clock().getTime());
   for(const [path,handler] of Object.entries(handlers))app.post(path,async c=>{
     if(!config.enabled||!config.nativeEvidence)return c.json({error:"native_evidence_disabled"},404);
     if(path.startsWith('/native/training/')&&!config.trainingTrialId)return c.json({error:'training_trial_disabled'},404);
     if(path.startsWith('/native/purchase/')&&!config.purchaseTrialId)return c.json({error:'purchase_trial_disabled'},404);
     if(path.startsWith('/native/production/')&&!config.productionTrialId)return c.json({error:'production_trial_disabled'},404);
     if(path.startsWith('/native/material-trade/')&&(!config.materialTradeTrialId||!config.materialTradeCharactersSchema))return c.json({error:'material_trade_trial_disabled'},404);
+    if(path.startsWith('/native/meeting-delivery/')&&(!config.meetingRendezvous||!config.materialTradeCharactersSchema))return c.json({error:'meeting_delivery_disabled'},404);
     if(path.startsWith('/native/rendezvous/')&&!config.rendezvousScope)return c.json({error:'rendezvous_trial_disabled'},404);
     if(path.startsWith('/native/meeting-rendezvous/')&&!config.meetingRendezvous)return c.json({error:'meeting_rendezvous_disabled'},404);
     if(path==='/native/rendezvous/handoff'&&(!config.materialTradeTrialId||!config.materialTradeCharactersSchema))return c.json({error:'material_trade_trial_disabled'},404);

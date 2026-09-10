@@ -291,7 +291,7 @@ describe("ordered AI MMO migration runner", () => {
 });
 
 describe("production migration schema readiness", () => {
-  test("the checked-in runner is valid shell and migrations are a complete ordered 001-036 stream", () => {
+  test("the checked-in runner is valid shell and migrations are a complete ordered 001-037 stream", () => {
     const syntax = spawnSync("bash", ["-n", MIGRATION_RUNNER], { encoding: "utf8" });
     expect(syntax.status).toBe(0);
     const runner = readFileSync(MIGRATION_RUNNER, "utf8");
@@ -301,9 +301,9 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 36 }, (_, index) => index + 1),
+      Array.from({ length: 37 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("036_meeting_plan.sql");
+    expect(basename(names.at(-1)!)).toBe("037_dynamic_delivery_plan.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
     expect(initializer).toContain("apply-ai-mmo-migrations.sh");
     expect(initializer).toContain("024_population_scale_budget.sql");

@@ -56,7 +56,12 @@ function S.tick()
     if agreementOutcome~='commands_submitted' or type(expected)~='table'then finish('agreement_unconfirmed');return end
     local p,q=resolve(expected);if not p or not q then finish('actors_unavailable');return end
     local watched=W.start(p,q,expected,function(watchOutcome,event)
-     if watchOutcome=='meeting_observed'then S.arrivals=S.arrivals+1;S.outcome='meeting_observed'
+     if watchOutcome=='meeting_observed'then
+      S.arrivals=S.arrivals+1;S.outcome='meeting_observed'
+      local delivery=AI_MMO.dynamic_delivery
+      local x,y=resolve(expected)
+      if not delivery or type(delivery.start)~='function' or not x or not y
+       or not delivery.start(x,y,expected,event,function(outcome)S.outcome=outcome end)then S.outcome='delivery_preflight_rejected'end
      elseif watchOutcome=='meeting_handed_off'then S.outcome='meeting_handed_off'
      else S.outcome=watchOutcome end
     end)

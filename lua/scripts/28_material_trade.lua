@@ -1,6 +1,6 @@
 -- One configured, mutually funded material exchange. Never called by chat/model
 -- output directly. A caller must first obtain a witnessed offer and buyer demand.
-local F={used=false};AI_MMO.material_trade=F
+local F={used=false,attempted={}};AI_MMO.material_trade=F
 local trial=os.getenv('LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID') or ''
 local function int(n,lo,hi)return type(n)=='number' and n%1==0 and n>=lo and n<=hi end
 local function id(v)return type(v)=='string' and #v==36 and not v:find('[^0-9a-f%-]') end
@@ -11,7 +11,9 @@ end
 function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
  local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
  local equal,decode=AI_MMO.production_equal,AI_MMO.production_decode
- if F.used or not id(trial) or os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1'
+ local dynamic=type(rawHandoff)=='table' and id(rawHandoff.trade_commitment_id)
+ local commitment=dynamic and rawHandoff.trade_commitment_id or trial
+ if ((not dynamic and F.used) or F.attempted[commitment]) or not id(commitment) or os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1'
   or not N or not C or not equal or not decode or type(callback)~='function' or type(rawTerms)~='table'
   or not int(bag,0,255) or not int(slot,0,255) then return false end
  -- Copy immutable terms before scheduling callbacks; caller mutation is not consent.
@@ -24,7 +26,7 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
  local handoff
  if rawHandoff~=nil then
   if type(rawHandoff)~='table' or not id(rawHandoff.meeting_operation_id) or not id(rawHandoff.meeting_event_id)
-   or rawHandoff.meeting_operation_id~=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or not terms.craft_operation_id then return false end
+   or (not dynamic and rawHandoff.meeting_operation_id~=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID')) or not terms.craft_operation_id then return false end
   handoff={meeting_operation_id=rawHandoff.meeting_operation_id,meeting_event_id=rawHandoff.meeting_event_id,operation_id=uuid()}
   if not handoff.operation_id then return false end
  end
@@ -58,13 +60,13 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
  local acceptS,acceptR,operation,receiptId=uuid(),uuid(),uuid(),uuid()
  for role,a in pairs(actors)do
   local peer=actors[role=='supplier' and 'recipient' or 'supplier'];local event=uuid();if not event then return false end
-  offers[role]={kind='material_trade_offer',event_id=event,commitment_id=trial,decision='trade',role=role,
+  offers[role]={kind='material_trade_offer',event_id=event,commitment_id=commitment,decision='trade',role=role,
    boot_id=boot,soul_id=a.soul_id,character_guid=a.character_guid,generation=a.generation,observed_ms=observed,terms=terms,
    own_item_count=before[role..'_inventory'],own_money=before[role..'_money'],offered_stack_count=role=='supplier' and terms.count or 0,
    peer_character_guid=peer.character_guid,peer_generation=peer.generation,peer_nearby=true,can_trade=true,attempted=false}
  end
  if not acceptS or not acceptR or not operation or not receiptId then return false end
- F.used=true;local finished=false
+ F.attempted[commitment]=true;if not dynamic then F.used=true end;local finished=false
  local function finish(reason)if finished then return end;finished=true;callback(reason)end
  local function post(path,body,cb)
   local handled=false
@@ -73,30 +75,32 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
    local parsed=status==200 and decode(response) or nil
    if type(parsed)~='table'then finish('transport_unconfirmed');return end;cb(parsed)
   end
-  local route=path=='rendezvous-handoff' and '/living-world/native/rendezvous/handoff' or '/living-world/native/material-trade/'..path
+  local route
+  if dynamic then route='/living-world/native/meeting-delivery/'..(path=='rendezvous-handoff' and 'handoff' or path)
+  else route=path=='rendezvous-handoff' and '/living-world/native/rendezvous/handoff' or '/living-world/native/material-trade/'..path end
   local sent,queued=pcall(AI_MMO.sidecar_post_async,route,body,nil,ack)
   if not sent or not queued then ack(0,nil)end
   CreateLuaEvent(function()ack(0,nil)end,4000,1)
  end
  local function accept(role,op,version,cb)
-  post('accept',{operation_id=op,commitment_id=trial,expected_version=version,actor_soul_id=actors[role].soul_id,
+  post('accept',{operation_id=op,commitment_id=commitment,expected_version=version,actor_soul_id=actors[role].soul_id,
    evidence_id=offers[role].event_id,action='accept'},function(r)
     if r.version~=version+1 or r.state~=(version==0 and 'proposed' or 'accepted')then finish('consent_unconfirmed');return end;cb()
    end)
  end
  post('evidence',offers.supplier,function()
  post('evidence',offers.recipient,function()
- post('propose',{commitment_id=trial,source_event_id=offers.supplier.event_id,participants={actors.supplier.soul_id,actors.recipient.soul_id},terms=terms,deadline_ms=observed+30000},function(p)
+ post('propose',{commitment_id=commitment,source_event_id=offers.supplier.event_id,participants={actors.supplier.soul_id,actors.recipient.soul_id},terms=terms,deadline_ms=observed+30000},function(p)
   if p.state~='proposed' or p.version~=0 then finish('proposal_unconfirmed');return end
   local function dispatch()
-   local intent={operation_id=operation,commitment_id=trial,boot_id=boot,expected_version=2,supplier=actors.supplier,
+   local intent={operation_id=operation,commitment_id=commitment,boot_id=boot,expected_version=2,supplier=actors.supplier,
     recipient=actors.recipient,terms=terms,issued_ms=os.time()*1000,expires_ms=observed+30000}
    post('dispatch',intent,function(auth)
     if auth.command_authorized~=true or auth.duplicate~=false or not equal(auth.intent,intent)then finish('dispatch_not_authorized');return end
     local valid,reader=pcall(function()
      assert(os.time()*1000<intent.expires_ms)
      local fresh,s,r,item=measure();assert(equal(fresh,before))
-     return s:StartMaterialTrade(r,item,terms.count,terms.price_copper,terms.supplier_reserve,terms.recipient_gold_reserve,trial)
+     return s:StartMaterialTrade(r,item,terms.count,terms.price_copper,terms.supplier_reserve,terms.recipient_gold_reserve,commitment)
     end)
     if not valid or type(reader)~='function'then finish('native_indeterminate');return end
     local function poll()
@@ -106,7 +110,7 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
      if not readOk or type(result)~='table' or result.attempted~=true then finish('native_indeterminate');return end
      if result.persistence=='pending'then CreateLuaEvent(poll,250,1);return end
      if result.persistence~='committed'then finish('save_unconfirmed');return end
-     local receipt={format='native-material-trade-v1',operation_id=operation,commitment_id=trial,boot_id=boot,expected_version=2,
+     local receipt={format='native-material-trade-v1',operation_id=operation,commitment_id=commitment,boot_id=boot,expected_version=2,
       supplier=actors.supplier,recipient=actors.recipient,item_id=terms.item_id,stack_guid=terms.stack_guid,count=terms.count,
       observed_ms=os.time()*1000,attempted=true,native_trade_completed=true,persistence='committed'}
      for _,key in ipairs({'supplier_inventory','recipient_inventory','supplier_money','recipient_money'})do
@@ -124,10 +128,10 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
   end
   if handoff then
    post('rendezvous-handoff',{operation_id=handoff.operation_id,meeting_operation_id=handoff.meeting_operation_id,
-    meeting_event_id=handoff.meeting_event_id,trade_commitment_id=trial,
-    supplier_acceptance={operation_id=acceptS,commitment_id=trial,expected_version=0,actor_soul_id=actors.supplier.soul_id,
+    meeting_event_id=handoff.meeting_event_id,trade_commitment_id=commitment,
+    supplier_acceptance={operation_id=acceptS,commitment_id=commitment,expected_version=0,actor_soul_id=actors.supplier.soul_id,
      evidence_id=offers.supplier.event_id,action='accept'},
-    recipient_acceptance={operation_id=acceptR,commitment_id=trial,expected_version=1,actor_soul_id=actors.recipient.soul_id,
+    recipient_acceptance={operation_id=acceptR,commitment_id=commitment,expected_version=1,actor_soul_id=actors.recipient.soul_id,
      evidence_id=offers.recipient.event_id,action='accept'}},function(r)
     if r.command_authorized~=false or r.duplicate~=false or r.trade_version~=2 then finish('handoff_unconfirmed');return end
     local watcher=AI_MMO.rendezvous_watch
