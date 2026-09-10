@@ -8,7 +8,9 @@ native `Player::SplitItem` operation before publishing fresh demand and offers.
 The adapter requires the configured supplier, item and trial, a ready bot body,
 tradeable non-quest inventory, a quantity of 1–20, protected stock after transfer,
 and an empty inventory slot. Bound, banked, equipped or in-trade sources reject.
-The core enforces destination storage restrictions. A rejected split is not
+Slot selection checks the core's storage plan and skips incompatible specialty
+bags, occupied slots and plans that would redirect or merge the requested stack.
+The core rechecks destination storage restrictions during the split. A rejected split is not
 permission to invent stock or discard items to make room.
 
 Preparation returns a newly observed stack only when the source reduction and

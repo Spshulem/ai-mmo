@@ -62,14 +62,22 @@ inline Item* PrepareStack(Player* supplier, Item* item, uint32 count, uint32 res
     if (uint64(total)<uint64(count)+reserve || item->GetCount()<count) return nullptr;
     if (item->GetCount()==count) return item;
     uint16 destination=0;
+    auto fits=[&](uint8 bag,uint8 slot)
+    {
+        if (supplier->GetItemByPos(bag,slot)) return false;
+        ItemPosCountVec planned;
+        uint16 const position=uint16(bag)<<8|slot;
+        return supplier->CanStoreItem(bag,slot,planned,item->GetEntry(),count,item,false)==EQUIP_ERR_OK &&
+            planned.size()==1 && planned[0].pos==position && planned[0].count==count;
+    };
     for (uint8 slot=INVENTORY_SLOT_ITEM_START;slot<INVENTORY_SLOT_ITEM_END && !destination;++slot)
-        if (!supplier->GetItemByPos(INVENTORY_SLOT_BAG_0,slot)) destination=uint16(INVENTORY_SLOT_BAG_0)<<8|slot;
+        if (fits(INVENTORY_SLOT_BAG_0,slot)) destination=uint16(INVENTORY_SLOT_BAG_0)<<8|slot;
     for (uint8 bag=INVENTORY_SLOT_BAG_START;bag<INVENTORY_SLOT_BAG_END && !destination;++bag)
     {
         auto* container=supplier->GetBagByPos(bag);
         if (!container) continue;
         for (uint32 slot=0;slot<container->GetBagSize() && slot<36 && !destination;++slot)
-            if (!supplier->GetItemByPos(bag,slot)) destination=uint16(bag)<<8|uint16(slot);
+            if (fits(bag,uint8(slot))) destination=uint16(bag)<<8|uint16(slot);
     }
     if (!destination) return nullptr;
     uint32 const entry=item->GetEntry(),original=item->GetCount();
