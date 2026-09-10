@@ -35,7 +35,15 @@ function F.publish(player,peer,operation,commitment,terms,decision,callback)
    or (terms.recipient_soul_id==actor.soul_id and terms.supplier_soul_id==other.soul_id))
   assert(id(terms.craft_operation_id) and id(terms.demand_id) and int(terms.item_id,1,4294967295)
    and int(terms.count,1,100000) and point(terms.meeting) and int(terms.meeting.spawn_id,1,4294967295))
-  sample=player:ReadRendezvousReadiness(operation,terms.meeting.spawn_id)
+  if decision=='decline' then
+   -- Refusing is not a movement request. Observe this actor directly even if
+   -- combat, a quest or another commitment makes travel unavailable. The
+   -- meeting here is the proposal's terms, not a new spawn-readiness claim.
+   sample={operation_id=operation,character_guid=actor.character_guid,observed_ms=os.time()*1000,
+    eligible=false,attempted=false,position={map_id=player:GetMapId(),phase_mask=player:GetPhaseMask(),
+     x=player:GetX(),y=player:GetY(),z=player:GetZ()},meeting=copyPoint(terms.meeting)}
+   sample.meeting.spawn_id=terms.meeting.spawn_id
+  else sample=player:ReadRendezvousReadiness(operation,terms.meeting.spawn_id) end
   assert(type(sample)=='table' and sample.operation_id==operation and sample.character_guid==actor.character_guid
    and type(sample.eligible)=='boolean' and (decision=='decline' or sample.eligible==true)
    and sample.attempted==false and point(sample.position) and point(sample.meeting)
@@ -46,7 +54,7 @@ function F.publish(player,peer,operation,commitment,terms,decision,callback)
   for _,key in ipairs({'spawn_id','map_id','phase_mask','x','y','z'})do
    assert(sample.meeting[key]==terms.meeting[key])
   end
-  assert(sample.position.map_id==terms.meeting.map_id)
+  assert(decision=='decline' or sample.position.map_id==terms.meeting.map_id)
   local current,currentPeer=identity(player),identity(peer)
   assert(N.ready and N.boot_id==boot)
   for _,key in ipairs({'soul_id','character_guid','generation'})do

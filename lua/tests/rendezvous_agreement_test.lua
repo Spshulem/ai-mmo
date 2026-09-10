@@ -31,6 +31,8 @@ local function reset()
   sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end,
   rendezvous_watch={start=function(a,b,intent,cb)assert(a==first and b==second and intent.operation_id==id);watchCallback=cb;return true end}}
  for _,p in ipairs({first,second})do
+  p.GetMapId=function()return 0 end;p.GetPhaseMask=function()return 1 end
+  p.GetX=function()return 1 end;p.GetY=function()return 1 end;p.GetZ=function()return 1 end
   p.ReadRendezvousReadiness=function(self)return {operation_id=id,character_guid=self:GetGUIDLow(),observed_ms=10000,
    eligible=true,attempted=false,meeting=scope.terms.meeting,position={map_id=0,phase_mask=1,x=1,y=1,z=1}}end
   p.Whisper=function(self,command,lang,target)assert(claims==1 and target==self and lang==0);sends[#sends+1]=command end

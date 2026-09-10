@@ -15,6 +15,10 @@ be cancelled by this endpoint. Their existing recovery requirements still apply.
 A refusal need not prove travel eligibility. A positive offer still must, and
 all acceptance and dispatch verifiers default to requiring `meet`. Neither an
 old refusal retry nor a model-supplied boolean renews consent or authorizes work.
+The refusal bridge samples the actor's native position getters directly and
+reports `eligible: false`; it does not call the movement-readiness helper. This
+allows refusal during protected work or from another map. The proposal's meeting
+coordinates remain terms, not an assertion that the actor can reach that spawn.
 
 Coverage: native evidence and authority tests check stale evidence, wrong actor,
 meet/decline substitution and acknowledgement-only retries. Transport tests check

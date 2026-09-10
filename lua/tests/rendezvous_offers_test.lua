@@ -19,6 +19,11 @@ local function reset()
  sample={operation_id=operation,character_guid=70,observed_ms=10000,eligible=true,attempted=false,
   position={map_id=0,phase_mask=1,x=1,y=2,z=3},meeting={spawn_id=30,map_id=0,phase_mask=1,x=10,y=20,z=30}}
  first.ReadRendezvousReadiness=function()return sample end
+ for _,p in ipairs({first,second})do
+  p.GetMapId=function()return sample.position.map_id end
+  p.GetPhaseMask=function()return sample.position.phase_mask end
+  p.GetX=function()return sample.position.x end;p.GetY=function()return sample.position.y end;p.GetZ=function()return sample.position.z end
+ end
  second.ReadRendezvousReadiness=function()sample.character_guid=80;return sample end
  CreateLuaEvent=function(fn)timers[#timers+1]=fn;return #timers end
  AI_MMO={native_sessions={ready=true,boot_id=operation,confirmed=function()return true end,enrolled=function()return true end,generation=function()return generation end},
@@ -37,6 +42,10 @@ r.cb(200,'{"duplicate":false,"command_authorized":false}');timers[1]()
 assert(#outcomes==1 and outcomes[1][1]=='offer_recorded' and outcomes[1][2]==event)
 reset();assert(start('decline') and #requests==1 and requests[1].body.decision=='decline')
 reset();sample.eligible=false;assert(start('decline') and requests[1].body.eligible==false)
+reset();first.ReadRendezvousReadiness=function()error('travel unavailable')end
+sample.position.map_id=571;assert(start('decline') and requests[1].body.position.map_id==571)
+assert(requests[1].body.eligible==false and requests[1].body.meeting==nil)
+reset();first.GetX=function()return 0/0 end;assert(not start('decline') and #requests==0)
 reset();assert(not start('maybe') and #requests==0)
 reset();sample.eligible=false;assert(not start() and #requests==0)
 reset();sample.attempted=true;assert(not start() and #requests==0)
