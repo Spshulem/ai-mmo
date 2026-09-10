@@ -17,7 +17,7 @@ function F.publish(player,peer,operation,commitment,terms,decision,callback)
  local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
  if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or not id(operation)
   or operation~=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or not id(commitment)
-  or not N or not N.ready or not C or type(terms)~='table' or decision~='meet'
+  or not N or not N.ready or not C or type(terms)~='table' or (decision~='meet' and decision~='decline')
   or type(callback)~='function' or type(CreateLuaEvent)~='function'
   or type(AI_MMO.sidecar_post_async)~='function' or type(AI_MMO.production_decode)~='function' then return false end
  local boot=N.boot_id;local actor,other,sample,body
@@ -37,7 +37,8 @@ function F.publish(player,peer,operation,commitment,terms,decision,callback)
    and int(terms.count,1,100000) and point(terms.meeting) and int(terms.meeting.spawn_id,1,4294967295))
   sample=player:ReadRendezvousReadiness(operation,terms.meeting.spawn_id)
   assert(type(sample)=='table' and sample.operation_id==operation and sample.character_guid==actor.character_guid
-   and sample.eligible==true and sample.attempted==false and point(sample.position) and point(sample.meeting)
+   and type(sample.eligible)=='boolean' and (decision=='decline' or sample.eligible==true)
+   and sample.attempted==false and point(sample.position) and point(sample.meeting)
    and int(sample.observed_ms,1,9007199254740991))
   local now=os.time()*1000
   -- os.time has whole-second precision; the sidecar enforces the exact 5s age.
@@ -55,7 +56,7 @@ function F.publish(player,peer,operation,commitment,terms,decision,callback)
   -- A new payload is built from whitelisted terms and the native observation.
   -- Callers cannot overwrite native position, freshness, identity or readiness.
   body={kind='rendezvous_offer',commitment_id=commitment,boot_id=boot,actor=actor,peer=other,
-   observed_ms=sample.observed_ms,decision='meet',eligible=true,attempted=false,position=copyPoint(sample.position),
+   observed_ms=sample.observed_ms,decision=decision,eligible=sample.eligible,attempted=false,position=copyPoint(sample.position),
    terms={kind='rendezvous',supplier_soul_id=terms.supplier_soul_id,recipient_soul_id=terms.recipient_soul_id,
     craft_operation_id=terms.craft_operation_id,demand_id=terms.demand_id,item_id=terms.item_id,count=terms.count,meeting=meeting}}
  end)

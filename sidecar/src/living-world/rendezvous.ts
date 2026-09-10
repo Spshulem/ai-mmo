@@ -13,8 +13,8 @@ export const RendezvousTerms=z.object({kind:z.literal('rendezvous'),supplier_sou
   meeting:position.extend({spawn_id:id}).strict()}).strict();
 export const RendezvousOffer=z.object({kind:z.literal('rendezvous_offer'),event_id:uuid,commitment_id:uuid,
   boot_id:uuid,actor:RendezvousActor,peer:RendezvousActor,observed_ms:time,
-  decision:z.literal('meet'),terms:RendezvousTerms,position,
-  eligible:z.literal(true),attempted:z.literal(false)}).strict();
+  decision:z.enum(['meet','decline']),terms:RendezvousTerms,position,
+  eligible:z.boolean(),attempted:z.literal(false)}).strict();
 
 export type RendezvousTermsValue=z.infer<typeof RendezvousTerms>;
 type Actor=z.infer<typeof RendezvousActor>;
@@ -32,7 +32,7 @@ export const RendezvousScopeSchema=z.object({commitment_id:uuid,boot_id:uuid,sup
  * must load authenticated observations, current sessions and the outstanding
  * production obligation transactionally. Model-provided offers cannot consent.
  * A later native recheck must still reject quest/combat/target changes. */
-export function validateRendezvousOffer(raw:unknown,scope:RendezvousScope,now=Date.now()) {
+export function validateRendezvousOffer(raw:unknown,scope:RendezvousScope,now=Date.now(),decision:'meet'|'decline'='meet') {
   const offer=RendezvousOffer.parse(raw);
   const terms=RendezvousTerms.parse(scope.terms);
   const supplier=RendezvousActor.parse(scope.supplier),recipient=RendezvousActor.parse(scope.recipient);
@@ -46,6 +46,11 @@ export function validateRendezvousOffer(raw:unknown,scope:RendezvousScope,now=Da
     payloadHash(offer.actor)!==payloadHash(actor)||payloadHash(offer.peer)!==payloadHash(peer)||
     payloadHash(offer.terms)!==payloadHash(terms))throw new WorkConflict('rendezvous consent changed');
   if(offer.observed_ms>now||now-offer.observed_ms>5000)throw new WorkConflict('rendezvous consent stale');
+  if(offer.decision!==decision)throw new WorkConflict('rendezvous decision changed');
+  // Refusal needs current identity and exact terms, not travel eligibility.
+  // The default remains positive consent for every acceptance/dispatch caller.
+  if(decision==='decline')return offer;
+  if(!offer.eligible)throw new WorkConflict('rendezvous actor unavailable');
   const p=offer.position,m=terms.meeting;
   // Use unsigned bitmask overlap, matching the native phase eligibility check.
   if(p.map_id!==m.map_id||(p.phase_mask&m.phase_mask)===0||

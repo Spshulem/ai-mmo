@@ -65,5 +65,13 @@ test('routes enforce auth, disabled gates and bounded contracts before database 
   const response=await send('propose',proposal);
   expect(response.status).toBe(503);expect(await response.json()).toEqual({error:'native_evidence_unavailable'});
   expect(reads).toBe(1);
+  const refusal={kind:'rendezvous_offer',event_id:uuid(7),commitment_id:scope.commitment_id,
+   boot_id:scope.boot_id,actor:scope.recipient,peer:scope.supplier,observed_ms:10000,
+   decision:'decline',eligible:false,attempted:false,terms:scope.terms,
+   position:{map_id:0,phase_mask:1,x:0,y:0,z:0}};
+  expect((await send('evidence',refusal)).status).toBe(503);
+  expect((await send('decline',{operation_id:uuid(8),commitment_id:scope.commitment_id,expected_version:1,
+   actor_soul_id:8,evidence_id:refusal.event_id,action:'decline'})).status).toBe(503);
+  expect(reads).toBe(3); // Valid refusal reaches the mandatory durable verifier.
  }
 });

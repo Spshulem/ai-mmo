@@ -53,10 +53,10 @@ export class RendezvousEvidenceStore {
       if(prior.length){
         const stored=await readRendezvousOffer(c,offer.event_id);
         if(payloadHash(stored)!==payloadHash(offer))throw new WorkConflict('rendezvous event reused');
-        validateRendezvousOffer(offer,scope,offer.observed_ms);
+        validateRendezvousOffer(offer,scope,offer.observed_ms,offer.decision);
         await c.commit();return {duplicate:true,command_authorized:false as const};
       }
-      validateRendezvousOffer(offer,scope,this.now());
+      validateRendezvousOffer(offer,scope,this.now(),offer.decision);
       await c.execute('INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json) VALUES(?,?,?,?,CAST(? AS JSON))',
         [offer.event_id,offer.actor.soul_id,offer.observed_ms,payloadHash(offer),JSON.stringify(offer)]);
       await c.commit();return {duplicate:false,command_authorized:false as const};

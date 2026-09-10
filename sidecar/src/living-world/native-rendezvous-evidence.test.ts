@@ -121,3 +121,24 @@ test('pre-dispatch expiry does not depend on retired sessions; no completion aut
     await expect(authority(f.c,p,{...op,action})).rejects.toThrow('unsupported');
   // State/deadline enforcement remains in CommitmentStore, not this adapter.
 });
+test('recorded refusal rejects a proposal but never supplies consent or dispatch authority',async()=>{
+  const f=fixture();let verified=0;
+  const authority=rendezvousCommitmentAuthority(f.db,new Set([1,2]),f.scope,async()=>{verified++;},f.clock);
+  const p=ProposalSchema.parse({commitment_id:f.scope.commitment_id,source_event_id:f.offer.event_id,
+    terms:f.scope.terms,participants:[1,2],deadline_ms:20000});
+  const refusal={...f.offer,event_id:uuid(60),actor:f.scope.recipient,peer:f.scope.supplier,
+    decision:'decline',eligible:false};
+  const op=OperationSchema.parse({operation_id:uuid(61),commitment_id:p.commitment_id,expected_version:1,
+    actor_soul_id:2,evidence_id:refusal.event_id,action:'decline'});
+  await f.store.record(f.offer);
+  expect(await f.store.record(refusal)).toEqual({duplicate:false,command_authorized:false});
+  await authority(f.c,p,op);expect(verified).toBe(0);
+  await expect(authority(f.c,p,{...op,actor_soul_id:1})).rejects.toThrow('refusal actor changed');
+  await expect(authority(f.c,p,{...op,evidence_id:f.offer.event_id})).rejects.toThrow('decision changed');
+  for(const action of ['accept','dispatch'] as const)
+    await expect(authority(f.c,p,{...op,action})).rejects.toThrow('decision changed');
+  f.setNow(15001);
+  await expect(authority(f.c,p,op)).rejects.toThrow('stale');
+  // Recording a retry is still acknowledgement only, not renewed refusal.
+  expect(await f.store.record(refusal)).toEqual({duplicate:true,command_authorized:false});
+});

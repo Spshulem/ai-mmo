@@ -9,7 +9,7 @@ import {RendezvousResultStore} from './rendezvous-result-store.ts';
 import {issueRendezvous} from './rendezvous-issue.ts';
 
 // All routes require the private exact trial scope; no route sends game commands.
-export const rendezvousPaths=['evidence','propose','accept','expire','result','fail','dispatch'] as const;
+export const rendezvousPaths=['evidence','propose','accept','decline','expire','result','fail','dispatch'] as const;
 export type RendezvousPath=typeof rendezvousPaths[number];
 export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()=>Pool,
   cohort:ReadonlySet<number>,configured:RendezvousScope,now=Date.now){
@@ -24,8 +24,8 @@ export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()
   const body=path==='evidence'?RendezvousOffer.parse(raw):path==='propose'?ProposalSchema.parse(raw):OperationSchema.parse(raw);
   if(body.commitment_id!==scope.commitment_id)throw new WorkConflict('rendezvous outside configured trial');
   if('terms' in body&&payloadHash(body.terms)!==payloadHash(scope.terms))throw new WorkConflict('rendezvous terms changed');
-  if('observed_ms' in body)validateRendezvousOffer(body,scope,body.observed_ms);
-  if('action' in body&&(body.action!==path||!['accept','expire','fail','dispatch'].includes(path)||
+  if('observed_ms' in body)validateRendezvousOffer(body,scope,body.observed_ms,body.decision);
+  if('action' in body&&(body.action!==path||!['accept','decline','expire','fail','dispatch'].includes(path)||
     ![scope.supplier.soul_id,scope.recipient.soul_id].includes(body.actor_soul_id)))
     throw new WorkConflict('unsupported rendezvous operation');
   const db=getDb();

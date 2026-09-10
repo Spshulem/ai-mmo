@@ -29,6 +29,16 @@ export function rendezvousCommitmentAuthority(db:Pool,enrolled:ReadonlySet<numbe
     // CommitmentStore independently checks deadline and pre-dispatch state.
     // Retired sessions must not strand a never-dispatched accepted agreement.
     if(op?.action==='expire')return;
+    if(op?.action==='decline'){
+      // Only a current actor's independently recorded refusal can reject a
+      // still-proposed agreement. CommitmentStore owns state/version checks and
+      // reservation release; this path never cancels an in-flight native action.
+      await currentRendezvousScope(db,c,cohort,scope,now);
+      const refusal=await readRendezvousOffer(c,op.evidence_id);
+      validateRendezvousOffer(refusal,scope,now(),'decline');
+      if(refusal.actor.soul_id!==op.actor_soul_id)throw new WorkConflict('rendezvous refusal actor changed');
+      return;
+    }
     if(op?.action==='fail'){
       await verifyRendezvousFailure(db,c,cohort,scope,op,now);
       return;

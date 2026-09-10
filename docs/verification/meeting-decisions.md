@@ -1,0 +1,27 @@
+# Meeting decisions: explicit refusal
+
+The native offer bridge can publish `meet` or `decline` for its own actor.
+The authenticated rendezvous evidence route records either decision against the
+configured exact trial, native session, peer and immutable proposal terms.
+Publishing evidence is not acceptance, reservation release or movement.
+
+`POST /living-world/native/rendezvous/decline` takes the existing commitment
+operation contract with `action: "decline"`. The operation references a fresh,
+independently recorded refusal from that actor. The commitment store allows this
+transition only while proposed, journals it and releases that proposal's reserved
+participants atomically. Accepted, executing and indeterminate agreements cannot
+be cancelled by this endpoint. Their existing recovery requirements still apply.
+
+A refusal need not prove travel eligibility. A positive offer still must, and
+all acceptance and dispatch verifiers default to requiring `meet`. Neither an
+old refusal retry nor a model-supplied boolean renews consent or authorizes work.
+
+Coverage: native evidence and authority tests check stale evidence, wrong actor,
+meet/decline substitution and acknowledgement-only retries. Transport tests check
+authentication, exact scope and routing to the mandatory durable verifier. Lua
+tests check actor-scoped publication, unavailable actors and positive-offer
+rejection. These are test-double checks, not a live refused meeting.
+
+Remaining: autonomous per-actor choice and proposal discovery must call these
+paths; this change does not invent either actor's decision. The configured
+positive-only trial runner remains unchanged, and no live trial is enabled.
