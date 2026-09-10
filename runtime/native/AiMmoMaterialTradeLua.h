@@ -6,6 +6,19 @@
 
 namespace LuaPlayer
 {
+inline int PrepareMaterialTradeStack(lua_State* L, Player* supplier)
+{
+    Item* source=ALE::CHECKOBJ<Item>(L,2);
+    uint32 count=ALE::CHECKVAL<uint32>(L,3),reserve=ALE::CHECKVAL<uint32>(L,4);
+    std::string trial=ALE::CHECKVAL<std::string>(L,5);
+    Item* item=AiMmoMaterialTrade::PrepareStack(supplier,source,count,reserve,trial);
+    if (!item) { lua_pushnil(L);return 1; }
+    lua_newtable(L);
+    auto number=[&](char const* key,uint32 value){lua_pushnumber(L,value);lua_setfield(L,-2,key);};
+    number("bag",item->GetBagSlot());number("slot",item->GetSlot());
+    number("guid",item->GetGUID().GetCounter());number("count",item->GetCount());number("item_id",item->GetEntry());
+    return 1;
+}
 struct MaterialTradeHandle { AiMmoMaterialTrade::Result result; };
 inline int DestroyMaterialTrade(lua_State* L)
 {

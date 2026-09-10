@@ -12,6 +12,7 @@ local price,reserve,goldReserve=number('PRICE_COPPER',0,2147483647),number('SUPP
 local deadline=number('DEADLINE_UNIX',1,9007199254740991)
 local meetingTrial=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or ''
 local meeting
+local preparationAttempted=false
 if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or #trial~=36 or trial:find('[^0-9a-f%-]')
  or (craftOperation~='' and (#craftOperation~=36 or craftOperation:find('[^0-9a-f%-]')))
  or not supplierGuid or not recipientGuid or supplierGuid==recipientGuid or not spell or not itemId or not price or not reserve or not goldReserve
@@ -67,11 +68,14 @@ function T.tick()
  local missing=desired-r:GetItemCount(itemId,false)
  if missing<=0 then stop('no_recipe_deficit');return end
  if r:GetCoinage()<price+goldReserve then return end
- local chosen
+ local chosen,splitSource
  -- Backpack plus the four equipped bags; never bank/equipped/quest grants.
  for _,bag in ipairs({255,19,20,21,22})do
   for slot=(bag==255 and 23 or 0),(bag==255 and 38 or 35)do
    local item=s:GetItemByPos(bag,slot)
+   local wanted=meeting and meeting.count or missing
+   if not splitSource and item and item:GetEntry()==itemId and item:GetCount()>wanted
+    and s:GetItemCount(itemId,false)-wanted>=reserve then splitSource=item end
    if item and item:GetEntry()==itemId and item:GetCount()<=missing and item:GetCount()>0
     and (not meeting or item:GetCount()==meeting.count)
     and s:GetItemCount(itemId,false)-item:GetCount()>=reserve then
@@ -79,6 +83,21 @@ function T.tick()
    end
   end
   if chosen then break end
+ end
+ if not chosen and splitSource and not preparationAttempted then
+  preparationAttempted=true
+  -- A restart cannot repeat an uncertain inventory split. This marker is
+  -- separate from the later bilateral trade dispatch claim.
+  local claimed=os.execute('mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-material-preparation-'..trial..'.once 2>/dev/null')
+  if claimed~=true and claimed~=0 then stop('stack_preparation_claim_unavailable');return end
+  local ok,value=pcall(function()return s:PrepareMaterialTradeStack(splitSource,meeting and meeting.count or missing,reserve,trial)end)
+  if not ok or type(value)~='table' then stop('stack_preparation_unconfirmed');return end
+  local observed=s:GetItemByPos(value.bag,value.slot)
+  if not observed or observed:GetEntry()~=itemId or observed:GetGUIDLow()~=value.guid
+   or observed:GetCount()~=value.count or value.count~=(meeting and meeting.count or missing) then
+   stop('stack_preparation_unconfirmed');return
+  end
+  chosen={bag=value.bag,slot=value.slot,guid=value.guid,count=value.count}
  end
  if not chosen then return end
  local refs={s=C.capture(s),r=C.capture(r)};local boot=N.boot_id;local sg,rg=N.generation(s),N.generation(r)

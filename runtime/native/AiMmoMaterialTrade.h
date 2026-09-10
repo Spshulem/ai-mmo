@@ -3,6 +3,7 @@
 
 #include "Player.h"
 #include "Item.h"
+#include "Bag.h"
 #include "TradeData.h"
 #include "WorldSession.h"
 #include "WorldPacket.h"
@@ -43,6 +44,45 @@ inline bool Ready(Player* p)
 inline Snapshot Observe(Player* supplier, Player* recipient, uint32 item)
 {
     return {supplier->GetItemCount(item), recipient->GetItemCount(item), supplier->GetMoney(), recipient->GetMoney()};
+}
+// Prepare only the supplier's own inventory. This is not trade consent or
+// dispatch. Use the ordinary core split operation, never SetCount/CreateItem.
+inline Item* PrepareStack(Player* supplier, Item* item, uint32 count, uint32 reserve, std::string const& trial)
+{
+    if (!Ready(supplier) || !item || trial.size()!=36 ||
+        !Configured("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED", "1") ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID", trial) ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID", std::to_string(supplier->GetGUID().GetCounter())) ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_ITEM_ID", std::to_string(item->GetEntry())) ||
+        item->GetOwnerGUID()!=supplier->GetGUID() || !count || count>20 || reserve>100000 ||
+        !Player::IsInventoryPos(item->GetBagSlot(),item->GetSlot()) || item->IsInTrade() ||
+        !item->CanBeTraded(false,true) || item->IsSoulBound() || item->IsBoundAccountWide() ||
+        supplier->HasQuestForItem(item->GetEntry())) return nullptr;
+    uint32 const total=supplier->GetItemCount(item->GetEntry()),gold=supplier->GetMoney();
+    if (uint64(total)<uint64(count)+reserve || item->GetCount()<count) return nullptr;
+    if (item->GetCount()==count) return item;
+    uint16 destination=0;
+    for (uint8 slot=INVENTORY_SLOT_ITEM_START;slot<INVENTORY_SLOT_ITEM_END && !destination;++slot)
+        if (!supplier->GetItemByPos(INVENTORY_SLOT_BAG_0,slot)) destination=uint16(INVENTORY_SLOT_BAG_0)<<8|slot;
+    for (uint8 bag=INVENTORY_SLOT_BAG_START;bag<INVENTORY_SLOT_BAG_END && !destination;++bag)
+    {
+        auto* container=supplier->GetBagByPos(bag);
+        if (!container) continue;
+        for (uint32 slot=0;slot<container->GetBagSize() && slot<36 && !destination;++slot)
+            if (!supplier->GetItemByPos(bag,slot)) destination=uint16(bag)<<8|uint16(slot);
+    }
+    if (!destination) return nullptr;
+    uint32 const entry=item->GetEntry(),original=item->GetCount();
+    auto const originalGuid=item->GetGUID();
+    uint16 const source=uint16(item->GetBagSlot())<<8|item->GetSlot();
+    supplier->SplitItem(source,destination,count);
+    auto* prepared=supplier->GetItemByPos(destination);
+    // A rejected core split or unexpected inventory effect is unconfirmed;
+    // never fabricate compensation or issue a trade from this return value.
+    if (!prepared || prepared->GetGUID()==originalGuid || prepared->GetOwnerGUID()!=supplier->GetGUID() ||
+        prepared->GetEntry()!=entry || prepared->GetCount()!=count || item->GetCount()!=original-count ||
+        supplier->GetItemCount(entry)!=total || supplier->GetMoney()!=gold) return nullptr;
+    return prepared;
 }
 // Called only on the world thread AFTER the sidecar's durable one-shot dispatch
 // authorization. Its Lua bridge is an internal trial primitive, not a model
