@@ -28,6 +28,7 @@ import {MeetingSiteObservation,MeetingSiteStore} from '../living-world/meeting-s
 import {MeetingPlanRequest,MeetingPlanStore} from '../living-world/meeting-plan.ts';
 import {readMeetingPlanIntent} from '../living-world/meeting-plan-intent.ts';
 import {meetingRendezvousRequest} from '../living-world/meeting-rendezvous-transport.ts';
+import {listReadyMeetingPlans} from '../living-world/ready-meeting-plans.ts';
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
 
@@ -71,6 +72,14 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       await conn.commit();return c.json({boot_id:boot.data,hints,observation_only:true,command_authorized:false});
     }catch{if(conn)await conn.rollback();return c.json({error:'demand_hints_unavailable'},409);}
     finally{conn?.release();}
+  });
+  app.get('/native/meeting-plans/ready',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence||!config.meetingRendezvous)return c.json({error:'meeting_rendezvous_disabled'},404);
+    const boot=z.string().uuid().safeParse(c.req.query('boot_id'));
+    if(!boot.success)return c.json({error:'invalid_native_contract'},400);
+    try{return c.json(await listReadyMeetingPlans(getDb,new Set(config.cohort),boot.data,()=>clock().getTime()));}
+    catch{return c.json({error:'meeting_plans_unavailable'},503);}
   });
   app.get('/native/purchase-demand',async c=>{
     c.header('Cache-Control','no-store');

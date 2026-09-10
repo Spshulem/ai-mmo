@@ -19,6 +19,9 @@ test('discovered routes are separately opt-in and reject unauthenticated or malf
    expect((await app.request(path,{method:'POST',headers,body:'{}'})).status).toBe(enabled?400:404);
    expect((await app.request(path,{method:'POST',headers,body:' '.repeat(20000)})).status).toBe(413);
   }
+  const ready='/living-world/native/meeting-plans/ready?boot_id=invalid';
+  expect((await app.request(ready)).status).toBe(401);
+  expect((await app.request(ready,{headers})).status).toBe(enabled?400:404);
   expect(reads).toBe(0);
  }
  expect(livingWorldConfig(env).meetingRendezvous).toBe(false);

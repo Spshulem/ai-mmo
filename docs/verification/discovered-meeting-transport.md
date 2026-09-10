@@ -48,6 +48,17 @@ The next on-demand stages are also implemented behind the same disabled switch:
   claim. It allows one command attempt per plan, including after script restart;
   a partial or uncertain native send is reported as indeterminate and is never
   replayed.
+- The ready-plan endpoint returns at most two advisory plans whose two stored
+  model choices currently say `meet`. It reuses the full intent reader for each
+  candidate and grants no authority. The Lua scheduler fetches that list, resolves
+  the exact current bodies, and passes one plan through permit, agreement and
+  dispatch. A plan is attempted once per script load and every downstream stage
+  re-reads or revalidates its own durable scope.
+- `meeting_watch` observes each dispatched plan independently through the dynamic
+  result route. It emits arrival evidence once, keeps reservations held until a
+  verified handoff, and may reconcile only a terminal paired-leg failure. Expiry
+  installs the native cancellation tombstone once; neither cancellation nor
+  observation is treated as delivery.
 
 Remote Lua 5.2 doubles cover both legacy and discovered offers/sends plus the
 agreement and dispatch stages. A clean one-CPU native rebuild was also exercised
@@ -56,6 +67,6 @@ remained running with zero restarts and no new core dump, and a balanced 10v10
 Warsong Gulch instance formed. This proves the clean rebuild removed the prior
 mixed-object-layout crash; it does not certify live meeting delivery.
 
-Still required: per-operation arrival/result observation, ready-plan scheduling,
-dynamic trade handoff and persisted recipient delivery. Keep the route switch
-disabled until those paths pass one capped live trial with preserved-state checks.
+Still required: connect a verified dynamic arrival to the atomic trade handoff
+and prove persisted recipient delivery. Keep the route switch disabled until that
+path passes one capped live trial with preserved-state checks.
