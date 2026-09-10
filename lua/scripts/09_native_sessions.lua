@@ -19,6 +19,7 @@ local started=os.time()*1000
 local active,nextTry,retries,lastScan=false,0,0,0
 local lookupCursor,lookups=0,0
 local targets,manifestPending,manifestAttempts,nextManifest,manifestAt=nil,false,0,0,0
+local sends,accepted,failed,tickErrors,lastStatus=0,0,0,0,0
 local function warmTargets()
     if targets and os.time()-manifestAt>=60 then targets=nil;manifestAttempts=0 end
     if targets or manifestPending or manifestAttempts>=3 or os.time()<nextManifest or type(AI_MMO.sidecar_request_async)~='function' then return end
@@ -94,11 +95,14 @@ function N.confirmed(p)
         and os.time()*1000-ack.observed_ms<=30000
 end
 local function send(path,body,done)
+    sends=sends+1
     active=true
     local finished=false
     local function finish(status)
         if finished then return end
         finished=true;active=false
+        status=type(status)=='number' and status or 0;lastStatus=status
+        if status>=200 and status<300 then accepted=accepted+1 else failed=failed+1 end
         if status>=200 and status<300 then retries=0;nextTry=0;done(true)
         else retries=math.min(retries+1,6);nextTry=os.time()+math.min(2^retries,60);done(false) end
     end
@@ -106,7 +110,7 @@ local function send(path,body,done)
     if not ok or not queued then finish(0) end
     CreateLuaEvent(function()finish(0)end,10000,1)
 end
-CreateLuaEvent(function()
+local function tick()
     local now=os.time()
     if N.ready then warmTargets();warmMappings() end
     if active or now<nextTry then return end
@@ -135,4 +139,25 @@ CreateLuaEvent(function()
         if ok then N.acknowledged[selected]=event end
         if ok and N.pending[selected]==event then N.pending[selected]=nil;N.waiting[selected]=nil end
     end)
+end
+CreateLuaEvent(function()
+    local ok=pcall(tick)
+    if not ok then tickErrors=tickErrors+1 end
 end,250,0)
+function N.status()
+    local pending,acknowledged,targetCount=0,0,0
+    for _ in pairs(N.pending)do pending=pending+1 end
+    for _,ack in pairs(N.acknowledged)do
+        if ack.online and os.time()*1000-ack.observed_ms<=30000 then acknowledged=acknowledged+1 end
+    end
+    for _ in pairs(targets or {})do targetCount=targetCount+1 end
+    return {enabled=N.enabled,ready=N.ready,active=active,pending=pending,fresh_acknowledged=acknowledged,
+        targets=targetCount,manifest_attempts=manifestAttempts,lookups=lookups,retries=retries,
+        sends=sends,accepted=accepted,failed=failed,tick_errors=tickErrors,last_status=lastStatus}
+end
+CreateLuaEvent(function()
+    local s=N.status()
+    print(string.format('[ai-mmo] native_sessions ready=%s active=%s pending=%d acknowledged=%d targets=%d manifest_attempts=%d lookups=%d retries=%d sends=%d accepted=%d failed=%d tick_errors=%d last_status=%d',
+        tostring(s.ready),tostring(s.active),s.pending,s.fresh_acknowledged,s.targets,s.manifest_attempts,s.lookups,s.retries,
+        s.sends,s.accepted,s.failed,s.tick_errors,s.last_status))
+end,60000,0)

@@ -67,3 +67,15 @@ tick();requests[1].cb(200);tick()
 assert(#lookups==2 and lookups[1].guid==70 and lookups[2].guid==80,'cohort hints prioritize enrolled bodies')
 assert(#requests==1,'hints alone never register bodies')
 print('native cohort lookup prioritization: PASS')
+local status=AI_MMO.native_sessions.status()
+assert(status.ready and status.targets==2 and status.sends==1 and status.accepted==1 and status.failed==0)
+status.ready=false;assert(AI_MMO.native_sessions.status().ready,'diagnostic copies cannot change authority')
+local originalPlayers=GetPlayersInWorld
+GetPlayersInWorld=function()error('fixture callback failure')end
+now=3011;tick();assert(AI_MMO.native_sessions.status().tick_errors==1)
+GetPlayersInWorld=originalPlayers
+local printed;local originalPrint=print;print=function(value)printed=value end
+for _,timer in ipairs(timers)do if timer.ms==60000 then timer.fn()end end
+print=originalPrint
+assert(printed:find('tick_errors=1',1,true) and not printed:find('11111111',1,true))
+print('native session diagnostics: copied counters, callback errors and identity-free logs PASS')
