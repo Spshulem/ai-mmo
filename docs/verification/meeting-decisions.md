@@ -54,6 +54,14 @@ They do not certify a live meeting or delivery. After a runtime restart, check
 `sidecar/scripts/audit-supply.ts` and current-boot actor freshness before issuing
 any trial manifest. Never bypass stale observations to make a trial proceed.
 
+Exact agreement terms also require lossless JSON number encoding. Lua 5.2's
+default `tostring` rounds some native coordinates; the transport uses 17
+significant digits so double values survive the round trip. Nonfinite values
+are rejected before acquiring an HTTP slot. Keep exact server-side term checks;
+do not add coordinate tolerances to compensate for serialization loss.
+`lua/tests/json_number_roundtrip_test.lua` exercises the actual encoder and HTTP
+path, including meeting coordinates, large safe integers and invalid numbers.
+
 ## Meeting outcome recall
 
 Directed whispers also load pair-scoped, historical meeting observations after a

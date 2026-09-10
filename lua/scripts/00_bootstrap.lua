@@ -76,7 +76,12 @@ local function encode(v)
     local t = type(v)
     if t == "nil" then return "null" end
     if t == "boolean" then return v and "true" or "false" end
-    if t == "number" then return tostring(v) end
+    if t == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then error('nonfinite JSON number') end
+        -- Lua 5.2 tostring uses too few digits for a double round trip. Native
+        -- coordinates and exact contract terms must survive JSON unchanged.
+        return string.format('%.17g', v)
+    end
     if t == "string" then return encode_string(v) end
     if t == "table" then
         -- detect array vs object
@@ -142,6 +147,15 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
         callback(0, nil, { error = "http_request_unavailable" })
         return false, "http_request_unavailable"
     end
+    local encodedBody
+    if method ~= 'GET' and method ~= 'HEAD' and method ~= 'DELETE' then
+        local valid, value = pcall(encode, body or {})
+        if not valid then
+            callback(0, nil, { error = 'invalid_json_body' })
+            return false, 'invalid_json_body'
+        end
+        encodedBody = value
+    end
     -- Reserve two slots for directed replies. Background work cannot occupy
     -- the entire transport during a busy population/program refresh.
     local directed = path == '/playerbot/chat' and body and body.player_guid and not body.proactive
@@ -188,7 +202,7 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     if method == "GET" or method == "HEAD" or method == "DELETE" then
         ok, err = pcall(HttpRequest, method, url, requestHeaders, responseCallback)
     else
-        ok, err = pcall(HttpRequest, method, url, encode(body or {}),
+        ok, err = pcall(HttpRequest, method, url, encodedBody,
             "application/json", requestHeaders, responseCallback)
     end
     if not ok then
