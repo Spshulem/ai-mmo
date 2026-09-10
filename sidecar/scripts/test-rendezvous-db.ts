@@ -8,6 +8,9 @@ import {discoverDeliveryOpportunities} from '../src/living-world/delivery-opport
 import {MeetingSiteStore,readMeetingSiteObservation,validateMeetingSite} from '../src/living-world/meeting-site-evidence.ts';
 import {MeetingPlanStore} from '../src/living-world/meeting-plan.ts';
 import {listMeetingPlanJobs} from '../src/living-world/meeting-plan-worker.ts';
+import {readMeetingPlanIntent} from '../src/living-world/meeting-plan-intent.ts';
+import {MeetingChoiceStore} from '../src/living-world/meeting-choice-store.ts';
+import {loadMeetingChoiceContext,assertMeetingChoiceScope} from '../src/living-world/meeting-choice.ts';
 import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
@@ -33,6 +36,7 @@ try{
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
   await db.query('CREATE TABLE soul_playerbot(soul_id BIGINT PRIMARY KEY,character_guid BIGINT UNIQUE)');
+  await db.query('CREATE TABLE soul_player_profile(soul_id BIGINT PRIMARY KEY)');
   await db.query('INSERT INTO soul_playerbot VALUES(7,70),(8,80)');
   let now=Date.now();const at=now-1000,boot=uuid(),cohort=new Set([7,8]);
   const identity={operation_id:uuid(),commitment_id:uuid(),boot_id:uuid(),soul_id:7,character_guid:70,
@@ -98,6 +102,24 @@ try{
   assert.equal((await listMeetingPlanJobs(db,cohort,now)).length,0,'pending claims must not be rescheduled');
   await db.execute('DELETE FROM soul_meeting_choice WHERE commitment_id=?',[promoted[0]!.scope.commitment_id]);
   assert.equal((await listMeetingPlanJobs(db,cohort,now+55000)).length,0,'nearly expired plans do not schedule calls');
+  const plannedScope=promoted[0]!.scope,planRequest={commitment_id:plannedScope.commitment_id};
+  await assert.rejects(()=>readMeetingPlanIntent(()=>db,cohort,planRequest,()=>now),'missing choices do not imply agreement');
+  for(const soul of cohort){
+   const context=await loadMeetingChoiceContext(db,cohort,plannedScope,soul);
+   await new MeetingChoiceStore(db,()=>now).evaluate(plannedScope,soul,context,async()=>({choice:'meet',reason:soul===7?'honor_owed_work':'need_item'}),
+    ()=>assertMeetingChoiceScope(db,cohort,plannedScope,soul,()=>now));
+  }
+  const readyIntent=await readMeetingPlanIntent(()=>db,cohort,planRequest,()=>now);
+  assert.equal(readyIntent.both_chose_meet,true);assert.equal(readyIntent.command_authorized,false);
+  assert.equal(readyIntent.operation_id,plannedScope.commitment_id);assert.deepEqual(readyIntent.scope,plannedScope);
+  assert.equal(readyIntent.expires_ms,promoted[0]!.expires_ms);
+  await assert.rejects(()=>readMeetingPlanIntent(()=>db,new Set([7]),planRequest,()=>now));
+  const declined={choice:'decline',reason:'prefer_other_work',model_response_accepted:true,command_authorized:false,native_offer_required:true};
+  await db.execute('UPDATE soul_meeting_choice SET result_json=CAST(? AS JSON),result_hash=? WHERE commitment_id=? AND soul_id=8',
+   [JSON.stringify(declined),payloadHash(declined),plannedScope.commitment_id]);
+  assert.equal((await readMeetingPlanIntent(()=>db,cohort,planRequest,()=>now)).both_chose_meet,false,'peer refusal is not overridden');
+  await assert.rejects(()=>readMeetingPlanIntent(()=>db,cohort,planRequest,()=>now+60000),'plan lifetime caps choice lifetime');
+  console.log('PASS discovered intent: exact persisted scope, independent decisions and native-offer requirement; no permission to send');
   await assert.rejects(()=>siteStore.record({...site,event_id:uuid()}),'fresh observations are rate limited');
   await assert.rejects(()=>siteStore.record({...site,site:{...site.site,x:1}}),'same event cannot change its site');
   const siteConn=await db.getConnection();

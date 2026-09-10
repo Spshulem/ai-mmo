@@ -26,6 +26,7 @@ import {consumeMeetingChoices} from '../living-world/meeting-choice-consumption.
 import {discoverDeliveryOpportunities} from '../living-world/delivery-opportunities.ts';
 import {MeetingSiteObservation,MeetingSiteStore} from '../living-world/meeting-site-evidence.ts';
 import {MeetingPlanRequest,MeetingPlanStore} from '../living-world/meeting-plan.ts';
+import {readMeetingPlanIntent} from '../living-world/meeting-plan-intent.ts';
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
 
@@ -211,6 +212,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     const q=MeetingPlanRequest.parse(body);
     return new MeetingPlanStore(getDb(),new Set(config.cohort),()=>clock().getTime()).promote(q);
   };
+  handlers['/native/meeting-plans/intent']=body=>readMeetingPlanIntent(getDb,new Set(config.cohort),body,()=>clock().getTime());
   handlers['/native/rendezvous/choices']=body=>consumeMeetingChoices(getDb,new Set(config.cohort),config.rendezvousScope!,body,()=>clock().getTime());
   handlers['/native/rendezvous/handoff']=body=>{
     const q=RendezvousHandoff.parse(body);

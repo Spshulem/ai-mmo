@@ -191,6 +191,16 @@ Default mode remains `configured`, and the worker remains disabled by default.
 This creates model intent only: dynamic native agreement/trip authorization and
 repeat-trip execution remain unfinished.
 
+The coordinator reads `POST /living-world/native/meeting-plans/intent` with only
+`commitment_id`. The endpoint reconstructs scope from the immutable plan rather
+than accepting caller-provided actors or coordinates, and reuses the full choice
+reader's current session, obligation, reservation, context and integrity checks.
+It returns both independent decisions and an expiry capped by both the plan and
+the decisions. `both_chose_meet` reports intention only; `command_authorized` stays
+false and fresh native offers are still required. Missing, stale, foreign-cohort
+or corrupted plans/decisions cannot supply an executable scope. This read makes
+no provider calls and does not claim a native permit or send commands.
+
 ### Native per-meeting capabilities
 
 `InstallRendezvousPermit(peer, operation_id, spawn_id, expires_ms)` is an internal
