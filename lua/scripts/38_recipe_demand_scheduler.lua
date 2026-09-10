@@ -44,7 +44,7 @@ function D.begin(p)
  local i=(cursors[soul] or 0)%#needs+1;local need=needs[i]
  local started=F.publish(p,need.item_id,need.count,function()end)
  if started then cursors[soul]=i;D.attempts=D.attempts+1 end
- return started==true
+ return started==true,true -- A rejected transport attempt still consumes this tick.
 end
 local raw=os.getenv('LIVING_WORLD_RECIPE_DEMAND_POLICY') or ''
 if #raw>0 and #raw<=4096 and type(AI_MMO.production_decode)=='function' then
@@ -54,8 +54,12 @@ local cursor=0
 CreateLuaEvent(function()
  if not D.enabled or not AI_MMO.item_demand or AI_MMO.item_demand.busy then return end
  local players=GetPlayersInWorld() or {};local count=math.min(#players,1200)
- for _=1,math.min(count,32)do
+ -- Unenrolled bodies must not consume seconds of a 30-second demand lease.
+ -- Scan at most the realm bound, but publish only one observation per tick.
+ -- Each observation still requires fresh identity, a learned recipe and stock.
+ for _=1,count do
   cursor=cursor%count+1
-  local ok,started=pcall(D.begin,players[cursor]);if ok and started then return end
+  local ok,started,attempted=pcall(D.begin,players[cursor])
+  if ok and (started or attempted) then return end
  end
-end,1000,0)
+end,250,0)
