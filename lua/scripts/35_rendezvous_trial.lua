@@ -1,6 +1,6 @@
--- Explicitly configured experiment, not autonomous soul consent or job policy.
--- The private manifest is written after native boot/session registration. It
--- carries both controller decisions; this runner never substitutes acceptance.
+-- Explicitly scoped experiment, not autonomous discovery or native consent.
+-- The private manifest follows native session registration. Legacy trials carry
+-- controller choices; model mode reads independent durable choices instead.
 local T={enabled=false,outcome='disabled'};AI_MMO.rendezvous_trial=T
 local trial=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or ''
 local deadline=tonumber(os.getenv('AI_MMO_RENDEZVOUS_DEADLINE_UNIX'))
@@ -8,6 +8,8 @@ if os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ENABLED')~='1' or os.getenv('LIVING_WORLD_
  or #trial~=36 or trial:find('[^0-9a-f%-]') or not deadline or deadline%1~=0
  or deadline<=os.time() or deadline>os.time()+3600 then return end
 local path='/azerothcore/env/dist/logs/ai-mmo-rendezvous-'..trial..'.json'
+local modelMode=os.getenv('AI_MMO_RENDEZVOUS_DECISION_SOURCE')=='model'
+local pending,cached=false,nil
 T.enabled=true;T.outcome='waiting_for_manifest'
 local function stop(reason)T.enabled=false;T.outcome=reason;print('[ai-mmo] rendezvous_trial outcome='..reason)end
 function T.tick()
@@ -24,10 +26,45 @@ function T.tick()
  local scope=intent.scope
  if type(scope.supplier)~='table' or type(scope.recipient)~='table' or scope.supplier.soul_id==scope.recipient.soul_id
   or type(intent.expires_ms)~='number' or intent.expires_ms<=os.time()*1000+5000
-  or intent.expires_ms>deadline*1000 or type(intent.decisions)~='table' then stop('invalid_manifest');return end
+  or intent.expires_ms>deadline*1000 or (not modelMode and type(intent.decisions)~='table') then stop('invalid_manifest');return end
  local decisions={}
+ if modelMode then
+  if intent.decision_source~='model' then stop('decision_source_changed');return end
+  if cached and cached.raw~=raw then stop('manifest_changed');return end
+  if not cached then
+   if pending then return end
+   if type(AI_MMO.sidecar_post_async)~='function' then return end
+   pending=true;T.outcome='waiting_for_model_choices';local handled=false
+   local function ack(status,body)
+    if handled then return end;handled=true;pending=false
+    if not T.enabled then return end
+    local parsed,reply=pcall(AI_MMO.production_decode,body)
+    if status~=200 or not parsed or type(reply)~='table' then return end
+    if reply.commitment_id~=scope.commitment_id or reply.boot_id~=scope.boot_id
+     or reply.command_authorized~=false or reply.native_offer_required~=true
+     or type(reply.expires_ms)~='number' or reply.expires_ms%1~=0
+     or reply.expires_ms<=os.time()*1000+5000 or reply.expires_ms>os.time()*1000+60000
+     or type(reply.choices)~='table' or #reply.choices~=2 then stop('model_choices_invalid');return end
+    local found={}
+    for _,choice in ipairs(reply.choices)do
+     if type(choice)~='table' or (choice.soul_id~=scope.supplier.soul_id and choice.soul_id~=scope.recipient.soul_id)
+      or found[choice.soul_id] or (choice.choice~='meet' and choice.choice~='decline' and choice.choice~='defer') then stop('model_choices_invalid');return end
+     found[choice.soul_id]=choice.choice
+    end
+    cached={raw=raw,decisions=found,expires_ms=reply.expires_ms}
+   end
+   local scheduled,timer=pcall(CreateLuaEvent,function()ack(0,nil)end,4000,1)
+   if not scheduled or not timer then pending=false;return end
+   local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/rendezvous/choices',scope,nil,ack)
+   if not sent or not queued then ack(0,nil)end
+   return
+  end
+  if cached.expires_ms<=os.time()*1000+5000 then stop('model_choices_expired');return end
+  intent.expires_ms=math.min(intent.expires_ms,cached.expires_ms)
+ end
  for _,a in ipairs({scope.supplier,scope.recipient})do
-  if not N.enrolled(a.soul_id) or intent.decisions[tostring(a.soul_id)]~='meet'then stop('consent_unconfirmed');return end
+  local choice=modelMode and cached.decisions[a.soul_id] or intent.decisions[tostring(a.soul_id)]
+  if not N.enrolled(a.soul_id) or choice~='meet'then stop(modelMode and 'model_declined_or_deferred' or 'consent_unconfirmed');return end
   decisions[a.soul_id]='meet'
  end
  local actors={};local players=GetPlayersInWorld() or {}

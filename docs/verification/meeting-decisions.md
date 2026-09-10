@@ -104,8 +104,27 @@ Neither output nor historical memory is native consent. Fresh native readiness,
 bilateral offer publication and durable agreement checks still gate execution.
 
 This executable evaluator is not yet an autonomous meeting loop: opportunity
-discovery and game-side consumption remain open. No
+discovery and automatic evaluation scheduling remain open. No
 live model-choice or native follow-through certification is claimed by its tests.
+
+For a **new** scoped trial, the native controller supports
+`AI_MMO_RENDEZVOUS_DECISION_SOURCE=model` with `decision_source: "model"` in its
+private manifest. This mode ignores operator-written decision booleans and reads
+both independently journaled choices through the authenticated, read-only
+`POST /living-world/native/rendezvous/choices` route, sending the exact configured
+scope. Evaluate each participant with the CLI above before the choices expire.
+The reader rechecks scope, input-context hash, result integrity, current sessions,
+outstanding obligation and absence of reservations or an existing proposal.
+It does not invoke a provider, renew choices, reserve actors or issue commands.
+
+Only two fresh `meet` choices advance to the existing native readiness and
+bilateral offer/acceptance flow. Decline/defer stops this trial without claiming
+an execution marker. Missing choices wait until the trial deadline; duplicate
+callbacks cannot dispatch twice. Cached responses are bound to the exact manifest
+text and their original expiry. Both actors are re-resolved before native work.
+Leave this mode unset for existing explicit operator trials; do not modify or
+rearm consumed manifests or markers. Server and Lua tests use doubles and do not
+certify travel or real delivery. Live activation requires deploying both sides.
 
 The authenticated Inspector's per-soul **Inspect meeting choices** control reads
 at most three recent journal records. It distinguishes pending, complete and

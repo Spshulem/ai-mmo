@@ -11,7 +11,7 @@ io.open=function(path,mode)
  return originalOpen(path,mode)
 end
 os.execute=function(command)assert(command:find('controller-'..id..'.once',1,true));claims=claims+1;return marker end
-function CreateLuaEvent()end
+function CreateLuaEvent()return 1 end
 local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
 GetPlayersInWorld=function()return online and {first,second} or {first}end
 local function reset()
@@ -48,3 +48,27 @@ reset();second.ReadRendezvousReadiness=function()return nil end;AI_MMO.rendezvou
 reset();env.AI_MMO_RENDEZVOUS_TRIAL_ENABLED='0';assert(loadfile('lua/scripts/35_rendezvous_trial.lua'))()
 assert(not AI_MMO.rendezvous_trial.enabled)
 print('PASS rendezvous trial: explicit bilateral decisions, current sessions, expiry and persistent one-attempt guard; doubles only')
+local reply,ack,requests
+local function modelReset()
+ reset();env.AI_MMO_RENDEZVOUS_DECISION_SOURCE='model'
+ manifest.decision_source='model';manifest.decisions=nil;manifest.scope.commitment_id=id
+ requests=0;reply={commitment_id=id,boot_id=id,expires_ms=49000,command_authorized=false,native_offer_required=true,
+  choices={{soul_id=7,choice='meet'},{soul_id=8,choice='meet'}}}
+ AI_MMO.production_decode=function(raw)if raw=='reply'then return reply end;return manifest end
+ AI_MMO.sidecar_post_async=function(path,body,_,callback)
+  assert(path=='/living-world/native/rendezvous/choices' and body==manifest.scope);requests=requests+1;ack=callback;return true
+ end
+ assert(loadfile('lua/scripts/35_rendezvous_trial.lua'))()
+end
+modelReset();AI_MMO.rendezvous_trial.tick();AI_MMO.rendezvous_trial.tick();assert(requests==1 and calls==0 and claims==0)
+ack(200,'reply');ack(200,'reply');AI_MMO.rendezvous_trial.tick();assert(calls==1 and claims==1 and manifest.expires_ms==49000)
+for _,choice in ipairs({'decline','defer'})do
+ modelReset();AI_MMO.rendezvous_trial.tick();reply.choices[2].choice=choice;ack(200,'reply');AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
+end
+modelReset();AI_MMO.rendezvous_trial.tick();ack(409,nil);AI_MMO.rendezvous_trial.tick();assert(requests==2 and claims==0)
+modelReset();AI_MMO.rendezvous_trial.tick();reply.choices[2].soul_id=7;ack(200,'reply');AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
+modelReset();AI_MMO.rendezvous_trial.tick();ack(200,'reply');now=45;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
+modelReset();AI_MMO.rendezvous_trial.tick();ack(200,'reply');ready=false;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
+modelReset();AI_MMO.rendezvous_trial.tick();ack(200,'reply');manifest.scope.recipient.generation=2;AI_MMO.rendezvous_trial.tick();assert(calls==0 and claims==0)
+modelReset();manifest.decision_source='operator';AI_MMO.rendezvous_trial.tick();assert(requests==0 and claims==0)
+print('PASS model meeting consumption: independent choices, decline/defer, duplicates, stale/changed actors and native readiness; doubles only')

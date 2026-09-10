@@ -46,7 +46,7 @@ test('routes enforce auth, disabled gates and bounded contracts before database 
   let reads=0;const app=new Hono();app.use('*',createSidecarAuthMiddleware('fixture-token'));
   app.route('/living-world',createLivingWorldRoute(()=>{reads++;throw Error('private database detail');},
    {...livingWorldConfig(env),rendezvousScope:enabled?livingWorldConfig(env).rendezvousScope:undefined}));
-  for(const action of rendezvousPaths){
+  for(const action of [...rendezvousPaths,'choices']){
    const path=`/living-world/native/rendezvous/${action}`;
    expect((await app.request(path,{method:'POST',body:'{}'})).status).toBe(401);
    expect((await app.request(path,{method:'POST',headers,body:'{}'})).status).toBe(enabled?400:404);
@@ -57,6 +57,7 @@ test('routes enforce auth, disabled gates and bounded contracts before database 
   if(!enabled)continue;
   const proposal={commitment_id:scope.commitment_id,source_event_id:uuid(5),participants:[7,8],terms:scope.terms,deadline_ms:30000};
   const send=(action:string,body:unknown)=>app.request(`/living-world/native/rendezvous/${action}`,{method:'POST',headers,body:JSON.stringify(body)});
+  expect((await send('choices',{...scope,boot_id:uuid(99)})).status).toBe(409);
   expect((await send('propose',{...proposal,commitment_id:uuid(99)})).status).toBe(409);
   expect((await send('propose',{...proposal,terms:{...scope.terms,count:2}})).status).toBe(409);
   expect((await send('accept',{operation_id:uuid(6),commitment_id:scope.commitment_id,expected_version:1,

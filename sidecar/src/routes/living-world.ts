@@ -22,6 +22,7 @@ import {materialTradePaths,materialTradeRequest} from "../living-world/material-
 import {rendezvousPaths,rendezvousRequest} from '../living-world/rendezvous-transport.ts';
 import {RendezvousHandoff,handoffRendezvous} from '../living-world/rendezvous-handoff.ts';
 import {readNativeObjective} from "../native-objective-reader.ts";
+import {consumeMeetingChoices} from '../living-world/meeting-choice-consumption.ts';
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
 
@@ -191,6 +192,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     materialTradeRequest(path,body,getDb,new Set(config.cohort),config.materialTradeTrialId!,config.materialTradeCharactersSchema!,()=>clock().getTime());
   for(const path of rendezvousPaths)handlers[`/native/rendezvous/${path}`]=body=>
     rendezvousRequest(path,body,getDb,new Set(config.cohort),config.rendezvousScope!,()=>clock().getTime());
+  handlers['/native/rendezvous/choices']=body=>consumeMeetingChoices(getDb,new Set(config.cohort),config.rendezvousScope!,body,()=>clock().getTime());
   handlers['/native/rendezvous/handoff']=body=>{
     const q=RendezvousHandoff.parse(body);
     if(q.trade_commitment_id!==config.materialTradeTrialId)throw new WorkConflict('rendezvous handoff outside trade trial');
