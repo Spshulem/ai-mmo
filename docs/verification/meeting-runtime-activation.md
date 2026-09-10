@@ -5,9 +5,8 @@
 The native meeting-permit candidate compiled, linked, resolved its runtime
 dependencies and passed the executable version probe. It did **not** pass live
 activation: the world process restarted repeatedly with exit code 139 during
-population login. Container inspection reported no OOM kill. The root cause is
-not established; neither the observer nor the permit implementation has been
-isolated as the cause.
+population login. Container inspection reported no OOM kill. The root cause
+was subsequently narrowed using an isolated game-database snapshot and core dump.
 
 The previous runtime was restored. A subsequent inspection found it running
 without restarts. The 16 existing reservations, owed crafted output and historical
@@ -15,6 +14,22 @@ execution markers were unchanged. This is recovery evidence, not a long soak.
 
 Dynamic movement remains disabled. No successful meeting, item handoff, auction
 sale or group completion follows from the candidate build or startup probes.
+
+## Isolated crash evidence
+
+With Lua and meeting discovery disabled, the same native candidate crashed during
+population login while `BGJoinAction::Execute` selected the Warsong queue. The
+faulting `AiObjectContext::GetValue` received a null pointer. However, the core
+contained a valid `PlayerbotAI::aiObjectContext` pointer at offset 856; the caller's
+machine code loaded offset 816 (`0x330`). This demonstrates inconsistent object
+layout across compiled code, not merely an absent AI context.
+
+A complete clean rebuild was requested from the preserved source. Do not repair
+this by adding a null check to battleground entry or by recompiling only that
+caller: other cached translation units may contain the same stale layout.
+The rebuilt executable still needs layout inspection and isolated population
+startup before any new live activation. The precise cache invalidation failure
+has not yet been established.
 
 ## Required before another activation
 

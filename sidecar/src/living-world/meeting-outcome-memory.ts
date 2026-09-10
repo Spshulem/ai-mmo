@@ -1,4 +1,4 @@
-import type {Pool,RowDataPacket} from 'mysql2/promise';
+import type {Pool,PoolConnection,RowDataPacket} from 'mysql2/promise';
 import {ProposalSchema,OperationSchema} from './commitments.ts';
 import {RendezvousHandoff} from './rendezvous-handoff.ts';
 import {RendezvousResult,validateRendezvousResult} from './rendezvous-result.ts';
@@ -7,7 +7,7 @@ import {payloadHash} from './actions.ts';
 const decode=(v:unknown)=>typeof v==='string'?JSON.parse(v):v;
 /** Pair-scoped historical meeting recall. A handoff and its native receipt
  * prove co-presence, not inventory delivery, payment, or current whereabouts. */
-export async function meetingOutcomeMemory(db:Pool,soulId:number,peerGuid:number,now=Date.now()):Promise<string>{
+export async function meetingOutcomeMemory(db:Pool|PoolConnection,soulId:number,peerGuid:number,now=Date.now()):Promise<string>{
  if(![soulId,peerGuid,now].every(n=>Number.isSafeInteger(n)&&n>0))return '';
  const [rows]=await db.execute<RowDataPacket[]>(`
   SELECT c.commitment_id,c.proposal_json,c.proposal_exact_text,c.proposal_hash,c.state,c.version,

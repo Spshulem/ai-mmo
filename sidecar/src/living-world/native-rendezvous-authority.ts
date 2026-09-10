@@ -5,6 +5,7 @@ import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
 import {readRendezvousOffer,currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {validateRendezvousOffer,validateRendezvousOffers,type RendezvousScope} from './rendezvous.ts';
 import {verifyRendezvousFailure} from './rendezvous-failure.ts';
+import {assertDiscoveredMeetingChoices} from './meeting-plan-authority.ts';
 
 /** Must verify the produced obligation, intended demand owner and current
  * availability under this transaction's locks. No permissive default. */
@@ -14,7 +15,7 @@ export type RendezvousObligationAuthority=(c:PoolConnection,scope:RendezvousScop
  * skip the craft/demand verifier. Still no native sending or result authority. */
 export function createRendezvousCommitmentStore(db:Pool,cohort:ReadonlySet<number>,scope:RendezvousScope,now=Date.now){
   return new CommitmentStore(db,rendezvousCommitmentAuthority(db,cohort,scope,
-    (c,s)=>verifyRendezvousObligation(c,s,now()),now),now);
+    async(c,s)=>{await verifyRendezvousObligation(c,s,now());await assertDiscoveredMeetingChoices(c,s,now());},now),now);
 }
 
 export function rendezvousCommitmentAuthority(db:Pool,enrolled:ReadonlySet<number>,configured:RendezvousScope,

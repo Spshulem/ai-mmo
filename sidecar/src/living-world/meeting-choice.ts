@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {Pool} from 'mysql2/promise';
+import type {Pool,PoolConnection} from 'mysql2/promise';
 import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
 import {currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
@@ -45,11 +45,17 @@ export async function assertMeetingChoiceScope(db:Pool,cohort:ReadonlySet<number
 }
 export async function loadMeetingChoiceContext(db:Pool,cohort:ReadonlySet<number>,scope:RendezvousScope,soulId:number){
  await assertMeetingChoiceScope(db,cohort,scope,soulId);
+ return readMeetingChoiceContext(db,scope,soulId);
+}
+/** Context-only reader for an authority transaction that already owns actor
+ * locks. Does not acquire a second connection or assert pre-proposal state. */
+export async function readMeetingChoiceContext(db:Pool|PoolConnection,scope:RendezvousScope,soulId:number,now=Date.now(),lockProfile=false){
+ if(![scope.supplier.soul_id,scope.recipient.soul_id].includes(soulId))throw new WorkConflict('not a meeting participant');
  const peer=soulId===scope.supplier.soul_id?scope.recipient:scope.supplier;
- const profile=await readPlayerProfile(db,soulId);
+ const profile=await readPlayerProfile(db,soulId,lockProfile);
  return {role:soulId===scope.supplier.soul_id?'supplier':'recipient',item_id:scope.terms.item_id,count:scope.terms.count,
   obligation:'produced_undelivered',preferences:normalizePolicy(profile),
-  own_meeting_history:(await meetingOutcomeMemory(db,soulId,peer.character_guid)).slice(0,3000)} satisfies ChoiceContext;
+  own_meeting_history:(await meetingOutcomeMemory(db,soulId,peer.character_guid,now)).slice(0,3000)} satisfies ChoiceContext;
 }
 /** Revalidation after inference rejects changed bodies, obligations and reservations.
  * Even a successful choice still needs new native readiness and offer evidence. */

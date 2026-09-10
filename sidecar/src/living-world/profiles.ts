@@ -1,7 +1,7 @@
-import type { Pool, RowDataPacket } from "mysql2/promise";
+import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { generateSyntheticPlayerProfile, SyntheticPlayerProfileSchema } from "../living-population.ts";
-export async function readPlayerProfile(db: Pool, soulId: number) {
-  const [rows] = await db.execute<RowDataPacket[]>("SELECT * FROM soul_player_profile WHERE soul_id=? LIMIT 1", [soulId]);
+export async function readPlayerProfile(db: Pool | PoolConnection, soulId: number, lock = false) {
+  const [rows] = await db.execute<RowDataPacket[]>("SELECT * FROM soul_player_profile WHERE soul_id=? LIMIT 1" + (lock ? " FOR SHARE" : ""), [soulId]);
   const row = rows[0];
   if (!row) return generateSyntheticPlayerProfile(soulId, process.env.LIVING_POPULATION_SEED ?? "ai-mmo-public-v1");
   const json = (value: unknown) => typeof value === "string" ? JSON.parse(value) : value;

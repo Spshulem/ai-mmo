@@ -9,6 +9,7 @@ import {MeetingSiteStore,readMeetingSiteObservation,validateMeetingSite} from '.
 import {MeetingPlanStore} from '../src/living-world/meeting-plan.ts';
 import {listMeetingPlanJobs} from '../src/living-world/meeting-plan-worker.ts';
 import {readMeetingPlanIntent} from '../src/living-world/meeting-plan-intent.ts';
+import {assertDiscoveredMeetingChoices} from '../src/living-world/meeting-plan-authority.ts';
 import {MeetingChoiceStore} from '../src/living-world/meeting-choice-store.ts';
 import {loadMeetingChoiceContext,assertMeetingChoiceScope} from '../src/living-world/meeting-choice.ts';
 import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
@@ -113,11 +114,19 @@ try{
   assert.equal(readyIntent.both_chose_meet,true);assert.equal(readyIntent.command_authorized,false);
   assert.equal(readyIntent.operation_id,plannedScope.commitment_id);assert.deepEqual(readyIntent.scope,plannedScope);
   assert.equal(readyIntent.expires_ms,promoted[0]!.expires_ms);
+  const checkChoices=async(at=now)=>{
+   const c=await db.getConnection();
+   try{await c.beginTransaction();await assertDiscoveredMeetingChoices(c,plannedScope,at);}
+   finally{await c.rollback();c.release();}
+  };
+  await checkChoices();
   await assert.rejects(()=>readMeetingPlanIntent(()=>db,new Set([7]),planRequest,()=>now));
   const declined={choice:'decline',reason:'prefer_other_work',model_response_accepted:true,command_authorized:false,native_offer_required:true};
   await db.execute('UPDATE soul_meeting_choice SET result_json=CAST(? AS JSON),result_hash=? WHERE commitment_id=? AND soul_id=8',
    [JSON.stringify(declined),payloadHash(declined),plannedScope.commitment_id]);
   assert.equal((await readMeetingPlanIntent(()=>db,cohort,planRequest,()=>now)).both_chose_meet,false,'peer refusal is not overridden');
+  await assert.rejects(()=>checkChoices(),'transactional authority rejects an independently recorded refusal');
+  await assert.rejects(()=>checkChoices(now+60000),'transactional authority rejects an expired plan');
   await assert.rejects(()=>readMeetingPlanIntent(()=>db,cohort,planRequest,()=>now+60000),'plan lifetime caps choice lifetime');
   console.log('PASS discovered intent: exact persisted scope, independent decisions and native-offer requirement; no permission to send');
   await assert.rejects(()=>siteStore.record({...site,event_id:uuid()}),'fresh observations are rate limited');
