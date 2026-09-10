@@ -27,6 +27,7 @@ import {discoverDeliveryOpportunities} from '../living-world/delivery-opportunit
 import {MeetingSiteObservation,MeetingSiteStore} from '../living-world/meeting-site-evidence.ts';
 import {MeetingPlanRequest,MeetingPlanStore} from '../living-world/meeting-plan.ts';
 import {readMeetingPlanIntent} from '../living-world/meeting-plan-intent.ts';
+import {meetingRendezvousRequest} from '../living-world/meeting-rendezvous-transport.ts';
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
 
@@ -204,6 +205,8 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     materialTradeRequest(path,body,getDb,new Set(config.cohort),config.materialTradeTrialId!,config.materialTradeCharactersSchema!,()=>clock().getTime());
   for(const path of rendezvousPaths)handlers[`/native/rendezvous/${path}`]=body=>
     rendezvousRequest(path,body,getDb,new Set(config.cohort),config.rendezvousScope!,()=>clock().getTime());
+  for(const path of rendezvousPaths)handlers[`/native/meeting-rendezvous/${path}`]=body=>
+    meetingRendezvousRequest(path,body,getDb,new Set(config.cohort),()=>clock().getTime());
   handlers['/native/meeting-sites']=body=>{
     const q=MeetingSiteObservation.parse(body);
     return new MeetingSiteStore(getDb(),new Set(config.cohort),()=>clock().getTime()).record(q);
@@ -226,6 +229,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     if(path.startsWith('/native/production/')&&!config.productionTrialId)return c.json({error:'production_trial_disabled'},404);
     if(path.startsWith('/native/material-trade/')&&(!config.materialTradeTrialId||!config.materialTradeCharactersSchema))return c.json({error:'material_trade_trial_disabled'},404);
     if(path.startsWith('/native/rendezvous/')&&!config.rendezvousScope)return c.json({error:'rendezvous_trial_disabled'},404);
+    if(path.startsWith('/native/meeting-rendezvous/')&&!config.meetingRendezvous)return c.json({error:'meeting_rendezvous_disabled'},404);
     if(path==='/native/rendezvous/handoff'&&(!config.materialTradeTrialId||!config.materialTradeCharactersSchema))return c.json({error:'material_trade_trial_disabled'},404);
     let body:unknown;try{body=await c.req.json();}catch{return c.json({error:"invalid_json"},400);}
     try{return c.json(await handler(body));}catch(error){

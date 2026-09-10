@@ -10,9 +10,9 @@ import {projectMeetingChoice} from './meeting-choice-consumption.ts';
  * an expired plan must not strand cancellation or terminal reconciliation.
  * Legacy configured trials have no plan; dynamic entrypoints must independently
  * require a stored plan before invoking the common rendezvous transport. */
-export async function assertDiscoveredMeetingChoices(c:PoolConnection,scope:RendezvousScope,now:number){
+export async function assertDiscoveredMeetingChoices(c:PoolConnection,scope:RendezvousScope,now:number,required=false){
  const [rows]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_meeting_plan WHERE commitment_id=? FOR SHARE',[scope.commitment_id]);
- if(!rows.length)return;
+ if(!rows.length){if(required)throw new WorkConflict('meeting plan required');return;}
  if(rows.length!==1)throw new WorkConflict('meeting plan integrity');
  const plan=projectMeetingPlan(rows[0]!,now);
  if(plan.state!=='current'||plan.expires_ms<=now+5000||payloadHash(plan.scope)!==payloadHash(scope))

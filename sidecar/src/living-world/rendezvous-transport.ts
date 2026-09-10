@@ -12,7 +12,7 @@ import {issueRendezvous} from './rendezvous-issue.ts';
 export const rendezvousPaths=['evidence','propose','accept','decline','expire','result','fail','dispatch'] as const;
 export type RendezvousPath=typeof rendezvousPaths[number];
 export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()=>Pool,
-  cohort:ReadonlySet<number>,configured:RendezvousScope,now=Date.now){
+  cohort:ReadonlySet<number>,configured:RendezvousScope,now=Date.now,requirePlan=false){
   const scope=RendezvousScopeSchema.parse(configured);
   if(!cohort.has(scope.supplier.soul_id)||!cohort.has(scope.recipient.soul_id))
     throw new WorkConflict('rendezvous actors not enrolled');
@@ -29,9 +29,9 @@ export async function rendezvousRequest(path:RendezvousPath,raw:unknown,getDb:()
     ![scope.supplier.soul_id,scope.recipient.soul_id].includes(body.actor_soul_id)))
     throw new WorkConflict('unsupported rendezvous operation');
   const db=getDb();
-  if(path==='dispatch')return issueRendezvous(db,cohort,scope,body,now);
+  if(path==='dispatch')return issueRendezvous(db,cohort,scope,body,now,requirePlan);
   if(path==='evidence')return new RendezvousEvidenceStore(db,cohort,scope,now).record(body);
-  const store=createRendezvousCommitmentStore(db,cohort,scope,now);
+  const store=createRendezvousCommitmentStore(db,cohort,scope,now,requirePlan);
   if(path==='propose')return store.propose(body);
   return store.transition(body);
 }

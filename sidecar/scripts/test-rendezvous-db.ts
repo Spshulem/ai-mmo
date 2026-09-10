@@ -9,6 +9,7 @@ import {MeetingSiteStore,readMeetingSiteObservation,validateMeetingSite} from '.
 import {MeetingPlanStore} from '../src/living-world/meeting-plan.ts';
 import {listMeetingPlanJobs} from '../src/living-world/meeting-plan-worker.ts';
 import {readMeetingPlanIntent} from '../src/living-world/meeting-plan-intent.ts';
+import {meetingRendezvousRequest} from '../src/living-world/meeting-rendezvous-transport.ts';
 import {assertDiscoveredMeetingChoices} from '../src/living-world/meeting-plan-authority.ts';
 import {MeetingChoiceStore} from '../src/living-world/meeting-choice-store.ts';
 import {loadMeetingChoiceContext,assertMeetingChoiceScope} from '../src/living-world/meeting-choice.ts';
@@ -157,17 +158,28 @@ try{
   await evidence.record(offers[1]);
   const store=createRendezvousCommitmentStore(db,cohort,scope,()=>now);
   const proposal={commitment_id:scope.commitment_id,source_event_id:offers[0]!.event_id,participants:[7,8],terms:scope.terms,deadline_ms:now+20000};
-  await store.propose(proposal);
+  // Independent fixture for the dynamic transport, after testing the planner.
+  // Replace only the unstarted test draft; no live data is used by this script.
+  await db.execute('UPDATE soul_meeting_plan SET active_operation_id=NULL WHERE commitment_id=?',[plannedScope.commitment_id]);
+  await db.execute('INSERT INTO soul_meeting_plan(commitment_id,site_event_id,craft_operation_id,active_operation_id,scope_exact_text,scope_hash,created_ms,expires_ms) VALUES(?,?,?,?,?,?,?,?)',
+   [scope.commitment_id,uuid(),scope.terms.craft_operation_id,scope.terms.craft_operation_id,JSON.stringify(scope),payloadHash(scope),now,now+60000]);
+  await assert.rejects(()=>meetingRendezvousRequest('propose',proposal,()=>db,cohort,()=>now),'missing decisions block a dynamic proposal');
+  for(const soul of cohort){
+   const context=await loadMeetingChoiceContext(db,cohort,scope,soul);
+   await new MeetingChoiceStore(db,()=>now).evaluate(scope,soul,context,async()=>({choice:'meet',reason:soul===7?'honor_owed_work':'need_item'}),
+    ()=>assertMeetingChoiceScope(db,cohort,scope,soul,()=>now));
+  }
+  await meetingRendezvousRequest('propose',proposal,()=>db,cohort,()=>now);
   const op=(actor:number,version:number,action:string)=>({operation_id:uuid(),commitment_id:scope.commitment_id,
    expected_version:version,actor_soul_id:actor,evidence_id:offers[actor===7?0:1]!.event_id,action});
   const accept=op(7,0,'accept');
   const accepted=await Promise.all(Array.from({length:20},()=>store.transition(accept)));
   assert.equal(accepted.filter(r=>!r.duplicate).length,1);
   await assert.rejects(()=>store.transition(op(7,1,'dispatch')));
-  await store.transition(op(8,1,'accept'));
+  await meetingRendezvousRequest('accept',op(8,1,'accept'),()=>db,cohort,()=>now);
   assert.equal((await discovery()).opportunities.length,0,'reserved meeting actors are not offered for another delivery');
   const send=op(7,2,'dispatch');
-  const issue=()=>issueRendezvous(db,cohort,scope,send,()=>Math.max(now,Date.now()));
+  const issue=()=>meetingRendezvousRequest('dispatch',send,()=>db,cohort,()=>Math.max(now,Date.now())) as ReturnType<typeof issueRendezvous>;
   const issued=await Promise.all(Array.from({length:20},issue));
   assert.equal(issued.filter(r=>!r.duplicate).length,1);assert(issued.every(r=>r.state==='indeterminate'));
   assert.equal(issued.filter(r=>r.command_authorized).length,1);
@@ -274,7 +286,12 @@ try{
    sequence_number:3,online:true,is_bot:true,observed_ms:now});
   await db.execute('UPDATE soul_item_demand SET observed_ms=?,expires_ms=? WHERE demand_id=?',[now,now+30000,intent.demand_id]);
   const freshSite={...site,event_id:uuid(),site:{...site.site,observed_ms:now}};
-  await siteStore.record(freshSite);const freshPlan=await plans.promote({event_id:freshSite.event_id});
+  await siteStore.record(freshSite);
+  await assert.rejects(()=>plans.promote({event_id:freshSite.event_id}),'completed dynamic agreement still requires explicit plan reconciliation');
+  // Restore the separate unstarted planner fixture for its renewal assertions.
+  await db.execute('UPDATE soul_meeting_plan SET active_operation_id=NULL WHERE commitment_id=?',[scope.commitment_id]);
+  await db.execute('UPDATE soul_meeting_plan SET active_operation_id=craft_operation_id WHERE commitment_id=?',[plannedScope.commitment_id]);
+  const freshPlan=await plans.promote({event_id:freshSite.event_id});
   assert.notEqual(freshPlan.scope.commitment_id,promoted[0]!.scope.commitment_id);
   assert.equal((await plans.promote({event_id:site.event_id})).state,'expired');
   await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,CAST(? AS JSON),'proposed',0,?)",

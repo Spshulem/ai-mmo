@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string;rendezvousScope?:RendezvousScope}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;meetingRendezvous?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string;rendezvousScope?:RendezvousScope}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -11,6 +11,8 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   if (cohort.length > 50 || (enabled && cohort.length === 0)) throw new Error("living-world requires an explicit cohort of 1–50 souls");
   const nativeEvidence=z.enum(["0","1"]).parse(source.LIVING_WORLD_NATIVE_EVIDENCE_ENABLED??"0")==="1";
   if(nativeEvidence&&!enabled)throw new Error("native evidence requires an enabled explicit living-world cohort");
+  const meetingRendezvous=z.enum(['0','1']).parse(source.LIVING_WORLD_MEETING_RENDEZVOUS_ENABLED??'0')==='1';
+  if(meetingRendezvous&&(!nativeEvidence||cohort.length<2))throw new Error('discovered meetings require native evidence and two enrolled souls');
   const abandonmentTrialId=source.LIVING_WORLD_QUEST_ABANDON_TRIAL_ID ? z.string().uuid().parse(source.LIVING_WORLD_QUEST_ABANDON_TRIAL_ID) : undefined;
   if(abandonmentTrialId&&(!nativeEvidence||source.LIVING_WORLD_QUEST_EXECUTION_TRIAL_ENABLED==='1'))throw new Error("abandonment requires native evidence and disabled quest focus");
   const questRendezvous=z.enum(["0","1"]).parse(source.LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED??"0")==="1";
@@ -41,5 +43,5 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
         throw new Error('scope');
     }catch{throw new Error('invalid rendezvous scope: require native evidence and two exact enrolled actors');}
   }
-  return { enabled, execution: false as const, cohort, nativeEvidence, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema,rendezvousScope };
+  return { enabled, execution: false as const, cohort, nativeEvidence, meetingRendezvous, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema,rendezvousScope };
 }

@@ -34,6 +34,7 @@ test('discovered authority requires both independent choices on the supplied con
  expect(f.queries.filter(q=>q.includes('FROM soul_meeting_choice'))).toHaveLength(2);
  expect(f.queries.filter(q=>q.includes('FROM soul_meeting_choice')).every(q=>q.endsWith('FOR SHARE'))).toBe(true);
  f.legacy();f.queries.length=0;await assertDiscoveredMeetingChoices(f.c,scope,2000);expect(f.queries).toHaveLength(1);
+ await expect(assertDiscoveredMeetingChoices(f.c,scope,2000,true)).rejects.toThrow('meeting plan required');
 });
 test('expired plans, changed scopes, absent or refused decisions fail closed',async()=>{
  for(const mutation of ['expired','scope','missing','refusal','pending','context']){

@@ -13,9 +13,9 @@ export type RendezvousObligationAuthority=(c:PoolConnection,scope:RendezvousScop
 
 /** Concrete production assembly; callers cannot substitute model consent or
  * skip the craft/demand verifier. Still no native sending or result authority. */
-export function createRendezvousCommitmentStore(db:Pool,cohort:ReadonlySet<number>,scope:RendezvousScope,now=Date.now){
+export function createRendezvousCommitmentStore(db:Pool,cohort:ReadonlySet<number>,scope:RendezvousScope,now=Date.now,requirePlan=false){
   return new CommitmentStore(db,rendezvousCommitmentAuthority(db,cohort,scope,
-    async(c,s)=>{await verifyRendezvousObligation(c,s,now());await assertDiscoveredMeetingChoices(c,s,now());},now),now);
+    async(c,s)=>{await verifyRendezvousObligation(c,s,now());await assertDiscoveredMeetingChoices(c,s,now(),requirePlan);},now),now);
 }
 
 export function rendezvousCommitmentAuthority(db:Pool,enrolled:ReadonlySet<number>,configured:RendezvousScope,
