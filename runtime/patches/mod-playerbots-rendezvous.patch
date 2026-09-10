@@ -1,10 +1,12 @@
 diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
 --- a/src/Bot/PlayerbotAI.h
 +++ b/src/Bot/PlayerbotAI.h
-@@ -29,1 +29,2 @@
+@@ -29,1 +29,3 @@
++#include "AiMmoRendezvous.h"
 +struct AiMmoRendezvousTarget;
  struct AiMmoReagentVendor;
-@@ -608,1 +609,2 @@
+@@ -608,1 +610,3 @@
++    AiMmoRendezvous::Cancellation rendezvousCancellation;
 +    std::shared_ptr<AiMmoRendezvousTarget> rendezvousTarget;
      std::shared_ptr<AiMmoReagentVendor> reagentVendor;
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp

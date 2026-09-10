@@ -3,11 +3,11 @@ import {payloadHash,WorkConflict} from './actions.ts';
 import {RendezvousActor,RendezvousScopeSchema} from './rendezvous.ts';
 
 const time=z.number().int().positive().safe(),uuid=z.string().uuid();
-const terminal=new Set(['wait_expired','stalled','expired','interrupted']);
+const terminal=new Set(['wait_expired','stalled','expired','interrupted','cancelled']);
 const point=z.object({map_id:z.number().int().nonnegative().max(65535),
   phase_mask:z.number().int().positive().max(0xffffffff),x:z.number().finite(),y:z.number().finite(),z:z.number().finite()}).strict();
 const observation=z.object({actor:RendezvousActor,position:point,checked_ms:time,
-  state:z.enum(['traveling','waiting','wait_expired','stalled','expired','interrupted']),
+  state:z.enum(['traveling','waiting','wait_expired','stalled','expired','interrupted','cancelled']),
   // Native eligibility is observed, not asserted by a language-model tool.
   eligible:z.boolean()}).strict();
 export const RendezvousDispatch=z.object({operation_id:uuid,scope:RendezvousScopeSchema,

@@ -41,6 +41,16 @@ test('terminal observations never silently release reservations or replay',()=>{
  result.actors[0]!.state='wait_expired';result.actors[1]!.state='interrupted';
  expect(validateRendezvousResult(dispatch,result,12000)).toMatchObject({status:'both_legs_ended',reservations_releasable:false,command_authorized:false});
 });
+test('native cancellation fences both legs but is never delivery or direct release authority',()=>{
+ const {dispatch,result}=fixture();
+ result.actors[0]!.state='cancelled';
+ expect(validateRendezvousResult(dispatch,result,12000).status).toBe('unconfirmed');
+ result.actors[1]!.state='cancelled';
+ expect(validateRendezvousResult(dispatch,result,12000)).toEqual({status:'both_legs_ended',
+  reservations_releasable:false,command_authorized:false,delivery_verified:false});
+ result.actors[0]!.checked_ms=9999;
+ expect(()=>validateRendezvousResult(dispatch,result,12000)).toThrow('leg observation stale');
+});
 test('transport age and leg age share one freshness budget',()=>{
  const {dispatch,result}=fixture();
  result.observed_ms=15000;

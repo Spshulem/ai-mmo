@@ -1,7 +1,7 @@
 -- Observation publisher only. The future coordinator must call this from a
 -- verified game/map callback; no global polling timer or movement is installed.
 local F={busy=false};AI_MMO.rendezvous_results=F
-local terminal={wait_expired=true,stalled=true,expired=true,interrupted=true}
+local terminal={wait_expired=true,stalled=true,expired=true,interrupted=true,cancelled=true}
 local function id(v)return type(v)=='string' and v:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil end
 local function int(v,lo,hi)return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
 local function uuid()

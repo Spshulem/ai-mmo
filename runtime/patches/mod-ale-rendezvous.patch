@@ -5,6 +5,7 @@ diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
  #include "AiMmoMaterialTradeLua.h"
 +#include "AiMmoRendezvousLua.h"
  #include "GroupMethods.h"
-@@ -647,1 +648,2 @@
+@@ -647,1 +648,3 @@
++    { "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair },
 +    { "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair },
      { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },

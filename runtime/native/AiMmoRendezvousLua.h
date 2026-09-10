@@ -47,10 +47,11 @@ inline int ReadRendezvousPair(lua_State* L, Player* first)
     auto* a = GET_PLAYERBOT_AI(first);
     auto* b = GET_PLAYERBOT_AI(second);
     std::string command = "go rendezvous " + operation + " " + std::to_string(spawn);
-    if (!AiMmoRendezvousAuthorized(a, command) || !AiMmoRendezvousAuthorized(b, command) ||
-        !a->rendezvousTarget || !b->rendezvousTarget) return reject();
+    if (!AiMmoRendezvousScopeAuthorized(a, command) || !AiMmoRendezvousScopeAuthorized(b, command)) return reject();
     for (auto* ai : {a, b})
-        if (ai->rendezvousTarget->operation != operation || ai->rendezvousTarget->spawnId != spawn) return reject();
+        if (!ai->rendezvousCancellation.Matches(operation, spawn) &&
+            (!ai->rendezvousTarget || ai->rendezvousTarget->operation != operation ||
+                ai->rendezvousTarget->spawnId != spawn)) return reject();
 
     auto const epoch = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -64,12 +65,13 @@ inline int ReadRendezvousPair(lua_State* L, Player* first)
     for (auto* ai : {a, b})
     {
         auto* player = ai->GetBot();
-        auto const& leg = ai->rendezvousTarget->leg;
+        bool const cancelled = ai->rendezvousCancellation.Matches(operation, spawn);
+        uint32 const checked = cancelled ? ai->rendezvousCancellation.checked : ai->rendezvousTarget->leg.checked;
         lua_newtable(L);
         number("character_guid", player->GetGUID().GetCounter());
-        number("checked_ms", epoch - uint32(tick - leg.checked));
-        text("state", leg.Name());
-        lua_pushboolean(L, AiMmoRendezvousTarget::Eligible(ai)); lua_setfield(L, -2, "eligible");
+        number("checked_ms", epoch - uint32(tick - checked));
+        text("state", cancelled ? "cancelled" : ai->rendezvousTarget->leg.Name());
+        lua_pushboolean(L, !cancelled && AiMmoRendezvousTarget::Eligible(ai)); lua_setfield(L, -2, "eligible");
         lua_newtable(L);
         number("map_id", player->GetMapId()); number("phase_mask", player->GetPhaseMask());
         number("x", player->GetPositionX()); number("y", player->GetPositionY()); number("z", player->GetPositionZ());
@@ -77,6 +79,41 @@ inline int ReadRendezvousPair(lua_State* L, Player* first)
         lua_rawseti(L, -2, ++index);
     }
     lua_setfield(L, -2, "actors");
+    return 1;
+}
+
+// Call only on the same owning world callback as pair dispatch. Record both
+// fences before touching travel. A missing target alone never proves cancellation.
+inline int CancelRendezvousPair(lua_State* L, Player* first)
+{
+    Player* second = ALE::CHECKOBJ<Player>(L, 2);
+    std::string operation = ALE::CHECKVAL<std::string>(L, 3);
+    uint32 spawn = ALE::CHECKVAL<uint32>(L, 4);
+    auto reject = [&]() { lua_pushboolean(L, false); return 1; };
+    if (!first || !second || first == second || !first->IsInWorld() || !second->IsInWorld() ||
+        first->GetMap() != second->GetMap()) return reject();
+    auto* a = GET_PLAYERBOT_AI(first);
+    auto* b = GET_PLAYERBOT_AI(second);
+    std::string command = "go rendezvous " + operation + " " + std::to_string(spawn);
+    for (auto* ai : {a, b})
+        if (!AiMmoRendezvousScopeAuthorized(ai, command) ||
+            !ai->rendezvousCancellation.CanRecord(operation, spawn) ||
+            (ai->rendezvousTarget && (ai->rendezvousTarget->operation != operation ||
+                ai->rendezvousTarget->spawnId != spawn))) return reject();
+    uint32 const now = getMSTime();
+    for (auto* ai : {a, b}) ai->rendezvousCancellation.Record(operation, spawn, now);
+    for (auto* ai : {a, b})
+    {
+        auto const meeting = ai->rendezvousTarget;
+        if (!meeting) continue;
+        auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+        // Do not interrupt a newer activity's movement or selection.
+        bool const active = meeting->leg.state == AiMmoRendezvous::Leg::State::Traveling ||
+            meeting->leg.state == AiMmoRendezvous::Leg::State::Waiting;
+        if (active && target && target->getDestination() == &meeting->destination) ai->GetBot()->StopMoving();
+        meeting->Observe(ai); // Revocation interrupts and restores only its owned solo pause.
+    }
+    lua_pushboolean(L, true);
     return 1;
 }
 }

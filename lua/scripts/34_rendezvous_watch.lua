@@ -11,17 +11,19 @@ function F.start(first,second,expected,callback)
  if F.used or F.busy or not N or not N.ready or not C or not R or type(callback)~='function'
   or type(CreateLuaEvent)~='function' or type(AI_MMO.sidecar_post_async)~='function'
   or type(AI_MMO.production_decode)~='function' or os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' then return false end
- local refs,actors,boot,operation,commitment,spawn,failure
+ local refs,actors,boot,operation,commitment,spawn,failure,expires
  local ok=pcall(function()
   local s=expected.scope;boot=s.boot_id;operation=expected.operation_id;commitment=s.commitment_id;spawn=s.terms.meeting.spawn_id
   assert(first~=second and boot==N.boot_id and operation==os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID'))
+  expires=expected.expires_ms
+  assert(type(expires)=='number' and expires%1==0 and expires>os.time()*1000 and expires<=os.time()*1000+300000)
   refs={C.capture(first),C.capture(second)};assert(refs[1] and refs[2])
   actors={}
   for i,a in ipairs({s.supplier,s.recipient})do actors[i]={soul_id=a.soul_id,character_guid=a.character_guid,generation=a.generation}end
   failure=uuid();assert(failure)
  end)
  if not ok then return false end
- F.used=true;F.busy=true;local done,meeting,settling=false,false,false
+ F.used=true;F.busy=true;local done,meeting,settling,cancelAttempted=false,false,false,false
  local meetingEvent
  local deadline=os.time()+310 -- native leg max is five minutes; bounded observation grace
  local function emit(outcome,event)pcall(callback,outcome,event)end
@@ -65,6 +67,14 @@ function F.start(first,second,expected,callback)
    return p,q
   end)
   if not checked then finish('actor_changed');return end
+  if os.time()*1000>=expires and not cancelAttempted then
+   cancelAttempted=true
+   -- No replay of a native send. A native tombstone blocks even a queued leg
+   -- that has not installed a target. Only a later stored pair receipt may fail
+   -- the commitment; the boolean acknowledgement never releases reservations.
+   local cancelled,result=pcall(function()return a:CancelRendezvousPair(b,operation,spawn)end)
+   if not cancelled or result~=true then finish('cancellation_unconfirmed');return end
+  end
   local handled=false
   local startedOk,started=pcall(R.publish,a,b,operation,commitment,spawn,function(outcome,event,projection)
    if done or handled then return end;handled=true

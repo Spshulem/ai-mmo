@@ -93,7 +93,7 @@ struct AiMmoRendezvousTarget
     }
 };
 
-inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
+inline bool AiMmoRendezvousScopeAuthorized(PlayerbotAI* ai, std::string const& text)
 {
     AiMmoRendezvous::Command command;
     char const* trial = std::getenv("AI_MMO_RENDEZVOUS_TRIAL_ID");
@@ -104,6 +104,13 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
         AiMmoRendezvous::Parse(text, command) && command.operation == trial && command.spawn == spawn &&
         AiMmoRendezvous::Selected(std::getenv("AI_MMO_RENDEZVOUS_FIRST_GUID"),
             std::getenv("AI_MMO_RENDEZVOUS_SECOND_GUID"), ai->GetBot()->GetGUID().GetCounter());
+}
+
+inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
+{
+    AiMmoRendezvous::Command command;
+    return AiMmoRendezvousScopeAuthorized(ai, text) && AiMmoRendezvous::Parse(text, command) &&
+        !ai->rendezvousCancellation.Matches(command.operation, command.spawn);
 }
 
 // Shared read-only preflight for native offers and dispatch. Reading readiness

@@ -7,7 +7,7 @@ io.open=function(path,mode)if path=='/proc/sys/kernel/random/uuid'then return {r
 os.time=function()return now end
 local function reset()
  timers,posts,outcomes,samples,now,live={},{},{},{},10,true
- expected={operation_id=id,scope={boot_id=id,commitment_id=id,terms={meeting={spawn_id=30}},
+ expected={operation_id=id,expires_ms=300000,scope={boot_id=id,commitment_id=id,terms={meeting={spawn_id=30}},
   supplier={soul_id=7,character_guid=70,generation=1},recipient={soul_id=8,character_guid=80,generation=1}}}
  AI_MMO={native_sessions={ready=true,boot_id=id,confirmed=function()return true end,generation=function()return 1 end},
   cached_playerbot_soul=function(p)return p==first and 7 or 8 end,
@@ -39,4 +39,15 @@ reset();assert(start());tick();samples[1]('observation_recorded',id,'meeting_obs
 assert(not AI_MMO.rendezvous_watch.handoffConfirmed(id,'wrong'))
 assert(AI_MMO.rendezvous_watch.handoffConfirmed(id,id));tick()
 assert(#samples==1 and #posts==0 and outcomes[2][1]=='meeting_handed_off')
+reset();local cancels=0
+first.CancelRendezvousPair=function(_,peer,operation,spawn)
+ assert(peer==second and operation==id and spawn==30);cancels=cancels+1;return true
+end
+assert(start());now=299;tick();assert(cancels==0)
+samples[1]('observation_unconfirmed');now=300;tick();assert(cancels==1 and #posts==0)
+samples[2]('observation_unconfirmed');tick();assert(cancels==1 and #posts==0,'no replay or release from boolean ack')
+samples[3]('observation_recorded',id,'both_legs_ended');assert(#posts==1)
+reset();first.CancelRendezvousPair=nil;assert(start());now=300;tick()
+assert(outcomes[1][1]=='cancellation_unconfirmed' and #posts==0 and #samples==0,'old native runtime fails closed')
+reset();expected.expires_ms=nil;assert(not start(),'unbounded cancellation rejected')
 print('PASS rendezvous watch: meeting != delivery, terminal-only failure request, stale/duplicate suppression, bounded lifetime, identity loss and no failure replay; doubles only')

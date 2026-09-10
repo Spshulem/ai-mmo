@@ -25,6 +25,23 @@ inline bool Number(std::string_view value, uint32_t& result)
     return parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && result;
 }
 struct Command { std::string operation; uint32_t spawn = 0; };
+// One configured operation per actor lifetime. Tombstones precede cancellation
+// side effects and fence delayed native commands, including an uninstalled leg.
+struct Cancellation
+{
+    std::string operation;
+    uint32_t spawn = 0, checked = 0;
+    bool Matches(std::string const& id, uint32_t place) const
+    { return !operation.empty() && operation == id && spawn == place; }
+    bool CanRecord(std::string const& id, uint32_t place) const
+    { return Uuid(id) && place && (operation.empty() || Matches(id, place)); }
+    bool Record(std::string const& id, uint32_t place, uint32_t now)
+    {
+        if (!CanRecord(id, place)) return false;
+        if (operation.empty()) { operation = id; spawn = place; checked = now; }
+        return true;
+    }
+};
 // In-memory, one-shot resumption authority. The quest log is never modified.
 struct SoloPause
 {

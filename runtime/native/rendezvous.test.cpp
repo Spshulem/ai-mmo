@@ -6,6 +6,16 @@ int main()
 {
     std::string const id = "11111111-1111-4111-8111-111111111111";
     Command command;
+    Cancellation cancellation;
+    assert(!cancellation.Matches(id, 30));
+    assert(!cancellation.Record("invalid", 30, 100));
+    assert(!cancellation.Record(id, 0, 100));
+    assert(cancellation.Record(id, 30, 100));
+    assert(cancellation.Matches(id, 30)); // Also fences a leg that never started.
+    assert(cancellation.Record(id, 30, 200) && cancellation.checked == 100);
+    assert(!cancellation.Record(id, 31, 200));
+    assert(!cancellation.Record("22222222-2222-4222-8222-222222222222", 30, 200));
+    assert(cancellation.Matches(id, 30)); // Duplicate cancellation never rearms.
     SoloPause solo;
     assert(!solo.Capture(123, false)); // Shared commitments may not yield.
     assert(!solo.Capture(0, true));
