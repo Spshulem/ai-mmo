@@ -34,4 +34,22 @@ changed actors and uncertain replies do not dispatch or infer cancellation.
 
 Remaining: autonomous per-actor choice and proposal discovery must call this
 controller; this change does not invent either actor's decision. The configured
-positive-only trial runner remains unchanged, and no live trial is enabled.
+positive-only trial runner remains unchanged; this module does not enable trials.
+
+## Registration prerequisite
+
+An online character is not sufficient meeting authority: both actors must have
+fresh acknowledged sessions for the current native boot. The native reporter's
+minute summary exposes bounded counts for registration, local backpressure,
+timeouts and other transport failures, without raw response bodies or identities.
+When native evidence is enabled, ordinary background work leaves one transport
+slot available for boot/session requests. Two additional slots remain reserved
+for directed chat, within the unchanged eight-request total cap. This is not a
+guaranteed latency bound under sustained directed traffic; inspect actual freshness.
+
+Run `lua5.2 lua/tests/heartbeat_transport_test.lua` and
+`lua5.2 lua/tests/native_sessions_test.lua` from the repository root. These cover
+capacity isolation, duplicate callbacks, freshness and failure classification.
+They do not certify a live meeting or delivery. After a runtime restart, check
+`sidecar/scripts/audit-supply.ts` and current-boot actor freshness before issuing
+any trial manifest. Never bypass stale observations to make a trial proceed.
