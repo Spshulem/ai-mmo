@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoRendezvous.h"
+#include "AiMmoMeetingPermit.h"
 #include "PlayerbotAI.h"
 #include "AiObjectContext.h"
 #include "Playerbots.h"
@@ -8,6 +9,7 @@
 #include "UpdateTime.h"
 #include "MovementActions.h"
 #include <cstdlib>
+#include <chrono>
 
 inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text);
 
@@ -101,6 +103,10 @@ inline bool AiMmoRendezvousScopeAuthorized(PlayerbotAI* ai, std::string const& t
     char const* enabled = std::getenv("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED");
     char const* spawnText = std::getenv("AI_MMO_RENDEZVOUS_SPAWN_ID");
     uint32 spawn = 0;
+    if (ai && ai->GetBot() && enabled && std::string(enabled) == "1" && AiMmoRendezvous::Parse(text, command) &&
+        AiMmoRendezvous::MeetingPermitRegistry().HasActor(ai->GetBot()->GetGUID().GetCounter()))
+        return AiMmoRendezvous::MeetingPermitRegistry().Allows(ai->GetBot()->GetGUID().GetCounter(),
+            reinterpret_cast<uintptr_t>(ai->GetBot()), command.operation, command.spawn, 0, false);
     return ai && ai->GetBot() && enabled && std::string(enabled) == "1" && trial && spawnText && AiMmoRendezvous::Number(spawnText, spawn) &&
         AiMmoRendezvous::Parse(text, command) && command.operation == trial && command.spawn == spawn &&
         AiMmoRendezvous::Selected(std::getenv("AI_MMO_RENDEZVOUS_FIRST_GUID"),
@@ -110,8 +116,14 @@ inline bool AiMmoRendezvousScopeAuthorized(PlayerbotAI* ai, std::string const& t
 inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
 {
     AiMmoRendezvous::Command command;
-    return AiMmoRendezvousScopeAuthorized(ai, text) && AiMmoRendezvous::Parse(text, command) &&
-        !ai->rendezvousCancellation.Matches(command.operation, command.spawn);
+    if (!AiMmoRendezvousScopeAuthorized(ai, text) || !AiMmoRendezvous::Parse(text, command) ||
+        ai->rendezvousCancellation.Matches(command.operation, command.spawn)) return false;
+    if (!AiMmoRendezvous::MeetingPermitRegistry().HasActor(ai->GetBot()->GetGUID().GetCounter())) return true;
+    char const* dynamic = std::getenv("AI_MMO_DYNAMIC_MEETINGS_ENABLED");
+    if (!dynamic || std::string(dynamic) != "1") return false;
+    auto const now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    return AiMmoRendezvous::MeetingPermitRegistry().Allows(ai->GetBot()->GetGUID().GetCounter(),
+        reinterpret_cast<uintptr_t>(ai->GetBot()), command.operation, command.spawn, now, true);
 }
 
 // Shared read-only preflight for native offers and dispatch. Reading readiness

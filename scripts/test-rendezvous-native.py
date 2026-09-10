@@ -10,4 +10,4 @@ with tempfile.TemporaryDirectory(prefix='aimmo-rendezvous-test-') as directory:
                     '-I', str(root / 'runtime/native'),
                     str(root / 'runtime/native/rendezvous.test.cpp'), '-o', binary], check=True)
     subprocess.run([binary], check=True)
-print('PASS rendezvous parser and lifecycle: exact identities, no replay, progress, arrival, expiry and interruption; movement unverified')
+print('PASS rendezvous parser, permits and lifecycle: exact identities, fixed expiry, durable-claim fencing, no replay, progress, arrival and interruption; movement unverified')

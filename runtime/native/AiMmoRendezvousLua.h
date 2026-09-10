@@ -3,9 +3,53 @@
 #include "AiMmoMeetingSite.h"
 #include "Playerbots.h"
 #include <chrono>
+#include <sys/stat.h>
 
 namespace LuaPlayer
 {
+// Internal map-callback capability installation. The controller must first
+// verify a durable plan and both independent choices. No movement or transfer.
+inline int InstallRendezvousPermit(lua_State* L, Player* first)
+{
+    Player* second = ALE::CHECKOBJ<Player>(L, 2);
+    std::string operation = ALE::CHECKVAL<std::string>(L, 3);
+    uint32 spawnId = ALE::CHECKVAL<uint32>(L, 4);
+    double expiryValue = ALE::CHECKVAL<double>(L, 5);
+    auto reject = [&]() { lua_pushnil(L); return 1; };
+    if (!std::isfinite(expiryValue) || expiryValue <= 0 || expiryValue > 9007199254740991.0 || std::floor(expiryValue) != expiryValue) return reject();
+    uint64 const expires = static_cast<uint64>(expiryValue);
+    char const* enabled = std::getenv("AI_MMO_DYNAMIC_MEETINGS_ENABLED");
+    char const* evidence = std::getenv("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED");
+    if (!enabled || std::string(enabled) != "1" || !evidence || std::string(evidence) != "1" ||
+        !first || !second || first == second || !first->IsInWorld() || !second->IsInWorld() || first->GetMap() != second->GetMap()) return reject();
+    auto* a = GET_PLAYERBOT_AI(first); auto* b = GET_PLAYERBOT_AI(second);
+    if (!a || !b || a->rendezvousTarget || b->rendezvousTarget || !AiMmoRendezvousTarget::Eligible(a, true) ||
+        !AiMmoRendezvousTarget::Eligible(b, true) || !AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable())) return reject();
+    auto const* spawn = sObjectMgr->GetCreatureData(spawnId);
+    auto const* info = spawn ? sObjectMgr->GetCreatureTemplate(spawn->id1) : nullptr;
+    auto const* faction = info ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;
+    if (!spawn || !faction || !WorldPosition(first).isOverworld()) return reject();
+    auto point = [](Player* p) { return AiMmoRendezvous::SitePoint{p->GetMapId(),p->GetPhaseMask(),p->GetPositionX(),p->GetPositionY(),p->GetPositionZ()}; };
+    if (!AiMmoRendezvous::SharedSite(point(first),point(second),{spawn->mapid,spawn->phaseMask,spawn->posX,spawn->posY,spawn->posZ},
+        Unit::GetFactionReactionTo(first->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL,
+        Unit::GetFactionReactionTo(second->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL)) return reject();
+    auto const now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    AiMmoRendezvous::MeetingPermit permit{operation,first->GetGUID().GetCounter(),second->GetGUID().GetCounter(),spawnId,
+        reinterpret_cast<uintptr_t>(first),reinterpret_cast<uintptr_t>(second),expires};
+    auto granted = AiMmoRendezvous::MeetingPermitRegistry().Grant(permit,now,[&]() {
+        return mkdir(("/azerothcore/env/dist/logs/ai-mmo-meeting-permit-" + operation + ".once").c_str(),0700) == 0;
+    });
+    if (granted == AiMmoRendezvous::MeetingPermits::GrantResult::Rejected) return reject();
+    if (granted == AiMmoRendezvous::MeetingPermits::GrantResult::Granted)
+    { a->rendezvousCancellation = {}; b->rendezvousCancellation = {}; }
+    lua_newtable(L);
+    lua_pushstring(L,operation.c_str()); lua_setfield(L,-2,"operation_id");
+    lua_pushnumber(L,spawnId); lua_setfield(L,-2,"spawn_id");
+    lua_pushnumber(L,expires); lua_setfield(L,-2,"expires_ms");
+    lua_pushboolean(L,granted == AiMmoRendezvous::MeetingPermits::GrantResult::Duplicate); lua_setfield(L,-2,"duplicate");
+    lua_pushboolean(L,false); lua_setfield(L,-2,"command_authorized");
+    return 1;
+}
 // Read-only world-data observation, independent of any trial or movement lease.
 // Called on the owning map callback; no target installation or actor reservation.
 inline int ReadMeetingSite(lua_State* L, Player* first)

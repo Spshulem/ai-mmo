@@ -93,6 +93,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoReagentTravel.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoReagentTravel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvous.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvous.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousTarget.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvousTarget.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMeetingPermit.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoMeetingPermit.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-activity.patch" \
   "src/Bot/PlayerbotAI.h" "std::shared_ptr<AiMmoReagentVendor> reagentVendor;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-vendor-source.patch" \
@@ -143,6 +144,7 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-ren
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-readiness.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-meeting-site.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-meeting-permit.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-cancellation-upgrade.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-stack-upgrade.patch" \

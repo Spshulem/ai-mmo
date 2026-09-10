@@ -191,6 +191,31 @@ Default mode remains `configured`, and the worker remains disabled by default.
 This creates model intent only: dynamic native agreement/trip authorization and
 repeat-trip execution remain unfinished.
 
+### Native per-meeting capabilities
+
+`InstallRendezvousPermit(peer, operation_id, spawn_id, expires_ms)` is an internal
+server-Lua binding, disabled unless `AI_MMO_DYNAMIC_MEETINGS_ENABLED=1` and native
+evidence is enabled. The trusted coordinator must verify the durable plan, current
+enrolled sessions, independent model choices and released prior obligations before
+calling it. It is not a client command or a model-callable tool. Keep this flag off
+until that coordinator is integrated and verified.
+
+The binding checks both current player objects, same-map/faction-compatible site,
+native availability and the load gate. It grants a fixed capability for at most
+five minutes; it does not move either player, bypass native offers or transfer
+items. A new grant claims `ai-mmo-meeting-permit-<UUID>.once` before changing scope.
+Never delete these markers: a restart cannot re-grant an uncertain operation.
+Exact in-process retries do not renew expiry or reset cancellation. Active scopes
+cannot be replaced; expired scopes can be replaced only when neither actor still
+has a rendezvous target and native eligibility passes. The registry is bounded to
+2000 actor entries and retains expired scope for terminal observation/cancellation.
+
+After a new grant, older dynamic and configured commands no longer match that
+actor's scope. Expiry or disabling the dynamic gate blocks execution, while terminal
+observation remains possible. Parser/lifecycle tests cover exact body identity,
+duplicate requests, changed terms, expiry, failed durable claims and restart fencing.
+They do not certify native movement, server-Lua coordinator authorization or delivery.
+
 ### Scheduling the configured opportunity
 
 The sidecar can schedule both independent evaluations automatically for one exact

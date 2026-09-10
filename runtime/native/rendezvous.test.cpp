@@ -1,5 +1,6 @@
 #include "AiMmoRendezvous.h"
 #include "AiMmoMeetingSite.h"
+#include "AiMmoMeetingPermit.h"
 #include <cassert>
 #include <limits>
 using namespace AiMmoRendezvous;
@@ -14,6 +15,41 @@ int main()
     assert(!SharedSite(a,b,{0,1,std::numeric_limits<double>::quiet_NaN(),0,0},true,true));
     assert(SharedSite({0,3,0,0,0},{0,2,0,0,0},{0,2,0,0,0},true,true));
     std::string const id = "11111111-1111-4111-8111-111111111111";
+    MeetingPermits permits;
+    using Grant = MeetingPermits::GrantResult;
+    MeetingPermit permit{id,70,80,30,700,800,2000};
+    unsigned claims = 0;
+    auto claim = [&]() { ++claims; return true; };
+    assert(permits.Grant(permit,1000,claim) == Grant::Granted);
+    assert(permits.Grant(permit,1100,claim) == Grant::Duplicate && claims == 1);
+    assert(permits.Allows(70,700,id,30,1999,true));
+    assert(!permits.Allows(70,701,id,30,1999,true));
+    assert(!permits.Allows(70,700,id,31,1999,true));
+    assert(!permits.Allows(70,700,id,30,2000,true));
+    assert(permits.Allows(70,700,id,30,0,false)); // Terminal observation after expiry.
+    auto changed = permit; changed.expires = 2500;
+    assert(permits.Grant(changed,1100,claim) == Grant::Rejected && claims == 1);
+    assert(permits.Grant(permit,2000,claim) == Grant::Rejected);
+    changed.operation = "22222222-2222-4222-8222-222222222222";
+    assert(permits.Grant(changed,1500,claim) == Grant::Rejected);
+    assert(permits.Grant(changed,2000,[]() { return false; }) == Grant::Rejected);
+    assert(permits.Allows(70,700,id,30,0,false)); // Failed durable claim preserves scope.
+    assert(permits.Grant(changed,2000,claim) == Grant::Granted && claims == 2);
+    assert(!permits.Allows(70,700,id,30,0,false)); // Old scope cannot return.
+    assert(permits.Allows(70,700,changed.operation,30,2001,true));
+    MeetingPermits restartedPermits;
+    assert(restartedPermits.Grant(changed,2001,[]() { return false; }) == Grant::Rejected);
+    assert(!restartedPermits.HasActor(70));
+    for (unsigned invalid = 0; invalid < 5; ++invalid)
+    {
+        auto bad = permit;
+        if (invalid == 0) bad.operation = "../../escape";
+        if (invalid == 1) bad.second = bad.first;
+        if (invalid == 2) bad.secondBody = bad.firstBody;
+        if (invalid == 3) bad.expires = 301001;
+        if (invalid == 4) bad.spawn = 0;
+        assert(restartedPermits.Grant(bad,1000,claim) == Grant::Rejected && claims == 2);
+    }
     Command command;
     Cancellation cancellation;
     assert(!cancellation.Matches(id, 30));
