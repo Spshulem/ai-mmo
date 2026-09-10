@@ -83,4 +83,35 @@ watchCallback('observation_unconfirmed',id);assert(deliveries==0)
 watchCallback('meeting_observed',id);assert(deliveries==1 and outcomes[#outcomes]=='meeting_observed')
 AI_MMO.material_trade_trial.meetingObserved=function()error('delivery unavailable')end
 watchCallback('meeting_observed',id);assert(outcomes[#outcomes]=='meeting_observed')
-print('PASS composed rendezvous agreement: two offers, ordered bilateral acceptance, exact one-shot dispatch, refusal, stale actors, timeout and partial-send no replay; native/HTTP doubles')
+local function decline(version)
+ return AI_MMO.rendezvous_agreement.decline(second,first,expected,version or 1,function(v)outcomes[#outcomes+1]=v end)
+end
+reset();assert(decline() and #requests==1 and #sends==0)
+assert(requests[1].body.decision=='decline' and requests[1].body.actor.soul_id==8)
+expected.scope.terms.item_id=999 -- Snapshot terms cannot change in flight.
+ack(1,'{"duplicate":false,"command_authorized":false}')
+assert(#requests==2 and requests[2].path=='/living-world/native/rendezvous/decline')
+assert(requests[2].body.actor_soul_id==8 and requests[2].body.expected_version==1
+ and requests[2].body.evidence_id==requests[1].body.event_id)
+ack(2,'{"state":"declined","version":2,"duplicate":false}')
+assert(#outcomes==1 and outcomes[1]=='proposal_declined' and #sends==0 and claims==0 and not decline())
+for _,t in ipairs(timers)do t.fn()end;ack(2,'{"state":"declined","version":2}')
+assert(#outcomes==1 and #requests==2)
+reset();assert(decline());live=false;ack(1,'{"duplicate":false,"command_authorized":false}')
+assert(#requests==1 and outcomes[1]=='decline_unconfirmed' and #sends==0)
+reset();assert(decline());timers[1].fn();ack(1,'{"duplicate":false,"command_authorized":false}')
+assert(#requests==1 and outcomes[1]=='decline_unconfirmed')
+for _,reply in ipairs({'{"state":"accepted","version":2}','{"state":"declined","version":3}',
+ '{"state":"declined","version":2,"command_authorized":true}','not json'})do
+ reset();assert(decline());ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,reply)
+ assert(outcomes[1]=='decline_unconfirmed' and #sends==0 and claims==0)
+end
+reset();expected.scope.recipient.generation=2;assert(not decline() and #requests==0)
+reset();expected.expires_ms=10000;assert(not decline() and #requests==0)
+reset();assert(not decline(-1) and #requests==0)
+reset();assert(decline());ack(1,'{"duplicate":true,"command_authorized":false}')
+assert(#requests==1 and outcomes[1]=='decline_unconfirmed')
+reset();CreateLuaEvent=function()error('no timer')end;assert(not decline() and #requests==0)
+reset();AI_MMO.sidecar_post_async=function()error('no transport')end;assert(decline())
+assert(outcomes[1]=='decline_unconfirmed' and #sends==0)
+print('PASS composed rendezvous agreement: bilateral acceptance, actor-scoped durable decline, stale/timeout handling, exact dispatch and partial-send no replay; native/HTTP doubles')

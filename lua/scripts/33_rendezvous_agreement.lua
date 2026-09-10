@@ -12,6 +12,66 @@ local function copy(v,depth)
  for k,value in pairs(v)do n=n+1;assert(n<=40 and (type(k)=='string' or type(k)=='number'));out[k]=copy(value,depth+1)end
  return out
 end
+-- A controller may refuse an existing proposal independently of its peer.
+-- This sequence never accepts, dispatches, cancels movement or frees actors
+-- itself. Only the durable store can decline a still-proposed agreement.
+local refusals={}
+function F.decline(player,peer,expected,version,callback)
+ local N,C,O=AI_MMO.native_sessions,AI_MMO.chat_runtime,AI_MMO.rendezvous_offers
+ if F.busy or not N or not N.ready or not C or not O or type(callback)~='function'
+  or type(version)~='number' or version%1~=0 or version<0 or version>=9007199254740991
+  or type(CreateLuaEvent)~='function' or type(AI_MMO.sidecar_post_async)~='function'
+  or type(AI_MMO.production_decode)~='function'then return false end
+ local frozen,refs,actor,other,operation,key
+ local ok=pcall(function()
+  frozen=copy(expected,0);local s=frozen.scope
+  assert(player~=peer and s.boot_id==N.boot_id and frozen.operation_id==os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID'))
+  assert(type(frozen.expires_ms)=='number' and frozen.expires_ms>os.time()*1000)
+  local soul=AI_MMO.cached_playerbot_soul(player)
+  actor=s.supplier.soul_id==soul and s.supplier or s.recipient
+  other=actor==s.supplier and s.recipient or s.supplier
+  assert(actor.soul_id==soul and actor.soul_id~=other.soul_id)
+  refs={C.capture(player),C.capture(peer)};assert(refs[1] and refs[2])
+  key=s.commitment_id..':'..actor.soul_id;assert(not refusals[key])
+  operation=uuid();assert(operation)
+ end)
+ if not ok then return false end
+ local function current()
+  if not N.ready or N.boot_id~=frozen.scope.boot_id or os.time()*1000>=frozen.expires_ms then return end
+  local a,b=C.resolve(refs[1]),C.resolve(refs[2]);if not a or not b then return end
+  for i,p in ipairs({a,b})do
+   local wanted=i==1 and actor or other
+   if not N.confirmed(p) or C.actor_kind(p)~='playerbot' or not N.enrolled(wanted.soul_id)
+    or AI_MMO.cached_playerbot_soul(p)~=wanted.soul_id or p:GetGUIDLow()~=wanted.character_guid
+    or N.generation(p)~=wanted.generation then return end
+  end
+  return a,b
+ end
+ local a,b=current();if not a or not b then return false end
+ local done,advanced=false,false
+ local function finish(outcome)if done then return end;done=true;pcall(callback,outcome)end
+ local scheduled,timer=pcall(CreateLuaEvent,function()finish('decline_unconfirmed')end,4000,1)
+ if not scheduled or not timer then return false end
+ refusals[key]=true
+ local function offered(outcome,event)
+  if done or advanced then return end;advanced=true
+  if outcome~='offer_recorded' or not current()then finish('decline_unconfirmed');return end
+  local body={operation_id=operation,commitment_id=frozen.scope.commitment_id,expected_version=version,
+   actor_soul_id=actor.soul_id,evidence_id=event,action='decline'}
+  local function ack(status,raw)
+   if done then return end
+   local parsed,reply=pcall(AI_MMO.production_decode,raw)
+   if status==200 and parsed and type(reply)=='table' and reply.state=='declined'
+    and reply.version==version+1 and reply.command_authorized~=true then finish('proposal_declined')
+   else finish('decline_unconfirmed')end
+  end
+  local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/rendezvous/decline',body,nil,ack)
+  if not sent or not queued then finish('decline_unconfirmed')end
+ end
+ local sent,started=pcall(O.publish,a,b,frozen.operation_id,frozen.scope.commitment_id,frozen.scope.terms,'decline',offered)
+ if not sent or not started then finish('decline_unconfirmed')end
+ return true
+end
 function F.start(first,second,expected,decisions,callback)
  local N,C,O,D,W=AI_MMO.native_sessions,AI_MMO.chat_runtime,AI_MMO.rendezvous_offers,AI_MMO.rendezvous_dispatch,AI_MMO.rendezvous_watch
  if F.used or F.busy or not N or not N.ready or not C or not O or not D or type(callback)~='function'

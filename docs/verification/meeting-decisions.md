@@ -22,6 +22,12 @@ authentication, exact scope and routing to the mandatory durable verifier. Lua
 tests check actor-scoped publication, unavailable actors and positive-offer
 rejection. These are test-double checks, not a live refused meeting.
 
-Remaining: autonomous per-actor choice and proposal discovery must call these
-paths; this change does not invent either actor's decision. The configured
+The game-side `rendezvous_agreement.decline(player, peer, expected, version,
+callback)` publishes the actor's refusal, rechecks native identity and then
+requests that exact proposal revision's decline. It reports success only from
+the durable store's matching declined revision. Duplicate callbacks, timeout,
+changed actors and uncertain replies do not dispatch or infer cancellation.
+
+Remaining: autonomous per-actor choice and proposal discovery must call this
+controller; this change does not invent either actor's decision. The configured
 positive-only trial runner remains unchanged, and no live trial is enabled.
