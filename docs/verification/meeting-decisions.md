@@ -107,6 +107,13 @@ This executable evaluator is not yet an autonomous meeting loop: opportunity
 discovery and game-side consumption remain open. No
 live model-choice or native follow-through certification is claimed by its tests.
 
+The authenticated Inspector's per-soul **Inspect meeting choices** control reads
+at most three recent journal records. It distinguishes pending, complete and
+expired intent, checks result hashes and timestamps, and reports rejected records
+separately. Unavailable storage is not presented as no activity. It exposes only
+bounded decisions and dates, not prompts, context hashes or private terms. This
+operator view is not soul memory, native consent, travel or delivery evidence.
+
 ### Live travel capacity gate
 
 The first lossless live trial reached bilateral acceptance and native dispatch,

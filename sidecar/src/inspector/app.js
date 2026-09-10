@@ -90,7 +90,28 @@ function objectivePanel(soul){
   const purchaseButton=node("button","","Inspect settled purchases"),purchaseOutput=node("div","muted","No purchase history loaded.");
   purchaseButton.type="button";
   purchaseButton.addEventListener("click",()=>loadPurchases(soul.id,purchaseButton,purchaseOutput));
-  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput);return panel;
+  const meetingButton=node("button","","Inspect meeting choices"),meetingOutput=node("div","muted","No meeting choices loaded.");
+  meetingButton.type="button";
+  meetingButton.addEventListener("click",()=>loadMeetingChoices(soul.id,meetingButton,meetingOutput));
+  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput,meetingButton,meetingOutput);return panel;
+}
+async function loadMeetingChoices(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading meeting choices…";
+  try{
+    const response=await fetch(`/inspector/api/meeting-choices/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    const sample=response.ok?await response.json():null;
+    if(token!==requestToken||sequence!==loadSequence)return;
+    if(response.status===401){loadSequence++;snapshot=null;commitments=null;renderEmpty();setStatus(false,"Token rejected");return;}
+    clear(output);
+    if(!sample?.available){output.textContent="Meeting choices unavailable—not evidence of no decisions.";return;}
+    if(!sample.records.length)output.append(node("p","","No validated meeting choices in this sample."));
+    for(const record of sample.records)output.append(node("p","",`${record.state} · ${record.decision?record.decision.choice+" / "+record.decision.reason:"no completed decision"} · ${new Date(record.created_ms).toISOString()}`));
+    if(sample.rejected_records)output.append(node("p","",`${sample.rejected_records} sampled records could not be validated.`));
+    output.append(node("p","","Up to three historical model choices. Not native consent, travel, delivery or payment. Expired choices cannot authorize new work."));
+  }catch{if(token===requestToken&&sequence===loadSequence)output.textContent="Meeting choices unavailable—not evidence of no decisions.";}
+  finally{button.disabled=false;}
 }
 async function loadPurchases(soulId,button,output){
   if(!token||button.disabled)return;

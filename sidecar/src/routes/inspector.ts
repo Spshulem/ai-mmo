@@ -12,6 +12,7 @@ import {readPurchaseHistory} from '../living-world/purchase-memory.ts';
 import {economicInspection} from '../living-world/economic-inspection.ts';
 import {craftObligationColumns,craftObligationJoins} from '../living-world/craft-obligation-inspection.ts';
 import {ProposalSchema} from '../living-world/commitments.ts';
+import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.ts';
 
 function commitmentPurpose(row: RowDataPacket) {
   const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
@@ -152,6 +153,11 @@ function asset(path: string, contentType: string) {
 
 export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
+  route.get('/api/meeting-choices/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    try{return c.json(await inspectMeetingChoices(getDb(),c.req.valid('param').soulId));}
+    catch{return c.json({available:false,reason:'unavailable'},503);}
+  });
   route.get('/api/purchases/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header('Cache-Control','no-store');
     const soulId=c.req.valid('param').soulId;
