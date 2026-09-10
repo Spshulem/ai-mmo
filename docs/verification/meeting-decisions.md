@@ -92,9 +92,19 @@ authority. Apply the migration before deploying the updated reader.
 
 The isolated rendezvous database test includes a fractional-coordinate offer
 round trip and duplicate acknowledgement. This is not a completed live agreement.
-Proposal, dispatch and result persistence also need fractional-coordinate
-end-to-end verification before another live trial; this offer fix alone does not
-certify those boundaries or recover the failed historical attempt.
+Migration `034_lossless_commitment_terms.sql` preserves proposal text too. Native
+meeting results use the exact event-text column, including duplicate, failure,
+handoff and historical memory reads. Operation journals contain integer IDs and
+versions, not meeting coordinates. Existing records are not rewritten and an
+invalid historical hash remains a rejection, never an excuse to replay work.
+
+The isolated database suite now uses fractional coordinates throughout proposal,
+bilateral acceptance, concurrent dispatch, results, handoff, downstream trade
+issuance and historical meeting recall. Its separate failure/restart branch
+verifies terminal-only reservation release and preservation of the undelivered
+craft obligation. Both branches passed, including 20-way duplicate races. These
+are synthetic database fixtures, not native travel or item-transfer proof. The
+updated typecheck and 200 community/health/migration tests also passed.
 
 Directed whispers also load pair-scoped, historical meeting observations after a
 verified reservation handoff. The reader checks the proposal, dispatch, handoff

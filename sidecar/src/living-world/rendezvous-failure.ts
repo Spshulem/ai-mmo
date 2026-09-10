@@ -15,9 +15,10 @@ export async function verifyRendezvousFailure(db:Pool,c:PoolConnection,cohort:Re
   if(op.action!=='fail'||op.commitment_id!==scope.commitment_id)
     throw new WorkConflict('unsupported rendezvous failure');
   const [rows]=await c.execute<RowDataPacket[]>(
-    'SELECT actor_soul_id,occurred_at_ms,payload_hash,payload_json FROM soul_world_event WHERE event_id=? FOR SHARE',[op.evidence_id]);
+    'SELECT actor_soul_id,occurred_at_ms,payload_hash,payload_json,payload_exact_text FROM soul_world_event WHERE event_id=? FOR SHARE',[op.evidence_id]);
   if(rows.length!==1)throw new WorkConflict('rendezvous terminal evidence missing');
-  const row=rows[0]!,body=typeof row.payload_json==='string'?JSON.parse(row.payload_json):row.payload_json;
+  const row=rows[0]!,source=row.payload_exact_text??row.payload_json;
+  const body=typeof source==='string'?JSON.parse(source):source;
   const result=RendezvousResult.parse(body);
   if(result.event_id!==op.evidence_id||result.commitment_id!==op.commitment_id||payloadHash(body)!==row.payload_hash||
     Number(row.actor_soul_id)!==result.actors[0]!.actor.soul_id||Number(row.occurred_at_ms)!==result.observed_ms)

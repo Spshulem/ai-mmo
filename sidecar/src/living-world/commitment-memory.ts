@@ -48,7 +48,7 @@ function ownCredit(row: RowDataPacket, proposal: Proposal, soulId: number, now: 
 export async function commitmentMemory(db: Pool, soulId: number, playerGuid: number, now = Date.now()): Promise<string> {
   if (![soulId, playerGuid].every(n => Number.isSafeInteger(n) && n > 0)) return "";
   const [rows] = await db.execute<RowDataPacket[]>(`
-    SELECT c.proposal_json,c.proposal_hash,c.state,c.deadline_ms,c.version,
+    SELECT c.proposal_json,c.proposal_exact_text,c.proposal_hash,c.state,c.deadline_ms,c.version,
       e.payload_json observation_operation,e.payload_hash observation_operation_hash,e.resulting_version observation_version,
       w.payload_json observation_json,w.payload_hash observation_hash,
       UNIX_TIMESTAMP(c.updated_at)*1000 AS updated_ms,
@@ -65,7 +65,8 @@ export async function commitmentMemory(db: Pool, soulId: number, playerGuid: num
     ORDER BY c.updated_at DESC,c.commitment_id DESC LIMIT 3`, [soulId, playerGuid]);
   const memories = rows.slice(0, 3).flatMap(row => {
     try {
-      const proposal = ProposalSchema.parse(typeof row.proposal_json === "string" ? JSON.parse(row.proposal_json) : row.proposal_json);
+      const source=row.proposal_exact_text??row.proposal_json;
+      const proposal = ProposalSchema.parse(typeof source === "string" ? JSON.parse(source) : source);
       if (payloadHash(proposal) !== row.proposal_hash || Number(row.self_id) !== soulId ||
           !proposal.participants.includes(soulId) || !proposal.participants.includes(Number(row.partner_id))) return [];
       const updated = Number(row.updated_ms);

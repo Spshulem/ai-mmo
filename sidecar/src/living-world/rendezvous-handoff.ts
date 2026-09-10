@@ -46,14 +46,14 @@ export async function handoffRendezvous(db:Pool,cohort:ReadonlySet<number>,confi
     const [events]=await c.execute<RowDataPacket[]>(
       'SELECT * FROM soul_world_event WHERE event_id=? FOR SHARE',[q.meeting_event_id]);
     if(events.length!==1)throw new WorkConflict('rendezvous meeting evidence missing');
-    const e=events[0]!,body=decode(e.payload_json),result=RendezvousResult.parse(body);
+    const e=events[0]!,body=decode(e.payload_exact_text??e.payload_json),result=RendezvousResult.parse(body);
     if(result.event_id!==q.meeting_event_id||payloadHash(body)!==e.payload_hash||
       Number(e.actor_soul_id)!==result.actors[0]!.actor.soul_id||Number(e.occurred_at_ms)!==result.observed_ms||
       validateRendezvousResult(dispatch,result,now()).status!=='meeting_observed')
       throw new WorkConflict('rendezvous meeting unconfirmed');
     await currentRendezvousScope(db,c,cohort,scope,now);
     await verifyRendezvousObligation(c,scope,now());
-    const trade=rows.find(r=>r.commitment_id===tradeTrial)!,p=ProposalSchema.parse(decode(trade.proposal_json));
+    const trade=rows.find(r=>r.commitment_id===tradeTrial)!,p=ProposalSchema.parse(decode(trade.proposal_exact_text??trade.proposal_json));
     const t=p.terms,m=scope.terms;
     if(trade.state!=='proposed'||Number(trade.version)!==0||payloadHash(p)!==trade.proposal_hash||p.commitment_id!==tradeTrial||
       Number(trade.deadline_ms)!==p.deadline_ms||t.kind!=='material_trade'||t.supplier_soul_id!==m.supplier_soul_id||

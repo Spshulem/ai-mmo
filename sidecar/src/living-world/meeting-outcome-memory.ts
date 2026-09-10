@@ -10,13 +10,13 @@ const decode=(v:unknown)=>typeof v==='string'?JSON.parse(v):v;
 export async function meetingOutcomeMemory(db:Pool,soulId:number,peerGuid:number,now=Date.now()):Promise<string>{
  if(![soulId,peerGuid,now].every(n=>Number.isSafeInteger(n)&&n>0))return '';
  const [rows]=await db.execute<RowDataPacket[]>(`
-  SELECT c.commitment_id,c.proposal_json,c.proposal_hash,c.state,c.version,
+  SELECT c.commitment_id,c.proposal_json,c.proposal_exact_text,c.proposal_hash,c.state,c.version,
    me.soul_id self_id,me.accepted self_accepted,other.soul_id peer_id,other.accepted peer_accepted,body.character_guid peer_guid,
    e.operation_id handoff_id,e.payload_json handoff_json,e.payload_hash handoff_hash,e.resulting_state handoff_state,e.resulting_version handoff_version,
    UNIX_TIMESTAMP(e.created_at)*1000 handoff_ms,
    d.operation_id dispatch_id,d.payload_json dispatch_json,d.payload_hash dispatch_hash,
    d.resulting_state dispatch_state,d.resulting_version dispatch_version,UNIX_TIMESTAMP(d.created_at)*1000 issued_ms,
-   w.event_id native_id,w.actor_soul_id native_actor,w.occurred_at_ms native_ms,w.payload_json native_json,w.payload_hash native_hash
+   w.event_id native_id,w.actor_soul_id native_actor,w.occurred_at_ms native_ms,w.payload_json native_json,w.payload_exact_text native_exact_text,w.payload_hash native_hash
   FROM soul_commitment c
   JOIN soul_commitment_participant me ON me.commitment_id=c.commitment_id AND me.soul_id=? AND me.accepted=TRUE
   JOIN soul_commitment_participant other ON other.commitment_id=c.commitment_id AND other.soul_id<>me.soul_id AND other.accepted=TRUE
@@ -30,9 +30,9 @@ export async function meetingOutcomeMemory(db:Pool,soulId:number,peerGuid:number
  const seen=new Set<string>();
  const memories=rows.slice(0,3).flatMap(row=>{
   try{
-   const raw=decode(row.proposal_json),p=ProposalSchema.parse(raw),handoff=decode(row.handoff_json),
+   const raw=decode(row.proposal_exact_text??row.proposal_json),p=ProposalSchema.parse(raw),handoff=decode(row.handoff_json),
     h=RendezvousHandoff.parse(handoff.request),dispatch=decode(row.dispatch_json),d=OperationSchema.parse(dispatch),
-    native=decode(row.native_json),r=RendezvousResult.parse(native),at=Number(row.handoff_ms);
+    native=decode(row.native_exact_text??row.native_json),r=RendezvousResult.parse(native),at=Number(row.handoff_ms);
    if(payloadHash(raw)!==row.proposal_hash||payloadHash(handoff)!==row.handoff_hash||
     payloadHash(dispatch)!==row.dispatch_hash||payloadHash(native)!==row.native_hash||
     handoff.kind!=='rendezvous_trade_handoff'||h.operation_id!==row.handoff_id||p.terms.kind!=='rendezvous'||p.commitment_id!==row.commitment_id||

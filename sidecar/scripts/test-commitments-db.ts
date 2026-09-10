@@ -20,6 +20,8 @@ try{
     const sql=await Bun.file(new URL("../../sql/ai_mmo/027_living_world_commitments.sql",import.meta.url)).text();
     assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),["USE ai_mmo;"]);
     await db.query(sql.replace("USE ai_mmo;",""));await db.query(sql.replace("USE ai_mmo;",""));
+    const exact=await Bun.file(new URL("../../sql/ai_mmo/034_lossless_commitment_terms.sql",import.meta.url)).text();
+    await db.query(exact.replace("USE ai_mmo;",""));
     let now=1000;
     const evidence=new Set<string>();
     const authority:CommitmentAuthority=async(_,p,op)=>{assert(evidence.has(op?.evidence_id??p.source_event_id),"unverified fixture evidence");};

@@ -23,7 +23,7 @@ export async function readRendezvousDispatch(c:PoolConnection,operationId:string
   const row=commitments[0];
   if(commitments.length!==1||!row||row.state!=='indeterminate'||Number(row.version)!==Number(event.resulting_version))
     throw new WorkConflict('rendezvous dispatch no longer unresolved');
-  const proposalRaw=decode(row.proposal_json),p=ProposalSchema.parse(proposalRaw);
+  const proposalRaw=decode(row.proposal_exact_text??row.proposal_json),p=ProposalSchema.parse(proposalRaw);
   if(payloadHash(proposalRaw)!==row.proposal_hash||p.commitment_id!==op.commitment_id||p.terms.kind!=='rendezvous'||
     p.deadline_ms!==Number(row.deadline_ms)||!p.participants.includes(op.actor_soul_id))
     throw new WorkConflict('rendezvous proposal integrity');

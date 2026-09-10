@@ -76,9 +76,10 @@ export class CommitmentStore {
     const hash=payloadHash(proposal);
     return this.tx(async conn=>{
       // INSERT serializes duplicate proposal identities before checking terms.
-      await conn.execute(`INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,deadline_ms)
-        VALUES(?,?,CAST(? AS JSON),?) ON DUPLICATE KEY UPDATE commitment_id=commitment_id`,
-        [proposal.commitment_id,hash,JSON.stringify(proposal),proposal.deadline_ms]);
+      const exact=JSON.stringify(proposal);
+      await conn.execute(`INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,deadline_ms,proposal_exact_text)
+        VALUES(?,?,CAST(? AS JSON),?,?) ON DUPLICATE KEY UPDATE commitment_id=commitment_id`,
+        [proposal.commitment_id,hash,exact,proposal.deadline_ms,exact]);
       const [rows]=await conn.execute<Row[]>("SELECT * FROM soul_commitment WHERE commitment_id=? FOR UPDATE",[proposal.commitment_id]);
       const row=rows[0]!;
       if(row.proposal_hash!==hash)throw new WorkConflict("proposal identity reused");
@@ -102,7 +103,9 @@ export class CommitmentStore {
         return {state:prior[0].resulting_state as CommitmentState,version:Number(prior[0].resulting_version),duplicate:true};
       }
       if(row.version!==op.expected_version)throw new WorkConflict("stale commitment version");
-      const proposal=ProposalSchema.parse(typeof row.proposal_json==="string"?JSON.parse(row.proposal_json):row.proposal_json);
+      const source=row.proposal_exact_text??row.proposal_json;
+      const proposal=ProposalSchema.parse(typeof source==='string'?JSON.parse(source):source);
+      if(payloadHash(proposal)!==row.proposal_hash)throw new WorkConflict('proposal integrity');
       if(!proposal.participants.includes(op.actor_soul_id))throw new WorkConflict("not a participant");
       const now=this.clock();
       if(op.action==="expire"&&now<Number(row.deadline_ms))throw new WorkConflict("not expired");

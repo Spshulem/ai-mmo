@@ -301,9 +301,9 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 33 }, (_, index) => index + 1),
+      Array.from({ length: 34 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("033_rendezvous_lossless_evidence.sql");
+    expect(basename(names.at(-1)!)).toBe("034_lossless_commitment_terms.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
     expect(initializer).toContain("apply-ai-mmo-migrations.sh");
     expect(initializer).toContain("024_population_scale_budget.sql");

@@ -14,6 +14,7 @@ import {handoffRendezvous} from '../src/living-world/rendezvous-handoff.ts';
 import {CommitmentStore} from '../src/living-world/commitments.ts';
 import {MaterialTradeEvidenceStore,materialTradeCommitmentAuthority,nativeMaterialTradeAuthority} from '../src/living-world/native-material-trade-authority.ts';
 import {MaterialTradeStore} from '../src/living-world/material-trade-store.ts';
+import {meetingOutcomeMemory} from '../src/living-world/meeting-outcome-memory.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_rendezvous_test_[a-z0-9_]{8,32}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -23,7 +24,7 @@ try{
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
   for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql',
-   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql']){
+   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -55,7 +56,7 @@ try{
   const scope:RendezvousScope={commitment_id:uuid(),boot_id:boot,supplier:{soul_id:7,character_guid:70,generation:2},
    recipient:{soul_id:8,character_guid:80,generation:2},terms:{kind:'rendezvous',supplier_soul_id:7,recipient_soul_id:8,
     craft_operation_id:intent.operation_id,demand_id:intent.demand_id,item_id:2455,count:1,
-    meeting:{spawn_id:30,map_id:0,phase_mask:1,x:0,y:0,z:0}}};
+    meeting:{spawn_id:30,map_id:0,phase_mask:1,x:0,y:-1057.43994140625,z:402.97198486328125}}};
   const offers=[scope.supplier,scope.recipient].map((actor,i)=>({kind:'rendezvous_offer',event_id:uuid(),commitment_id:scope.commitment_id,
    boot_id:boot,actor,peer:i===0?scope.recipient:scope.supplier,observed_ms:now,decision:'meet',terms:scope.terms,
    position:{map_id:0,phase_mask:1,x:10,y:0,z:0},eligible:true,attempted:false}));
@@ -101,7 +102,7 @@ try{
   const results=new RendezvousResultStore(db,cohort,scope.commitment_id,()=>now);
   const sample={format:'native-rendezvous-result-v1',event_id:uuid(),operation_id:send.operation_id,
    commitment_id:scope.commitment_id,boot_id:boot,spawn_id:30,observed_ms:now,
-   actors:[scope.supplier,scope.recipient].map(actor=>({actor,position:{map_id:0,phase_mask:1,x:0,y:0,z:0},checked_ms:now,state:'waiting',eligible:true}))};
+   actors:[scope.supplier,scope.recipient].map(actor=>({actor,position:{map_id:0,phase_mask:1,x:0,y:scope.terms.meeting.y,z:scope.terms.meeting.z},checked_ms:now,state:'waiting',eligible:true}))};
   const samples=await Promise.all(Array.from({length:20},()=>results.record(sample)));
   assert.equal(samples.filter(r=>!r.duplicate).length,1);
   assert(samples.every(r=>r.command_authorized===false&&r.reservations_releasable===false));
@@ -133,6 +134,9 @@ try{
    assert.equal(owners.length,1);assert.equal(owners[0]!.commitment_id,tradeId);assert.equal(Number(owners[0]!.n),2);
    const [meeting]=await db.query<mysql.RowDataPacket[]>('SELECT state,version FROM soul_commitment WHERE commitment_id=?',[scope.commitment_id]);
    assert.equal(meeting[0]!.state,'fulfilled');assert.equal(Number(meeting[0]!.version),4);
+   const memory=await meetingOutcomeMemory(db,7,80,Math.max(now,Date.now())+1);
+   assert(memory.includes('met_this_partner'),'fractional-coordinate meeting must survive historical memory readback');
+   assert(memory.includes('"delivery_verified":false'),'meeting memory must not claim a transfer');
    await assert.rejects(()=>transfer({...handoff,meeting_event_id:uuid()}),'changed duplicate rejected');
    const trader=new MaterialTradeStore(db,cohort,nativeMaterialTradeAuthority(async()=>{throw Error('no native receipt in fixture');},()=>now),()=>now);
    const tradeIntent={operation_id:uuid(),commitment_id:tradeId,boot_id:boot,expected_version:2,supplier:scope.supplier,

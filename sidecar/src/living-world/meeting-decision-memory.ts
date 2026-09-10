@@ -8,9 +8,9 @@ import {payloadHash} from './actions.ts';
 export async function meetingDecisionMemory(db:Pool,soulId:number,peerGuid:number,now=Date.now()):Promise<string>{
  if(![soulId,peerGuid,now].every(n=>Number.isSafeInteger(n)&&n>0))return '';
  const [rows]=await db.execute<RowDataPacket[]>(`
-  SELECT c.proposal_json,c.proposal_hash,c.version,c.state,
+  SELECT c.proposal_json,c.proposal_exact_text,c.proposal_hash,c.version,c.state,
    e.payload_json operation_json,e.payload_hash operation_hash,e.resulting_version,
-   w.payload_json evidence_json,w.payload_hash evidence_hash,w.actor_soul_id,w.occurred_at_ms,
+   w.payload_json evidence_json,w.payload_exact_text evidence_exact_text,w.payload_hash evidence_hash,w.actor_soul_id,w.occurred_at_ms,
    me.soul_id self_id,other.soul_id peer_id,body.character_guid peer_guid
   FROM soul_commitment c
   JOIN soul_commitment_participant me ON me.commitment_id=c.commitment_id AND me.soul_id=?
@@ -25,8 +25,8 @@ export async function meetingDecisionMemory(db:Pool,soulId:number,peerGuid:numbe
  const decode=(v:unknown)=>typeof v==='string'?JSON.parse(v):v;
  const memories=rows.slice(0,3).flatMap(row=>{
   try{
-   const p=ProposalSchema.parse(decode(row.proposal_json)),op=OperationSchema.parse(decode(row.operation_json)),
-    e=RendezvousOffer.parse(decode(row.evidence_json));
+   const p=ProposalSchema.parse(decode(row.proposal_exact_text??row.proposal_json)),op=OperationSchema.parse(decode(row.operation_json)),
+    e=RendezvousOffer.parse(decode(row.evidence_exact_text??row.evidence_json));
    if(payloadHash(p)!==row.proposal_hash||payloadHash(op)!==row.operation_hash||payloadHash(e)!==row.evidence_hash||
     p.terms.kind!=='rendezvous'||row.state!=='declined'||Number(row.self_id)!==soulId||Number(row.peer_guid)!==peerGuid||
     op.action!=='decline'||op.actor_soul_id!==soulId||e.actor.soul_id!==soulId||Number(row.actor_soul_id)!==soulId||

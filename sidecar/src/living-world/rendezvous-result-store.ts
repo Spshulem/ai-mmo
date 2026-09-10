@@ -23,7 +23,8 @@ export class RendezvousResultStore {
       if(rows.length!==1)throw new WorkConflict('rendezvous commitment missing');
       const [prior]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_world_event WHERE event_id=? FOR SHARE',[r.event_id]);
       if(prior.length){
-        const e=prior[0]!,stored=typeof e.payload_json==='string'?JSON.parse(e.payload_json):e.payload_json;
+        const e=prior[0]!,source=e.payload_exact_text??e.payload_json;
+        const stored=typeof source==='string'?JSON.parse(source):source;
         if(e.payload_hash!==payloadHash(stored)||payloadHash(stored)!==payloadHash(r)||
           Number(e.actor_soul_id)!==r.actors[0]!.actor.soul_id||Number(e.occurred_at_ms)!==r.observed_ms)
           throw new WorkConflict('rendezvous result event reused');
@@ -35,8 +36,9 @@ export class RendezvousResultStore {
       if(dispatch.scope.commitment_id!==r.commitment_id)throw new WorkConflict('rendezvous result dispatch changed');
       await currentRendezvousScope(this.db,c,this.cohort,dispatch.scope,this.now);
       const result=validateRendezvousResult(dispatch,r,this.now());
-      await c.execute('INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json) VALUES(?,?,?,?,CAST(? AS JSON))',
-        [r.event_id,r.actors[0]!.actor.soul_id,r.observed_ms,payloadHash(r),JSON.stringify(r)]);
+      const exact=JSON.stringify(r);
+      await c.execute('INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json,payload_exact_text) VALUES(?,?,?,?,CAST(? AS JSON),?)',
+        [r.event_id,r.actors[0]!.actor.soul_id,r.observed_ms,payloadHash(r),exact,exact]);
       await c.commit();return {duplicate:false,...result};
     }catch(error){await c.rollback();throw error;}finally{c.release();}
   }
