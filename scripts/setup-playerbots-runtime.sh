@@ -110,6 +110,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/Base/Strategy/TravelStrategy.cpp" "class AiMmoRendezvousPriority : public Multiplier"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-activity.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-solo-pause.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-cancellation-upgrade.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-approach.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-expiry.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch"
@@ -137,8 +138,13 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTradeLua.h" "$RUNTIME/
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-trade.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "StartMaterialTrade", &LuaPlayer::StartMaterialTrade }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRendezvousLua.h"
-apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-readiness.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-cancellation-upgrade.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-stack-upgrade.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "PrepareMaterialTradeStack", &LuaPlayer::PrepareMaterialTradeStack }'
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"

@@ -1,0 +1,79 @@
+"""Exercise real upgrade invocations on bounded source fixtures, without a runtime clone."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
+start = setup.index('apply_once() {')
+helper = setup[start:setup.index('\n}\n', start) + 3]
+
+def invocation(name):
+    lines = setup.splitlines()
+    index = next(i for i, line in enumerate(lines) if name in line and line.startswith('apply_once '))
+    selected = [lines[index]]
+    while selected[-1].endswith('\\'):
+        index += 1
+        selected.append(lines[index])
+    return '\n'.join(selected)
+
+calls = '\n'.join(invocation(name) for name in (
+    'mod-playerbots-rendezvous-cancellation-upgrade.patch',
+    'mod-ale-rendezvous-readiness.patch',
+    'mod-ale-rendezvous-cancellation-upgrade.patch',
+    'mod-ale-material-stack-upgrade.patch'))
+player = 'struct AiMmoRendezvousTarget;\n    std::shared_ptr<AiMmoRendezvousTarget> rendezvousTarget;\n'
+read = '    { "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair },\n'
+ready = '    { "ReadRendezvousReadiness", &LuaPlayer::ReadRendezvousReadiness },\n'
+cancel = '    { "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair },\n'
+trade = '    { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },\n'
+prepare = '    { "PrepareMaterialTradeStack", &LuaPlayer::PrepareMaterialTradeStack },\n'
+tail = '    { "StartCraftRecipe", &LuaPlayer::StartCraftRecipe },\n'
+new_player = '#include "AiMmoRendezvous.h"\nstruct AiMmoRendezvousTarget;\n    AiMmoRendezvous::Cancellation rendezvousCancellation;\n    std::shared_ptr<AiMmoRendezvousTarget> rendezvousTarget;\n'
+
+with tempfile.TemporaryDirectory(prefix='aimmo-community-upgrades-') as directory:
+    runtime = Path(directory)
+    header = runtime / 'modules/mod-playerbots/src/Bot/PlayerbotAI.h'
+    methods = runtime / 'modules/mod-ale/src/LuaEngine/LuaFunctions.cpp'
+    header.parent.mkdir(parents=True)
+    methods.parent.mkdir(parents=True)
+    # Base installation; previous readiness runtime; intermediate all-in-base
+    # release; and final upgrade layout must all survive repeated installation.
+    for stage, (h, m) in enumerate(((player, read + trade), (player, ready + read + trade),
+        (new_player, cancel + ready + read + prepare + trade),
+        (new_player, ready + read + cancel + trade + prepare))):
+        header.write_text(h)
+        methods.write_text(m + tail)
+        for repeat in range(2):
+            before = (header.read_bytes(), methods.read_bytes())
+            subprocess.run(['bash', '--noprofile', '--norc', '-euc', helper + '\n' + calls], check=True,
+                env={**os.environ, 'BASH_ENV': '/dev/null', 'PROJECT_ROOT': str(root), 'RUNTIME': str(runtime)})
+            assert header.read_text() == new_player
+            for line in (read, ready, cancel, trade, prepare):
+                assert methods.read_text().count(line) == 1
+            if repeat:
+                assert before == (header.read_bytes(), methods.read_bytes()), stage
+    # Optional operator-provided native source snapshot. Copy only the two
+    # affected files; never patch or reset the supplied checkout.
+    if len(sys.argv) == 2:
+        source = Path(sys.argv[1]).resolve()
+        relative = ('modules/mod-playerbots/src/Bot/PlayerbotAI.h', 'modules/mod-ale/src/LuaEngine/LuaFunctions.cpp')
+        originals = [(source / name).read_bytes() for name in relative]
+        for target, data in zip((header, methods), originals):
+            target.write_bytes(data)
+        for repeat in range(2):
+            before = (header.read_bytes(), methods.read_bytes())
+            subprocess.run(['bash', '--noprofile', '--norc', '-euc', helper + '\n' + calls], check=True,
+                env={**os.environ, 'BASH_ENV': '/dev/null', 'PROJECT_ROOT': str(root), 'RUNTIME': str(runtime)})
+            assert header.read_text().count('AiMmoRendezvous::Cancellation rendezvousCancellation;') == 1
+            assert header.read_text().count('#include "AiMmoRendezvous.h"') == 1
+            for line in (read, ready, cancel, trade, prepare):
+                assert methods.read_text().count(line) == 1
+            if repeat:
+                assert before == (header.read_bytes(), methods.read_bytes())
+        assert originals == [(source / name).read_bytes() for name in relative]
+    elif len(sys.argv) != 1:
+        raise SystemExit('Usage: test-community-native-upgrades.py [NATIVE_SOURCE_SNAPSHOT]')
+print('PASS native upgrades: base, readiness, intermediate and final layouts; repeat installs unchanged')

@@ -46,6 +46,7 @@ jobs:
           ./scripts/check-publication-safety.sh --history-ref HEAD
       - name: Native crafting Lua contracts
         run: |
+          python3 scripts/test-community-native-upgrades.py
           sudo apt-get update
           sudo apt-get install -y lua5.2
           lua5.2 lua/tests/material_trade_test.lua
