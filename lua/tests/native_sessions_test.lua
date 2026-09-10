@@ -88,3 +88,24 @@ assert(AI_MMO.native_sessions.status().timeouts==1)
 now=3030;tick();requests[#requests].cb(0,nil,{error='private error must not be logged'})
 assert(AI_MMO.native_sessions.status().transport_errors==1)
 print('native session failure classification: bounded counters PASS')
+
+-- Startup backpressure must not permanently disable the prioritized cohort
+-- lookup. Recovery remains bounded and hints never register absent bodies.
+timers={};requests={};now=5000
+GetPlayersInWorld=function()return {}end
+local attempts=0
+AI_MMO.sidecar_request_async=function(_,_,_,_,cb)
+ attempts=attempts+1
+ if attempts<=3 then cb(0,nil);cb(0,nil);return false end
+ cb(200,'{"boot_id":"11111111-1111-4111-8111-111111111111","members":[{"soul_id":7,"character_guid":70}]}')
+ return true
+end
+assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
+tick();requests[1].cb(200);tick();assert(attempts==1)
+now=5010;tick();assert(attempts==2)
+now=5020;tick();assert(attempts==3)
+for second=5021,5079 do now=second;tick()end
+assert(attempts==3,'failed batch observes its full cooldown')
+now=5080;tick();assert(attempts==4 and AI_MMO.native_sessions.status().targets==1)
+assert(#requests==1 and AI_MMO.native_sessions.status().fresh_acknowledged==0,'lookup hint is not native presence')
+print('native cohort retry recovery: bounded cooldown, duplicate callbacks and no invented presence PASS')

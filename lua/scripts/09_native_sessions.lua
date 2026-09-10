@@ -23,10 +23,14 @@ local sends,accepted,failed,tickErrors,lastStatus=0,0,0,0,0
 local backpressure,timeouts,transportErrors=0,0,0
 local function warmTargets()
     if targets and os.time()-manifestAt>=60 then targets=nil;manifestAttempts=0 end
-    if targets or manifestPending or manifestAttempts>=3 or os.time()<nextManifest or type(AI_MMO.sidecar_request_async)~='function' then return end
+    if targets or manifestPending or os.time()<nextManifest or type(AI_MMO.sidecar_request_async)~='function' then return end
+    -- A transient startup outage must not disable cohort hints for the entire
+    -- process. Three failed attempts enter a minute cooldown before a new batch.
+    if manifestAttempts>=3 then manifestAttempts=0 end
     manifestPending=true;manifestAttempts=manifestAttempts+1;local finished=false
     local function finish(status,body)
-        if finished then return end;finished=true;manifestPending=false;nextManifest=os.time()+10
+        if finished then return end;finished=true;manifestPending=false
+        nextManifest=os.time()+(manifestAttempts>=3 and 60 or 10)
         if status~=200 or type(body)~='string' or body:match('"boot_id"%s*:%s*"([^"]+)"')~=boot then return end
         local found,n={},0
         for item in body:gmatch('{([^{}]+)}') do
