@@ -27,6 +27,20 @@ test('self replenishment, expired demand, stale stock and reserves cannot author
   s.reserves.push({item_id:100,count:8});
   expect(planProfessionJob(s,demand,[],11000)).toMatchObject({supply_candidates:[]});
 });
+test('large shortages produce native-sized offers and leave stock for other recipients',()=>{
+  const s=base();s.recipes=[];s.inventory.push({item_id:100,count:65});s.reserves.push({item_id:100,count:20});
+  const needs=Array.from({length:3},(_,i)=>({...demand[0]!,remaining:100,
+    demand_id:`${i+1}1111111-1111-4111-8111-111111111111`,expires_ms:50000+i}));
+  const original=structuredClone(needs);
+  const result=planProfessionJob(s,needs,[],11000);
+  expect(result).toMatchObject({supply_candidates:[{count:20},{count:20},{count:5}]});
+  expect(needs).toEqual(original); // Planning cannot settle or mutate demand.
+  expect(result.command_authorized).toBe(false);
+  // After an actual twenty-unit inventory loss, a fresh plan still protects
+  // reserves and offers only what remains. This is not a delivery receipt.
+  s.inventory[1]!.count-=20;
+  expect(planProfessionJob(s,needs,[],11000)).toMatchObject({supply_candidates:[{count:20},{count:5}]});
+});
 test("plans only known, skill-supported crafts within reserves and real demand",()=>{
   const job=planProfessionJob(base(),demand,[164],11000);
   expect(job).toMatchObject({available:true,kind:"craft",batches:3,consumes:[{item_id:300,count:9}],

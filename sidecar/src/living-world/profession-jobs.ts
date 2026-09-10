@@ -42,7 +42,10 @@ export function planProfessionJob(rawSnapshot:unknown,rawDemand:unknown,preferre
   const supply_candidates=demand.filter(d=>!d.inventory_already_credited&&d.remaining>0&&d.expires_ms>now)
     .sort((a,b)=>a.expires_ms-b.expires_ms||a.demand_id.localeCompare(b.demand_id))
     .flatMap(d=>{
-      const count=Math.min(d.remaining,supplyBudget.get(d.item_id)??0);
+      // Match the selector and native stack-preparation limit. A large demand
+      // remains open for later deliveries; do not emit an unusable oversized
+      // offer or allocate its unoffered remainder away from other recipients.
+      const count=Math.min(20,d.remaining,supplyBudget.get(d.item_id)??0);
       if(!count)return [];
       supplyBudget.set(d.item_id,(supplyBudget.get(d.item_id)??0)-count);
       return [{kind:'supply' as const,demand_id:d.demand_id,item_id:d.item_id,count,

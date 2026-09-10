@@ -58,4 +58,14 @@ now=160;reply.supply_candidates={};callback=begin();callback(200,wire(),{})
 assert(S.planned==2 and S.selected==1 and S.no_candidate==1 and S.failed==0)
 now=220;callback=begin();callback(503,'{"error":"unavailable"}',{})
 assert(S.failed==1 and S.planned==2 and not S.busy and AI_MMO.HTTP_INFLIGHT==0)
+-- A large deficit is planned as a supported twenty-unit batch, not an
+-- oversized candidate silently discarded by the game-side selector.
+now=280;stock=65
+reply.supply_candidates={{kind='supply',demand_id=id,item_id=100,count=20,
+ capabilities_observed_ms=280000,valid_until_ms=300000,command_authorized=false,completion_certified=false,
+ demand_revision={demand_id=id,version=2,soul_id=8}}}
+callback=begin();callback(200,wire(),{})
+job=J.current(p);assert(job and job.count==20 and job.demand_version==2)
+assert(not job.command_authorized and not job.recipient_accepted and S.selected==2)
+stock=22;assert(not J.current(p),'twenty-unit offer cannot consume the protected reserve')
 print('PASS supply pipeline: real HTTP/JSON contracts, nullable craft revision, selection, stock loss and failed requests')
