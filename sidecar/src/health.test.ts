@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHealthRoute } from "./routes/health.ts";
+import { readdirSync } from "node:fs";
 
 function databaseAt(filename: string) {
   let query = 0;
@@ -9,6 +10,14 @@ function databaseAt(filename: string) {
 }
 
 describe("sidecar schema health", () => {
+  test('the latest checked-in migration is explicitly supported by runtime health',async()=>{
+    const latest=readdirSync(new URL('../../sql/ai_mmo/',import.meta.url))
+      .filter(name=>/^\d{3}_.+\.sql$/.test(name)).sort().at(-1)!;
+    const db=databaseAt(latest);
+    const response=await createHealthRoute(()=>db as never).request('/');
+    expect(response.status).toBe(200);
+    expect((await response.json()).schema_revision).toBe(latest);
+  });
   for(const revision of ['029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','035_meeting_choice.sql']){
     test(`accepts known additive schema ${revision}`,async()=>{
       const db=databaseAt(revision);
