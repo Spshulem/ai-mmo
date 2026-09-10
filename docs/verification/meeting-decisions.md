@@ -53,3 +53,22 @@ capacity isolation, duplicate callbacks, freshness and failure classification.
 They do not certify a live meeting or delivery. After a runtime restart, check
 `sidecar/scripts/audit-supply.ts` and current-boot actor freshness before issuing
 any trial manifest. Never bypass stale observations to make a trial proceed.
+
+## Meeting outcome recall
+
+Directed whispers also load pair-scoped, historical meeting observations after a
+verified reservation handoff. The reader checks the proposal, dispatch, handoff
+and native-result hashes and links, both accepted participants, current partner
+mapping, and the native co-presence result at the historical handoff time. A
+restart does not erase a valid dated experience. Missing, corrupt or mismatched
+evidence produces no memory.
+
+The prompt receives only the dated meeting and proposed item/quantity. It does
+not receive coordinates, operation IDs, private reserves or another soul's
+thoughts. It explicitly separates meeting from delivery, payment and current
+activity. No public-chat path consumes these private records.
+
+`sidecar/src/living-world/meeting-outcome-memory.test.ts` covers historical recall,
+foreign participants, hash/link corruption, nonconsent, future/stale receipts,
+actors not actually meeting, missing records and deduplication. These tests do
+not certify live conversational recall or a completed trade.

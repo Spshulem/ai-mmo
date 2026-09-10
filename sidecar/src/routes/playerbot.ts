@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { publicChatPrompt } from "../playerbot-public-context.ts";
 import { commitmentMemory } from "../living-world/commitment-memory.ts";
 import { meetingDecisionMemory } from "../living-world/meeting-decision-memory.ts";
+import { meetingOutcomeMemory } from "../living-world/meeting-outcome-memory.ts";
 import { professionMemory } from "../living-world/profession-memory.ts";
 import { purchaseMemory } from "../living-world/purchase-memory.ts";
 import { economicMemory } from "../living-world/economic-memory.ts";
@@ -326,6 +327,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
       const commitmentContext = (await Promise.all([
         commitmentMemory(db, soul.id, req.player_guid),professionMemory(db,soul.id),demandMemory(db,soul.id),
         purchaseMemory(db,soul.id),economicMemory(db,soul.id),meetingDecisionMemory(db,soul.id,req.player_guid),
+        meetingOutcomeMemory(db,soul.id,req.player_guid),
       ])).filter(Boolean).join('\n\n');
       const result = await buildConversation(db, {
         soul,
