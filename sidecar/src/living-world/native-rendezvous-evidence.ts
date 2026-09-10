@@ -3,7 +3,7 @@ import {payloadHash,WorkConflict} from './actions.ts';
 import {NativeSessionStore} from './native-sessions.ts';
 import {RendezvousOffer,validateRendezvousOffer,type RendezvousScope} from './rendezvous.ts';
 
-export async function currentRendezvousScope(db:Pool,c:PoolConnection,cohort:ReadonlySet<number>,scope:RendezvousScope,now=Date.now){
+export async function currentRendezvousScope(db:Pool,c:PoolConnection,cohort:ReadonlySet<number>,scope:Pick<RendezvousScope,'boot_id'|'supplier'|'recipient'>,now=Date.now){
   const native=new NativeSessionStore(db,cohort,now),boot=await native.currentBoot(c);
   if(boot!==scope.boot_id)throw new WorkConflict('rendezvous boot changed');
   for(const actor of [scope.supplier,scope.recipient].sort((a,b)=>a.soul_id-b.soul_id)){

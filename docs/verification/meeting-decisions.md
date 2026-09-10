@@ -123,7 +123,7 @@ new meeting ID or destination. Revalidation is mandatory before planning or work
 the result is not consent, current stock, earned input provenance or a delivery
 receipt. Discovery writes no rows, creates no resources and invokes no provider.
 The current native adapter still authorizes one configured operation per actor
-lifetime: publishing selected destinations, durable opportunity promotion and
+lifetime: durable opportunity promotion and
 repeat-trip native authorization must be implemented before this becomes a
 continuous multi-actor delivery service. Old consumed operations stay consumed.
 
@@ -140,13 +140,36 @@ real spawn data, neutral-or-better faction compatibility for each actor, shared
 phase visibility, finite coordinates and a 5000-yard bound for both legs. It
 does not depend on or create a trial authorization. Lua rechecks current enrolled
 sessions, result identity and freshness, and fails closed if the binding is absent.
-No timer, provider call, event publication, reservation or movement is installed.
+The selector itself installs no timer, provider call, publication or movement.
 The output explicitly does not certify a navigable path or authorize commands.
 
 The new binding requires native compilation and registration via runtime setup.
 Geometry and selector tests plus a pinned-header native syntax check do not prove
-live destination choice, pathing or delivery. Wiring the selector to discovered
-obligations and durably publishing its observation remain open.
+live destination choice, pathing or delivery.
+
+### Recording discovered destinations
+
+Set `AI_MMO_MEETING_SITE_DISCOVERY_ENABLED=1` on the worldserver, with native
+evidence enabled, to opt into a once-per-minute observation loop. It requests
+current delivery opportunities, rotates through at most 20 candidates, resolves
+the selected pair within a bounded 1200-player scan, and publishes one native
+site observation. Both current sessions and the outstanding obligation are
+revalidated. Missing bindings, absent actors and transport failures fail closed.
+The default is disabled; this flag does not enable model choices or travel.
+
+`POST /living-world/native/meeting-sites` journals exact coordinates and an
+immutable event identity. It requires native authentication, current enrolled
+actors, observations no older than five seconds, an outstanding produced item,
+and no protected participant reservations. New observations are rate-limited
+per supplier. Duplicate acknowledgement never renews freshness. Historical reads
+check the stored hash and actor identity; they are not current execution authority.
+The journal stores bounded structured facts, not private chats or prompts.
+
+Publisher and discovery tests cover opt-in behavior, changed boots, exact actor
+resolution, duplicate/late callbacks and timeouts. Isolated database tests cover
+concurrent deduplication, fractional-coordinate preservation, rate limits and
+immutable historical retry. These tests do not certify live movement or transfer.
+Durable opportunity promotion and repeat-trip authorization remain unfinished.
 
 ### Scheduling the configured opportunity
 

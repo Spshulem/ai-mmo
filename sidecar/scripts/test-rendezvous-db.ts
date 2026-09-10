@@ -5,6 +5,7 @@ import {randomUUID as uuid} from 'node:crypto';
 import {payloadHash} from '../src/living-world/actions.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {discoverDeliveryOpportunities} from '../src/living-world/delivery-opportunities.ts';
+import {MeetingSiteStore,readMeetingSiteObservation,validateMeetingSite} from '../src/living-world/meeting-site-evidence.ts';
 import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
@@ -76,6 +77,19 @@ try{
   const offers=[scope.supplier,scope.recipient].map((actor,i)=>({kind:'rendezvous_offer',event_id:uuid(),commitment_id:scope.commitment_id,
    boot_id:boot,actor,peer:i===0?scope.recipient:scope.supplier,observed_ms:now,decision:'meet',terms:scope.terms,
    position:{map_id:0,phase_mask:1,x:10,y:0,z:0},eligible:true,attempted:false}));
+  const siteStore=new MeetingSiteStore(db,cohort,()=>now);
+  const site={kind:'meeting_site_observation',event_id:uuid(),boot_id:boot,supplier:scope.supplier,recipient:scope.recipient,
+   terms:{craft_operation_id:intent.operation_id,demand_id:intent.demand_id,item_id:2455,count:1},
+   site:{...scope.terms.meeting,first_guid:70,second_guid:80,observed_ms:now,first_distance:20,second_distance:30}};
+  const recordedSites=await Promise.all(Array.from({length:20},()=>siteStore.record(site)));
+  assert.equal(recordedSites.filter(r=>!r.duplicate).length,1);assert(recordedSites.every(r=>r.command_authorized===false));
+  await assert.rejects(()=>siteStore.record({...site,event_id:uuid()}),'fresh observations are rate limited');
+  await assert.rejects(()=>siteStore.record({...site,site:{...site.site,x:1}}),'same event cannot change its site');
+  const siteConn=await db.getConnection();
+  try{assert.deepEqual(await readMeetingSiteObservation(siteConn,site.event_id),site);}finally{siteConn.release();}
+  assert.throws(()=>validateMeetingSite(site,now+5001));
+  const originalNow=now;now+=5001;assert.equal((await siteStore.record(site)).duplicate,true);now=originalNow;
+  console.log('PASS meeting site journal: fractional coordinates, 20-way deduplication, rate bound, immutable site and historical-only retry; no consent or movement');
   const preciseScope=structuredClone(scope);preciseScope.commitment_id=uuid();
   preciseScope.terms.meeting.z=402.97198486328125;
   const preciseOffer={...offers[0]!,event_id:uuid(),commitment_id:preciseScope.commitment_id,terms:preciseScope.terms};
