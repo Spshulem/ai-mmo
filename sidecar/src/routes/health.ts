@@ -16,7 +16,8 @@ export function createHealthRoute(getDb: typeof pool = pool) {
       if (revision !== "026_soul_duel_commitments.sql" && revision !== "027_living_world_commitments.sql" && revision !== "028_native_actor_sessions.sql"
         && revision !== "029_profession_preferences.sql" && revision !== "030_item_demand.sql"
         && revision !== "031_craft_demand_reservation.sql" && revision !== "032_craft_delivery.sql"
-        && revision !== "033_rendezvous_lossless_evidence.sql" && revision !== "034_lossless_commitment_terms.sql") {
+        && revision !== "033_rendezvous_lossless_evidence.sql" && revision !== "034_lossless_commitment_terms.sql"
+        && revision !== "035_meeting_choice.sql") {
         return c.json({
           ok: false,
           service: "ai-mmo-sidecar",

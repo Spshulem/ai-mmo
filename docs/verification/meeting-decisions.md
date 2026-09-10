@@ -88,7 +88,13 @@ obligation. It requires a private current rendezvous scope, current native actor
 no participant reservations, and no already-proposed or consumed commitment.
 Preview does not call a model. `--evaluate` explicitly makes one budgeted model
 request using the configured DM model, a 600-token ceiling and a 15-second abort.
-Repeated invocations are separate budgeted requests; this is not a durable worker.
+Migration `035_meeting_choice.sql` adds a separate model-intent journal. Evaluation
+claims one exact meeting/participant before inference; matching retries reuse the
+result or report pending, never make another model request. Pending claims survive
+crashes without automatic replay. Choices expire after 60 seconds without renewal.
+Changed scope or input context is rejected, and post-inference invalidation is
+stored as a defer. The journal stores context hashes and bounded result enums,
+not raw prompts, private chats or native execution receipts.
 
 The evaluator chooses only for that participant. It returns meet, decline or
 defer with bounded reason codes; no invented travel time or free-time estimate is
@@ -97,8 +103,8 @@ reservations. Errors and budget denials defer without leaking provider output.
 Neither output nor historical memory is native consent. Fresh native readiness,
 bilateral offer publication and durable agreement checks still gate execution.
 
-This executable evaluator is not yet an autonomous meeting loop: durable choice
-deduplication, opportunity discovery and game-side consumption remain open. No
+This executable evaluator is not yet an autonomous meeting loop: opportunity
+discovery and game-side consumption remain open. No
 live model-choice or native follow-through certification is claimed by its tests.
 
 ### Live travel capacity gate
