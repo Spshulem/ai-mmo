@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
 import {payloadHash} from '../src/living-world/actions.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
-import {RendezvousEvidenceStore} from '../src/living-world/native-rendezvous-evidence.ts';
+import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
 import {readRendezvousDispatch} from '../src/living-world/rendezvous-dispatch.ts';
@@ -23,7 +23,7 @@ try{
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
   for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql',
-   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql']){
+   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -59,6 +59,15 @@ try{
   const offers=[scope.supplier,scope.recipient].map((actor,i)=>({kind:'rendezvous_offer',event_id:uuid(),commitment_id:scope.commitment_id,
    boot_id:boot,actor,peer:i===0?scope.recipient:scope.supplier,observed_ms:now,decision:'meet',terms:scope.terms,
    position:{map_id:0,phase_mask:1,x:10,y:0,z:0},eligible:true,attempted:false}));
+  const preciseScope=structuredClone(scope);preciseScope.commitment_id=uuid();
+  preciseScope.terms.meeting.z=402.97198486328125;
+  const preciseOffer={...offers[0]!,event_id:uuid(),commitment_id:preciseScope.commitment_id,terms:preciseScope.terms};
+  const preciseStore=new RendezvousEvidenceStore(db,cohort,preciseScope,()=>now);
+  await preciseStore.record(preciseOffer);
+  const preciseConn=await db.getConnection();
+  try{assert.deepEqual(await readRendezvousOffer(preciseConn,preciseOffer.event_id),preciseOffer);}
+  finally{preciseConn.release();}
+  assert.equal((await preciseStore.record(preciseOffer)).duplicate,true);
   const evidence=new RendezvousEvidenceStore(db,cohort,scope,()=>now);
   const recorded=await Promise.all(Array.from({length:20},()=>evidence.record(offers[0])));
   assert.equal(recorded.filter(r=>!r.duplicate).length,1);

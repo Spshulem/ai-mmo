@@ -9,7 +9,7 @@ function databaseAt(filename: string) {
 }
 
 describe("sidecar schema health", () => {
-  for(const revision of ['029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql']){
+  for(const revision of ['029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql']){
     test(`accepts known additive schema ${revision}`,async()=>{
       const db=databaseAt(revision);
       expect((await createHealthRoute(()=>db as never).request('/')).status).toBe(200);

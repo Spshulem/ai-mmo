@@ -80,6 +80,22 @@ This prioritizes observation of owed work, not acceptance, travel or delivery.
 
 ## Meeting outcome recall
 
+### Lossless persisted offers
+
+Migration `033_rendezvous_lossless_evidence.sql` adds an exact-text companion to
+the queryable native event JSON. New rendezvous offers hash and persist the same
+serialized payload; their authoritative reader uses that text and retains all
+identity, timestamp and hash checks. MySQL JSON rendering can round native double
+coordinates even after correct transport serialization. Historical rows are not
+backfilled: already-rounded evidence must continue to fail closed, not gain new
+authority. Apply the migration before deploying the updated reader.
+
+The isolated rendezvous database test includes a fractional-coordinate offer
+round trip and duplicate acknowledgement. This is not a completed live agreement.
+Proposal, dispatch and result persistence also need fractional-coordinate
+end-to-end verification before another live trial; this offer fix alone does not
+certify those boundaries or recover the failed historical attempt.
+
 Directed whispers also load pair-scoped, historical meeting observations after a
 verified reservation handoff. The reader checks the proposal, dispatch, handoff
 and native-result hashes and links, both accepted participants, current partner

@@ -20,9 +20,10 @@ export async function currentRendezvousScope(db:Pool,c:PoolConnection,cohort:Rea
 /** Reads only the native evidence journal. Never fall back to chat/model text. */
 export async function readRendezvousOffer(c:PoolConnection,eventId:string){
   const [rows]=await c.execute<RowDataPacket[]>(
-    'SELECT actor_soul_id,occurred_at_ms,payload_hash,payload_json FROM soul_world_event WHERE event_id=? FOR SHARE',[eventId]);
+    'SELECT actor_soul_id,occurred_at_ms,payload_hash,payload_json,payload_exact_text FROM soul_world_event WHERE event_id=? FOR SHARE',[eventId]);
   if(rows.length!==1)throw new WorkConflict('rendezvous evidence missing');
-  const row=rows[0]!,raw=typeof row.payload_json==='string'?JSON.parse(row.payload_json):row.payload_json;
+  const row=rows[0]!,source=row.payload_exact_text??row.payload_json;
+  const raw=typeof source==='string'?JSON.parse(source):source;
   const offer=RendezvousOffer.parse(raw);
   if(offer.event_id!==eventId||payloadHash(raw)!==row.payload_hash||
     Number(row.actor_soul_id)!==offer.actor.soul_id||Number(row.occurred_at_ms)!==offer.observed_ms)
@@ -57,8 +58,9 @@ export class RendezvousEvidenceStore {
         await c.commit();return {duplicate:true,command_authorized:false as const};
       }
       validateRendezvousOffer(offer,scope,this.now(),offer.decision);
-      await c.execute('INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json) VALUES(?,?,?,?,CAST(? AS JSON))',
-        [offer.event_id,offer.actor.soul_id,offer.observed_ms,payloadHash(offer),JSON.stringify(offer)]);
+      const exact=JSON.stringify(offer);
+      await c.execute('INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json,payload_exact_text) VALUES(?,?,?,?,CAST(? AS JSON),?)',
+        [offer.event_id,offer.actor.soul_id,offer.observed_ms,payloadHash(offer),exact,exact]);
       await c.commit();return {duplicate:false,command_authorized:false as const};
     }catch(error){await c.rollback();throw error;}finally{c.release();}
   }

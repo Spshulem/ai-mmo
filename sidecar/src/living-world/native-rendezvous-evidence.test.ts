@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import type {Pool,PoolConnection} from 'mysql2/promise';
 import {payloadHash} from './actions.ts';
-import {RendezvousEvidenceStore} from './native-rendezvous-evidence.ts';
+import {RendezvousEvidenceStore,readRendezvousOffer} from './native-rendezvous-evidence.ts';
 import type {RendezvousScope} from './rendezvous.ts';
 import {rendezvousCommitmentAuthority} from './native-rendezvous-authority.ts';
 import {ProposalSchema,OperationSchema} from './commitments.ts';
@@ -29,7 +29,7 @@ function fixture(){
       if(sql.includes('FROM soul_world_event'))return [[events.get(String(args[0]))].filter(Boolean)];
       if(sql.includes('FROM soul_commitment_event'))return [journal];
       if(sql.startsWith('INSERT INTO soul_world_event')){
-        events.set(String(args[0]),{event_id:args[0],actor_soul_id:args[1],occurred_at_ms:args[2],payload_hash:args[3],payload_json:args[4]});
+        events.set(String(args[0]),{event_id:args[0],actor_soul_id:args[1],occurred_at_ms:args[2],payload_hash:args[3],payload_json:args[4],payload_exact_text:args[5]});
         return [{}];
       }
       throw new Error(`Unexpected SQL: ${sql}`);
@@ -70,12 +70,34 @@ test('duplicate event tampering and changed payload cannot be accepted',async()=
     if(corrupt==='time')row.occurred_at_ms=9999;
     if(corrupt==='event'){
       const changed={...f.offer,event_id:uuid(88)};
-      row.payload_json=JSON.stringify(changed);row.payload_hash=payloadHash(changed);
+      row.payload_json=JSON.stringify(changed);row.payload_exact_text=JSON.stringify(changed);row.payload_hash=payloadHash(changed);
     }
     await expect(f.store.record(f.offer)).rejects.toThrow('integrity');
   }
   const f=fixture();await f.store.record(f.offer);
   await expect(f.store.record({...f.offer,observed_ms:10001})).rejects.toThrow('event reused');
+});
+test('exact evidence survives database JSON numeric rendering without relaxing hashes',async()=>{
+  const f=fixture();
+  f.scope.terms.meeting.z=402.97198486328125;
+  // Fixture store freezes its original scope; use the precise scope explicitly.
+  const store=new RendezvousEvidenceStore(f.db,new Set([1,2]),f.scope,f.clock);
+  await store.record(f.offer);
+  const row=f.events.get(f.offer.event_id)!;
+  const rounded=JSON.parse(String(row.payload_json));
+  rounded.terms.meeting.z=402.9719848632813;
+  row.payload_json=rounded;
+  expect((await readRendezvousOffer(f.c,f.offer.event_id)).terms.meeting.z).toBe(402.97198486328125);
+  expect(await store.record(f.offer)).toEqual({duplicate:true,command_authorized:false});
+  row.payload_exact_text=null;
+  await expect(readRendezvousOffer(f.c,f.offer.event_id)).rejects.toThrow('integrity');
+  row.payload_exact_text=JSON.stringify(rounded);
+  await expect(readRendezvousOffer(f.c,f.offer.event_id)).rejects.toThrow('integrity');
+});
+test('legacy exact evidence remains readable without synthesizing an exact payload',async()=>{
+  const f=fixture();await f.store.record(f.offer);
+  f.events.get(f.offer.event_id)!.payload_exact_text=null;
+  expect((await readRendezvousOffer(f.c,f.offer.event_id)).event_id).toBe(f.offer.event_id);
 });
 test('external mutation of the configured trial cannot widen evidence authority',async()=>{
   const f=fixture();f.scope.terms.meeting.spawn_id=99;

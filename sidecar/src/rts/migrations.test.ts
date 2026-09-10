@@ -303,7 +303,7 @@ describe("production migration schema readiness", () => {
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
       Array.from({ length: 32 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("032_craft_delivery.sql");
+    expect(basename(names.at(-1)!)).toBe("033_rendezvous_lossless_evidence.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
     expect(initializer).toContain("apply-ai-mmo-migrations.sh");
     expect(initializer).toContain("024_population_scale_budget.sql");
