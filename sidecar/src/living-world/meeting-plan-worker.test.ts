@@ -7,6 +7,15 @@ const scope={commitment_id:id,boot_id:id,supplier:{soul_id:7,character_guid:70,g
   meeting:{spawn_id:1,map_id:0,phase_mask:1,x:0,y:0,z:0}}};
 const config=livingWorldConfig({LIVING_WORLD_ENABLED:'1',LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:'1',LIVING_WORLD_COHORT:'7,8'});
 const jobs:MeetingPlanJob[]=[7,8].map(soulId=>({scope,soulId,expires_ms:50000}));
+test('restart at or after a valid deadline stops without reading plans or invoking models',async()=>{
+ for(const deadline of [999,1000]){
+  let reads=0,evaluations=0;
+  const worker=createMeetingPlanWorker(config,deadline,async()=>{reads++;return jobs;},async()=>{evaluations++;},()=>1000);
+  expect(await worker.tick()).toBe('stopped');
+  expect(await worker.tick()).toBe('stopped');
+  expect(reads).toBe(0);expect(evaluations).toBe(0);
+ }
+});
 test('discovered worker serializes, caps evaluations and preserves independent actor scope',async()=>{
  let release!:()=>void;const pending=new Promise<void>(r=>release=r),calls:number[]=[];
  const w=createMeetingPlanWorker(config,100000,async()=>[...jobs,...jobs],async(s,id)=>{

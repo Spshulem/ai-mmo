@@ -27,7 +27,7 @@ export async function listMeetingPlanJobs(db:Pool,cohort:ReadonlySet<number>,now
 export function createMeetingPlanWorker(config:LivingWorldConfig,deadline:number,
  list:()=>Promise<MeetingPlanJob[]>,evaluate:(scope:RendezvousScope,soulId:number)=>Promise<unknown>,now=Date.now){
  if(!config.enabled||!config.nativeEvidence||!config.cohort.length||!Number.isSafeInteger(deadline)||
-  deadline<=now()||deadline>now()+3600000)throw Error('invalid discovered meeting worker scope or deadline');
+  deadline<=0||deadline>now()+3600000)throw Error('invalid discovered meeting worker scope or deadline');
  const cohort=new Set(config.cohort);let busy=false,stopped=false;
  return {stop(){stopped=true;},async tick(){
   if(stopped||now()>=deadline)return 'stopped' as const;

@@ -6,6 +6,16 @@ const scope={commitment_id:uuid(),boot_id:uuid(),supplier:{soul_id:7,character_g
  terms:{kind:'rendezvous',supplier_soul_id:7,recipient_soul_id:8,craft_operation_id:uuid(),demand_id:uuid(),item_id:41510,count:1,
  meeting:{spawn_id:123,map_id:571,phase_mask:1,x:0,y:0,z:0}}};
 const config=livingWorldConfig({LIVING_WORLD_ENABLED:'1',LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:'1',LIVING_WORLD_COHORT:'7,8',LIVING_WORLD_RENDEZVOUS_SCOPE:JSON.stringify(scope)});
+test('expired configured and discovered workers start safely without database activity',async()=>{
+ for(const mode of ['configured','discovered']){
+  let reads=0;
+  const stop=startMeetingChoiceWorker(()=>{reads++;throw Error('must not read');},config,{
+   LIVING_WORLD_MEETING_CHOICES_ENABLED:'1',LIVING_WORLD_MEETING_CHOICES_SOURCE:mode,
+   LIVING_WORLD_MEETING_CHOICES_DEADLINE_UNIX:String(Math.floor(Date.now()/1000)-1),
+  });
+  await Promise.resolve();expect(reads).toBe(0);expect(typeof stop).toBe('function');stop?.();
+ }
+});
 test('worker serializes ticks, evaluates each participant independently and stops repeating',async()=>{
  let release!:()=>void;const calls:number[]=[];const pending=new Promise<void>(r=>release=r);
  const worker=createMeetingChoiceWorker(config,100000,async(s,id)=>{calls.push(id);s.supplier.soul_id=99;await pending;return {state:'complete',command_authorized:false};},()=>1000);
