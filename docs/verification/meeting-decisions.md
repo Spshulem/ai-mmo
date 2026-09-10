@@ -103,16 +103,30 @@ reservations. Errors and budget denials defer without leaking provider output.
 Neither output nor historical memory is native consent. Fresh native readiness,
 bilateral offer publication and durable agreement checks still gate execution.
 
-This executable evaluator is not yet an autonomous meeting loop: opportunity
-discovery and automatic evaluation scheduling remain open. No
+This executable evaluator is not yet a fully autonomous meeting loop: opportunity
+discovery remains open. No
 live model-choice or native follow-through certification is claimed by its tests.
+
+The sidecar can schedule both independent evaluations automatically for one exact
+scope. Set `LIVING_WORLD_MEETING_CHOICES_ENABLED=1` and
+`LIVING_WORLD_MEETING_CHOICES_DEADLINE_UNIX` to a future Unix-seconds deadline no
+more than one hour away. The default is disabled. The worker runs a serialized
+tick every 15 seconds, rechecking current eligibility before each evaluation.
+Complete, pending and expired durable claims are never reevaluated by that worker;
+database claims also prevent duplicate inference across process restarts and
+overlapping workers. It stops after handling both actors or reaching the deadline.
+Each model call retains the existing shared budget, 600-token limit and 15-second
+timeout. Deadline expiry during inference defers instead of authorizing work.
+No raw prompts or errors are logged. This schedules choices only: it neither
+discovers a meeting nor creates a manifest, reservation, resource or native offer.
 
 For a **new** scoped trial, the native controller supports
 `AI_MMO_RENDEZVOUS_DECISION_SOURCE=model` with `decision_source: "model"` in its
 private manifest. This mode ignores operator-written decision booleans and reads
 both independently journaled choices through the authenticated, read-only
 `POST /living-world/native/rendezvous/choices` route, sending the exact configured
-scope. Evaluate each participant with the CLI above before the choices expire.
+scope. Use the opt-in worker or evaluate each participant with the CLI above
+before the choices expire.
 The reader rechecks scope, input-context hash, result integrity, current sessions,
 outstanding obligation and absence of reservations or an existing proposal.
 It does not invoke a provider, renew choices, reserve actors or issue commands.

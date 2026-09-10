@@ -27,6 +27,7 @@ import { createLivingWorldRoute } from "./routes/living-world.ts";
 import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
 import { ModelBudgetExceededError } from "./model-budget.ts";
+import {startMeetingChoiceWorker} from './living-world/meeting-choice-worker.ts';
 
 const app = new Hono();
 
@@ -126,6 +127,7 @@ async function purgeExpiredActivity() {
 }
 purgeExpiredActivity().catch(() => undefined);
 setInterval(() => purgeExpiredActivity().catch(() => undefined), ACTIVITY_PURGE_INTERVAL_MS);
+startMeetingChoiceWorker(pool,env.LIVING_WORLD);
 
 app.onError((err, c) => {
   if (err instanceof ModelBudgetExceededError) {
