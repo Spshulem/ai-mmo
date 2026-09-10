@@ -150,7 +150,14 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- planner responses at the ordinary 6.5-second lookup deadline.
     local planning = method == 'POST' and path == '/soul/program'
     local timeoutMs = (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
-    local limit = directed and AI_MMO.HTTP_MAX_INFLIGHT or (AI_MMO.HTTP_MAX_INFLIGHT - 2)
+    -- Actor heartbeats are prerequisites for safe work. Background planners
+    -- must not starve them, even while a large population is recovering.
+    -- Keep the existing two directed-chat slots and total concurrency cap.
+    local nativeEnabled = os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED') == '1'
+    local heartbeat = method == 'POST' and
+        (path == '/living-world/native/boot' or path == '/living-world/native/session')
+    local reserve = nativeEnabled and not heartbeat and 3 or 2
+    local limit = directed and AI_MMO.HTTP_MAX_INFLIGHT or (AI_MMO.HTTP_MAX_INFLIGHT - reserve)
     if AI_MMO.HTTP_INFLIGHT >= limit then
         callback(0, nil, { error = "local_backpressure" })
         return false, "local_backpressure"

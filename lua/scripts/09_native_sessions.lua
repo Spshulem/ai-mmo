@@ -20,6 +20,7 @@ local active,nextTry,retries,lastScan=false,0,0,0
 local lookupCursor,lookups=0,0
 local targets,manifestPending,manifestAttempts,nextManifest,manifestAt=nil,false,0,0,0
 local sends,accepted,failed,tickErrors,lastStatus=0,0,0,0,0
+local backpressure,timeouts,transportErrors=0,0,0
 local function warmTargets()
     if targets and os.time()-manifestAt>=60 then targets=nil;manifestAttempts=0 end
     if targets or manifestPending or manifestAttempts>=3 or os.time()<nextManifest or type(AI_MMO.sidecar_request_async)~='function' then return end
@@ -98,17 +99,23 @@ local function send(path,body,done)
     sends=sends+1
     active=true
     local finished=false
-    local function finish(status)
+    local function finish(status,headers)
         if finished then return end
         finished=true;active=false
         status=type(status)=='number' and status or 0;lastStatus=status
+        if status==0 then
+            local reason=type(headers)=='table' and headers.error
+            if reason=='local_backpressure' then backpressure=backpressure+1
+            elseif reason=='timeout' then timeouts=timeouts+1
+            else transportErrors=transportErrors+1 end
+        end
         if status>=200 and status<300 then accepted=accepted+1 else failed=failed+1 end
         if status>=200 and status<300 then retries=0;nextTry=0;done(true)
         else retries=math.min(retries+1,6);nextTry=os.time()+math.min(2^retries,60);done(false) end
     end
-    local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,function(status)finish(status)end)
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,function(status,_,headers)finish(status,headers)end)
     if not ok or not queued then finish(0) end
-    CreateLuaEvent(function()finish(0)end,10000,1)
+    CreateLuaEvent(function()finish(0,{error='timeout'})end,10000,1)
 end
 local function tick()
     local now=os.time()
@@ -153,11 +160,12 @@ function N.status()
     for _ in pairs(targets or {})do targetCount=targetCount+1 end
     return {enabled=N.enabled,ready=N.ready,active=active,pending=pending,fresh_acknowledged=acknowledged,
         targets=targetCount,manifest_attempts=manifestAttempts,lookups=lookups,retries=retries,
-        sends=sends,accepted=accepted,failed=failed,tick_errors=tickErrors,last_status=lastStatus}
+        sends=sends,accepted=accepted,failed=failed,tick_errors=tickErrors,last_status=lastStatus,
+        backpressure=backpressure,timeouts=timeouts,transport_errors=transportErrors}
 end
 CreateLuaEvent(function()
     local s=N.status()
-    print(string.format('[ai-mmo] native_sessions ready=%s active=%s pending=%d acknowledged=%d targets=%d manifest_attempts=%d lookups=%d retries=%d sends=%d accepted=%d failed=%d tick_errors=%d last_status=%d',
+    print(string.format('[ai-mmo] native_sessions ready=%s active=%s pending=%d acknowledged=%d targets=%d manifest_attempts=%d lookups=%d retries=%d sends=%d accepted=%d failed=%d tick_errors=%d last_status=%d backpressure=%d timeouts=%d transport_errors=%d',
         tostring(s.ready),tostring(s.active),s.pending,s.fresh_acknowledged,s.targets,s.manifest_attempts,s.lookups,s.retries,
-        s.sends,s.accepted,s.failed,s.tick_errors,s.last_status))
+        s.sends,s.accepted,s.failed,s.tick_errors,s.last_status,s.backpressure,s.timeouts,s.transport_errors))
 end,60000,0)

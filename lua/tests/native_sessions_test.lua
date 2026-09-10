@@ -79,3 +79,12 @@ for _,timer in ipairs(timers)do if timer.ms==60000 then timer.fn()end end
 print=originalPrint
 assert(printed:find('tick_errors=1',1,true) and not printed:find('11111111',1,true))
 print('native session diagnostics: copied counters, callback errors and identity-free logs PASS')
+mapped[70]=7;mapped[80]=8;now=3022;tick()
+local last=requests[#requests]
+last.cb(0,nil,{error='local_backpressure'});last.cb(0,nil,{error='local_backpressure'})
+assert(AI_MMO.native_sessions.status().backpressure==1,'duplicate failure is counted once')
+now=3025;tick();requests[#requests].cb(0,nil,{error='timeout'})
+assert(AI_MMO.native_sessions.status().timeouts==1)
+now=3030;tick();requests[#requests].cb(0,nil,{error='private error must not be logged'})
+assert(AI_MMO.native_sessions.status().transport_errors==1)
+print('native session failure classification: bounded counters PASS')
