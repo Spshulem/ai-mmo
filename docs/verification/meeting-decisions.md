@@ -169,7 +169,19 @@ Publisher and discovery tests cover opt-in behavior, changed boots, exact actor
 resolution, duplicate/late callbacks and timeouts. Isolated database tests cover
 concurrent deduplication, fractional-coordinate preservation, rate limits and
 immutable historical retry. These tests do not certify live movement or transfer.
-Durable opportunity promotion and repeat-trip authorization remain unfinished.
+After a site acknowledgement, the observer requests
+`POST /living-world/native/meeting-plans` with only its event ID. Migration
+`036_meeting_plan.sql` stores an immutable scope reconstructed from that event,
+with a 60-second planning lifetime and one active plan per produced obligation.
+Concurrent requests reuse the same plan; retries never renew its clock. A fresh
+site may replace an expired draft only if no agreement was started. Historical
+plans remain stored, and started agreements require explicit reconciliation.
+The endpoint rechecks current actors, owed output, demand and reservations.
+Plans are not participant reservations or native consent. Their `current` state
+describes planning lifetime only, not fresh path or actor readiness.
+
+Independent evaluation of discovered plans and repeat-trip native authorization
+remain unfinished; the existing choice worker still handles its configured scope.
 
 ### Scheduling the configured opportunity
 

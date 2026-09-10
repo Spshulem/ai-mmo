@@ -25,9 +25,23 @@ function O.tick()
    if guid==q.recipient.character_guid then second=p end
   end
   if not first or not second then O.busy=false;O.outcome='actors_unavailable';return end
-  local called,started=pcall(F.publish,first,second,q,function(outcome)
-   O.busy=false;O.outcome=outcome=='site_recorded' and 'site_recorded' or 'site_unconfirmed'
-   print('[ai-mmo] meeting_site_discovery outcome='..O.outcome)
+  local called,started=pcall(F.publish,first,second,q,function(outcome,event)
+   if outcome~='site_recorded' or type(event)~='string' or type(AI_MMO.sidecar_post_async)~='function'then
+    O.busy=false;O.outcome='site_unconfirmed';return
+   end
+   local finished=false
+   local function planned(code,body)
+    if finished then return end;finished=true;O.busy=false
+    local decoded,plan=pcall(AI_MMO.production_decode,body)
+    O.outcome=code==200 and decoded and type(plan)=='table' and plan.command_authorized==false
+     and plan.native_offer_required==true and plan.state=='current' and N.boot_id==boot and N.ready
+     and 'plan_recorded' or 'plan_unconfirmed'
+    print('[ai-mmo] meeting_site_discovery outcome='..O.outcome)
+   end
+   local timed,handle=pcall(CreateLuaEvent,function()planned(0,nil)end,4000,1)
+   if not timed or not handle then planned(0,nil);return end
+   local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/meeting-plans',{event_id=event},nil,planned)
+   if not sent or not queued then planned(0,nil)end
   end)
   if not called or not started then O.busy=false;O.outcome='site_unavailable'end
  end

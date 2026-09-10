@@ -7,6 +7,7 @@ import {readPlayerProfile} from './profiles.ts';
 import {normalizePolicy} from './policy.ts';
 import {meetingOutcomeMemory} from './meeting-outcome-memory.ts';
 import {WorkConflict} from './actions.ts';
+import {assertCurrentMeetingPlan} from './meeting-plan.ts';
 
 export const MeetingChoice=z.object({choice:z.enum(['meet','decline','defer']),
   reason:z.enum(['honor_owed_work','need_item','prefer_other_work','uncertain'])}).strict();
@@ -31,6 +32,7 @@ export async function assertMeetingChoiceScope(db:Pool,cohort:ReadonlySet<number
  try{
   await c.beginTransaction();
   await currentRendezvousScope(db,c,cohort,s,now);
+  await assertCurrentMeetingPlan(c,s,now());
   await verifyRendezvousObligation(c,s,now());
   const [existing]=await c.execute<import('mysql2/promise').RowDataPacket[]>(
    'SELECT commitment_id FROM soul_commitment WHERE commitment_id=? FOR SHARE',[s.commitment_id]);

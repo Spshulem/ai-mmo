@@ -6,6 +6,7 @@ import {payloadHash} from '../src/living-world/actions.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {discoverDeliveryOpportunities} from '../src/living-world/delivery-opportunities.ts';
 import {MeetingSiteStore,readMeetingSiteObservation,validateMeetingSite} from '../src/living-world/meeting-site-evidence.ts';
+import {MeetingPlanStore} from '../src/living-world/meeting-plan.ts';
 import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
@@ -26,7 +27,7 @@ try{
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
   for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql',
-   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql']){
+   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','036_meeting_plan.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -83,12 +84,24 @@ try{
    site:{...scope.terms.meeting,first_guid:70,second_guid:80,observed_ms:now,first_distance:20,second_distance:30}};
   const recordedSites=await Promise.all(Array.from({length:20},()=>siteStore.record(site)));
   assert.equal(recordedSites.filter(r=>!r.duplicate).length,1);assert(recordedSites.every(r=>r.command_authorized===false));
+  const plans=new MeetingPlanStore(db,cohort,()=>now);
+  const promoted=await Promise.all(Array.from({length:20},()=>plans.promote({event_id:site.event_id})));
+  assert.equal(promoted.filter(r=>!r.duplicate).length,1);
+  assert.equal(new Set(promoted.map(r=>r.scope.commitment_id)).size,1);
+  assert(promoted.every(r=>r.command_authorized===false&&r.native_offer_required&&r.state==='current'));
+  assert.deepEqual(promoted[0]!.scope.terms.meeting,scope.terms.meeting);
   await assert.rejects(()=>siteStore.record({...site,event_id:uuid()}),'fresh observations are rate limited');
   await assert.rejects(()=>siteStore.record({...site,site:{...site.site,x:1}}),'same event cannot change its site');
   const siteConn=await db.getConnection();
   try{assert.deepEqual(await readMeetingSiteObservation(siteConn,site.event_id),site);}finally{siteConn.release();}
   assert.throws(()=>validateMeetingSite(site,now+5001));
   const originalNow=now;now+=5001;assert.equal((await siteStore.record(site)).duplicate,true);now=originalNow;
+  now+=5001;const retriedPlan=await plans.promote({event_id:site.event_id});now=originalNow;
+  assert.equal(retriedPlan.expires_ms,promoted[0]!.expires_ms);
+  assert.equal(retriedPlan.scope.commitment_id,promoted[0]!.scope.commitment_id);
+  const [planReservations]=await db.query<mysql.RowDataPacket[]>('SELECT reserved_soul_id FROM soul_commitment_participant WHERE reserved_soul_id IS NOT NULL');
+  assert.equal(planReservations.length,0);
+  console.log('PASS meeting plans: concurrent durable promotion, exact destination, immutable retry and no actor reservations');
   console.log('PASS meeting site journal: fractional coordinates, 20-way deduplication, rate bound, immutable site and historical-only retry; no consent or movement');
   const preciseScope=structuredClone(scope);preciseScope.commitment_id=uuid();
   preciseScope.terms.meeting.z=402.97198486328125;
@@ -218,6 +231,23 @@ try{
   assert.equal((await restarted.transition(failure)).duplicate,true,'failure retry remains acknowledgement only');
   await assert.rejects(inspect,'settled meeting cannot reconstruct a send');
   console.log('PASS rendezvous database: bilateral acceptance, concurrent dispatch/results/failure, no replay, terminal-only actor release and preserved craft obligation; native movement unverified');
+  for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:2,
+   sequence_number:3,online:true,is_bot:true,observed_ms:now});
+  await db.execute('UPDATE soul_item_demand SET observed_ms=?,expires_ms=? WHERE demand_id=?',[now,now+30000,intent.demand_id]);
+  const freshSite={...site,event_id:uuid(),site:{...site.site,observed_ms:now}};
+  await siteStore.record(freshSite);const freshPlan=await plans.promote({event_id:freshSite.event_id});
+  assert.notEqual(freshPlan.scope.commitment_id,promoted[0]!.scope.commitment_id);
+  assert.equal((await plans.promote({event_id:site.event_id})).state,'expired');
+  await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,CAST(? AS JSON),'proposed',0,?)",
+   [freshPlan.scope.commitment_id,payloadHash(freshPlan.scope),JSON.stringify(freshPlan.scope),now+60000]);
+  now+=60001;
+  for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:2,
+   sequence_number:4,online:true,is_bot:true,observed_ms:now});
+  await db.execute('UPDATE soul_item_demand SET observed_ms=?,expires_ms=? WHERE demand_id=?',[now,now+30000,intent.demand_id]);
+  const newerSite={...site,event_id:uuid(),site:{...site.site,observed_ms:now}};
+  await siteStore.record(newerSite);
+  await assert.rejects(()=>plans.promote({event_id:newerSite.event_id}),'started agreement cannot be superseded');
+  console.log('PASS plan renewal: fresh observation replaces only an expired unstarted draft; historical retry stays expired; started agreement preserved');
   }
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}
