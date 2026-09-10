@@ -7,6 +7,12 @@
 
 namespace AiMmoRendezvous
 {
+// Admission and execution share the same bounded load policy. A missing sample
+// is not evidence of spare capacity. This never authorizes an actor by itself.
+inline bool LoadReady(uint32_t worldTickMs)
+{
+    return worldTickMs > 0 && worldTickMs <= 200;
+}
 inline bool Uuid(std::string_view value)
 {
     if (value.size() != 36) return false;
@@ -93,7 +99,7 @@ struct Leg
     }
     bool AllowsActivity(uint32_t now, bool authorized, bool eligible, bool ownsDestination, uint32_t worldTickMs) const
     {
-        if (!authorized || !eligible || !ownsDestination || worldTickMs > 200 || uint32_t(now - started) >= 300000)
+        if (!authorized || !eligible || !ownsDestination || !LoadReady(worldTickMs) || uint32_t(now - started) >= 300000)
             return false;
         return state == State::Traveling || (state == State::Waiting && uint32_t(now - arrived) < 30000);
     }

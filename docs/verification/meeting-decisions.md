@@ -80,6 +80,23 @@ This prioritizes observation of owed work, not acceptance, travel or delivery.
 
 ## Meeting outcome recall
 
+### Live travel capacity gate
+
+The first lossless live trial reached bilateral acceptance and native dispatch,
+then recorded both legs stalled without meaningful travel. The observed world
+tick maximum was 344 ms, above the existing 200 ms meeting-activity guard. Native
+failure receipts reconciled the meeting to failed; the crafted-item obligation
+remained produced and undelivered. This is verified failure handling, not a
+successful meeting or delivery, and the sampled load is not proof of every
+possible movement failure cause.
+
+Readiness now shares execution's load policy: a nonzero tick sample no greater
+than 200 ms is required before offering or installing a meeting target. Under
+load the controller waits without claiming its one-shot attempt. Execution still
+rechecks capacity; a later load spike may stall an admitted leg. No old operation
+is rearmed, no inventory is injected and no load threshold is raised. The native
+header change requires a rebuilt runtime; parser tests alone do not deploy it.
+
 ### Lossless persisted offers
 
 Migration `033_rendezvous_lossless_evidence.sql` adds an exact-text companion to

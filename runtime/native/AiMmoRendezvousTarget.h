@@ -5,6 +5,7 @@
 #include "Playerbots.h"
 #include "TravelMgr.h"
 #include "Timer.h"
+#include "UpdateTime.h"
 #include "MovementActions.h"
 #include <cstdlib>
 
@@ -117,6 +118,7 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
 // never installs a target, reserves an actor, or consumes the travel attempt.
 inline CreatureData const* ReadAiMmoRendezvousReadiness(PlayerbotAI* ai, std::string const& text)
 {
+    if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable())) return nullptr;
     if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::Eligible(ai, true) || ai->rendezvousTarget ||
         !ai->HasStrategy("travel", BOT_STATE_NON_COMBAT)) return nullptr;
     AiMmoRendezvous::Command command;

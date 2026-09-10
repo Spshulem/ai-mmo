@@ -42,12 +42,16 @@ int main()
     assert(!Selected("1", "1", 1));
     assert(!Selected("1", "2", 3));
     assert(Selected("1", "2", 1) && Selected("1", "2", 2));
+    assert(!LoadReady(0));
+    assert(LoadReady(1) && LoadReady(200));
+    assert(!LoadReady(201) && !LoadReady(344));
     Leg leg;
     assert(!leg.AllowsActivity(1000, true, true, true, 100));
     assert(!leg.Start(1000, std::numeric_limits<float>::quiet_NaN()));
     assert(!leg.Start(1000, 5001));
     assert(leg.Start(1000, 500));
     assert(leg.AllowsActivity(1001, true, true, true, 200));
+    assert(!leg.AllowsActivity(1001, true, true, true, 0));
     assert(!leg.AllowsActivity(1001, false, true, true, 100));
     assert(!leg.AllowsActivity(1001, true, false, true, 100));
     assert(!leg.AllowsActivity(1001, true, true, false, 100));
