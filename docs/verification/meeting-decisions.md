@@ -103,9 +103,31 @@ reservations. Errors and budget denials defer without leaking provider output.
 Neither output nor historical memory is native consent. Fresh native readiness,
 bilateral offer publication and durable agreement checks still gate execution.
 
-This executable evaluator is not yet a fully autonomous meeting loop: opportunity
-discovery remains open. No
+This executable evaluator is not yet a fully autonomous meeting loop: automatic
+promotion of discovered opportunities into native-authorized trips remains open. No
 live model-choice or native follow-through certification is claimed by its tests.
+
+### Discovering outstanding deliveries
+
+The authenticated `GET /living-world/native/delivery-opportunities?boot_id=UUID`
+discovers produced, undelivered obligations for the explicitly enrolled cohort.
+It samples at most 20 oldest candidate dispatches and reruns the actual production
+receipt/settlement verifier, current native boot/body/session checks, current
+recipient demand and participant reservation checks. Corrupt, stale, protected,
+already-bound or delivered candidates cannot become opportunities. Database
+unavailability is not returned as an empty successful result. Sample caps,
+rejections and candidates that aged out during the scan are reported separately.
+
+Each result contains exact actor/session identity and the item obligation, but no
+new meeting ID or destination. Revalidation is mandatory before planning or work;
+the result is not consent, current stock, earned input provenance or a delivery
+receipt. Discovery writes no rows, creates no resources and invokes no provider.
+The current native adapter still authorizes one configured operation per actor
+lifetime: automatic destination selection, durable opportunity promotion and
+repeat-trip native authorization must be implemented before this becomes a
+continuous multi-actor delivery service. Old consumed operations stay consumed.
+
+### Scheduling the configured opportunity
 
 The sidecar can schedule both independent evaluations automatically for one exact
 scope. Set `LIVING_WORLD_MEETING_CHOICES_ENABLED=1` and

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
 import {payloadHash} from '../src/living-world/actions.ts';
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
+import {discoverDeliveryOpportunities} from '../src/living-world/delivery-opportunities.ts';
 import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
@@ -53,6 +54,21 @@ try{
   const native=new NativeSessionStore(db,cohort,()=>now);await native.boot({boot_id:boot,started_ms:now});
   for(const soul of cohort)await native.observe({boot_id:boot,soul_id:soul,character_guid:soul*10,generation:2,
    sequence_number:1,online:true,is_bot:true,observed_ms:now});
+  const discovery=()=>discoverDeliveryOpportunities(db,[7,8],boot,()=>now);
+  const found=await discovery();assert.equal(found.opportunities.length,1);
+  assert.equal(found.opportunities[0]!.terms.craft_operation_id,intent.operation_id);
+  assert.equal(found.destination_verified,false);assert.equal(found.command_authorized,false);
+  assert.equal(found.revalidation_required,true);
+  await assert.rejects(()=>discoverDeliveryOpportunities(db,[7,8],uuid(),()=>now));
+  assert.equal((await discoverDeliveryOpportunities(db,[7],boot,()=>now)).opportunities.length,0);
+  await db.execute('UPDATE soul_item_demand SET remaining=0 WHERE demand_id=?',[intent.demand_id]);
+  assert.equal((await discovery()).opportunities.length,0);
+  await db.execute('UPDATE soul_item_demand SET remaining=1 WHERE demand_id=?',[intent.demand_id]);
+  await db.execute('UPDATE soul_craft_demand_reservation SET delivery_operation_id=? WHERE operation_id=?',[uuid(),intent.operation_id]);
+  assert.equal((await discovery()).opportunities.length,0);
+  await db.execute('UPDATE soul_craft_demand_reservation SET delivery_operation_id=NULL WHERE operation_id=?',[intent.operation_id]);
+  const saved=now;now+=30001;assert.equal((await discovery()).opportunities.length,0);now=saved;
+  console.log('PASS delivery discovery: receipt-linked obligation, fresh actor/demand, cohort, retired boot and already-bound exclusions; advisory only');
   const scope:RendezvousScope={commitment_id:uuid(),boot_id:boot,supplier:{soul_id:7,character_guid:70,generation:2},
    recipient:{soul_id:8,character_guid:80,generation:2},terms:{kind:'rendezvous',supplier_soul_id:7,recipient_soul_id:8,
     craft_operation_id:intent.operation_id,demand_id:intent.demand_id,item_id:2455,count:1,
@@ -83,6 +99,7 @@ try{
   assert.equal(accepted.filter(r=>!r.duplicate).length,1);
   await assert.rejects(()=>store.transition(op(7,1,'dispatch')));
   await store.transition(op(8,1,'accept'));
+  assert.equal((await discovery()).opportunities.length,0,'reserved meeting actors are not offered for another delivery');
   const send=op(7,2,'dispatch');
   const issue=()=>issueRendezvous(db,cohort,scope,send,()=>Math.max(now,Date.now()));
   const issued=await Promise.all(Array.from({length:20},issue));

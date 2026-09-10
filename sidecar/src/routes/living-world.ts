@@ -23,6 +23,7 @@ import {rendezvousPaths,rendezvousRequest} from '../living-world/rendezvous-tran
 import {RendezvousHandoff,handoffRendezvous} from '../living-world/rendezvous-handoff.ts';
 import {readNativeObjective} from "../native-objective-reader.ts";
 import {consumeMeetingChoices} from '../living-world/meeting-choice-consumption.ts';
+import {discoverDeliveryOpportunities} from '../living-world/delivery-opportunities.ts';
 
 type TravelAdmissionSnapshot={available:boolean;age_ms?:number;reagent_runtime?:{world_tick_max_ms?:number}|null};
 
@@ -44,6 +45,14 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
       execution_enabled: false, note: "Schedule intent only; no login or progress is implied." });
   });
   const native=()=>new NativeSessionStore(getDb(),new Set(config.cohort),()=>clock().getTime());
+  app.get('/native/delivery-opportunities',async c=>{
+    c.header('Cache-Control','no-store');
+    if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);
+    const boot=z.string().uuid().safeParse(c.req.query('boot_id'));
+    if(!boot.success)return c.json({error:'invalid_native_contract'},400);
+    try{return c.json(await discoverDeliveryOpportunities(getDb(),config.cohort,boot.data,()=>clock().getTime()));}
+    catch{return c.json({error:'delivery_opportunities_unavailable'},503);}
+  });
   app.get('/native/owed-demand-hints',async c=>{
     c.header('Cache-Control','no-store');
     if(!config.enabled||!config.nativeEvidence)return c.json({error:'native_evidence_disabled'},404);
