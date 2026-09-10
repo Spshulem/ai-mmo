@@ -180,8 +180,16 @@ The endpoint rechecks current actors, owed output, demand and reservations.
 Plans are not participant reservations or native consent. Their `current` state
 describes planning lifetime only, not fresh path or actor readiness.
 
-Independent evaluation of discovered plans and repeat-trip native authorization
-remain unfinished; the existing choice worker still handles its configured scope.
+Set `LIVING_WORLD_MEETING_CHOICES_SOURCE=discovered` with the existing enable flag
+and bounded deadline to evaluate discovered plans instead of a configured trial.
+Each serialized 15-second tick samples at most 20 eligible plans and evaluates at
+most two participant decisions. Already claimed decisions, including uncertain
+pending calls, are not rescheduled. Expired, superseded, protected or stale plans
+fail revalidation before and after inference. Both actors remain independent;
+the shared budget, 600-token ceiling and 15-second model timeout still apply.
+Default mode remains `configured`, and the worker remains disabled by default.
+This creates model intent only: dynamic native agreement/trip authorization and
+repeat-trip execution remain unfinished.
 
 ### Scheduling the configured opportunity
 

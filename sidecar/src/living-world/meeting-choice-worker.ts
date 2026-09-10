@@ -3,6 +3,7 @@ import type {LivingWorldConfig} from './config.ts';
 import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
 import {MeetingChoiceStore} from './meeting-choice-store.ts';
 import {loadMeetingChoiceContext,assertMeetingChoiceScope,MeetingChoice} from './meeting-choice.ts';
+import {createMeetingPlanWorker,listMeetingPlanJobs} from './meeting-plan-worker.ts';
 
 type Evaluation={state:'pending'|'complete'|'expired';command_authorized:false};
 /** Bounded scheduler, not opportunity discovery. Durable claims live in the DB. */
@@ -36,7 +37,7 @@ export function startMeetingChoiceWorker(getDb:()=>Pool,config:LivingWorldConfig
  if(source.LIVING_WORLD_MEETING_CHOICES_ENABLED!=='1')throw Error('invalid meeting worker enable flag');
  const deadline=Number(source.LIVING_WORLD_MEETING_CHOICES_DEADLINE_UNIX)*1000;
  const cohort=new Set(config.cohort);
- const worker=createMeetingChoiceWorker(config,deadline,async(scope,soulId)=>{
+ const evaluate=async(scope:RendezvousScope,soulId:number)=>{
   const db=getDb(),context=await loadMeetingChoiceContext(db,cohort,scope,soulId);
   return new MeetingChoiceStore(db).evaluate(scope,soulId,context,async(system,user)=>{
    const {completeStructured}=await import('../llm.ts');const {env}=await import('../env.ts');
@@ -47,7 +48,12 @@ export function startMeetingChoiceWorker(getDb:()=>Pool,config:LivingWorldConfig
    if(Date.now()>=deadline)throw Error('meeting worker deadline');
    await assertMeetingChoiceScope(db,cohort,scope,soulId);
   });
- });
+ };
+ const mode=source.LIVING_WORLD_MEETING_CHOICES_SOURCE??'configured';
+ if(mode!=='configured'&&mode!=='discovered')throw Error('invalid meeting choice source');
+ const worker=mode==='discovered'
+  ?createMeetingPlanWorker(config,deadline,()=>listMeetingPlanJobs(getDb(),cohort),evaluate)
+  :createMeetingChoiceWorker(config,deadline,evaluate);
  const tick=async()=>{
   const state=await worker.tick();
   if(state==='stopped'||state==='finished'){

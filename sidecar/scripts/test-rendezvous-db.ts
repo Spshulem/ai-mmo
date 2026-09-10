@@ -7,6 +7,7 @@ import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {discoverDeliveryOpportunities} from '../src/living-world/delivery-opportunities.ts';
 import {MeetingSiteStore,readMeetingSiteObservation,validateMeetingSite} from '../src/living-world/meeting-site-evidence.ts';
 import {MeetingPlanStore} from '../src/living-world/meeting-plan.ts';
+import {listMeetingPlanJobs} from '../src/living-world/meeting-plan-worker.ts';
 import {RendezvousEvidenceStore,readRendezvousOffer} from '../src/living-world/native-rendezvous-evidence.ts';
 import {createRendezvousCommitmentStore} from '../src/living-world/native-rendezvous-authority.ts';
 import type {RendezvousScope} from '../src/living-world/rendezvous.ts';
@@ -27,7 +28,7 @@ try{
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
   for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql',
-   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','036_meeting_plan.sql']){
+   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','035_meeting_choice.sql','036_meeting_plan.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -90,6 +91,13 @@ try{
   assert.equal(new Set(promoted.map(r=>r.scope.commitment_id)).size,1);
   assert(promoted.every(r=>r.command_authorized===false&&r.native_offer_required&&r.state==='current'));
   assert.deepEqual(promoted[0]!.scope.terms.meeting,scope.terms.meeting);
+  assert.deepEqual((await listMeetingPlanJobs(db,cohort,now)).map(j=>j.soulId),[7,8]);
+  assert.equal((await listMeetingPlanJobs(db,new Set([7]),now)).length,0);
+  for(const soul of cohort)await db.execute('INSERT INTO soul_meeting_choice(commitment_id,soul_id,request_id,scope_hash,context_hash,created_ms,expires_ms) VALUES(?,?,?,?,?,?,?)',
+   [promoted[0]!.scope.commitment_id,soul,uuid(),payloadHash(promoted[0]!.scope),payloadHash({}),now,now+60000]);
+  assert.equal((await listMeetingPlanJobs(db,cohort,now)).length,0,'pending claims must not be rescheduled');
+  await db.execute('DELETE FROM soul_meeting_choice WHERE commitment_id=?',[promoted[0]!.scope.commitment_id]);
+  assert.equal((await listMeetingPlanJobs(db,cohort,now+55000)).length,0,'nearly expired plans do not schedule calls');
   await assert.rejects(()=>siteStore.record({...site,event_id:uuid()}),'fresh observations are rate limited');
   await assert.rejects(()=>siteStore.record({...site,site:{...site.site,x:1}}),'same event cannot change its site');
   const siteConn=await db.getConnection();

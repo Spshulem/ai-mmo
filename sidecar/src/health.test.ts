@@ -16,7 +16,8 @@ describe("sidecar schema health", () => {
     const db=databaseAt(latest);
     const response=await createHealthRoute(()=>db as never).request('/');
     expect(response.status).toBe(200);
-    expect((await response.json()).schema_revision).toBe(latest);
+    const body=await response.json() as {schema_revision:string};
+    expect(body.schema_revision).toBe(latest);
   });
   for(const revision of ['029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','035_meeting_choice.sql']){
     test(`accepts known additive schema ${revision}`,async()=>{
