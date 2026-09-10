@@ -33,6 +33,29 @@ by `AI_MMO_DYNAMIC_MEETINGS_ENABLED` and does not run an autonomous polling loop
 Lua doubles cover identity changes, refusal, expiry, disabled gates, request caps,
 timeouts and uncertain native installation; live binding execution is unverified.
 
-Still required: the rest of the per-operation Lua coordinator, observed arrival,
-dynamic trade handoff and persisted recipient delivery. Keep
-the route switch disabled until these are verified with the clean native build.
+The next on-demand stages are also implemented behind the same disabled switch:
+
+- `meeting_agreement.start` obtains a fresh native readiness offer from each
+  current body, writes the proposal, accepts once for each participant, and only
+  then delegates the accepted plan for dispatch. It freezes the stored intent,
+  re-resolves both actors between asynchronous steps, caps concurrency and total
+  attempts, and never retries an uncertain request.
+- `meeting_dispatch.start` submits the exact version-2 dispatch operation to the
+  dynamic route, re-resolves both bodies after authorization, and hands the
+  server response to `rendezvous_send.sendDiscovered` in the owning game callback.
+- The discovered sender checks the complete stored scope, current native session,
+  both body generations and expiry before creating a persistent per-operation
+  claim. It allows one command attempt per plan, including after script restart;
+  a partial or uncertain native send is reported as indeterminate and is never
+  replayed.
+
+Remote Lua 5.2 doubles cover both legacy and discovered offers/sends plus the
+agreement and dispatch stages. A clean one-CPU native rebuild was also exercised
+against an isolated cloned database: 1,000 Playerbots came online, the server
+remained running with zero restarts and no new core dump, and a balanced 10v10
+Warsong Gulch instance formed. This proves the clean rebuild removed the prior
+mixed-object-layout crash; it does not certify live meeting delivery.
+
+Still required: per-operation arrival/result observation, ready-plan scheduling,
+dynamic trade handoff and persisted recipient delivery. Keep the route switch
+disabled until those paths pass one capped live trial with preserved-state checks.

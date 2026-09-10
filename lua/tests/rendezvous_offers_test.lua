@@ -1,5 +1,8 @@
 local operation='11111111-1111-4111-8111-111111111111'
 local event='22222222-2222-4222-8222-222222222222'
+local dynamic=arg and arg[1]=='discovered'
+local dynamicEnabled=true
+local function publish(...)local f=AI_MMO.rendezvous_offers;return (dynamic and f.publishDiscovered or f.publish)(...)end
 local originalOpen=io.open
 io.open=function(path,mode)
  if path=='/proc/sys/kernel/random/uuid'then return {read=function()return event end,close=function()end}end
@@ -7,7 +10,8 @@ io.open=function(path,mode)
 end
 os.getenv=function(key)
  if key=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end
- if key=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return operation end
+ if key=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return dynamic and 'unrelated-legacy-trial' or operation end
+ if key=='AI_MMO_DYNAMIC_MEETINGS_ENABLED'then return dynamicEnabled and '1' or '0'end
 end
 os.time=function()return 10 end
 local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
@@ -32,10 +36,10 @@ local function reset()
  assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/30_rendezvous_offers.lua'))()
 end
 local function start(decision)
- return AI_MMO.rendezvous_offers.publish(first,second,operation,operation,terms,decision or 'meet',function(v,id)outcomes[#outcomes+1]={v,id}end)
+ return publish(first,second,operation,operation,terms,decision or 'meet',function(v,id)outcomes[#outcomes+1]={v,id}end)
 end
 reset();assert(start());assert(not start());assert(#requests==1)
-local r=requests[1];assert(r.path=='/living-world/native/rendezvous/evidence' and r.body.actor.soul_id==7 and r.body.peer.soul_id==8)
+local r=requests[1];assert(r.path==(dynamic and '/living-world/native/meeting-rendezvous/evidence' or '/living-world/native/rendezvous/evidence') and r.body.actor.soul_id==7 and r.body.peer.soul_id==8)
 terms.count=9;sample.position.x=999;sample.meeting.x=999
 assert(r.body.terms.count==1 and r.body.position.x==1 and r.body.terms.meeting.x==10)
 r.cb(200,'{"duplicate":false,"command_authorized":false}');timers[1]()
@@ -69,7 +73,12 @@ assert(outcomes[1][1]=='offer_duplicate')
 -- Each actor must be checked separately; the first request never offers for its peer.
 reset();assert(start());assert(#requests==1)
 event='33333333-3333-4333-8333-333333333333'
-assert(AI_MMO.rendezvous_offers.publish(second,first,operation,operation,terms,'meet',function()end))
+assert(publish(second,first,operation,operation,terms,'meet',function()end))
 assert(#requests==2 and requests[2].body.actor.soul_id==8 and requests[2].body.peer.soul_id==7)
 assert(requests[1].body.event_id~=requests[2].body.event_id)
+if dynamic then
+ reset();dynamicEnabled=false;assert(not start() and #requests==0);dynamicEnabled=true
+ assert(not publish(first,second,operation,event,terms,'meet',function()end) and #requests==0)
+ assert(start());assert(not publish(first,second,event,event,terms,'meet',function()end) and #requests==1)
+end
 print('PASS rendezvous offers: native readiness, actor-scoped choice, exact terms, identity refresh, copied payload, timeout and no movement authority; doubles only')

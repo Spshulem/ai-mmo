@@ -1,7 +1,10 @@
 local uuid='11111111-1111-4111-8111-111111111111'
+local dynamic=arg and arg[1]=='discovered'
+local dynamicEnabled=true
 os.getenv=function(key)
  if key=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end
  if key=='AI_MMO_RENDEZVOUS_TRIAL_ID'then return uuid end
+ if key=='AI_MMO_DYNAMIC_MEETINGS_ENABLED'then return dynamicEnabled and '1' or '0'end
 end
 os.time=function()return 10 end
 local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
@@ -25,7 +28,7 @@ local function reset()
  os.execute=function(command)assert(command=='mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-rendezvous-'..uuid..'.once 2>/dev/null');claims=claims+1;return true end
  assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/31_rendezvous_send.lua'))()
 end
-local function send()return AI_MMO.rendezvous_send.send(first,second,expected,reply)end
+local function send()local f=AI_MMO.rendezvous_send;return (dynamic and f.sendDiscovered or f.send)(first,second,expected,reply)end
 reset();local ok,status=send();assert(ok and status=='commands_submitted' and #sends==2);assert(not send() and claims==1)
 reset();reply.duplicate=true;assert(not send() and claims==0)
 reset();reply.command_authorized=false;assert(not send() and claims==0)
@@ -42,4 +45,10 @@ assert(ok and status=='native_indeterminate' and #sends==1 and not send() and cl
 -- Recreating the Lua module cannot bypass the durable marker after a restart.
 assert(loadfile('lua/scripts/31_rendezvous_send.lua'))();os.execute=function()return nil end
 assert(not send() and #sends==1)
+if dynamic then
+ reset();dynamicEnabled=false;assert(not send() and claims==0);dynamicEnabled=true
+ reset();expected.scope.commitment_id='22222222-2222-4222-8222-222222222222';reply.dispatch.scope.commitment_id=expected.scope.commitment_id
+ assert(not send() and claims==0)
+ reset();AI_MMO.rendezvous_send.dynamic_count=1000;assert(not send() and claims==0)
+end
 print('PASS rendezvous sender: exact authorization, preflight both actors, marker-before-send, partial failure and restart no replay; doubles only')

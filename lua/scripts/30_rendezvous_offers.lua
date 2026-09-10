@@ -13,10 +13,12 @@ local function uuid()
  local f=io.open('/proc/sys/kernel/random/uuid','r');if not f then return end
  local v=f:read('*l');f:close();if id(v)then return v end
 end
-function F.publish(player,peer,operation,commitment,terms,decision,callback)
+local function publish(player,peer,operation,commitment,terms,decision,callback,dynamic)
  local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
+ local scoped=dynamic and os.getenv('AI_MMO_DYNAMIC_MEETINGS_ENABLED')=='1' and operation==commitment
+  or not dynamic and operation==os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID')
  if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or not id(operation)
-  or operation~=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID') or not id(commitment)
+  or not scoped or not id(commitment)
   or not N or not N.ready or not C or type(terms)~='table' or (decision~='meet' and decision~='decline')
   or type(callback)~='function' or type(CreateLuaEvent)~='function'
   or type(AI_MMO.sidecar_post_async)~='function' or type(AI_MMO.production_decode)~='function' then return false end
@@ -83,7 +85,16 @@ function F.publish(player,peer,operation,commitment,terms,decision,callback)
  end
  local scheduled,timer=pcall(CreateLuaEvent,function()ack(0,nil)end,4000,1)
  if not scheduled or not timer then F.pending[actor.soul_id]=nil;return false end
- local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/rendezvous/evidence',body,nil,ack)
+ local path=dynamic and '/living-world/native/meeting-rendezvous/evidence' or '/living-world/native/rendezvous/evidence'
+ local sent,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,ack)
  if not sent or not queued then ack(0,nil)end
  return true
+end
+function F.publish(player,peer,operation,commitment,terms,decision,callback)
+ return publish(player,peer,operation,commitment,terms,decision,callback,false)
+end
+-- Native readiness must match an installed per-meeting permit. The dynamic
+-- endpoint independently resolves the durable plan; no configured-trial fallback.
+function F.publishDiscovered(player,peer,operation,commitment,terms,decision,callback)
+ return publish(player,peer,operation,commitment,terms,decision,callback,true)
 end

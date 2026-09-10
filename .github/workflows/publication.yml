@@ -72,3 +72,7 @@ jobs:
           lua5.2 lua/tests/meeting_site_publish_test.lua
           lua5.2 lua/tests/meeting_site_discovery_test.lua
           lua5.2 lua/tests/meeting_permits_test.lua
+          lua5.2 lua/tests/rendezvous_offers_test.lua discovered
+          lua5.2 lua/tests/rendezvous_send_test.lua discovered
+          lua5.2 lua/tests/meeting_dispatch_test.lua
+          lua5.2 lua/tests/meeting_agreement_test.lua
