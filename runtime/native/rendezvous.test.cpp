@@ -1,9 +1,18 @@
 #include "AiMmoRendezvous.h"
+#include "AiMmoMeetingSite.h"
 #include <cassert>
 #include <limits>
 using namespace AiMmoRendezvous;
 int main()
 {
+    SitePoint a{0,1,0,0,0},b{0,1,4000,0,0},site{0,1,2000,0,0};
+    assert(SharedSite(a,b,site,true,true));
+    assert(!SharedSite(a,b,site,true,false));
+    assert(!SharedSite(a,{1,1,4000,0,0},site,true,true));
+    assert(!SharedSite(a,{0,2,4000,0,0},site,true,true));
+    assert(!SharedSite(a,{0,1,8001,0,0},site,true,true));
+    assert(!SharedSite(a,b,{0,1,std::numeric_limits<double>::quiet_NaN(),0,0},true,true));
+    assert(SharedSite({0,3,0,0,0},{0,2,0,0,0},{0,2,0,0,0},true,true));
     std::string const id = "11111111-1111-4111-8111-111111111111";
     Command command;
     Cancellation cancellation;

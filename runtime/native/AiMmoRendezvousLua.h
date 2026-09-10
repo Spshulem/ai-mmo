@@ -1,10 +1,41 @@
 #pragma once
 #include "AiMmoRendezvousTarget.h"
+#include "AiMmoMeetingSite.h"
 #include "Playerbots.h"
 #include <chrono>
 
 namespace LuaPlayer
 {
+// Read-only world-data observation, independent of any trial or movement lease.
+// Called on the owning map callback; no target installation or actor reservation.
+inline int ReadMeetingSite(lua_State* L, Player* first)
+{
+    Player* second = ALE::CHECKOBJ<Player>(L, 2);
+    uint32 spawnId = ALE::CHECKVAL<uint32>(L, 3);
+    auto reject = [&]() { lua_pushnil(L); return 1; };
+    char const* enabled = std::getenv("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED");
+    if (!enabled || std::string(enabled) != "1" || !first || !second || first == second ||
+        !first->IsInWorld() || !second->IsInWorld() || first->GetMap() != second->GetMap() ||
+        !GET_PLAYERBOT_AI(first) || !GET_PLAYERBOT_AI(second) || !WorldPosition(first).isOverworld()) return reject();
+    auto const* spawn = sObjectMgr->GetCreatureData(spawnId);
+    auto const* info = spawn ? sObjectMgr->GetCreatureTemplate(spawn->id1) : nullptr;
+    auto const* faction = info ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;
+    if (!spawn || !faction) return reject();
+    auto point = [](Player* p) { return AiMmoRendezvous::SitePoint{p->GetMapId(),p->GetPhaseMask(),p->GetPositionX(),p->GetPositionY(),p->GetPositionZ()}; };
+    AiMmoRendezvous::SitePoint site{spawn->mapid,spawn->phaseMask,spawn->posX,spawn->posY,spawn->posZ};
+    if (!AiMmoRendezvous::SharedSite(point(first),point(second),site,
+        Unit::GetFactionReactionTo(first->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL,
+        Unit::GetFactionReactionTo(second->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL)) return reject();
+    auto number = [&](char const* key, double value) { lua_pushnumber(L,value); lua_setfield(L,-2,key); };
+    lua_newtable(L);
+    number("first_guid",first->GetGUID().GetCounter()); number("second_guid",second->GetGUID().GetCounter());
+    number("observed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+    number("spawn_id",spawnId); number("map_id",site.map); number("phase_mask",site.phase);
+    number("x",site.x); number("y",site.y); number("z",site.z);
+    auto distance = [&](Player* p) { auto v=point(p); return std::hypot(std::hypot(v.x-site.x,v.y-site.y),v.z-site.z); };
+    number("first_distance",distance(first)); number("second_distance",distance(second));
+    return 1;
+}
 // Read in the actor's owning game callback. This is native capability evidence,
 // not soul consent: the coordinator must still record each actor's decision.
 inline int ReadRendezvousReadiness(lua_State* L, Player* player)

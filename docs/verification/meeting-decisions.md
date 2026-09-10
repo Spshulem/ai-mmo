@@ -123,9 +123,30 @@ new meeting ID or destination. Revalidation is mandatory before planning or work
 the result is not consent, current stock, earned input provenance or a delivery
 receipt. Discovery writes no rows, creates no resources and invokes no provider.
 The current native adapter still authorizes one configured operation per actor
-lifetime: automatic destination selection, durable opportunity promotion and
+lifetime: publishing selected destinations, durable opportunity promotion and
 repeat-trip native authorization must be implemented before this becomes a
 continuous multi-actor delivery service. Old consumed operations stay consumed.
+
+### Selecting an observed site
+
+`AI_MMO.meeting_sites.choose(first, second)` inspects up to 32 nearby creatures per
+actor within 100 yards, deduplicates database spawn IDs, and validates at most
+eight ranked sites through `ReadMeetingSite`. It prefers the lowest maximum
+straight-line distance for the two actors, with stable spawn-ID tie breaking.
+This is a bounded local sample, not a global optimal route search.
+
+The read-only native binding checks current co-map bot bodies, an overworld map,
+real spawn data, neutral-or-better faction compatibility for each actor, shared
+phase visibility, finite coordinates and a 5000-yard bound for both legs. It
+does not depend on or create a trial authorization. Lua rechecks current enrolled
+sessions, result identity and freshness, and fails closed if the binding is absent.
+No timer, provider call, event publication, reservation or movement is installed.
+The output explicitly does not certify a navigable path or authorize commands.
+
+The new binding requires native compilation and registration via runtime setup.
+Geometry and selector tests plus a pinned-header native syntax check do not prove
+live destination choice, pathing or delivery. Wiring the selector to discovered
+obligations and durably publishing its observation remain open.
 
 ### Scheduling the configured opportunity
 

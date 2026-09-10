@@ -138,9 +138,11 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTradeLua.h" "$RUNTIME/
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-trade.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "StartMaterialTrade", &LuaPlayer::StartMaterialTrade }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRendezvousLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMeetingSite.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMeetingSite.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-readiness.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-meeting-site.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-cancellation-upgrade.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-stack-upgrade.patch" \
