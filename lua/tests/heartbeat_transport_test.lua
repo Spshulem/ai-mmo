@@ -10,9 +10,10 @@ dofile('lua/scripts/00_bootstrap.lua')
 local function post(path,body)
  return AI_MMO.sidecar_post_async(path,body or {},nil,function()end)
 end
-for _=1,5 do assert(post('/soul/program'))end
+for _=1,4 do assert(post('/soul/program'))end
 assert(not post('/soul/program'),'background cannot occupy heartbeat reserve')
 assert(post('/living-world/native/session'),'heartbeat can use reserved slot')
+assert(post('/living-world/native/rendezvous/evidence'),'agreement has capacity alongside heartbeat')
 assert(not post('/living-world/native/session'),'heartbeats preserve directed capacity')
 for _=1,2 do assert(post('/playerbot/chat',{player_guid=1}))end
 assert(AI_MMO.HTTP_INFLIGHT==8 and not post('/playerbot/chat',{player_guid=1}))

@@ -104,10 +104,17 @@ function F.start(first,second,expected,decisions,callback)
  end
  local function post(path,body,nextStep)
   if done then return end;local handled=false
-  local function ack(status,raw)
+  local function ack(status,raw,headers)
    if done or handled then return end;handled=true
    local parsed,reply=pcall(AI_MMO.production_decode,raw)
-   if status~=200 or not parsed or type(reply)~='table'then finish('agreement_unconfirmed');return end
+   if status~=200 or not parsed or type(reply)~='table'then
+    local code=type(status)=='number' and status or 0
+    local reason=code==0 and 'transport_error' or code==200 and 'invalid_response' or 'http_rejected'
+    if code==0 and type(headers)=='table' and
+     ({local_backpressure=true,timeout=true,http_request_unavailable=true,internal_token_unavailable=true,invalid_json_body=true})[headers.error] then reason=headers.error end
+    print(string.format('[ai-mmo] rendezvous_request phase=%s status=%d reason=%s',path,code,reason))
+    finish('agreement_unconfirmed');return
+   end
    if not pcall(nextStep,reply)then finish('agreement_unconfirmed')end
   end
   local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/rendezvous/'..path,body,nil,ack)
@@ -158,7 +165,8 @@ function F.start(first,second,expected,decisions,callback)
  end
  local scheduled,timer=pcall(CreateLuaEvent,function()if advanced~='dispatching'then finish('agreement_timeout')end end,4000,1)
  if not scheduled or not timer then F.used=false;F.busy=false;return false end
- local function offer(index)
+ local offer
+ offer=function(index)
   if done then return end
   local a,b=current();if not a or not b then finish('actor_changed');return end
   local actor,peer=index==1 and a or b,index==1 and b or a
@@ -166,10 +174,11 @@ function F.start(first,second,expected,decisions,callback)
    if done or events[index]then return end
    if outcome~='offer_recorded' then finish('offer_unconfirmed');return end
    events[index]=event
+   if index==1 then if not pcall(offer,2)then finish('agreement_unconfirmed')end;return end
    if not pcall(advance)then finish('agreement_unconfirmed')end
   end)
   if not started then finish('offer_preflight_rejected')end
  end
- if not pcall(function()offer(1);offer(2)end)then finish('agreement_unconfirmed')end
+ if not pcall(offer,1)then finish('agreement_unconfirmed')end
  return true
 end

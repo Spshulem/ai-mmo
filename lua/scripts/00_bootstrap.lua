@@ -170,7 +170,12 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     local nativeEnabled = os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED') == '1'
     local heartbeat = method == 'POST' and
         (path == '/living-world/native/boot' or path == '/living-world/native/session')
-    local reserve = nativeEnabled and not heartbeat and 3 or 2
+    local cooperation = method == 'POST' and (path:match('^/living%-world/native/rendezvous/') or
+        path:match('^/living%-world/native/material%-trade/'))
+    -- A serial agreement continuation needs capacity alongside its heartbeat.
+    -- Ordinary population work leaves both slots free; human replies retain
+    -- their two additional slots and the total request cap stays unchanged.
+    local reserve = nativeEnabled and not heartbeat and not cooperation and 4 or 2
     local limit = directed and AI_MMO.HTTP_MAX_INFLIGHT or (AI_MMO.HTTP_MAX_INFLIGHT - reserve)
     if AI_MMO.HTTP_INFLIGHT >= limit then
         callback(0, nil, { error = "local_backpressure" })

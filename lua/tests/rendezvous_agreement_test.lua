@@ -46,11 +46,12 @@ end
 local function start(decisions)return AI_MMO.rendezvous_agreement.start(first,second,expected,decisions or {[7]='meet',[8]='meet'},function(v)outcomes[#outcomes+1]=v end)end
 local function ack(index,body)requests[index].cb(200,body)end
 local function readyDispatch()
- assert(start() and #requests==2 and #sends==0)
+ assert(start() and #requests==1 and #sends==0)
+ ack(1,'{"duplicate":false,"command_authorized":false}');assert(#requests==2)
  assert(requests[1].body.actor.soul_id==7 and requests[2].body.actor.soul_id==8)
  assert(requests[1].body.event_id~=requests[2].body.event_id)
- ack(2,'{"duplicate":false,"command_authorized":false}');assert(#requests==2)
- ack(1,'{"duplicate":false,"command_authorized":false}');assert(#requests==3)
+ ack(1,'{"duplicate":false,"command_authorized":false}');assert(#requests==2,'duplicate first offer cannot start another second offer')
+ ack(2,'{"duplicate":false,"command_authorized":false}');assert(#requests==3)
  assert(requests[3].body.source_event_id==requests[1].body.event_id)
  ack(3,'{"state":"proposed","version":0}');assert(requests[4].body.actor_soul_id==7)
  ack(4,'{"state":"proposed","version":1}');assert(requests[5].body.actor_soul_id==8)
@@ -67,8 +68,8 @@ for _,t in ipairs(timers)do t.fn()end;ack(6,authorization(false));assert(#sends=
 reset();assert(not start({[7]='meet',[8]='decline'}) and #requests==0)
 reset();readyDispatch();ack(6,authorization(true));assert(#sends==0 and claims==0 and outcomes[1]=='not_authorized')
 reset();readyDispatch();live=false;ack(6,authorization(false));assert(#sends==0 and outcomes[1]=='actor_changed')
-reset();assert(start());timers[1].fn();ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')
-assert(#requests==2 and #sends==0 and outcomes[1]=='agreement_timeout')
+reset();assert(start());timers[1].fn();ack(1,'{"duplicate":false,"command_authorized":false}')
+assert(#requests==1 and #sends==0 and outcomes[1]=='agreement_timeout')
 reset();assert(start());ack(1,'{"duplicate":true,"command_authorized":false}');assert(outcomes[1]=='offer_unconfirmed' and #sends==0)
 reset();assert(start());ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')
 ack(3,'{"state":"accepted","version":2}');assert(#requests==3 and outcomes[1]=='proposal_unconfirmed')
@@ -117,3 +118,33 @@ reset();CreateLuaEvent=function()error('no timer')end;assert(not decline() and #
 reset();AI_MMO.sidecar_post_async=function()error('no transport')end;assert(decline())
 assert(outcomes[1]=='decline_unconfirmed' and #sends==0)
 print('PASS composed rendezvous agreement: bilateral acceptance, actor-scoped durable decline, stale/timeout handling, exact dispatch and partial-send no replay; native/HTTP doubles')
+
+-- Use the real serializer and slot accounting for the complete handshake,
+-- with population requests and a heartbeat kept in flight throughout.
+reset()
+local mapping=AI_MMO.cached_playerbot_soul
+dofile('lua/scripts/00_bootstrap.lua')
+AI_MMO.SIDECAR_TOKEN='fixture-token';AI_MMO.cached_playerbot_soul=mapping
+HttpRequest=function(_,url,body,_,_,cb)
+ requests[#requests+1]={path=url:sub(#AI_MMO.SIDECAR_URL+1),body=AI_MMO.production_decode(body),cb=cb}
+end
+for _=1,4 do assert(AI_MMO.sidecar_post_async('/soul/program',{},nil,function()end))end
+assert(AI_MMO.sidecar_post_async('/living-world/native/session',{},nil,function()end))
+assert(start() and #requests==6 and AI_MMO.HTTP_INFLIGHT==6)
+ack(6,'{"duplicate":false,"command_authorized":false}')
+assert(#requests==7 and AI_MMO.HTTP_INFLIGHT==6 and requests[7].body.actor.soul_id==8)
+ack(7,'{"duplicate":false,"command_authorized":false}')
+assert(requests[8].path=='/living-world/native/rendezvous/propose' and AI_MMO.HTTP_INFLIGHT==6)
+ack(8,'{"state":"proposed","version":0}')
+ack(9,'{"state":"proposed","version":1}')
+ack(10,'{"state":"accepted","version":2}')
+assert(#requests==11 and #sends==0)
+ack(11,authorization(false));assert(#sends==2 and claims==1 and AI_MMO.HTTP_INFLIGHT==5)
+print('PASS real transport agreement: serial evidence and continuation survive background plus heartbeat load')
+
+reset();assert(start());ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')
+local logged;local originalPrint=print;print=function(v)logged=v end
+requests[3].cb(0,'private payload',{error='local_backpressure'})
+print=originalPrint
+assert(logged:find('phase=propose status=0 reason=local_backpressure',1,true) and not logged:find('private',1,true))
+assert(#sends==0 and outcomes[1]=='agreement_unconfirmed')

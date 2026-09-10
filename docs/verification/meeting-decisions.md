@@ -42,9 +42,11 @@ An online character is not sufficient meeting authority: both actors must have
 fresh acknowledged sessions for the current native boot. The native reporter's
 minute summary exposes bounded counts for registration, local backpressure,
 timeouts and other transport failures, without raw response bodies or identities.
-When native evidence is enabled, ordinary background work leaves one transport
-slot available for boot/session requests. Two additional slots remain reserved
-for directed chat, within the unchanged eight-request total cap. This is not a
+When native evidence is enabled, ordinary background work leaves two transport
+slots available for boot/session requests and serial meeting/trade continuations.
+Meeting offers are sent sequentially, so their acknowledgements can advance the
+agreement while a heartbeat remains in flight. Two additional slots remain
+reserved for directed chat, within the unchanged eight-request total cap. This is not a
 guaranteed latency bound under sustained directed traffic; inspect actual freshness.
 
 Run `lua5.2 lua/tests/heartbeat_transport_test.lua` and
@@ -53,6 +55,10 @@ capacity isolation, duplicate callbacks, freshness and failure classification.
 They do not certify a live meeting or delivery. After a runtime restart, check
 `sidecar/scripts/audit-supply.ts` and current-boot actor freshness before issuing
 any trial manifest. Never bypass stale observations to make a trial proceed.
+Unconfirmed agreement requests log only their fixed phase, numeric status and
+bounded failure category, never response bodies or private terms. The composed
+agreement test exercises the real HTTP serializer and slot accounting under
+background-plus-heartbeat load; it remains a test double for native movement.
 
 Exact agreement terms also require lossless JSON number encoding. Lua 5.2's
 default `tostring` rounds some native coordinates; the transport uses 17
