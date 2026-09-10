@@ -14,7 +14,7 @@ import {craftObligationColumns,craftObligationJoins} from '../living-world/craft
 import {ProposalSchema} from '../living-world/commitments.ts';
 
 function commitmentPurpose(row: RowDataPacket) {
-  const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_json));
+  const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
   if (!proposal.success || proposal.data.commitment_id !== row.commitment_id ||
       payloadHash(proposal.data) !== row.proposal_hash) return null;
   const kind = proposal.data.terms.kind;
@@ -213,7 +213,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
     c.header("Cache-Control", "no-store");
     try {
       const [rows] = await getDb().execute<RowDataPacket[]>(
-        `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at, c.proposal_json, c.proposal_hash,
+        `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at, c.proposal_json, c.proposal_exact_text, c.proposal_hash,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id) participants,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.accepted=TRUE) accepted,
                 (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.reserved_soul_id IS NOT NULL) reserved,

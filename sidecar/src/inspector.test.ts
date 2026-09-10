@@ -176,16 +176,19 @@ describe("Soul Inspector", () => {
     const id="11111111-1111-4111-8111-111111111111";
     const proposal={commitment_id:id,source_event_id:id,participants:[7,8],deadline_ms:2000,
       terms:{kind:"rendezvous",supplier_soul_id:7,recipient_soul_id:8,craft_operation_id:id,demand_id:id,
-        item_id:41510,count:1,meeting:{spawn_id:999,map_id:571,phase_mask:1,x:123.456,y:0,z:0}}};
+        item_id:41510,count:1,meeting:{spawn_id:999,map_id:571,phase_mask:1,x:123.456,y:0,z:402.97198486328125}}};
+    const rounded=structuredClone(proposal);rounded.terms.meeting.z=402.9719848632813;
     const row={commitment_id:id,state:"fulfilled",version:4,deadline_ms:2000,participants:2,accepted:2,reserved:0,
-      proposal_json:proposal,proposal_hash:payloadHash(proposal)};
+      proposal_json:rounded,proposal_exact_text:JSON.stringify(proposal),proposal_hash:payloadHash(proposal)};
     const route=createInspectorRoute(()=>({execute:async()=>[[row,{...row,proposal_hash:"bad"},
-      {...row,commitment_id:"22222222-2222-4222-8222-222222222222"}],[]]}) as never);
+      {...row,commitment_id:"22222222-2222-4222-8222-222222222222"},
+      {...row,proposal_exact_text:null},{...row,proposal_exact_text:JSON.stringify(rounded)}],[]]}) as never);
     const response=await route.request('/api/commitments');
     const body=await response.json() as any;
     expect(body.commitments[0].agreement).toMatchObject({kind:"rendezvous",gameplay_certified:false});
     expect(body.commitments[0].agreement.outcome_scope).toContain("delivery and payment require separate receipts");
     expect(body.commitments[1].agreement).toBeNull();expect(body.commitments[2].agreement).toBeNull();
+    expect(body.commitments[3].agreement).toBeNull();expect(body.commitments[4].agreement).toBeNull();
     for(const field of ["craft_operation_id","demand_id","spawn_id","123.456","proposal_json"])
       expect(JSON.stringify(body)).not.toContain(field);
   });

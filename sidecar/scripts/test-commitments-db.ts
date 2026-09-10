@@ -82,6 +82,11 @@ try{
     const eventsSql=await Bun.file(new URL("../../sql/ai_mmo/025_living_world_work.sql",import.meta.url)).text();
     assert.deepEqual(eventsSql.match(/\bUSE\s+[^;]+;/gi),["USE ai_mmo;"]);
     await db.query(eventsSql.replace("USE ai_mmo;",""));
+    // Inspector joins durable craft obligations even for a quest-only sample.
+    for(const file of ['030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql']){
+      const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
+      await db.query(sql.replace('USE ai_mmo;',''));
+    }
     await db.query("CREATE TABLE soul_playerbot(soul_id BIGINT PRIMARY KEY,character_guid INT NOT NULL); INSERT INTO soul_playerbot VALUES(30,300),(31,310)");
     const boot=randomUUID(),nativePlan={...proposal([30,31]),terms:{kind:"quest" as const,quest_id:12}};
     let generation=1;
