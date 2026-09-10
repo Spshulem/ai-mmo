@@ -1,5 +1,8 @@
 -- Strict, bounded ASCII JSON subset for internal production acknowledgements.
 -- No chat text is decoded here. Reject unsupported values instead of guessing.
+-- A distinct non-table sentinel preserves null array slots and prevents null
+-- from masquerading as an absent field, empty array or object.
+AI_MMO.production_null=AI_MMO.production_null or function()end
 function AI_MMO.production_decode(raw)
     if type(raw)~='string' or #raw>16384 then return nil end
     local p,nodes=1,0
@@ -39,8 +42,20 @@ function AI_MMO.production_decode(raw)
         for token,v in pairs({['true']=true,['false']=false}) do
             if raw:sub(p,p+#token-1)==token then p=p+#token;return v end
         end
+        if raw:sub(p,p+3)=='null' then p=p+4;return AI_MMO.production_null end
+        local start=p
+        if raw:sub(p,p)=='-' then p=p+1 end
         local digits=raw:match('^%d+',p);assert(digits and (#digits==1 or digits:sub(1,1)~='0'))
-        p=p+#digits;local number=tonumber(digits);assert(number and number<=9007199254740991)
+        p=p+#digits
+        if raw:sub(p,p)=='.' then
+            p=p+1;local fraction=raw:match('^%d+',p);assert(fraction);p=p+#fraction
+        end
+        if raw:sub(p,p):match('[eE]') then
+            p=p+1;if raw:sub(p,p):match('[+%-]') then p=p+1 end
+            local exponent=raw:match('^%d+',p);assert(exponent);p=p+#exponent
+        end
+        local number=tonumber(raw:sub(start,p-1))
+        assert(number and number==number and math.abs(number)<=9007199254740991)
         return number
     end
     local ok,result=pcall(function()local v=value(0);ws();assert(p>#raw);return v end)
