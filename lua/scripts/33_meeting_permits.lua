@@ -6,6 +6,7 @@ local attempted={}
 local nativeReasons={invalid_expiry=true,gate_disabled=true,actor_unavailable=true,actor_map_mismatch=true,
  ai_unavailable=true,active_rendezvous=true,actor_ineligible=true,load_unready=true,site_missing=true,
  site_faction_missing=true,actor_not_overworld=true,site_incompatible=true,permit_rejected=true}
+local retryablePreclaim={actor_ineligible=true,load_unready=true}
 local function uuid(v)return type(v)=='string' and v:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil end
 local function integer(v,lo,hi)return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
 local function enabled()return os.getenv('AI_MMO_DYNAMIC_MEETINGS_ENABLED')=='1' and os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')=='1'end
@@ -73,10 +74,10 @@ function F.request(first,second,commitment,callback)
   if done then return end
   local ok,intent=pcall(process,status,raw)
   local outcome=ok and 'permit_installed' or 'permit_'..failureStage..'_unconfirmed'
-  -- Load admission is transient and no native claim was made. Permit a later
-  -- tick to re-read the same immutable plan; every other uncertain outcome is
-  -- one-shot to avoid replaying a possibly installed capability.
-  if outcome=='permit_load_unready_unconfirmed'then attempted[commitment]=nil end
+  -- These native denials happen before the durable permit claim and can change
+  -- on the next world tick. Every other uncertain outcome remains one-shot so
+  -- a possibly installed capability is never replayed.
+  if retryablePreclaim[failureStage]then attempted[commitment]=nil end
   finish(outcome,ok and intent or nil)
  end
  attempted[commitment]=true;F.count=F.count+1;F.active=F.active+1

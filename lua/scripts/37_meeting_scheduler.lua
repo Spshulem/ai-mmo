@@ -65,7 +65,9 @@ function S.tick()
   local requested=P.request(first,second,operation,function(permitOutcome,intent)
    if done then return end
    if permitOutcome~='permit_installed' or type(intent)~='table' or intent.operation_id~=operation then
-    if permitOutcome=='permit_load_unready_unconfirmed'then attempted[operation]=nil end
+    if permitOutcome=='permit_load_unready_unconfirmed' or permitOutcome=='permit_actor_ineligible_unconfirmed'then
+     attempted[operation]=nil
+    end
     finish(type(permitOutcome)=='string' and permitOutcome:match('^permit_[a-z_]+_unconfirmed$') and permitOutcome or 'permit_unconfirmed');return
    end
    local a,b=resolve(intent);if not a or not b then finish('actors_unavailable');return end

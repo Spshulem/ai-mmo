@@ -46,6 +46,8 @@ reset();first.InstallRendezvousPermit=function()installs=installs+1;error('uncer
 assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_native_rejected_unconfirmed' and not start())
 reset();first.InstallRendezvousPermit=function()installs=installs+1;return nil,'load_unready'end
 assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_load_unready_unconfirmed' and start())
+reset();first.InstallRendezvousPermit=function()installs=installs+1;return nil,'actor_ineligible'end
+assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_actor_ineligible_unconfirmed' and start())
 reset();first.InstallRendezvousPermit=function()installs=installs+1;return nil,'private text must not propagate'end
 assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_native_rejected_unconfirmed' and not start())
 reset();enabled=false;assert(not start() and requests==0)
