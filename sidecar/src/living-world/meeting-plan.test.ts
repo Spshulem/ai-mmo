@@ -1,5 +1,6 @@
 import {test,expect} from 'bun:test';
-import {projectMeetingPlan,MeetingPlanRequest,assertCurrentMeetingPlan,canSupersedeMeetingCommitment,canReconcileRetiredMeeting} from './meeting-plan.ts';
+import {projectMeetingPlan,MeetingPlanRequest,assertCurrentMeetingPlan,canSupersedeMeetingCommitment} from './meeting-plan.ts';
+import {canReconcileRetiredMeeting} from './meeting-restart-recovery.ts';
 import type {PoolConnection} from 'mysql2/promise';
 import {payloadHash} from './actions.ts';
 const id='00000000-0000-4000-8000-000000000001';

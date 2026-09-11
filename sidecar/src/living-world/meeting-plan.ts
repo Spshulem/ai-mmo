@@ -6,14 +6,11 @@ import {payloadHash,WorkConflict} from './actions.ts';
 import {readMeetingSiteObservation,validateMeetingSite} from './meeting-site-evidence.ts';
 import {currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
+import {reconcileRetiredMeeting} from './meeting-restart-recovery.ts';
 export const MeetingPlanRequest=z.object({event_id:z.string().uuid()}).strict();
 export function canSupersedeMeetingCommitment(state:unknown,version:unknown){
  const n=Number(version);
  return typeof state==='string'&&['failed','expired','cancelled','declined'].includes(state)&&Number.isSafeInteger(n)&&n>0;
-}
-export function canReconcileRetiredMeeting(state:unknown,version:unknown,oldBoot:unknown,currentBoot:unknown,deliveryPlans:number){
- return state==='indeterminate'&&Number(version)===3&&typeof oldBoot==='string'&&typeof currentBoot==='string'&&
-  oldBoot!==currentBoot&&deliveryPlans===0;
 }
 export function projectMeetingPlan(row:Record<string,unknown>,now:number){
  if(typeof row.scope_exact_text!=='string'||!Number.isSafeInteger(now)||now<=0)throw new WorkConflict('meeting plan integrity');
@@ -67,22 +64,7 @@ export class MeetingPlanStore{
     const [agreements]=await c.execute<RowDataPacket[]>('SELECT commitment_id,state,version FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[old.scope.commitment_id]);
     if(agreements.length){
      const agreement=agreements[0]!,state=String(agreement.state),version=Number(agreement.version);
-     if(state==='indeterminate'){
-      const [deliveries]=await c.execute<RowDataPacket[]>('SELECT meeting_commitment_id FROM soul_dynamic_delivery_plan WHERE meeting_commitment_id=? FOR SHARE',[old.scope.commitment_id]);
-      if(canReconcileRetiredMeeting(state,version,old.scope.boot_id,site.boot_id,deliveries.length)){
-       // Rendezvous dispatch mutates only in-memory movement. A retired boot
-       // destroys its permit and targets, while the durable native marker
-       // prevents reinstallation. Economic work is never recovered this way.
-       const failureOperation=randomUUID(),payload={kind:'rendezvous_restart_failure',commitment_id:old.scope.commitment_id,
-        retired_boot_id:old.scope.boot_id,replacement_boot_id:site.boot_id},exact=JSON.stringify(payload);
-       await c.execute("UPDATE soul_commitment SET state='failed',version=4,updated_at=CURRENT_TIMESTAMP(3) WHERE commitment_id=? AND state='indeterminate' AND version=3",
-        [old.scope.commitment_id]);
-       await c.execute('UPDATE soul_commitment_participant SET reserved_soul_id=NULL WHERE commitment_id=?',[old.scope.commitment_id]);
-       await c.execute(`INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,payload_exact_text,resulting_state,resulting_version)
-        VALUES(?,?,?,CAST(? AS JSON),?,'failed',4)`,[failureOperation,old.scope.commitment_id,payloadHash(payload),exact,exact]);
-       agreement.state='failed';agreement.version=4;
-      }
-     }
+     if(state==='indeterminate'&&await reconcileRetiredMeeting(c,active[0]!,site.boot_id)){agreement.state='failed';agreement.version=4;}
      // A terminal failure is reconciled only when the commitment reached the
      // terminal version used by the rendezvous result store. Fulfilled meetings
      // remain pinned while their delivery handoff is in flight; indeterminate

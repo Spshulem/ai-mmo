@@ -4,6 +4,7 @@ import {RendezvousActor,RendezvousTerms} from './rendezvous.ts';
 import {payloadHash,WorkConflict} from './actions.ts';
 import {currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
+import {reconcileRetiredMeeting} from './meeting-restart-recovery.ts';
 const id=z.number().int().positive().max(0xffffffff);
 export const MeetingSiteObservation=z.object({kind:z.literal('meeting_site_observation'),event_id:z.string().uuid(),boot_id:z.string().uuid(),
  supplier:RendezvousActor,recipient:RendezvousActor,
@@ -44,6 +45,8 @@ export class MeetingSiteStore{
    }
    validateMeetingSite(q,this.now());
    await verifyRendezvousObligation(c,q,this.now());
+   const [active]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_meeting_plan WHERE active_operation_id=? FOR UPDATE',[q.terms.craft_operation_id]);
+   if(active.length===1)await reconcileRetiredMeeting(c,active[0]!,q.boot_id);
    const [held]=await c.execute<RowDataPacket[]>('SELECT reserved_soul_id FROM soul_commitment_participant WHERE reserved_soul_id IN (?,?) FOR SHARE',[q.supplier.soul_id,q.recipient.soul_id]);
    if(held.length)throw new WorkConflict('meeting site participant reserved');
    const [recent]=await c.execute<RowDataPacket[]>(`SELECT event_id FROM soul_world_event WHERE actor_soul_id=? AND occurred_at_ms>?
