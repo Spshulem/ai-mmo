@@ -10,12 +10,22 @@ import {currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
 
 const uuid=z.string().uuid(),amount=z.number().int().nonnegative().max(100000);
+const copper=z.number().int().nonnegative().max(2147483647);
 export const DynamicDeliveryPrepare=z.object({meeting_operation_id:uuid,meeting_event_id:uuid,
   stack_guid:z.number().int().positive().max(0xffffffff),stack_count:z.number().int().positive().max(100000),
   supplier_item_count:z.number().int().positive().max(100000),recipient_item_count:amount,
   supplier_money:z.number().int().nonnegative().max(2147483647),
   recipient_money:z.number().int().nonnegative().max(2147483647)}).strict();
 const decode=(v:unknown)=>typeof v==='string'?JSON.parse(v):v;
+
+/** Price is operator policy, never supplied by the native caller. Preserve a
+ * precise post-trade reserve and reject arithmetic that cannot be represented
+ * by the authoritative character-money field. */
+export function dynamicDeliveryPayment(rawPrice:unknown,supplierMoney:number,recipientMoney:number){
+  const price=copper.parse(rawPrice),supplier=copper.parse(supplierMoney),recipient=copper.parse(recipientMoney);
+  if(recipient<price||supplier>2147483647-price)throw new WorkConflict('delivery payment unavailable');
+  return {price_copper:price,recipient_gold_reserve:recipient-price};
+}
 
 export function projectDynamicDeliveryPlan(row:Record<string,unknown>,now:number){
   const terms=MaterialTradeTerms.parse(decode(row.terms_exact_text));
@@ -50,7 +60,7 @@ async function verifiedArrival(db:Pool,c:PoolConnection,meetingCommitment:string
 /** Creates one immutable trade scope from a durable discovered meeting and a
  * fresh native arrival. Native snapshots are not trusted as delivery proof;
  * both actors must independently repeat them as offers before atomic handoff. */
-export async function prepareDynamicDelivery(db:Pool,cohort:ReadonlySet<number>,raw:unknown,now=Date.now){
+export async function prepareDynamicDelivery(db:Pool,cohort:ReadonlySet<number>,raw:unknown,now=Date.now,priceCopper=0){
   const q=DynamicDeliveryPrepare.parse(raw),c=await db.getConnection();
   try{
     await c.beginTransaction();
@@ -63,11 +73,11 @@ export async function prepareDynamicDelivery(db:Pool,cohort:ReadonlySet<number>,
       throw new WorkConflict('delivery inventory changed');
     const [demandRows]=await c.execute<RowDataPacket[]>('SELECT version FROM soul_item_demand WHERE demand_id=? FOR SHARE',[plan.scope.terms.demand_id]);
     if(demandRows.length!==1)throw new WorkConflict('delivery demand missing');
+    const payment=dynamicDeliveryPayment(priceCopper,q.supplier_money,q.recipient_money);
     const terms=MaterialTradeTerms.parse({kind:'material_trade',supplier_soul_id:plan.scope.supplier.soul_id,
       recipient_soul_id:plan.scope.recipient.soul_id,craft_operation_id:plan.scope.terms.craft_operation_id,
       demand_id:plan.scope.terms.demand_id,demand_version:Number(demandRows[0]!.version),item_id:plan.scope.terms.item_id,
-      stack_guid:q.stack_guid,count,price_copper:0,supplier_reserve:q.supplier_item_count-count,
-      recipient_gold_reserve:q.recipient_money});
+      stack_guid:q.stack_guid,count,supplier_reserve:q.supplier_item_count-count,...payment});
     const [prior]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_dynamic_delivery_plan WHERE meeting_commitment_id=? FOR UPDATE',[meeting]);
     if(prior.length){
       const old=projectDynamicDeliveryPlan(prior[0]!,now());

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
 
-export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;meetingRendezvous?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string;rendezvousScope?:RendezvousScope}
+export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;meetingRendezvous?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string;materialTradePriceCopper?:number;rendezvousScope?:RendezvousScope}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
   const enabled = z.enum(["0", "1"]).parse(source.LIVING_WORLD_ENABLED ?? "0") === "1";
   const execution = z.enum(["0", "1"]).parse(source.LIVING_WORLD_EXECUTION_ENABLED ?? "0") === "1";
@@ -33,6 +33,8 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   const materialTradeTrialId=source.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID):undefined;
   const materialTradeCharactersSchema=source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA?
     z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).parse(source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA):undefined;
+  const materialTradePriceCopper=source.LIVING_WORLD_MATERIAL_TRADE_PRICE_COPPER?
+    z.coerce.number().int().nonnegative().max(2147483647).parse(source.LIVING_WORLD_MATERIAL_TRADE_PRICE_COPPER):undefined;
   if(materialTradeTrialId&&(!nativeEvidence||cohort.length<2||!materialTradeCharactersSchema))throw new Error('material trade requires native evidence, two enrolled souls and an explicit character schema');
   let rendezvousScope:RendezvousScope|undefined;
   if(source.LIVING_WORLD_RENDEZVOUS_SCOPE){
@@ -43,5 +45,5 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
         throw new Error('scope');
     }catch{throw new Error('invalid rendezvous scope: require native evidence and two exact enrolled actors');}
   }
-  return { enabled, execution: false as const, cohort, nativeEvidence, meetingRendezvous, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema,rendezvousScope };
+  return { enabled, execution: false as const, cohort, nativeEvidence, meetingRendezvous, abandonmentTrialId,cancellationTrialId,cancellationRelease,questRendezvous,resumptionTrialId,trainingTrialId,purchaseTrialId,productionTrialId,materialTradeTrialId,materialTradeCharactersSchema,materialTradePriceCopper,rendezvousScope };
 }

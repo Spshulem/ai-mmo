@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {DynamicDeliveryPrepare,projectDynamicDeliveryPlan} from './dynamic-delivery-plan.ts';
+import {DynamicDeliveryPrepare,dynamicDeliveryPayment,projectDynamicDeliveryPlan} from './dynamic-delivery-plan.ts';
 import {payloadHash} from './actions.ts';
 
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -22,4 +22,11 @@ test('dynamic preparation accepts measurements, never caller-defined terms or pr
   supplier_item_count:4,recipient_item_count:0,supplier_money:0,recipient_money:100})).toBeDefined();
  expect(()=>DynamicDeliveryPrepare.parse({meeting_operation_id:id(5),meeting_event_id:id(6),stack_guid:42,stack_count:1,
   supplier_item_count:4,recipient_item_count:0,supplier_money:0,recipient_money:100,price_copper:1})).toThrow();
+});
+
+test('dynamic payment is server-controlled, exact and balance bounded',()=>{
+ expect(dynamicDeliveryPayment(100,500,1000)).toEqual({price_copper:100,recipient_gold_reserve:900});
+ expect(dynamicDeliveryPayment(0,500,1000)).toEqual({price_copper:0,recipient_gold_reserve:1000});
+ for(const args of [[1001,500,1000],[1,2147483647,1000],[-1,500,1000],[1.5,500,1000]] as const)
+  expect(()=>dynamicDeliveryPayment(...args)).toThrow();
 });

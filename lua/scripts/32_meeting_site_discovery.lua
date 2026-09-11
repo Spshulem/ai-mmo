@@ -1,7 +1,10 @@
 -- Bounded observation loop. No models, manifests, reservations or travel.
 local O={busy=false,outcome='disabled',cursor=0};AI_MMO.meeting_site_discovery=O
 if os.getenv('AI_MMO_MEETING_SITE_DISCOVERY_ENABLED')~='1' or os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1'then return end
-O.outcome='waiting'
+local function outcome(value)
+ if O.outcome~=value then O.outcome=value;print('[ai-mmo] meeting_site_discovery outcome='..value)end
+end
+outcome('waiting')
 function O.tick()
  local N,F=AI_MMO.native_sessions,AI_MMO.meeting_site_publish
  if O.busy or not N or not N.ready or not F or type(AI_MMO.sidecar_request_async)~='function' or type(AI_MMO.production_decode)~='function'then return end
@@ -12,46 +15,45 @@ function O.tick()
   local parsed,r=pcall(AI_MMO.production_decode,raw)
   if status~=200 or not parsed or type(r)~='table' or not N.ready or N.boot_id~=boot or r.boot_id~=boot
    or r.command_authorized~=false or r.revalidation_required~=true or type(r.opportunities)~='table' or #r.opportunities>20 then
-   O.busy=false;O.outcome='discovery_unavailable';return
+   O.busy=false;outcome('discovery_unavailable');return
   end
-  if #r.opportunities==0 then O.busy=false;O.outcome='no_current_opportunity';return end
+  if #r.opportunities==0 then O.busy=false;outcome('no_current_opportunity');return end
   O.cursor=O.cursor%#r.opportunities+1
   local q=r.opportunities[O.cursor]
-  if type(q)~='table' or type(q.supplier)~='table' or type(q.recipient)~='table'then O.busy=false;O.outcome='invalid_opportunity';return end
+  if type(q)~='table' or type(q.supplier)~='table' or type(q.recipient)~='table'then O.busy=false;outcome('invalid_opportunity');return end
   local first,second;local players=GetPlayersInWorld() or {}
   for i=1,math.min(#players,1200)do
    local p=players[i];local guid=p:GetGUIDLow()
    if guid==q.supplier.character_guid then first=p end
    if guid==q.recipient.character_guid then second=p end
   end
-  if not first or not second then O.busy=false;O.outcome='actors_unavailable';return end
+  if not first or not second then O.busy=false;outcome('actors_unavailable');return end
   local called,started=pcall(F.publish,first,second,q,function(outcome,event)
    if outcome~='site_recorded' or type(event)~='string' or type(AI_MMO.sidecar_post_async)~='function'then
-    O.busy=false;O.outcome='site_unconfirmed';return
+     O.busy=false;outcome('site_unconfirmed');return
    end
    local finished=false
    local function planned(code,body)
     if finished then return end;finished=true;O.busy=false
     local decoded,plan=pcall(AI_MMO.production_decode,body)
-    O.outcome=code==200 and decoded and type(plan)=='table' and plan.command_authorized==false
+    outcome(code==200 and decoded and type(plan)=='table' and plan.command_authorized==false
      and plan.native_offer_required==true and plan.state=='current' and N.boot_id==boot and N.ready
-     and 'plan_recorded' or 'plan_unconfirmed'
-    print('[ai-mmo] meeting_site_discovery outcome='..O.outcome)
+     and 'plan_recorded' or 'plan_unconfirmed')
    end
    local timed,handle=pcall(CreateLuaEvent,function()planned(0,nil)end,4000,1)
    if not timed or not handle then planned(0,nil);return end
    local sent,queued=pcall(AI_MMO.sidecar_post_async,'/living-world/native/meeting-plans',{event_id=event},nil,planned)
    if not sent or not queued then planned(0,nil)end
   end)
-  if not called or not started then O.busy=false;O.outcome='site_unavailable'end
+  if not called or not started then O.busy=false;outcome('site_unavailable')end
  end
  local function received(status,raw)
   if handled then return end;handled=true
-  if not pcall(process,status,raw)then O.busy=false;O.outcome='discovery_unconfirmed'end
+  if not pcall(process,status,raw)then O.busy=false;outcome('discovery_unconfirmed')end
  end
  local scheduled,timer=pcall(CreateLuaEvent,function()received(0,nil)end,4000,1)
  if not scheduled or not timer then O.busy=false;return end
  local sent,queued=pcall(AI_MMO.sidecar_request_async,'GET','/living-world/native/delivery-opportunities?boot_id='..boot,nil,nil,received)
  if not sent or not queued then received(0,nil)end
 end
-CreateLuaEvent(function()if not pcall(O.tick)then O.busy=false;O.outcome='discovery_unconfirmed'end end,60000,0)
+CreateLuaEvent(function()if not pcall(O.tick)then O.busy=false;outcome('discovery_unconfirmed')end end,60000,0)

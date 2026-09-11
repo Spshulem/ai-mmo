@@ -25,9 +25,12 @@ test('discovered routes are separately opt-in and reject unauthenticated or malf
   expect(reads).toBe(0);
  }
  expect(livingWorldConfig(env).meetingRendezvous).toBe(false);
+ expect(livingWorldConfig({...env,LIVING_WORLD_MATERIAL_TRADE_PRICE_COPPER:'100'}).materialTradePriceCopper).toBe(100);
  for(const patch of [{LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:'0'},{LIVING_WORLD_COHORT:'7'},
   {LIVING_WORLD_MEETING_RENDEZVOUS_ENABLED:'invalid'}])
   expect(()=>livingWorldConfig({...env,LIVING_WORLD_MEETING_RENDEZVOUS_ENABLED:'1',...patch})).toThrow();
+ for(const value of ['-1','1.5','2147483648','invalid'])
+  expect(()=>livingWorldConfig({...env,LIVING_WORLD_MATERIAL_TRADE_PRICE_COPPER:value})).toThrow();
 });
 test('dynamic requests cannot fall back to a caller scope or missing durable plan',async()=>{
  const id='00000000-0000-4000-8000-000000000001';let reads=0;

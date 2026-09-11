@@ -235,7 +235,7 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     return handoffRendezvous(getDb(),new Set(config.cohort),config.rendezvousScope!,config.materialTradeTrialId!,q,()=>clock().getTime());
   };
   handlers['/native/meeting-delivery/prepare']=body=>
-    prepareDynamicDelivery(getDb(),new Set(config.cohort),body,()=>clock().getTime());
+    prepareDynamicDelivery(getDb(),new Set(config.cohort),body,()=>clock().getTime(),config.materialTradePriceCopper??0);
   handlers['/native/meeting-delivery/handoff']=body=>
     handoffDynamicRendezvous(getDb(),new Set(config.cohort),RendezvousHandoff.parse(body),()=>clock().getTime());
   for(const [path,handler] of Object.entries(handlers))app.post(path,async c=>{
