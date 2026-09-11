@@ -7,6 +7,8 @@ import {CraftProductionStore} from '../src/living-world/craft-production-store.t
 import {NativeSessionStore} from '../src/living-world/native-sessions.ts';
 import {CommitmentStore} from '../src/living-world/commitments.ts';
 import {ProductionEvidenceStore,nativeProductionAuthority,productionCommitmentAuthority} from '../src/living-world/native-production-authority.ts';
+import {CraftProductionReconciliationStore} from '../src/living-world/craft-production-reconciliation.ts';
+import {payloadHash} from '../src/living-world/actions.ts';
 const name=process.env.LIVING_WORLD_TEST_DB??'';
 if(!/^ai_mmo_production_test_[a-z0-9_]{8,40}$/.test(name))throw Error('explicit isolated database required');
 const opts={host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT??3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD};
@@ -15,7 +17,7 @@ try{
  await admin.query(`CREATE DATABASE \`${name}\``);created=true;
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
-  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql','029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','034_lossless_commitment_terms.sql']){
+  for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql','029_profession_preferences.sql','030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','034_lossless_commitment_terms.sql','038_craft_production_reconciliation.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
@@ -110,6 +112,43 @@ try{
   now=60000;await native.boot({boot_id:randomUUID(),started_ms:now});
   assert.equal((await store.issue(intent)).command_authorized,false);
   assert.equal((await store.settle(ack)).duplicate,true);
+  // A permanently unknown native effect is quarantined without production
+  // credit, participant captivity, or a second mutation attempt.
+  const unknownCommitment=randomUUID(),unknownOperation=randomUUID(),unknownDemand=randomUUID(),unknownReconciliation=randomUUID();
+  const unknownIntent={...intent,operation_id:unknownOperation,commitment_id:unknownCommitment,soul_id:42,character_guid:420,
+    demand_id:unknownDemand,expected_version:1};
+  const unknownProposal={...proposal,commitment_id:unknownCommitment,source_event_id:randomUUID(),participants:[42],
+    terms:{...terms,demand_id:unknownDemand}};
+  await db.execute(`INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms,proposal_exact_text)
+    VALUES(?,?,CAST(? AS JSON),'indeterminate',2,?,?)`,[unknownCommitment,payloadHash(unknownProposal),JSON.stringify(unknownProposal),unknownProposal.deadline_ms,JSON.stringify(unknownProposal)]);
+  await db.execute('INSERT INTO soul_commitment_participant(commitment_id,soul_id,accepted,reserved_soul_id) VALUES(?,42,TRUE,42)',[unknownCommitment]);
+  await db.execute(`INSERT INTO soul_item_demand(soul_id,item_id,demand_id,version,remaining,observed_ms,expires_ms,boot_id,character_guid,generation)
+    VALUES(42,2455,?,1,1,20000,50000,?,420,1)`,[unknownDemand,boot]);
+  await db.execute(`INSERT INTO soul_craft_demand_reservation(operation_id,commitment_id,demand_id,demand_version,item_id,output_count,intent_hash)
+    VALUES(?,?,?,1,2455,1,?)`,[unknownOperation,unknownCommitment,unknownDemand,payloadHash(unknownIntent)]);
+  const unknownDispatch={kind:'craft_production_dispatch',intent:unknownIntent};
+  await db.execute(`INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version)
+    VALUES(?,?,?,CAST(? AS JSON),'indeterminate',2)`,[unknownOperation,unknownCommitment,payloadHash(unknownDispatch),JSON.stringify(unknownDispatch)]);
+  const observed=Date.now(),reconciliation={kind:'craft_production_reconciliation',reconciliation_id:unknownReconciliation,
+    operation_id:unknownOperation,commitment_id:unknownCommitment,expected_version:2,outcome:'quarantined_unknown',observed_ms:observed};
+  const reconciler=new CraftProductionReconciliationStore(db,()=>observed,0);
+  const quarantined=await Promise.all(Array.from({length:20},()=>reconciler.quarantine(reconciliation)));
+  assert.equal(quarantined.filter(result=>!result.duplicate).length,1);
+  assert(quarantined.every(result=>!result.production_credited&&!result.delivery_credited&&!result.replay_authorized));
+  await assert.rejects(()=>reconciler.quarantine({...reconciliation,observed_ms:observed-1}));
+  const [unknownState]=await db.execute<mysql.RowDataPacket[]>(`SELECT c.state,c.version,p.reserved_soul_id,r.state reservation_state,
+    q.outcome,q.evidence_json FROM soul_commitment c JOIN soul_commitment_participant p USING(commitment_id)
+    JOIN soul_craft_demand_reservation r USING(commitment_id) JOIN soul_craft_production_reconciliation q USING(commitment_id)
+    WHERE c.commitment_id=?`,[unknownCommitment]);
+  assert.equal(unknownState[0]!.state,'quarantined');assert.equal(Number(unknownState[0]!.version),3);
+  assert.equal(unknownState[0]!.reserved_soul_id,null);assert.equal(unknownState[0]!.reservation_state,'reserved');
+  assert.equal(unknownState[0]!.outcome,'quarantined_unknown');
+  const evidenceJson=typeof unknownState[0]!.evidence_json==='string'?JSON.parse(unknownState[0]!.evidence_json):unknownState[0]!.evidence_json;
+  assert.equal(evidenceJson.production_credited,false);assert.equal(evidenceJson.delivery_credited,false);assert.equal(evidenceJson.replay_authorized,false);
+  const quarantinedStore=new CraftProductionStore(db,new Set([42]),{offer:async()=>{},receipt:async()=>{}},()=>observed);
+  await assert.rejects(()=>quarantinedStore.settle({receipt_id:randomUUID(),receipt:{...receipt,operation_id:unknownOperation,
+    commitment_id:unknownCommitment,soul_id:42,character_guid:420}}));
   console.log('PASS: isolated crafting storage, authority denial, exact terms, 20 dispatch/settlement retries, competing-crafter reservation, retained production capacity and restart no-replay; native casting unverified');
+  console.log('PASS: indeterminate production quarantine is exact, idempotent, terminal, uncredited, participant-releasing and permanently non-replayable');
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}

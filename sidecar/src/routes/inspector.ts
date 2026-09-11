@@ -232,7 +232,8 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
          FROM soul_commitment c
          LEFT JOIN soul_commitment_event le ON le.commitment_id=c.commitment_id AND le.resulting_version=c.version
          LEFT JOIN soul_commitment_event de ON de.commitment_id=c.commitment_id
-           AND de.operation_id=JSON_UNQUOTE(JSON_EXTRACT(le.payload_json,'$.receipt.operation_id'))
+           AND de.operation_id=COALESCE(JSON_UNQUOTE(JSON_EXTRACT(le.payload_json,'$.receipt.operation_id')),
+             JSON_UNQUOTE(JSON_EXTRACT(le.payload_json,'$.operation_id')))
          ${craftObligationJoins('de')}
          LEFT JOIN soul_commitment_event e ON e.commitment_id=c.commitment_id AND e.resulting_version=(
            SELECT MAX(pe.resulting_version) FROM soul_commitment_event pe WHERE pe.commitment_id=c.commitment_id

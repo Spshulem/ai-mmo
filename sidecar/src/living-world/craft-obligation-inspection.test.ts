@@ -20,10 +20,16 @@ const delivered={...base,craft_delivery_state:'delivered',delivery_operation_id:
  delivery_dispatch_json:dispatch,delivery_dispatch_hash:payloadHash(dispatch),delivery_dispatch_state:'indeterminate',delivery_dispatch_version:3,
  delivery_settlement_json:settlement,delivery_settlement_hash:payloadHash(settlement),delivery_settlement_state:'fulfilled',delivery_settlement_version:4,
  delivery_settled_ms:31001};
+const quarantine={kind:'craft_production_reconciliation',outcome:'quarantined_unknown',reconciliation_id:tradeId,
+ operation_id:id,commitment_id:id,request_hash:'a'.repeat(64),dispatch_hash:'b'.repeat(64),observed_ms:40000,
+ native_receipt_present:false,production_credited:false,delivery_credited:false,replay_authorized:false};
+const quarantined={...base,craft_delivery_state:'reserved',craft_reconciliation_id:tradeId,
+ craft_reconciliation_outcome:'quarantined_unknown',craft_reconciliation_json:quarantine,craft_reconciliation_hash:payloadHash(quarantine)};
 test('distinguishes produced obligations, reserved delivery and corroborated delivery',()=>{
  expect(craftObligationInspection(base,craft)).toEqual({status:'awaiting_delivery',delivery_recorded:false});
  expect(craftObligationInspection({...base,delivery_operation_id:tradeId},craft)).toEqual({status:'delivery_reserved_unconfirmed',delivery_recorded:false});
  expect(craftObligationInspection(delivered,craft)).toEqual({status:'delivery_recorded',delivery_recorded:true});
+ expect(craftObligationInspection(quarantined,craft)).toEqual({status:'quarantined_unknown',delivery_recorded:false,production_recorded:false,replay_authorized:false});
  expect(craftObligationJoins('d')).toContain('cr.operation_id=d.operation_id');
 });
 test('a ledger flag or changed journal cannot certify a delivery',()=>{
@@ -34,4 +40,5 @@ test('a ledger flag or changed journal cannot certify a delivery',()=>{
   {delivery_settlement_version:5},{delivery_settled_ms:40000},{delivered_ms:30999}])expect(craftObligationInspection({...delivered,...change},craft)).toBeNull();
  const forged={...settlement,receipt:{...receipt,persistence:'pending'}};
  expect(craftObligationInspection({...delivered,delivery_settlement_json:forged,delivery_settlement_hash:payloadHash(forged)},craft)).toBeNull();
+ expect(craftObligationInspection({...quarantined,craft_reconciliation_hash:'bad'},craft)).toBeNull();
 });

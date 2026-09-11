@@ -18,7 +18,7 @@ test('commitment renderer separates economic stages from completed jobs',async()
  const get=(id:string)=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)!;};
  const context=createContext({document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},Intl,Date});
  runInContext(await Bun.file(new URL('./inspector/app.js',import.meta.url)).text(),context);
- for(const [stage,label] of [['dispatch_unresolved','do not replay'],['production_recorded','buyer delivery not certified'],
+ for(const [stage,label] of [['dispatch_unresolved','do not replay'],['production_quarantined_unknown','quarantined permanently'],['production_recorded','buyer delivery not certified'],
   ['transfer_settled','not an earned-sale certification']]){
   context.fixture={available:true,window_hours:24,commitments:[{id:'fixture',state:'fulfilled',version:4,participants:2,
    accepted_participants:2,reserved_participants:0,economy:{stage,item_id:2455,count:1,craft_obligation:{status:'awaiting_delivery'}}}]};

@@ -42,7 +42,7 @@ function renderCommitments(){
       state.append(node("div","muted",labels[item.agreement.kind]||"Agreement"));
       progress.append(node("div","muted",item.agreement.outcome_scope));
     }else state.append(node("div","muted","Agreement details unavailable"));
-    if(item.deadline_ms<Date.now()&&!["fulfilled","failed","declined","cancelled","expired"].includes(item.state))state.append(node("div","muted","Overdue · reconciliation required"));
+    if(item.deadline_ms<Date.now()&&!["fulfilled","failed","declined","cancelled","expired","quarantined"].includes(item.state))state.append(node("div","muted","Overdue · reconciliation required"));
     if(item.progress){
       const p=item.progress;
       progress.append(node("div","",`Quest ${p.quest_id} · observed ${ago(p.observed_ms)}`));
@@ -53,11 +53,11 @@ function renderCommitments(){
       progress.append(node("small","muted",`Evidence ${p.evidence_id} · contribution not certified`));
     }else if(item.economy){
       const e=item.economy;
-      const stages={dispatch_unresolved:"Dispatch unresolved · do not replay",production_recorded:"Production recorded · buyer delivery not certified",transfer_settled:"Transfer settled · not an earned-sale certification"};
+      const stages={dispatch_unresolved:"Dispatch unresolved · do not replay",production_quarantined_unknown:"Native outcome unknown · quarantined permanently · do not replay",production_recorded:"Production recorded · buyer delivery not certified",transfer_settled:"Transfer settled · not an earned-sale certification"};
       progress.append(node("div","",stages[e.stage]||"Economic evidence unavailable"));
       progress.append(node("div","muted",`Item ${e.item_id} × ${e.count} · historical journal`));
       if(e.craft_obligation){
-        const obligations={awaiting_delivery:"Produced · delivery still owed",delivery_reserved_unconfirmed:"Delivery reserved · outcome unconfirmed · do not replay",delivery_recorded:"Delivery recorded · earned provenance not certified"};
+        const obligations={quarantined_unknown:"Production unknown · no credit · do not replay",awaiting_delivery:"Produced · delivery still owed",delivery_reserved_unconfirmed:"Delivery reserved · outcome unconfirmed · do not replay",delivery_recorded:"Delivery recorded · earned provenance not certified"};
         progress.append(node("div","",obligations[e.craft_obligation.status]||"Delivery obligation unavailable"));
       }
       progress.append(node("small","muted","Current inventory, earned provenance and completed community job not certified."));

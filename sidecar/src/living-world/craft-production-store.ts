@@ -82,6 +82,8 @@ export class CraftProductionStore {
     if(!this.cohort.has(r.soul_id))throw new WorkConflict('actor not enrolled');
     return this.tx(async c=>{
       await c.execute('SELECT commitment_id FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[r.commitment_id]);
+      const [quarantine]=await c.execute<RowDataPacket[]>('SELECT reconciliation_id FROM soul_craft_production_reconciliation WHERE operation_id=? FOR SHARE',[r.operation_id]);
+      if(quarantine.length)throw new WorkConflict('production operation permanently quarantined');
       const payload={kind:'craft_production_settlement',receipt:r},prior=await this.event(c,q.receipt_id);
       if(prior){
         if(payloadHash(prior.payload)!==payloadHash(payload)||prior.row.commitment_id!==r.commitment_id

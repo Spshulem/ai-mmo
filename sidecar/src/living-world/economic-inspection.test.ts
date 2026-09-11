@@ -31,6 +31,23 @@ test('economic stages distinguish dispatch, production and transfer without cert
   for(const field of ['character_guid','boot_id','generation','receipt','intent'])expect(JSON.stringify(economicInspection(r))).not.toContain(field);
  }
 });
+test('quarantine is visible as permanently unknown and never as production credit',()=>{
+ const dispatch={kind:'craft_production_dispatch',intent:craft};
+ const reconciliation={kind:'craft_production_reconciliation',outcome:'quarantined_unknown',reconciliation_id:id,
+  operation_id:id,commitment_id:id,request_hash:'a'.repeat(64),dispatch_hash:payloadHash(dispatch),observed_ms:20000,
+  native_receipt_present:false,production_credited:false,delivery_credited:false,replay_authorized:false};
+ const source={commitment_id:id,state:'quarantined',version:4,economy_json:reconciliation,
+  economy_hash:payloadHash(reconciliation),economy_state:'quarantined',economy_version:4,dispatch_json:dispatch,
+  dispatch_hash:payloadHash(dispatch),dispatch_state:'indeterminate',dispatch_version:3,
+  craft_operation_id:id,craft_intent_hash:payloadHash(craft),craft_commitment_id:id,craft_demand_id:id,
+  craft_demand_version:1,craft_item_id:2455,craft_output_count:1,craft_delivery_state:'reserved',delivery_operation_id:null,delivered_ms:null,
+  craft_reconciliation_id:id,craft_reconciliation_outcome:'quarantined_unknown',craft_reconciliation_json:reconciliation,
+  craft_reconciliation_hash:payloadHash(reconciliation)};
+ const projection=economicInspection(source);
+ expect(projection).toMatchObject({stage:'production_quarantined_unknown',completion_certified:false,
+  craft_obligation:{status:'quarantined_unknown',production_recorded:false,replay_authorized:false}});
+ expect(economicInspection({...source,economy_json:{...reconciliation,production_credited:true}})).toBeNull();
+});
 test('malformed, altered, cross-commitment and uncommitted receipts cannot project a settled transfer',()=>{
  const valid=row('material_trade',trade,transfer);
  for(const change of [{economy_json:'bad'},{economy_hash:'bad'},{dispatch_hash:'bad'},{state:'indeterminate'},

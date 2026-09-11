@@ -38,8 +38,8 @@ export const OperationSchema=z.object({operation_id:uuid,commitment_id:uuid,
   action:z.enum(["accept","decline","cancel","expire","dispatch","start","progress","resume","uncertain","fulfill","fail"]),
 }).strict();
 type Operation=z.infer<typeof OperationSchema>;
-export type CommitmentState="proposed"|"accepted"|"executing"|"indeterminate"|"fulfilled"|"failed"|"declined"|"cancelled"|"expired";
-const terminal=new Set<CommitmentState>(["fulfilled","failed","declined","cancelled","expired"]);
+export type CommitmentState="proposed"|"accepted"|"executing"|"indeterminate"|"fulfilled"|"failed"|"declined"|"cancelled"|"expired"|"quarantined";
+const terminal=new Set<CommitmentState>(["fulfilled","failed","declined","cancelled","expired","quarantined"]);
 export function nextCommitmentState(state:CommitmentState, action:Operation["action"], allAccepted:boolean):CommitmentState {
   if(state==="proposed"&&action==="accept")return allAccepted?"accepted":"proposed";
   if(state==="proposed"&&action==="decline")return "declined";
