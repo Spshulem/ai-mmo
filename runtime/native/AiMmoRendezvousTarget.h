@@ -167,7 +167,7 @@ inline CreatureData const* ReadAiMmoRendezvousReadiness(PlayerbotAI* ai, std::st
 {
     if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
         sWorldUpdateTime.GetPercentile(95))) return nullptr;
-    if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::Eligible(ai, true) || ai->rendezvousTarget ||
+    if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::JourneyIntact(ai, true) || ai->rendezvousTarget ||
         !ai->HasStrategy("travel", BOT_STATE_NON_COMBAT)) return nullptr;
     AiMmoRendezvous::Command command;
     if (!AiMmoRendezvous::Parse(text, command)) return nullptr;

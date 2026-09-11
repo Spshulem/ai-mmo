@@ -33,7 +33,10 @@ inline int InstallRendezvousPermit(lua_State* L, Player* first)
     // unstarted leg on either actor keeps both old targets intact.
     if (!CanRetireAiMmoRendezvous(a) || !CanRetireAiMmoRendezvous(b)) return reject("active_rendezvous");
     if (!RetireAiMmoRendezvous(a) || !RetireAiMmoRendezvous(b)) return reject("active_rendezvous");
-    if (!AiMmoRendezvousTarget::Eligible(a, true) || !AiMmoRendezvousTarget::Eligible(b, true)) return reject("actor_ineligible");
+    // Combat and spell casts are transient: the installed leg remains paused
+    // until Eligible() becomes true. Hard-invalid journeys still fail here,
+    // and the permit's absolute expiry is never renewed by the pause.
+    if (!AiMmoRendezvousTarget::JourneyIntact(a, true) || !AiMmoRendezvousTarget::JourneyIntact(b, true)) return reject("actor_ineligible");
     if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
         sWorldUpdateTime.GetPercentile(95))) return reject("load_unready");
     auto const* spawn = sObjectMgr->GetCreatureData(spawnId);
