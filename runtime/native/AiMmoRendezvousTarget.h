@@ -35,6 +35,7 @@ struct AiMmoRendezvousTarget
         return JourneyIntact(ai, allowSoloQuest) && !p->IsInCombat() && !p->IsNonMeleeSpellCast(false);
     }
     WorldPosition point;
+    WorldPosition waypoint;
     std::string operation;
     uint32 spawnId;
     AiMmoRendezvous::Leg leg;
@@ -43,6 +44,19 @@ struct AiMmoRendezvousTarget
     {
         auto const* marker = std::get_if<NewRpgInfo::PausedSoloQuest>(&ai->rpgInfo.data);
         return marker && marker->operation == operation;
+    }
+    void AdvanceWaypoint(Player* player)
+    {
+        if (!player || player->GetMapId() != point.GetMapId()) return;
+        float const dx = point.GetPositionX() - player->GetPositionX();
+        float const dy = point.GetPositionY() - player->GetPositionY();
+        float const dz = point.GetPositionZ() - player->GetPositionZ();
+        float const remaining = std::hypot(std::hypot(dx, dy), dz);
+        if (!std::isfinite(remaining) || remaining <= 1000.0f) { waypoint = point; return; }
+        float const ratio = 1000.0f / remaining;
+        waypoint = WorldPosition(point.GetMapId(), player->GetPositionX() + dx * ratio,
+            player->GetPositionY() + dy * ratio, player->GetPositionZ() + dz * ratio,
+            point.GetOrientation());
     }
     void ResumeSolo(PlayerbotAI* ai)
     {
@@ -62,6 +76,8 @@ struct AiMmoRendezvousTarget
     AiMmoRendezvous::Leg::State Observe(PlayerbotAI* ai)
     {
         auto* p = ai->GetBot();
+        if (p && p->GetMapId() == point.GetMapId() && p->GetDistance(point) > 5.0f &&
+            p->GetDistance(waypoint) <= 10.0f) AdvanceWaypoint(p);
         auto before = leg.state;
         auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
         leg.CheckOwnership(getMSTime(), AiMmoRendezvousAuthorized(ai,
@@ -96,9 +112,11 @@ struct AiMmoRendezvousTarget
         std::string const getTitle() override { return "agreed meeting point"; }
     } destination;
     AiMmoRendezvousTarget(PlayerbotAI* ai, CreatureData const& spawn, AiMmoRendezvous::Command const& command)
-        : point(spawn.mapid, spawn.posX, spawn.posY, spawn.posZ, spawn.orientation), operation(command.operation), spawnId(command.spawn), destination(this, ai)
+        : point(spawn.mapid, spawn.posX, spawn.posY, spawn.posZ, spawn.orientation), waypoint(point),
+          operation(command.operation), spawnId(command.spawn), destination(this, ai)
     {
-        destination.addPoint(&point);
+        AdvanceWaypoint(ai->GetBot());
+        destination.addPoint(&waypoint);
         leg.Start(getMSTime(), ai->GetBot()->GetDistance(point));
     }
 };
@@ -199,7 +217,7 @@ inline bool InstallAiMmoRendezvous(PlayerbotAI* ai, std::string const& text)
         if (!meeting->pause.Capture(quest->questId, quest->commitmentId.empty())) return false;
         ai->rpgInfo.data = NewRpgInfo::PausedSoloQuest{command.operation};
     }
-    target->setTarget(&meeting->destination, &meeting->point);
+    target->setTarget(&meeting->destination, &meeting->waypoint);
     target->setForced(false); // Preserve native retry and inactivity checks.
     target->setRadius(5.0f);
     target->setExpireIn(300000);
