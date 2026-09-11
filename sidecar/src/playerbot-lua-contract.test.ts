@@ -107,7 +107,7 @@ describe("Playerbot Lua production contracts", () => {
     expect(eligibilityPatch).toContain('#include "SocialMgr.h"');
     expect(alePatch).toContain("ALE::Push(L, true)");
     expect(setup).toContain('"src/LuaEngine/LuaFunctions.cpp" \'"SendWhisperToPlayer"\'');
-    expect(setup).toContain('"src/LuaEngine/methods/UnitMethods.h" "!target->isAcceptWhispers()"');
+    expect(setup).toContain('"src/LuaEngine/methods/UnitMethods.h" "target->isAcceptWhispers()"');
   });
 
   test("keeps registered soul conversation hooks on ALE HttpRequest", async () => {

@@ -11,11 +11,13 @@ required = [
     "lfg::LFG_TYPE_DUNGEON",
     "lfg::LFG_TYPE_HEROIC",
     "lfg::LFG_TYPE_RAID",
+    "if (list.size() >= 50)",
     "LfgDungeons[TEAM_ALLIANCE].push_back(dungeon->ID)",
     "LfgDungeons[TEAM_HORDE].push_back(dungeon->ID)",
 ]
 for anchor in required:
     assert anchor in patch, anchor
 assert "new WorldPacket(CMSG_LFG_JOIN)" not in patch
+assert "list.size() >= 51" not in patch
 assert "mod-playerbots-autonomous-lfg-seed.patch" in setup
-print("PASS autonomous LFG seed: authoritative catalog only; native join eligibility and packet path retained")
+print("PASS autonomous LFG seed: authoritative catalog; native eligibility retained; packet choices capped at 50")
