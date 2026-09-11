@@ -1,6 +1,11 @@
 -- On-demand single-cast producer. No grants, repeat crafting or sale credit.
 local F={busy=false,used=false};AI_MMO.craft_production=F
 local trial=os.getenv('LIVING_WORLD_PRODUCTION_TRIAL_ID') or ''
+local rejection={evidence_missing=true,evidence_integrity=true,profession_not_preferred=true,
+    offer_stale_or_unfunded=true,evidence_scope=true,body_changed=true,event_reused=true,
+    stale_evidence=true,agreement_missing=true,agreement_integrity=true,consent_changed=true,
+    offer_identity_changed=true,offer_after_dispatch=true,result_mismatch=true,
+    proposal_outside_trial=true,unsupported_transition=true,actor_changed=true}
 local function integer(n,min,max)return type(n)=='number' and n%1==0 and n>=min and n<=max end
 local function validId(v)return type(v)=='string' and #v==36 and not v:find('[^0-9a-f%-]') end
 local function uuid()
@@ -58,7 +63,15 @@ function F.craft(player,spell,demandId,demandVersion,reserves,callback)
         local handled=false
         local function ack(status,response)
             if finished or handled then return end;handled=true
-            local decoded=status==200 and decode(response) or nil
+            local decoded=decode(response)
+            if status~=200 then
+                local code=type(decoded)=='table' and decoded.code or nil
+                local stage=type(decoded)=='table' and decoded.stage or nil
+                if rejection[code] and stage==path and integer(status,400,599) then
+                    finish('transport_'..path..'_http_'..status..'_'..code)
+                else finish('transport_unconfirmed') end
+                return
+            end
             if type(decoded)~='table' then finish('transport_unconfirmed');return end
             cb(decoded)
         end

@@ -4,10 +4,15 @@ import {WorkConflict} from './actions.ts';
 import {CommitmentStore,ProposalSchema,OperationSchema} from './commitments.ts';
 import {CraftProductionIntent,CraftProductionReceipt} from './craft-production.ts';
 import {CraftProductionStore} from './craft-production-store.ts';
-import {NativeProductionEvidence,ProductionEvidenceStore,nativeProductionAuthority,productionCommitmentAuthority} from './native-production-authority.ts';
+import {NativeProductionEvidence,ProductionEvidenceStore,nativeProductionAuthority,productionCommitmentAuthority,
+  ProductionRejection,type ProductionRejectionCode} from './native-production-authority.ts';
 export const productionPaths=['evidence','propose','accept','dispatch','settle'] as const;
 export type ProductionPath=typeof productionPaths[number];
 const Settlement=z.object({receipt_id:z.string().uuid(),receipt:CraftProductionReceipt}).strict();
+export type ProductionRejectionDetail={error:'native_evidence_conflict',stage:ProductionPath,code:ProductionRejectionCode};
+export function productionRejectionDetail(error:unknown,stage:ProductionPath):ProductionRejectionDetail|undefined{
+ return error instanceof ProductionRejection?{error:'native_evidence_conflict',stage,code:error.code}:undefined;
+}
 /** Internal authenticated transport only; exact trial validation precedes DB
  * access. No route sends commands or retries native mutations. */
 export async function productionRequest(path:ProductionPath,raw:unknown,getDb:()=>Pool,

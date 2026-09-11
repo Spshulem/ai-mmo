@@ -65,6 +65,10 @@ reset();prepare();pending=true;ack('dispatch',authorization());assert(#queue==0 
 local poll=timers[#timers];pending=false;poll();assert(#queue==1);ack('evidence');ack('settle',{state='fulfilled'});assert(casts==1)
 reset();prepare();pending=true;ack('dispatch',authorization());now=50;timers[#timers]();assert(outcomes[1]=='native_indeterminate' and #queue==0)
 reset();prepare();ack('dispatch',authorization());ack('evidence',{},503);assert(casts==1 and #queue==0 and not start())
+reset();assert(start());ack('evidence');ack('propose',{error='native_evidence_conflict',stage='propose',code='profession_not_preferred'},409)
+assert(outcomes[1]=='transport_propose_http_409_profession_not_preferred' and #queue==0 and casts==0)
+reset();assert(start());ack('evidence');ack('propose',{error='native_evidence_conflict',stage='accept',code='profession_not_preferred'},409)
+assert(outcomes[1]=='transport_unconfirmed' and #queue==0 and casts==0)
 reset();prepare();local req=queue[1];local raw=encode(authorization());timers[#timers]();req.cb(200,raw);assert(casts==0)
 os.getenv,io.open,os.time=getenv,open,time
 print('PASS: crafting flow, exact nested authorization, duplicate callbacks, native failure/timeout, stock/session changes and lost result; doubles only')

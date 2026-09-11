@@ -17,7 +17,7 @@ import {ProfessionPreferenceStore} from "../living-world/profession-preferences.
 import {ItemDemandStore} from "../living-world/item-demand.ts";
 import {trainingPaths,trainingRequest} from "../living-world/training-transport.ts";
 import {purchasePaths,purchaseRequest} from "../living-world/purchase-transport.ts";
-import {productionPaths,productionRequest} from "../living-world/production-transport.ts";
+import {productionPaths,productionRequest,productionRejectionDetail} from "../living-world/production-transport.ts";
 import {dynamicMaterialTradeRequest,materialTradePaths,materialTradeRequest} from "../living-world/material-trade-transport.ts";
 import {rendezvousPaths,rendezvousRequest} from '../living-world/rendezvous-transport.ts';
 import {RendezvousHandoff,handoffDynamicRendezvous,handoffRendezvous} from '../living-world/rendezvous-handoff.ts';
@@ -251,6 +251,11 @@ export function createLivingWorldRoute(getDb = pool, config = livingWorldConfig(
     let body:unknown;try{body=await c.req.json();}catch{return c.json({error:"invalid_json"},400);}
     try{return c.json(await handler(body));}catch(error){
       if(error instanceof z.ZodError)return c.json({error:"invalid_native_contract"},400);
+      if(path.startsWith('/native/production/')){
+        const stage=productionPaths.find(candidate=>path===`/native/production/${candidate}`);
+        const detail=stage&&productionRejectionDetail(error,stage);
+        if(detail)return c.json(detail,409);
+      }
       if(error instanceof WorkConflict)return c.json({error:"native_evidence_conflict"},409);
       // No DB errors, participant data, or operational configuration in responses.
       return c.json({error:"native_evidence_unavailable"},503);
