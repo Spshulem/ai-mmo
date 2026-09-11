@@ -19,8 +19,10 @@ assert 'AiMmoRendezvousTarget::JourneyIntact(a, true)' in rendezvous_lua
 assert 'AiMmoRendezvousTarget::JourneyIntact(b, true)' in rendezvous_lua
 assert 'AiMmoRendezvousTarget::JourneyIntact(ai, true)' in rendezvous_target
 assert 'temporarilyBusy ? leg.Pause(getMSTime())' in rendezvous_target
-assert 'remaining <= 5.0f' in rendezvous_target
-assert 'std::min(250.0f, remaining)' in rendezvous_target
+assert 'remaining <= 250.0f' in rendezvous_target
+assert rendezvous_lua.count('AiMmoMeetingSiteReachable') >= 3
+assert 'path.GetPathType() != PATHFIND_NORMAL' in rendezvous_lua
+assert 'return reject("site_unreachable")' in rendezvous_lua
 assert '#include "PathGenerator.h"' in rendezvous_target
 assert 'if (player->IsFlying())' in rendezvous_target
 assert 'constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f}' in rendezvous_target

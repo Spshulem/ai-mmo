@@ -7,6 +7,18 @@
 
 namespace LuaPlayer
 {
+inline bool AiMmoMeetingSiteReachable(Player* player, CreatureData const& spawn)
+{
+    if (!player || player->GetMapId() != spawn.mapid) return false;
+    if (player->GetDistance(spawn.posX, spawn.posY, spawn.posZ) <= 5.0f || player->IsFlying()) return true;
+    PathGenerator path(player);
+    path.CalculatePath(spawn.posX, spawn.posY, spawn.posZ, false);
+    auto const& points = path.GetPath();
+    if (path.GetPathType() != PATHFIND_NORMAL || points.size() < 2) return false;
+    auto const& end = points.back();
+    return std::hypot(std::hypot(end.x - spawn.posX, end.y - spawn.posY), end.z - spawn.posZ) <= 5.0f;
+}
+
 // Internal map-callback capability installation. The controller must first
 // verify a durable plan and both independent choices. No movement or transfer.
 inline int InstallRendezvousPermit(lua_State* L, Player* first)
@@ -49,6 +61,8 @@ inline int InstallRendezvousPermit(lua_State* L, Player* first)
     if (!AiMmoRendezvous::SharedSite(point(first),point(second),{spawn->mapid,spawn->phaseMask,spawn->posX,spawn->posY,spawn->posZ},
         Unit::GetFactionReactionTo(first->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL,
         Unit::GetFactionReactionTo(second->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL)) return reject("site_incompatible");
+    if (!AiMmoMeetingSiteReachable(first, *spawn) || !AiMmoMeetingSiteReachable(second, *spawn))
+        return reject("site_unreachable");
     auto const now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     AiMmoRendezvous::MeetingPermit permit{operation,first->GetGUID().GetCounter(),second->GetGUID().GetCounter(),spawnId,
         reinterpret_cast<uintptr_t>(first),reinterpret_cast<uintptr_t>(second),expires};
@@ -112,6 +126,7 @@ inline int ReadMeetingSite(lua_State* L, Player* first)
     if (!AiMmoRendezvous::SharedSite(point(first),point(second),site,
         Unit::GetFactionReactionTo(first->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL,
         Unit::GetFactionReactionTo(second->GetFactionTemplateEntry(),faction) >= REP_NEUTRAL)) return reject();
+    if (!AiMmoMeetingSiteReachable(first, *spawn) || !AiMmoMeetingSiteReachable(second, *spawn)) return reject();
     auto number = [&](char const* key, double value) { lua_pushnumber(L,value); lua_setfield(L,-2,key); };
     lua_newtable(L);
     number("first_guid",first->GetGUID().GetCounter()); number("second_guid",second->GetGUID().GetCounter());

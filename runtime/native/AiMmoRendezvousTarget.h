@@ -9,7 +9,6 @@
 #include "UpdateTime.h"
 #include "MovementActions.h"
 #include "PathGenerator.h"
-#include <algorithm>
 #include <cstdlib>
 #include <chrono>
 
@@ -56,9 +55,8 @@ struct AiMmoRendezvousTarget
         float const dy = point.GetPositionY() - player->GetPositionY();
         float const dz = point.GetPositionZ() - player->GetPositionZ();
         float const remaining = std::hypot(std::hypot(dx, dy), dz);
-        if (!std::isfinite(remaining) || remaining <= 5.0f) { waypoint = point; return; }
-        float const step = std::min(250.0f, remaining);
-        float const ratio = step / remaining;
+        if (!std::isfinite(remaining) || remaining <= 250.0f) { waypoint = point; return; }
+        float const ratio = 250.0f / remaining;
         if (player->IsFlying())
         {
             // Flying mounts do not have a navmesh path. Keep movement native,
@@ -81,8 +79,8 @@ struct AiMmoRendezvousTarget
         constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f};
         for (float const offset : offsets)
         {
-            float x = player->GetPositionX() + std::cos(heading + offset) * step;
-            float y = player->GetPositionY() + std::sin(heading + offset) * step;
+            float x = player->GetPositionX() + std::cos(heading + offset) * 250.0f;
+            float y = player->GetPositionY() + std::sin(heading + offset) * 250.0f;
             float z = player->GetPositionZ() + dz * ratio;
             player->UpdateAllowedPositionZ(x, y, z);
             PathGenerator path(player);
