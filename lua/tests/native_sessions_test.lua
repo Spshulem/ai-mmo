@@ -13,7 +13,7 @@ local function actor(soul,bot)
 end
 local a,b,human=actor(7,true),actor(8,true),actor(9,false)
 function GetPlayersInWorld()return {a,b,human}end
-AI_MMO={chat_runtime={actor_kind=function(p)return p.bot and 'playerbot' or 'human'end},cached_playerbot_soul=function(p)return p.soul end,
+AI_MMO={chat_runtime={actor_kind=function(p)return p.bot and 'playerbot' or 'human'end},cached_playerbot_soul=function(p)return type(p)=='number' and p/10 or p.soul end,
 sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
 assert(loadfile('lua/scripts/09_native_sessions.lua'))()
 local tick=timers[1].fn
@@ -38,7 +38,7 @@ print('native session reporter: PASS')
 
 -- Registration must warm its own cold mapping cache after a Lua restart.
 local mapped,lookups={},{}
-AI_MMO.cached_playerbot_soul=function(p)return mapped[p:GetGUIDLow()] end
+AI_MMO.cached_playerbot_soul=function(p)return mapped[type(p)=='number' and p or p:GetGUIDLow()] end
 AI_MMO.find_playerbot_soul_async=function(guid,callback)
  assert(type(guid)=='number','never retain player userdata in lookup transport')
  lookups[#lookups+1]={guid=guid,callback=callback};return true
@@ -68,7 +68,7 @@ assert(#lookups==2 and lookups[1].guid==70 and lookups[2].guid==80,'cohort hints
 assert(#requests==1,'hints alone never register bodies')
 print('native cohort lookup prioritization: PASS')
 local status=AI_MMO.native_sessions.status()
-assert(status.ready and status.targets==2 and status.sends==1 and status.accepted==1 and status.failed==0)
+assert(status.ready and status.targets==2 and status.verified_targets==0 and status.sends==1 and status.accepted==1 and status.failed==0)
 status.ready=false;assert(AI_MMO.native_sessions.status().ready,'diagnostic copies cannot change authority')
 local originalPlayers=GetPlayersInWorld
 GetPlayersInWorld=function()error('fixture callback failure')end
@@ -79,7 +79,9 @@ for _,timer in ipairs(timers)do if timer.ms==60000 then timer.fn()end end
 print=originalPrint
 assert(printed:find('tick_errors=1',1,true) and not printed:find('11111111',1,true))
 print('native session diagnostics: copied counters, callback errors and identity-free logs PASS')
-mapped[70]=7;mapped[80]=8;now=3022;tick()
+mapped[70]=7;mapped[80]=8
+for _,lookup in ipairs(lookups)do lookup.callback(lookup.guid/10)end
+now=3022;tick()
 local last=requests[#requests]
 last.cb(0,nil,{error='local_backpressure'});last.cb(0,nil,{error='local_backpressure'})
 assert(AI_MMO.native_sessions.status().backpressure==1,'duplicate failure is counted once')
@@ -97,7 +99,7 @@ local attempts=0
 AI_MMO.sidecar_request_async=function(_,_,_,_,cb)
  attempts=attempts+1
  if attempts<=3 then cb(0,nil);cb(0,nil);return false end
- cb(200,'{"boot_id":"11111111-1111-4111-8111-111111111111","members":[{"soul_id":7,"character_guid":70}]}')
+ cb(200,'{"boot_id":"11111111-1111-4111-8111-111111111111","members":[{"soul_id":7,"character_guid":70},{"soul_id":8,"character_guid":80}]}')
  return true
 end
 assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
@@ -106,6 +108,54 @@ now=5010;tick();assert(attempts==2)
 now=5020;tick();assert(attempts==3)
 for second=5021,5079 do now=second;tick()end
 assert(attempts==3,'failed batch observes its full cooldown')
-now=5080;tick();assert(attempts==4 and AI_MMO.native_sessions.status().targets==1)
+now=5080;tick();assert(attempts==4 and AI_MMO.native_sessions.status().targets==2)
 assert(#requests==1 and AI_MMO.native_sessions.status().fresh_acknowledged==0,'lookup hint is not native presence')
 print('native cohort retry recovery: bounded cooldown, duplicate callbacks and no invented presence PASS')
+
+-- Two cold targets must hydrate fairly and remain concurrently fresh among
+-- 1,000 unrelated bodies, even when one resolver attempt fails transiently.
+timers={};requests={};now=6000;mapped={};lookups={}
+local noisy={}
+for i=1000,1999 do noisy[#noisy+1]=actor(i,true) end
+noisy[#noisy+1]=a;noisy[#noisy+1]=b
+GetPlayersInWorld=function()return noisy end
+AI_MMO.sidecar_request_async=function(_,path,_,_,cb)
+ assert(path:find('/native/cohort?',1,true))
+ cb(200,'{"boot_id":"11111111-1111-4111-8111-111111111111","members":[{"soul_id":7,"character_guid":70},{"soul_id":8,"character_guid":80}]}')
+ return true
+end
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+ requests[#requests+1]={path=path,body=body,cb=cb};return true
+end
+AI_MMO.find_playerbot_soul_async=function(guid,callback)
+ lookups[#lookups+1]={guid=guid,callback=callback};return true
+end
+assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
+tick();requests[1].cb(200);tick()
+assert(#lookups==2 and lookups[1].guid~=lookups[2].guid,'both cold targets hydrate independently')
+local byGuid={};for _,lookup in ipairs(lookups)do byGuid[lookup.guid]=lookup end
+mapped[70]=7;byGuid[70].callback(7);byGuid[70].callback(7)
+byGuid[80].callback(nil,'lookup_failed')
+tick();assert(requests[#requests].body.soul_id==7,'successful target registers while peer backs off')
+requests[#requests].cb(200)
+now=6002;tick();assert(#lookups==3 and lookups[3].guid==80,'failed target gets its own bounded retry')
+mapped[80]=8;lookups[3].callback(8)
+tick();requests[#requests].cb(200);tick();requests[#requests].cb(200)
+status=AI_MMO.native_sessions.status()
+assert(status.verified_targets==2 and status.fresh_acknowledged==2,
+ 'both target sessions must be identity-verified and concurrently fresh')
+print('native targeted hydration: 1000 noisy bodies, fair retry and concurrent freshness PASS')
+
+-- A manifest hint never overrides a contradictory authoritative resolver.
+timers={};requests={};now=7000;mapped={};lookups={}
+GetPlayersInWorld=function()return {a,b}end
+assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
+tick();requests[1].cb(200);tick()
+for _,lookup in ipairs(lookups)do
+ mapped[lookup.guid]=999;lookup.callback(999)
+end
+now=7005;tick()
+status=AI_MMO.native_sessions.status()
+assert(status.verified_targets==0 and status.fresh_acknowledged==0 and #requests==1,
+ 'manifest identity mismatch must fail closed without native registration')
+print('native targeted hydration: resolver identity mismatch fails closed PASS')
