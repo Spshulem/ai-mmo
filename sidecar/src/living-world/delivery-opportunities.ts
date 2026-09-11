@@ -4,8 +4,10 @@ import {payloadHash,WorkConflict} from './actions.ts';
 import {CraftProductionIntent} from './craft-production.ts';
 import {NativeSessionStore} from './native-sessions.ts';
 import {verifyRendezvousObligation,type DeliveryObligationScope} from './rendezvous-obligation.ts';
+import {reconcileRetiredMeetingOperation} from './meeting-restart-recovery.ts';
 
-/** Advisory discovery from verified production, never a manifest or movement lease.
+/** Discovery from verified production, never a manifest or movement lease. It
+ * may terminally reconcile movement from a retired native boot before sampling.
  * Reuses the exact receipt verifier used at meeting acceptance. No new IDs,
  * reservations, provider requests or native commands are created here. */
 export async function discoverDeliveryOpportunities(db:Pool,rawCohort:unknown,expectedBoot:string,now=Date.now){
@@ -34,6 +36,7 @@ export async function discoverDeliveryOpportunities(db:Pool,rawCohort:unknown,ex
    intent=CraftProductionIntent.parse(payload.intent);recipient=z.coerce.number().int().positive().max(0xffffffff).parse(row.recipient_soul_id);
    if(!intent.demand_id||intent.operation_id!==row.operation_id||!members.has(intent.soul_id)||!members.has(recipient)||recipient===intent.soul_id)throw Error('actors');
   }catch{rejected++;continue;}
+  await reconcileRetiredMeetingOperation(db,intent.operation_id,expectedBoot);
   const c=await db.getConnection();
   try{
    await c.beginTransaction();

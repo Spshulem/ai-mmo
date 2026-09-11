@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {PoolConnection,RowDataPacket} from 'mysql2/promise';
+import type {Pool,PoolConnection,RowDataPacket} from 'mysql2/promise';
 import {payloadHash,WorkConflict} from './actions.ts';
 import {RendezvousScopeSchema} from './rendezvous.ts';
 
@@ -30,4 +30,14 @@ export async function reconcileRetiredMeeting(c:PoolConnection,row:RowDataPacket
  await c.execute(`INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version)
   VALUES(?,?,?,CAST(? AS JSON),'failed',4)`,[operation,scope.commitment_id,payloadHash(payload),exact]);
  return true;
+}
+
+export async function reconcileRetiredMeetingOperation(db:Pool,craftOperation:string,currentBoot:string){
+ const c=await db.getConnection();
+ try{
+  await c.beginTransaction();
+  const [plans]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_meeting_plan WHERE active_operation_id=? FOR UPDATE',[craftOperation]);
+  const reconciled=plans.length===1&&await reconcileRetiredMeeting(c,plans[0]!,currentBoot);
+  await c.commit();return reconciled;
+ }catch(error){await c.rollback();throw error;}finally{c.release();}
 }
