@@ -58,7 +58,8 @@ function D.start(first,second,expected,event,callback)
    finish('delivery_scope_unconfirmed');return
   end
   local started=T.trade(supplier,recipient,bag,slot,r.terms,finish,{meeting_operation_id=expected.operation_id,
-   meeting_event_id=event,trade_commitment_id=r.trade_commitment_id})
+   meeting_event_id=event,meeting_spawn_id=s.terms.meeting.spawn_id,expires_ms=r.expires_ms,
+   trade_commitment_id=r.trade_commitment_id})
   if not started then finish('trade_preflight_rejected')end
  end
  local scheduled,timer=pcall(CreateLuaEvent,function()ack(0,nil)end,4000,1)

@@ -8,7 +8,9 @@
 #include "WorldSession.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
+#include "AiMmoMaterialTradePermit.h"
 #include <cstdlib>
+#include <chrono>
 #include <string>
 #include <unordered_set>
 
@@ -98,11 +100,17 @@ inline Item* PrepareStack(Player* supplier, Item* item, uint32 count, uint32 res
 inline Result Execute(Player* supplier, Player* recipient, Terms const& terms)
 {
     Result result;
-    if (terms.trial.size() != 36 || !Configured("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID", terms.trial) ||
+    bool const staticTrial=Configured("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID",terms.trial);
+    auto const epoch=[](){return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();};
+    bool const dynamicTrial=TradePermitRegistry().AllowsExecution(terms.trial,reinterpret_cast<uintptr_t>(supplier),
+        reinterpret_cast<uintptr_t>(recipient),terms.stack.GetCounter(),terms.item,terms.count,terms.price,
+        terms.supplierReserve,terms.recipientGoldReserve,epoch());
+    if (terms.trial.size() != 36 || (!staticTrial&&!dynamicTrial) ||
         !Configured("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED", "1") || !Ready(supplier) || !Ready(recipient) ||
         supplier == recipient || supplier->GetGUID() == recipient->GetGUID() ||
-        !Configured("LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID", std::to_string(supplier->GetGUID().GetCounter())) ||
-        !Configured("LIVING_WORLD_MATERIAL_TRADE_RECIPIENT_GUID", std::to_string(recipient->GetGUID().GetCounter())) ||
+        (staticTrial&&(!Configured("LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID", std::to_string(supplier->GetGUID().GetCounter())) ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_RECIPIENT_GUID", std::to_string(recipient->GetGUID().GetCounter())))) ||
         !terms.item || !terms.count || terms.count > 100000 || terms.price > 2147483647 ||
         terms.supplierReserve > 100000 || terms.recipientGoldReserve > 2147483647 ||
         supplier->GetTeamId() != recipient->GetTeamId() || !supplier->IsWithinDistInMap(recipient, 5.0f, false))
@@ -119,9 +127,12 @@ inline Result Execute(Player* supplier, Player* recipient, Terms const& terms)
 
     // Mark before any native handler. A rejected/interrupted trial cannot be
     // replayed in this boot; the durable sidecar journal protects restarts.
-    static std::unordered_set<std::string> attemptedTrials;
-    if (!attemptedTrials.insert(terms.trial).second)
-        return result;
+    if(staticTrial){static std::unordered_set<std::string> attemptedTrials;if(!attemptedTrials.insert(terms.trial).second)return result;}
+    else
+    {
+        if(!TradePermitRegistry().ConsumeExecution(terms.trial,reinterpret_cast<uintptr_t>(supplier),reinterpret_cast<uintptr_t>(recipient),
+            terms.stack.GetCounter(),terms.item,terms.count,terms.price,terms.supplierReserve,terms.recipientGoldReserve,epoch()))return result;
+    }
     uint8 const bagSlot = item->GetBagSlot(), itemSlot = item->GetSlot();
     result.attempted = true;
     WorldPacket begin(CMSG_INITIATE_TRADE);

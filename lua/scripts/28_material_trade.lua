@@ -26,6 +26,8 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
  local handoff
  if rawHandoff~=nil then
   if type(rawHandoff)~='table' or not id(rawHandoff.meeting_operation_id) or not id(rawHandoff.meeting_event_id)
+   or (dynamic and (not int(rawHandoff.meeting_spawn_id,1,4294967295) or
+    not int(rawHandoff.expires_ms,os.time()*1000+1,os.time()*1000+30000)))
    or (not dynamic and rawHandoff.meeting_operation_id~=os.getenv('AI_MMO_RENDEZVOUS_TRIAL_ID')) or not terms.craft_operation_id then return false end
   handoff={meeting_operation_id=rawHandoff.meeting_operation_id,meeting_event_id=rawHandoff.meeting_event_id,operation_id=uuid()}
   if not handoff.operation_id then return false end
@@ -94,12 +96,19 @@ function F.trade(supplier,recipient,bag,slot,rawTerms,callback,rawHandoff)
   if p.state~='proposed' or p.version~=0 then finish('proposal_unconfirmed');return end
   local function dispatch()
    local intent={operation_id=operation,commitment_id=commitment,boot_id=boot,expected_version=2,supplier=actors.supplier,
-    recipient=actors.recipient,terms=terms,issued_ms=os.time()*1000,expires_ms=observed+30000}
+    recipient=actors.recipient,terms=terms,issued_ms=os.time()*1000,expires_ms=dynamic and rawHandoff.expires_ms or observed+30000}
    post('dispatch',intent,function(auth)
     if auth.command_authorized~=true or auth.duplicate~=false or not equal(auth.intent,intent)then finish('dispatch_not_authorized');return end
     local valid,reader=pcall(function()
      assert(os.time()*1000<intent.expires_ms)
      local fresh,s,r,item=measure();assert(equal(fresh,before))
+     if dynamic then
+      local permit=s:InstallMaterialTradePermit(r,operation,commitment,handoff.meeting_operation_id,handoff.meeting_event_id,
+       rawHandoff.meeting_spawn_id,terms.stack_guid,terms.item_id,terms.count,terms.price_copper,terms.supplier_reserve,
+       terms.recipient_gold_reserve,intent.expires_ms)
+      assert(type(permit)=='table' and permit.operation_id==operation and permit.commitment_id==commitment
+       and permit.expires_ms==intent.expires_ms and permit.duplicate==false and permit.command_authorized==false)
+     end
      return s:StartMaterialTrade(r,item,terms.count,terms.price_copper,terms.supplier_reserve,terms.recipient_gold_reserve,commitment)
     end)
     if not valid or type(reader)~='function'then finish('native_indeterminate');return end

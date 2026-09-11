@@ -12,7 +12,7 @@ end
 local supplier,recipient=actor(70,5,10),actor(80,1,20)
 local scope={commitment_id=meeting,boot_id=boot,supplier={soul_id=7,character_guid=70,generation=1},
  recipient={soul_id=8,character_guid=80,generation=1},terms={kind='rendezvous',supplier_soul_id=7,recipient_soul_id=8,
- craft_operation_id=craft,demand_id=demand,item_id=41510,count=2}}
+ craft_operation_id=craft,demand_id=demand,item_id=41510,count=2,meeting={spawn_id=30}}}
 AI_MMO={native_sessions={ready=true,boot_id=boot},chat_runtime={},production_decode=function(raw)return raw end,
  sidecar_post_async=function(path,body,headers,cb)posts[#posts+1]={path=path,body=body,cb=cb};return true end,
  material_trade={trade=function(a,b,bag,slot,terms,cb,handoff)tradeCall={a,b,bag,slot,terms,cb,handoff};return true end}}
@@ -23,9 +23,10 @@ local request=posts[1].body;assert(request.stack_guid==42 and request.stack_coun
 local terms={kind='material_trade',supplier_soul_id=7,recipient_soul_id=8,craft_operation_id=craft,demand_id=demand,
  demand_version=2,item_id=41510,stack_guid=42,count=2,price_copper=0,supplier_reserve=3,recipient_gold_reserve=20}
 posts[1].cb(200,{command_authorized=false,native_offer_required=true,state='current',trade_commitment_id=id(6),
- meeting_commitment_id=meeting,meeting_operation_id=meeting,meeting_event_id=event,terms=terms})
+ meeting_commitment_id=meeting,meeting_operation_id=meeting,meeting_event_id=event,expires_ms=15000,terms=terms})
 assert(tradeCall and tradeCall[1]==supplier and tradeCall[2]==recipient and tradeCall[3]==255 and tradeCall[4]==23)
 assert(tradeCall[7].trade_commitment_id==id(6) and tradeCall[7].meeting_event_id==event)
+assert(tradeCall[7].meeting_spawn_id==30 and tradeCall[7].expires_ms==15000)
 tradeCall[6]('trade_reconciled');assert(outcomes[1]=='trade_reconciled' and AI_MMO.dynamic_delivery.completed==1)
 for _,fn in ipairs(timers)do fn()end;assert(#outcomes==1)
 assert(not AI_MMO.dynamic_delivery.start(supplier,recipient,{operation_id=meeting,scope=scope},event,function()end))

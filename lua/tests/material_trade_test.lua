@@ -30,8 +30,8 @@ local function reset()
  assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/25_profession_readiness.lua'))();assert(loadfile('lua/scripts/28_material_trade.lua'))()
 end
 local function start(handoff)return AI_MMO.material_trade.trade(supplier,buyer,0,23,terms,function(r)outcomes[#outcomes+1]=r end,handoff)end
-local function ack(path,response)
- local q=table.remove(queue,1);assert(q and q.path=='/living-world/native/material-trade/'..path)
+local function ack(path,response,prefix)
+ local q=table.remove(queue,1);assert(q and q.path==(prefix or '/living-world/native/material-trade/')..path)
  q.cb(200,encode(response or {}));q.cb(200,encode(response or {}));return q
 end
 local function prepare()
@@ -51,6 +51,23 @@ reset();prepare();persistence='pending';ack('dispatch',auth());assert(calls==1 a
 persistence='committed';timers[#timers]();assert(#queue==1)
 reset();prepare();persistence='failed';ack('dispatch',auth());assert(calls==1 and #queue==0 and outcomes[1]=='save_unconfirmed')
 reset();prepare();now=51;ack('dispatch',auth());assert(calls==0)
+reset();terms.craft_operation_id=trial
+local dynamicId='33333333-3333-4333-8333-333333333333';local installs=0
+supplier.InstallMaterialTradePermit=function(_,peer,operation,commitment,meetingOperation,meetingEvent,spawn,stackGuid,itemId,count,price,reserve,goldReserve,expires)
+ installs=installs+1;assert(peer==buyer and commitment==dynamicId and meetingOperation==trial and meetingEvent==trial and spawn==30)
+ assert(stackGuid==100 and itemId==2589 and count==5 and price==20 and reserve==2 and goldReserve==100 and expires==40000)
+ return {operation_id=operation,commitment_id=commitment,expires_ms=expires,duplicate=false,command_authorized=false}
+end
+local dynamic={meeting_operation_id=trial,meeting_event_id=trial,meeting_spawn_id=30,expires_ms=40000,trade_commitment_id=dynamicId}
+assert(start(dynamic));for _,path in ipairs({'evidence','evidence','propose'})do
+ ack(path,path=='propose' and {state='proposed',version=0} or nil,'/living-world/native/meeting-delivery/')
+end
+local h=table.remove(queue,1);assert(h.path=='/living-world/native/meeting-delivery/handoff')
+h.cb(200,encode({command_authorized=false,duplicate=false,trade_version=2}))
+ack('dispatch',auth(),'/living-world/native/meeting-delivery/');assert(installs==1 and calls==1)
+ack('evidence',nil,'/living-world/native/meeting-delivery/');ack('settle',{state='fulfilled'},'/living-world/native/meeting-delivery/')
+assert(outcomes[1]=='trade_reconciled')
+terms.craft_operation_id=nil
 local meeting={meeting_operation_id=trial,meeting_event_id=trial}
 local function prepareHandoff()
  terms.craft_operation_id=trial

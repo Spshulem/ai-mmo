@@ -2,10 +2,50 @@
 #define AI_MMO_MATERIAL_TRADE_LUA_H
 
 #include "AiMmoMaterialTrade.h"
+#include "AiMmoMeetingPermit.h"
+#include <chrono>
+#include <cmath>
 #include <new>
+#include <sys/stat.h>
 
 namespace LuaPlayer
 {
+// Install one dynamic transfer capability after the exact sidecar dispatch was
+// durably authorized. This does not open a trade or mutate either inventory.
+inline int InstallMaterialTradePermit(lua_State* L,Player* supplier)
+{
+    Player* recipient=ALE::CHECKOBJ<Player>(L,2);
+    std::string operation=ALE::CHECKVAL<std::string>(L,3),commitment=ALE::CHECKVAL<std::string>(L,4);
+    std::string meetingOperation=ALE::CHECKVAL<std::string>(L,5),meetingEvent=ALE::CHECKVAL<std::string>(L,6);
+    uint32 spawn=ALE::CHECKVAL<uint32>(L,7),stack=ALE::CHECKVAL<uint32>(L,8),item=ALE::CHECKVAL<uint32>(L,9);
+    uint32 count=ALE::CHECKVAL<uint32>(L,10),price=ALE::CHECKVAL<uint32>(L,11),supplierReserve=ALE::CHECKVAL<uint32>(L,12);
+    uint32 recipientGoldReserve=ALE::CHECKVAL<uint32>(L,13);double expiryValue=ALE::CHECKVAL<double>(L,14);
+    auto reject=[&](char const* reason){lua_pushnil(L);lua_pushstring(L,reason);return 2;};
+    if(!std::isfinite(expiryValue)||expiryValue<=0||expiryValue>9007199254740991.0||std::floor(expiryValue)!=expiryValue)
+        return reject("invalid_expiry");
+    auto const now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    uint64 const expires=static_cast<uint64>(expiryValue);
+    if(!AiMmoMaterialTrade::Configured("AI_MMO_DYNAMIC_MEETINGS_ENABLED","1")||
+        !AiMmoMaterialTrade::Configured("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED","1"))return reject("gate_disabled");
+    if(!AiMmoMaterialTrade::Ready(supplier)||!AiMmoMaterialTrade::Ready(recipient)||supplier==recipient||
+        supplier->GetTeamId()!=recipient->GetTeamId()||!supplier->IsWithinDistInMap(recipient,5.0f,false))return reject("actor_ineligible");
+    auto supplierBody=reinterpret_cast<uintptr_t>(supplier),recipientBody=reinterpret_cast<uintptr_t>(recipient);
+    if(!AiMmoRendezvous::MeetingPermitRegistry().Allows(supplier->GetGUID().GetCounter(),supplierBody,meetingOperation,spawn,now,true)||
+        !AiMmoRendezvous::MeetingPermitRegistry().Allows(recipient->GetGUID().GetCounter(),recipientBody,meetingOperation,spawn,now,true))
+        return reject("meeting_permit_missing");
+    AiMmoMaterialTrade::TradePermit permit{operation,commitment,meetingOperation,meetingEvent,
+        supplier->GetGUID().GetCounter(),recipient->GetGUID().GetCounter(),spawn,stack,item,count,price,supplierReserve,
+        recipientGoldReserve,supplierBody,recipientBody,expires};
+    auto granted=AiMmoMaterialTrade::TradePermitRegistry().Grant(permit,now,[&](){
+        return mkdir(("/azerothcore/env/dist/logs/ai-mmo-trade-permit-"+operation+".once").c_str(),0700)==0;
+    });
+    if(granted==AiMmoMaterialTrade::TradePermits::GrantResult::Rejected)return reject("permit_rejected");
+    lua_newtable(L);lua_pushstring(L,operation.c_str());lua_setfield(L,-2,"operation_id");
+    lua_pushstring(L,commitment.c_str());lua_setfield(L,-2,"commitment_id");
+    lua_pushnumber(L,expires);lua_setfield(L,-2,"expires_ms");
+    lua_pushboolean(L,granted==AiMmoMaterialTrade::TradePermits::GrantResult::Duplicate);lua_setfield(L,-2,"duplicate");
+    lua_pushboolean(L,false);lua_setfield(L,-2,"command_authorized");return 1;
+}
 inline int PrepareMaterialTradeStack(lua_State* L, Player* supplier)
 {
     Item* source=ALE::CHECKOBJ<Item>(L,2);

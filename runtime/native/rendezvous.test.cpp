@@ -1,6 +1,7 @@
 #include "AiMmoRendezvous.h"
 #include "AiMmoMeetingSite.h"
 #include "AiMmoMeetingPermit.h"
+#include "AiMmoMaterialTradePermit.h"
 #include <cassert>
 #include <limits>
 using namespace AiMmoRendezvous;
@@ -40,6 +41,21 @@ int main()
     MeetingPermits restartedPermits;
     assert(restartedPermits.Grant(changed,2001,[]() { return false; }) == Grant::Rejected);
     assert(!restartedPermits.HasActor(70));
+    AiMmoMaterialTrade::TradePermits trades;
+    AiMmoMaterialTrade::TradePermit trade{"33333333-3333-4333-8333-333333333333",
+        "44444444-4444-4444-8444-444444444444",id,"55555555-5555-4555-8555-555555555555",
+        70,80,30,100,2589,5,20,2,100,700,800,1900};
+    using TradeGrant=AiMmoMaterialTrade::TradePermits::GrantResult;
+    unsigned tradeClaims=0;
+    assert(trades.Grant(trade,1000,[&](){++tradeClaims;return true;})==TradeGrant::Granted);
+    assert(trades.Grant(trade,1100,[&](){++tradeClaims;return true;})==TradeGrant::Duplicate&&tradeClaims==1);
+    assert(trades.AllowsExecution(trade.commitment,700,800,100,2589,5,20,2,100,1899));
+    assert(!trades.AllowsExecution(trade.commitment,701,800,100,2589,5,20,2,100,1899));
+    assert(!trades.AllowsExecution(trade.commitment,700,800,100,2589,5,21,2,100,1899));
+    assert(trades.ConsumeExecution(trade.commitment,700,800,100,2589,5,20,2,100,1899));
+    assert(!trades.ConsumeExecution(trade.commitment,700,800,100,2589,5,20,2,100,1899));
+    AiMmoMaterialTrade::TradePermits restartedTrades;
+    assert(restartedTrades.Grant(trade,1000,[](){return false;})==TradeGrant::Rejected);
     for (unsigned invalid = 0; invalid < 5; ++invalid)
     {
         auto bad = permit;

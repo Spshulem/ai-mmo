@@ -25,7 +25,8 @@ calls = '\n'.join(invocation(name) for name in (
     'mod-ale-meeting-site.patch',
     'mod-ale-meeting-permit.patch',
     'mod-ale-rendezvous-cancellation-upgrade.patch',
-    'mod-ale-material-stack-upgrade.patch'))
+    'mod-ale-material-stack-upgrade.patch',
+    'mod-ale-material-trade-permit.patch'))
 player = 'struct AiMmoRendezvousTarget;\n    std::shared_ptr<AiMmoRendezvousTarget> rendezvousTarget;\n'
 read = '    { "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair },\n'
 ready = '    { "ReadRendezvousReadiness", &LuaPlayer::ReadRendezvousReadiness },\n'
@@ -34,6 +35,7 @@ permit = '    { "InstallRendezvousPermit", &LuaPlayer::InstallRendezvousPermit }
 cancel = '    { "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair },\n'
 trade = '    { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },\n'
 prepare = '    { "PrepareMaterialTradeStack", &LuaPlayer::PrepareMaterialTradeStack },\n'
+trade_permit = '    { "InstallMaterialTradePermit", &LuaPlayer::InstallMaterialTradePermit },\n'
 tail = '    { "StartCraftRecipe", &LuaPlayer::StartCraftRecipe },\n'
 new_player = '#include "AiMmoRendezvous.h"\nstruct AiMmoRendezvousTarget;\n    AiMmoRendezvous::Cancellation rendezvousCancellation;\n    std::shared_ptr<AiMmoRendezvousTarget> rendezvousTarget;\n'
 
@@ -48,7 +50,8 @@ with tempfile.TemporaryDirectory(prefix='aimmo-community-upgrades-') as director
     for stage, (h, m) in enumerate(((player, read + trade), (player, ready + read + trade),
         (new_player, cancel + ready + read + prepare + trade),
         (new_player, ready + read + cancel + trade + prepare),
-        (new_player, permit + site + ready + read + cancel + trade + prepare))):
+        (new_player, permit + site + ready + read + cancel + trade + prepare),
+        (new_player, trade_permit + permit + site + ready + read + cancel + trade + prepare))):
         header.write_text(h)
         methods.write_text(m + tail)
         for repeat in range(2):
@@ -56,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix='aimmo-community-upgrades-') as director
             subprocess.run(['bash', '--noprofile', '--norc', '-euc', helper + '\n' + calls], check=True,
                 env={**os.environ, 'BASH_ENV': '/dev/null', 'PROJECT_ROOT': str(root), 'RUNTIME': str(runtime)})
             assert header.read_text() == new_player
-            for line in (read, ready, site, permit, cancel, trade, prepare):
+            for line in (read, ready, site, permit, cancel, trade, prepare,trade_permit):
                 assert methods.read_text().count(line) == 1
             if repeat:
                 assert before == (header.read_bytes(), methods.read_bytes()), stage
@@ -74,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix='aimmo-community-upgrades-') as director
                 env={**os.environ, 'BASH_ENV': '/dev/null', 'PROJECT_ROOT': str(root), 'RUNTIME': str(runtime)})
             assert header.read_text().count('AiMmoRendezvous::Cancellation rendezvousCancellation;') == 1
             assert header.read_text().count('#include "AiMmoRendezvous.h"') == 1
-            for line in (read, ready, site, permit, cancel, trade, prepare):
+            for line in (read, ready, site, permit, cancel, trade, prepare,trade_permit):
                 assert methods.read_text().count(line) == 1
             if repeat:
                 assert before == (header.read_bytes(), methods.read_bytes())
