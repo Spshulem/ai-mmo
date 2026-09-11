@@ -78,15 +78,21 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-cha
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-activity-diagnostics.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-snapshot.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-travel-snapshot.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-bot-party-leader.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-progress-window.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-snapshot.patch" \
+  "src/Bot/PlayerbotAI.cpp" "format=native-objective-v1"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-travel-snapshot.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'out << " travel_set="'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-bot-party-leader.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID")'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \
+  "src/Ai/World/Rpg/NewRpgInfo.h" "std::string commitmentId;"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-progress-window.patch" \
+  "src/Ai/World/Rpg/NewRpgInfo.h" "uint32 creditAtArrival{0};"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-travel.patch" \
   "src/Ai/Base/Actions/ChooseTravelTargetAction.cpp" "SelectAiMmoReagentVendor(bot, itemId)"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestControl.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoQuestControl.h"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-cancellation.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-cancellation.patch" \
+  "src/Bot/PlayerbotAI.h" "AiMmoQuestControl::Ledger questControl;"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestActivity.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoQuestActivity.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity.patch" \
   "src/Bot/PlayerbotAI.h" "AiMmoQuestActivity::Lease questActivity;"
@@ -115,7 +121,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-cancellation-upgrade.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-approach.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-expiry.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch" \
+  "src/Bot/PlayerbotAI.cpp" "activityType == GRIND_ACTIVITY"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-target.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-spawn.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-party-login.patch"
