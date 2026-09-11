@@ -235,9 +235,19 @@ end
 -- The meeting coordinator may call the same serialized, bounded tick when the
 -- dedicated periodic event is starved by a full-population Lua queue.
 N.tick=tick
+local nextMeetingTick=0
 CreateLuaEvent(function()
     local ok=pcall(tick)
     if not ok then tickErrors=tickErrors+1 end
+    -- This controller is registered before population-heavy scripts. Drive the
+    -- later meeting scheduler from the same reliable event lane when its own
+    -- periodic slot is starved, while retaining the scheduler's two-second cap.
+    local now=os.time()
+    if now>=nextMeetingTick then
+        nextMeetingTick=now+2
+        local scheduler=AI_MMO.meeting_scheduler
+        if scheduler and type(scheduler.tick)=='function' then pcall(scheduler.tick) end
+    end
 end,250,0)
 function N.status()
     local pending,acknowledged,targetCount=0,0,0

@@ -17,8 +17,9 @@ AI_MMO={chat_runtime={actor_kind=function(p)return p.bot and 'playerbot' or 'hum
 sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
 assert(loadfile('lua/scripts/09_native_sessions.lua'))()
 assert(type(AI_MMO.native_sessions.tick)=='function','bounded tick is available to the meeting coordinator')
+local schedulerTicks=0;AI_MMO.meeting_scheduler={tick=function()schedulerTicks=schedulerTicks+1 end}
 local tick=timers[1].fn
-tick();assert(#requests==1 and requests[1].path=='/living-world/native/boot')
+tick();assert(#requests==1 and requests[1].path=='/living-world/native/boot' and schedulerTicks==1)
 tick();assert(#requests==1,'one request in flight')
 requests[1].cb(200);tick();assert(requests[2].body.soul_id==7)
 assert(not AI_MMO.native_sessions.confirmed(a),'queued registration is not an acknowledgement')
