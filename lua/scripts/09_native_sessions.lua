@@ -236,19 +236,35 @@ end
 -- dedicated periodic event is starved by a full-population Lua queue.
 N.tick=tick
 local nextMeetingTick=0
+local function driveMeetingScheduler(now)
+    if now<nextMeetingTick then return end
+    nextMeetingTick=now+2
+    local scheduler=AI_MMO.meeting_scheduler
+    if scheduler and type(scheduler.tick)=='function' then pcall(scheduler.tick) end
+end
 CreateLuaEvent(function()
     local ok=pcall(tick)
     if not ok then tickErrors=tickErrors+1 end
     -- This controller is registered before population-heavy scripts. Drive the
     -- later meeting scheduler from the same reliable event lane when its own
     -- periodic slot is starved, while retaining the scheduler's two-second cap.
-    local now=os.time()
-    if now>=nextMeetingTick then
-        nextMeetingTick=now+2
-        local scheduler=AI_MMO.meeting_scheduler
-        if scheduler and type(scheduler.tick)=='function' then pcall(scheduler.tick) end
-    end
+    driveMeetingScheduler(os.time())
 end,250,0)
+-- ALE's world update hook bypasses the generic Lua timer queue, which can be
+-- delayed for longer than a 60-second plan lease while 1,000 Playerbots are
+-- initializing. It runs after map workers and retains the same bounded ticks.
+if type(RegisterServerEvent)=='function'then
+    local nextNativeUpdate=0
+    RegisterServerEvent(13,function()
+        local now=os.time()
+        if now>=nextNativeUpdate then
+            nextNativeUpdate=now+1
+            local ok=pcall(tick)
+            if not ok then tickErrors=tickErrors+1 end
+        end
+        driveMeetingScheduler(now)
+    end)
+end
 function N.status()
     local pending,acknowledged,targetCount=0,0,0
     for _ in pairs(N.pending)do pending=pending+1 end
