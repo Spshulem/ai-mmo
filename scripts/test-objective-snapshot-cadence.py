@@ -11,6 +11,8 @@ setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 assert 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")' in patch
 assert "objectiveSnapshotStartedMs" in patch
 assert setup.index("mod-playerbots-objective-snapshot.patch") < setup.index("mod-playerbots-objective-snapshot-cadence.patch")
+subprocess.run(["git", "apply", "--numstat", str(root / "runtime/patches/mod-playerbots-objective-snapshot-cadence.patch")],
+               check=True, capture_output=True, text=True)
 
 source = r'''
 #include "AiMmoObjectiveSnapshot.h"
