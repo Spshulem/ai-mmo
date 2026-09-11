@@ -16,6 +16,7 @@ function GetPlayersInWorld()return {a,b,human}end
 AI_MMO={chat_runtime={actor_kind=function(p)return p.bot and 'playerbot' or 'human'end},cached_playerbot_soul=function(p)return type(p)=='number' and p/10 or p.soul end,
 sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
 assert(loadfile('lua/scripts/09_native_sessions.lua'))()
+assert(type(AI_MMO.native_sessions.tick)=='function','bounded tick is available to the meeting coordinator')
 local tick=timers[1].fn
 tick();assert(#requests==1 and requests[1].path=='/living-world/native/boot')
 tick();assert(#requests==1,'one request in flight')

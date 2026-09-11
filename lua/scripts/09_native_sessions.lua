@@ -232,6 +232,9 @@ local function tick()
         end
     end)
 end
+-- The meeting coordinator may call the same serialized, bounded tick when the
+-- dedicated periodic event is starved by a full-population Lua queue.
+N.tick=tick
 CreateLuaEvent(function()
     local ok=pcall(tick)
     if not ok then tickErrors=tickErrors+1 end

@@ -23,6 +23,7 @@ local function actors(intent)
 end
 function S.tick()
  local N,P,A,W=AI_MMO.native_sessions,AI_MMO.meeting_permits,AI_MMO.meeting_agreement,AI_MMO.meeting_watch
+ if N and type(N.tick)=='function'then pcall(N.tick)end
  if not enabled() or S.busy or S.attempts>=1000 or not N or not N.ready or not P or not A or not W
   or type(P.request)~='function' or type(A.start)~='function' or type(W.start)~='function'
   or type(AI_MMO.sidecar_request_async)~='function' or type(AI_MMO.production_decode)~='function'then return false end
