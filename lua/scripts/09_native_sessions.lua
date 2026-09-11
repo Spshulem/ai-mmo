@@ -16,7 +16,7 @@ if not boot or #boot~=36 or boot:find('[^0-9a-f%-]') then return end
 N.enabled=true;N.boot_id=boot
 function N.enrolled(soul)return cohort[soul]==true end
 local started=os.time()*1000
-local active,nextTry,retries,lastScan=false,0,0,0
+local active,activeSince,activeFinish,nextTry,retries,lastScan=false,0,nil,0,0,0
 local lookupCursor,lookups=0,0
 local targets,manifestPending,manifestAttempts,nextManifest,manifestAt=nil,false,0,0,0
 local targetState,targetOrder,targetCursor,targetRefreshAt={}, {},0,0
@@ -154,11 +154,11 @@ function N.confirmed(p)
 end
 local function send(path,body,done)
     sends=sends+1
-    active=true
+    active=true;activeSince=os.time()
     local finished=false
     local function finish(status,headers)
         if finished then return end
-        finished=true;active=false
+        finished=true;active=false;activeSince=0;activeFinish=nil
         status=type(status)=='number' and status or 0;lastStatus=status
         if status==0 then
             local reason=type(headers)=='table' and headers.error
@@ -175,11 +175,19 @@ local function send(path,body,done)
     -- A queued transport without either callback or timer would hold the
     -- single native-session lane forever. Fail this attempt closed when the
     -- watchdog itself cannot be installed so targeted heartbeats can retry.
-    local timed,watchdog=pcall(CreateLuaEvent,function()finish(0,{error='timeout'})end,10000,1)
+    activeFinish=function()finish(0,{error='timeout'})end
+    local timed,watchdog=pcall(CreateLuaEvent,activeFinish,10000,1)
     if not timed or not watchdog then finish(0,{error='timeout'}) end
 end
 local function tick()
     local now=os.time()
+    -- The repeating controller is the final watchdog. A timer can be accepted
+    -- yet starved under full event pressure; expire that exact request before
+    -- admitting a retry, and make any late callback a no-op through `finished`.
+    if active and activeSince>0 and now-activeSince>=15 then
+        local timeout=activeFinish
+        if timeout then timeout() else active=false;activeSince=0 end
+    end
     if N.ready then warmTargets();warmMappings() end
     if active or now<nextTry then return end
     if not N.ready then send('/living-world/native/boot',{boot_id=boot,started_ms=started},function(ok)N.ready=ok end);return end

@@ -106,6 +106,16 @@ now=4002;tick();assert(#requests==2,'missing watchdog must release the native se
 CreateLuaEvent=createEvent
 print('native session watchdog registration failure: fail-closed retry PASS')
 
+-- A watchdog can be accepted but starved by the host event queue. The already
+-- running controller must expire that exact request and ignore its late reply.
+timers={};requests={};now=4500;CreateLuaEvent=createEvent
+assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
+tick();assert(#requests==1);local late=requests[1].cb
+now=4515;tick();assert(AI_MMO.native_sessions.status().timeouts==1)
+now=4517;tick();assert(#requests==2,'controller watchdog releases a callback-starved lane')
+late(200);assert(AI_MMO.native_sessions.status().accepted==0,'late callback cannot alter the replacement lane')
+print('native session controller watchdog: callback starvation recovery PASS')
+
 -- Startup backpressure must not permanently disable the prioritized cohort
 -- lookup. Recovery remains bounded and hints never register absent bodies.
 timers={};requests={};lookups={};now=5000
