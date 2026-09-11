@@ -160,6 +160,8 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-ren
   "src/LuaEngine/LuaFunctions.cpp" '{ "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-stack-upgrade.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "PrepareMaterialTradeStack", &LuaPlayer::PrepareMaterialTradeStack }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-trade-permit.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "InstallMaterialTradePermit", &LuaPlayer::InstallMaterialTradePermit }'
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"
@@ -216,6 +218,10 @@ set_conf "AiPlayerbot.EnableNewRpgStrategy" "1"
 # still accelerates combat and human-owned bots relative to idle world actors.
 set_conf "AiPlayerbot.IterationsPerTick" "1"
 set_conf "AiPlayerbot.ReactDelay" "1000"
+# The soul bridge owns conversational replies. Leaving Playerbots' independent
+# responder enabled makes every public message fan out through duplicate packet
+# parsing and can starve the world loop at large population sizes.
+set_conf "AiPlayerbot.RandomBotTalk" "0"
 set_conf "AiPlayerbot.BotActiveAloneDurationSeconds" "30"
 set_conf "AiPlayerbot.BotActiveAloneForceWhenInRadius" "150"
 set_conf "AiPlayerbot.BotActiveAloneForceWhenInZone" "1"
