@@ -33,7 +33,7 @@ try{
  const db=mysql.createPool({...opts,database:name,connectionLimit:24,multipleStatements:true});
  try{
   for(const file of ['025_living_world_work.sql','027_living_world_commitments.sql','028_native_actor_sessions.sql',
-   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','035_meeting_choice.sql','036_meeting_plan.sql']){
+   '030_item_demand.sql','031_craft_demand_reservation.sql','032_craft_delivery.sql','033_rendezvous_lossless_evidence.sql','034_lossless_commitment_terms.sql','035_meeting_choice.sql','036_meeting_plan.sql','037_dynamic_delivery_plan.sql']){
    const sql=await Bun.file(new URL(`../../sql/ai_mmo/${file}`,import.meta.url)).text();
    assert.deepEqual(sql.match(/\bUSE\s+[^;]+;/gi),['USE ai_mmo;']);await db.query(sql.replace('USE ai_mmo;',''));
   }
