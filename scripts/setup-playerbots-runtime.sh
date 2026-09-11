@@ -131,6 +131,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/Base/Strategy/TravelStrategy.cpp" "class AiMmoRendezvousPriority : public Multiplier"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-selection.patch" \
   "src/Ai/Base/Strategy/TravelStrategy.cpp" "AiMmoRendezvous::ShouldScheduleTravel(meeting->leg.state"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-flying.patch" \
+  "src/Ai/Base/Actions/MoveToTravelTargetAction.cpp" 'target->getDestination() != &meeting->destination'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-activity.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-load-gate-upgrade.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-solo-pause.patch"

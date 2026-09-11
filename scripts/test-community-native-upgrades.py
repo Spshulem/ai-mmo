@@ -11,6 +11,7 @@ rendezvous_lua = (root / 'runtime/native/AiMmoRendezvousLua.h').read_text()
 rendezvous_target = (root / 'runtime/native/AiMmoRendezvousTarget.h').read_text()
 rendezvous_activity = (root / 'runtime/patches/mod-playerbots-rendezvous-activity.patch').read_text()
 rendezvous_selection = (root / 'runtime/patches/mod-playerbots-rendezvous-selection.patch').read_text()
+flying_rendezvous = (root / 'runtime/patches/mod-playerbots-rendezvous-flying.patch').read_text()
 assert 'runtime/native/AiMmoMaterialTradePermit.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTradePermit.h' in setup
 assert rendezvous_lua.count('a->SetNextCheckDelay(0);') == 1
 assert rendezvous_lua.count('b->SetNextCheckDelay(0);') == 1
@@ -20,6 +21,7 @@ assert 'AiMmoRendezvousTarget::JourneyIntact(ai, true)' in rendezvous_target
 assert 'temporarilyBusy ? leg.Pause(getMSTime())' in rendezvous_target
 assert 'remaining <= 250.0f' in rendezvous_target
 assert '#include "PathGenerator.h"' in rendezvous_target
+assert 'if (player->IsFlying())' in rendezvous_target
 assert 'constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f}' in rendezvous_target
 assert 'uint32(getMSTime() - routeChecked) >= 15000' in rendezvous_target
 assert 'destination.addPoint(&waypoint)' in rendezvous_target
@@ -28,6 +30,9 @@ assert 'meeting->leg.AllowsActivity(getMSTime(),' in rendezvous_activity
 assert 'AiMmoRendezvous::ShouldScheduleTravel(meeting->leg.state' in rendezvous_selection
 assert 'NextAction("move to travel target", 1.0f)' in rendezvous_selection
 assert 'DoSpecificAction' not in rendezvous_selection
+assert 'mod-playerbots-rendezvous-flying.patch' in setup
+assert 'target->getDestination() != &meeting->destination' in flying_rendezvous
+assert 'AiMmoRendezvousAuthorized(botAI' in flying_rendezvous
 start = setup.index('apply_once() {')
 helper = setup[start:setup.index('\n}\n', start) + 3]
 

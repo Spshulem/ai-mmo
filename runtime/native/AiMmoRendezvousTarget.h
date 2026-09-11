@@ -56,6 +56,17 @@ struct AiMmoRendezvousTarget
         float const dz = point.GetPositionZ() - player->GetPositionZ();
         float const remaining = std::hypot(std::hypot(dx, dy), dz);
         if (!std::isfinite(remaining) || remaining <= 250.0f) { waypoint = point; return; }
+        float const ratio = 250.0f / remaining;
+        if (player->IsFlying())
+        {
+            // Flying mounts do not have a navmesh path. Keep movement native,
+            // but stage it in the same bounded segments rather than asking the
+            // core to cross the continent in one spline.
+            waypoint = WorldPosition(point.GetMapId(), player->GetPositionX() + dx * ratio,
+                player->GetPositionY() + dy * ratio, player->GetPositionZ() + dz * ratio,
+                point.GetOrientation());
+            return;
+        }
 
         // PathGenerator is intentionally bounded to three local probes. A raw
         // straight-line interpolation can land across a cliff or inside bad
@@ -70,7 +81,7 @@ struct AiMmoRendezvousTarget
         {
             float x = player->GetPositionX() + std::cos(heading + offset) * 250.0f;
             float y = player->GetPositionY() + std::sin(heading + offset) * 250.0f;
-            float z = player->GetPositionZ() + dz * (250.0f / remaining);
+            float z = player->GetPositionZ() + dz * ratio;
             player->UpdateAllowedPositionZ(x, y, z);
             PathGenerator path(player);
             path.CalculatePath(x, y, z, false);
