@@ -73,7 +73,8 @@ diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/Trav
 +            return 1.0f;
 +        auto* target = botAI->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
 +        if (!target || target->getDestination() != &meeting->destination ||
-+            sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable() > 200 || !botAI->AllowActivity(TRAVEL_ACTIVITY))
++            !AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
++                sWorldUpdateTime.GetPercentile(95)) || !botAI->AllowActivity(TRAVEL_ACTIVITY))
 +            return 1.0f;
 +        return 5.0f;
 +    }

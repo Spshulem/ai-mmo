@@ -60,6 +60,15 @@ test('activity evidence has atomic fields and does not turn old cache into a liv
   expect(parseNativeObjective(sample+' reagent_lease=1').available).toBe(false);
   expect(parseNativeObjective(sample+fields.replace('activity_all=0','activity_all=2')).available).toBe(false);
 });
+test('rendezvous load evidence uses current tick and p95 while retaining historical max diagnostics',()=>{
+  const activity=' reagent_lease=1 world_tick_max_ms=344 activity_all=0 activity_all_ms=1100 activity_travel=0 activity_travel_ms=1100 activity_move=0 activity_move_ms=1100';
+  const ready=parseNativeObjective(sample+activity+' world_tick_last_ms=120 world_tick_p95_ms=180');
+  expect(ready.available).toBe(true);
+  if(ready.available)expect(ready.reagent_runtime?.load_gate).toEqual({last_ms:120,p95_ms:180,ready:true});
+  const slow=parseNativeObjective(sample+activity+' world_tick_last_ms=201 world_tick_p95_ms=180');
+  if(slow.available)expect(slow.reagent_runtime?.load_gate?.ready).toBe(false);else throw Error('expected valid slow load evidence');
+  expect(parseNativeObjective(sample+activity+' world_tick_last_ms=120').available).toBe(false);
+});
 test("native objective reports cached selection, not completion",()=>{
   const result=parseNativeObjective(sample);expect(result.available).toBe(true);
   if(result.available){expect(result.quest_id).toBe(12829);expect(result.target_distance).toBe(321.5);expect(result.age_ms).toBe(200);expect(result.completion_certified).toBe(false);}

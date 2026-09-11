@@ -30,7 +30,8 @@ inline int InstallRendezvousPermit(lua_State* L, Player* first)
     if (!a || !b) return reject("ai_unavailable");
     if (a->rendezvousTarget || b->rendezvousTarget) return reject("active_rendezvous");
     if (!AiMmoRendezvousTarget::Eligible(a, true) || !AiMmoRendezvousTarget::Eligible(b, true)) return reject("actor_ineligible");
-    if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable())) return reject("load_unready");
+    if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
+        sWorldUpdateTime.GetPercentile(95))) return reject("load_unready");
     auto const* spawn = sObjectMgr->GetCreatureData(spawnId);
     auto const* info = spawn ? sObjectMgr->GetCreatureTemplate(spawn->id1) : nullptr;
     auto const* faction = info ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;

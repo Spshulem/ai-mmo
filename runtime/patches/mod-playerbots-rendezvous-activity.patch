@@ -14,7 +14,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +        if (meeting->leg.AllowsActivity(getMSTime(), authorized,
 +                AiMmoRendezvousTarget::Eligible(this),
 +                target && target->getDestination() == &meeting->destination,
-+                sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable()) &&
++                sWorldUpdateTime.GetLastUpdateTime(), sWorldUpdateTime.GetPercentile(95)) &&
 +            (activityType == ALL_ACTIVITY || activityType == TRAVEL_ACTIVITY ||
 +             activityType == DETAILED_MOVE_ACTIVITY || activityType == RPG_ACTIVITY))
 +            return true;

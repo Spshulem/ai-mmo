@@ -130,7 +130,8 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text)
 // never installs a target, reserves an actor, or consumes the travel attempt.
 inline CreatureData const* ReadAiMmoRendezvousReadiness(PlayerbotAI* ai, std::string const& text)
 {
-    if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable())) return nullptr;
+    if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
+        sWorldUpdateTime.GetPercentile(95))) return nullptr;
     if (!AiMmoRendezvousAuthorized(ai, text) || !AiMmoRendezvousTarget::Eligible(ai, true) || ai->rendezvousTarget ||
         !ai->HasStrategy("travel", BOT_STATE_NON_COMBAT)) return nullptr;
     AiMmoRendezvous::Command command;

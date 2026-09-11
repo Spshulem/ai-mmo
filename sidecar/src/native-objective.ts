@@ -14,6 +14,7 @@ const Snapshot=z.object({
   travel_distance:z.coerce.number().finite().min(-1).max(1000000).optional(),
   reagent_selection:z.coerce.number().int().min(0).max(2).optional(),reagent_selection_ms:u32.optional(),
   reagent_lease:bit.optional(),world_tick_max_ms:u32.optional(),
+  world_tick_last_ms:u32.optional(),world_tick_p95_ms:u32.optional(),
   activity_all:bit.optional(),activity_all_ms:u32.optional(),
   activity_travel:bit.optional(),activity_travel_ms:u32.optional(),
   activity_move:bit.optional(),activity_move_ms:u32.optional(),
@@ -29,6 +30,7 @@ const Snapshot=z.object({
   .filter(v=>v!==undefined).length%5===0)
   .refine(s=>[s.reagent_lease,s.world_tick_max_ms,s.activity_all,s.activity_all_ms,
     s.activity_travel,s.activity_travel_ms,s.activity_move,s.activity_move_ms].filter(v=>v!==undefined).length%8===0)
+  .refine(s=>(s.world_tick_last_ms===undefined)===(s.world_tick_p95_ms===undefined))
   .refine(s=>(s.reagent_selection===undefined)===(s.reagent_selection_ms===undefined))
   .refine(s=>s.reagent_reason===undefined || (s.reagent_selection!==undefined &&
     (s.reagent_selection===2?s.reagent_reason!=="none":s.reagent_reason==="none")));
@@ -66,6 +68,8 @@ export function parseNativeObjective(text:string){
       meeting_verified:false as const,delivery_verified:false as const},
     reagent_runtime:s.reagent_lease===undefined?null:{lease_valid:s.reagent_lease,
       world_tick_max_ms:s.world_tick_max_ms,
+      load_gate:s.world_tick_last_ms===undefined?null:{last_ms:s.world_tick_last_ms,p95_ms:s.world_tick_p95_ms,
+        ready:s.world_tick_last_ms>0&&s.world_tick_p95_ms!>0&&s.world_tick_last_ms<=200&&s.world_tick_p95_ms!<=200},
       all:activity(s.activity_all!,s.activity_all_ms!),travel:activity(s.activity_travel!,s.activity_travel_ms!),
       detailed_move:activity(s.activity_move!,s.activity_move_ms!),command_authorized:false as const},
     travel:s.travel_set===undefined?null:{target_set:s.travel_set,forced:s.travel_forced,
