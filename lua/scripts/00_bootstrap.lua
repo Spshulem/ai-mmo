@@ -171,7 +171,10 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     local heartbeat = method == 'POST' and
         (path == '/living-world/native/boot' or path == '/living-world/native/session')
     local cooperation = method == 'POST' and (path:match('^/living%-world/native/rendezvous/') or
-        path:match('^/living%-world/native/material%-trade/'))
+        path:match('^/living%-world/native/material%-trade/') or
+        path:match('^/living%-world/native/production/'))
+        or method == 'GET' and path:match('^/living%-world/souls/%d+/item%-demand/%d+$')
+        or method == 'POST' and path == '/living-world/native/item-demand'
     -- A serial agreement continuation needs capacity alongside its heartbeat.
     -- Ordinary population work leaves both slots free; human replies retain
     -- their two additional slots and the total request cap stays unchanged.
