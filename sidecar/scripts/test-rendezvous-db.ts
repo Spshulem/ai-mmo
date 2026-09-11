@@ -321,7 +321,8 @@ try{
   const [retired]=await db.query<mysql.RowDataPacket[]>("SELECT state,version FROM soul_commitment WHERE commitment_id=?",[freshPlan.scope.commitment_id]);
   assert.equal(retired[0]!.state,'failed');assert.equal(Number(retired[0]!.version),4);
   const [restartFailures]=await db.query<mysql.RowDataPacket[]>("SELECT payload_json FROM soul_commitment_event WHERE commitment_id=? AND resulting_state='failed'",[freshPlan.scope.commitment_id]);
-  assert.equal(restartFailures.length,1);assert.equal(JSON.parse(String(restartFailures[0]!.payload_json)).kind,'rendezvous_restart_failure');
+  assert.equal(restartFailures.length,1);const restartPayload=restartFailures[0]!.payload_json;
+  assert.equal((typeof restartPayload==='string'?JSON.parse(restartPayload):restartPayload).kind,'rendezvous_restart_failure');
   console.log('PASS plan renewal: fresh observation replaces expired unstarted or terminally failed work; historical retry stays expired; live agreement preserved');
   }
  }finally{await db.end();}

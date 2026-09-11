@@ -27,7 +27,7 @@ export async function reconcileRetiredMeeting(c:PoolConnection,row:RowDataPacket
  await c.execute("UPDATE soul_commitment SET state='failed',version=4,updated_at=CURRENT_TIMESTAMP(3) WHERE commitment_id=? AND state='indeterminate' AND version=3",
   [scope.commitment_id]);
  await c.execute('UPDATE soul_commitment_participant SET reserved_soul_id=NULL WHERE commitment_id=?',[scope.commitment_id]);
- await c.execute(`INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,payload_exact_text,resulting_state,resulting_version)
-  VALUES(?,?,?,CAST(? AS JSON),?,'failed',4)`,[operation,scope.commitment_id,payloadHash(payload),exact,exact]);
+ await c.execute(`INSERT INTO soul_commitment_event(operation_id,commitment_id,payload_hash,payload_json,resulting_state,resulting_version)
+  VALUES(?,?,?,CAST(? AS JSON),'failed',4)`,[operation,scope.commitment_id,payloadHash(payload),exact]);
  return true;
 }
