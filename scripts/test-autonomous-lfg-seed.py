@@ -1,0 +1,21 @@
+"""Static contract for the Playerbots autonomous-LFG bootstrap patch."""
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-seed.patch").read_text()
+setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
+
+required = [
+    "sLFGDungeonStore.GetNumRows()",
+    "sLFGDungeonStore.LookupEntry(i)",
+    "LFG_TYPE_DUNGEON",
+    "LFG_TYPE_HEROIC",
+    "LFG_TYPE_RAID",
+    "LfgDungeons[TEAM_ALLIANCE].push_back(dungeon->ID)",
+    "LfgDungeons[TEAM_HORDE].push_back(dungeon->ID)",
+]
+for anchor in required:
+    assert anchor in patch, anchor
+assert "new WorldPacket(CMSG_LFG_JOIN)" not in patch
+assert "mod-playerbots-autonomous-lfg-seed.patch" in setup
+print("PASS autonomous LFG seed: authoritative catalog only; native join eligibility and packet path retained")
