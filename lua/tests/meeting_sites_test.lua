@@ -8,7 +8,7 @@ local function reset()
  local function player(guid,x)
   return {GetGUIDLow=function()return guid end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
    GetX=function()return x end,GetY=function()return 0 end,GetZ=function()return 0 end,
-   GetCreaturesInRange=function(_,range,entry,reaction,alive)assert(range==100 and entry==0 and reaction==2 and alive==1);return nearby end}
+   GetCreaturesInRange=function(_,range,entry)assert(range==100 and entry==nil);return nearby end}
  end
  first=player(70,0);second=player(80,4000)
  first.ReadMeetingSite=function(_,peer,spawn)

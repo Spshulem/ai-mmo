@@ -14,7 +14,10 @@ function F.choose(first,second)
   local candidates,seen={},{}
   -- Native range queries are limited to local grids, never a realm-wide scan.
   for _,p in ipairs(players)do
-   local nearby=p:GetCreaturesInRange(100,0,2,1) or {}
+   -- Meeting anchors may be neutral to both actors. Do not apply a reaction
+   -- filter here: the native reader still validates map, phase, spawn and both
+   -- distances before the anchor can become a plan.
+   local nearby=p:GetCreaturesInRange(100) or {}
    for i=1,math.min(#nearby,32)do
     local creature=nearby[i];local spawn=creature:GetDBTableGUIDLow()
     if type(spawn)=='number' and spawn%1==0 and spawn>0 and spawn<=4294967295 and not seen[spawn]then
