@@ -287,12 +287,16 @@ try{
   await db.execute('UPDATE soul_item_demand SET observed_ms=?,expires_ms=? WHERE demand_id=?',[now,now+30000,intent.demand_id]);
   const freshSite={...site,event_id:uuid(),site:{...site.site,observed_ms:now}};
   await siteStore.record(freshSite);
-  await assert.rejects(()=>plans.promote({event_id:freshSite.event_id}),'completed dynamic agreement still requires explicit plan reconciliation');
-  // Restore the separate unstarted planner fixture for its renewal assertions.
-  await db.execute('UPDATE soul_meeting_plan SET active_operation_id=NULL WHERE commitment_id=?',[scope.commitment_id]);
+  const replacements=await Promise.all(Array.from({length:20},()=>plans.promote({event_id:freshSite.event_id})));
+  assert.equal(replacements.filter(r=>!r.duplicate).length,1,'concurrent terminal recovery creates one replacement');
+  assert.equal(new Set(replacements.map(r=>r.scope.commitment_id)).size,1);
+  const freshPlan=replacements[0]!;
+  assert.notEqual(freshPlan.scope.commitment_id,promoted[0]!.scope.commitment_id,
+   'a fresh plan replaces an expired, terminally failed agreement');
+  const [retiredFailed]=await db.query<mysql.RowDataPacket[]>('SELECT active_operation_id FROM soul_meeting_plan WHERE commitment_id=?',[scope.commitment_id]);
+  assert.equal(retiredFailed[0]!.active_operation_id,null,'terminal failed plan releases only its operation pointer');
+  // Restore the separate unstarted planner fixture for its historical retry assertion.
   await db.execute('UPDATE soul_meeting_plan SET active_operation_id=craft_operation_id WHERE commitment_id=?',[plannedScope.commitment_id]);
-  const freshPlan=await plans.promote({event_id:freshSite.event_id});
-  assert.notEqual(freshPlan.scope.commitment_id,promoted[0]!.scope.commitment_id);
   assert.equal((await plans.promote({event_id:site.event_id})).state,'expired');
   await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,CAST(? AS JSON),'proposed',0,?)",
    [freshPlan.scope.commitment_id,payloadHash(freshPlan.scope),JSON.stringify(freshPlan.scope),now+60000]);
@@ -303,7 +307,7 @@ try{
   const newerSite={...site,event_id:uuid(),site:{...site.site,observed_ms:now}};
   await siteStore.record(newerSite);
   await assert.rejects(()=>plans.promote({event_id:newerSite.event_id}),'started agreement cannot be superseded');
-  console.log('PASS plan renewal: fresh observation replaces only an expired unstarted draft; historical retry stays expired; started agreement preserved');
+  console.log('PASS plan renewal: fresh observation replaces expired unstarted or terminally failed work; historical retry stays expired; live agreement preserved');
   }
  }finally{await db.end();}
 }finally{if(created)await admin.query(`DROP DATABASE \`${name}\``);await admin.end();}

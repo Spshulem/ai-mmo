@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {projectMeetingPlan,MeetingPlanRequest,assertCurrentMeetingPlan} from './meeting-plan.ts';
+import {projectMeetingPlan,MeetingPlanRequest,assertCurrentMeetingPlan,canSupersedeMeetingCommitment} from './meeting-plan.ts';
 import type {PoolConnection} from 'mysql2/promise';
 import {payloadHash} from './actions.ts';
 const id='00000000-0000-4000-8000-000000000001';
@@ -25,4 +25,11 @@ test('discovered choices cannot use an expired, superseded or altered plan',asyn
  await expect(assertCurrentMeetingPlan(connection([row]),s,70000)).rejects.toThrow();
  await expect(assertCurrentMeetingPlan(connection([{...row,active_operation_id:null}]),s,10000)).rejects.toThrow();
  await expect(assertCurrentMeetingPlan(connection([row]),{...s,boot_id:'00000000-0000-4000-8000-000000000002'},10000)).rejects.toThrow();
+});
+test('only safely reconciled terminal states release an expired plan',()=>{
+ for(const state of ['failed','expired','cancelled','declined'])expect(canSupersedeMeetingCommitment(state,4)).toBe(true);
+ for(const state of ['proposed','accepted','executing','indeterminate','fulfilled','quarantined',null])
+  expect(canSupersedeMeetingCommitment(state,4)).toBe(false);
+ expect(canSupersedeMeetingCommitment('failed',0)).toBe(false);
+ expect(canSupersedeMeetingCommitment('failed',Number.NaN)).toBe(false);
 });

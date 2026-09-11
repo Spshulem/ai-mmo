@@ -7,6 +7,10 @@ import {readMeetingSiteObservation,validateMeetingSite} from './meeting-site-evi
 import {currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
 export const MeetingPlanRequest=z.object({event_id:z.string().uuid()}).strict();
+export function canSupersedeMeetingCommitment(state:unknown,version:unknown){
+ const n=Number(version);
+ return typeof state==='string'&&['failed','expired','cancelled','declined'].includes(state)&&Number.isSafeInteger(n)&&n>0;
+}
 export function projectMeetingPlan(row:Record<string,unknown>,now:number){
  if(typeof row.scope_exact_text!=='string'||!Number.isSafeInteger(now)||now<=0)throw new WorkConflict('meeting plan integrity');
  const scope=RendezvousScopeSchema.parse(JSON.parse(row.scope_exact_text));
@@ -56,8 +60,16 @@ export class MeetingPlanStore{
       payloadHash(old.scope.recipient)!==payloadHash(site.recipient))throw new WorkConflict('active meeting identity changed');
      await c.commit();return {...old,duplicate:true};
     }
-    const [agreements]=await c.execute<RowDataPacket[]>('SELECT commitment_id FROM soul_commitment WHERE commitment_id=? FOR SHARE',[old.scope.commitment_id]);
-    if(agreements.length)throw new WorkConflict('meeting agreement requires reconciliation');
+    const [agreements]=await c.execute<RowDataPacket[]>('SELECT commitment_id,state,version FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[old.scope.commitment_id]);
+    if(agreements.length){
+     const agreement=agreements[0]!,state=String(agreement.state),version=Number(agreement.version);
+     // A terminal failure is reconciled only when the commitment reached the
+     // terminal version used by the rendezvous result store. Fulfilled meetings
+     // remain pinned while their delivery handoff is in flight; indeterminate
+     // and quarantined work must never be silently superseded.
+     if(!canSupersedeMeetingCommitment(state,version))
+      throw new WorkConflict('meeting agreement requires reconciliation');
+    }
     await c.execute('UPDATE soul_meeting_plan SET active_operation_id=NULL WHERE commitment_id=?',[old.scope.commitment_id]);
    }
    const {spawn_id,map_id,phase_mask,x,y,z:height}=site.site;
