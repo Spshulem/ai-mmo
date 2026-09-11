@@ -2,6 +2,7 @@ import type {Pool,RowDataPacket} from 'mysql2/promise';
 import {z} from 'zod';
 import {MeetingChoice} from './meeting-choice.ts';
 import {payloadHash} from './actions.ts';
+import {MEETING_EXECUTION_TTL_MS} from './meeting-plan.ts';
 const resultSchema=MeetingChoice.extend({model_response_accepted:z.boolean(),command_authorized:z.literal(false),native_offer_required:z.literal(true)});
 /** Operator-only intent projection. Never use it as native consent or soul memory. */
 export async function inspectMeetingChoices(db:Pick<Pool,'execute'>,soulId:number,now=Date.now()){
@@ -11,7 +12,7 @@ export async function inspectMeetingChoices(db:Pick<Pool,'execute'>,soulId:numbe
  const records=rows.flatMap(row=>{
   try{
    const created=Number(row.created_ms),expires=Number(row.expires_ms);
-   if(!Number.isSafeInteger(created)||created<=0||created>now||expires!==created+60000)throw Error('clock');
+   if(!Number.isSafeInteger(created)||created<=0||created>now||expires!==created+MEETING_EXECUTION_TTL_MS)throw Error('clock');
    let decision=null;
    if(row.state==='complete'){
     const raw=typeof row.result_json==='string'?JSON.parse(row.result_json):row.result_json;

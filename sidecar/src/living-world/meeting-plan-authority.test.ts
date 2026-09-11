@@ -10,7 +10,7 @@ const scope:RendezvousScope={commitment_id:id(1),boot_id:id(2),supplier:{soul_id
  craft_operation_id:id(3),demand_id:id(4),item_id:41510,count:1,meeting:{spawn_id:123,map_id:0,phase_mask:1,x:0,y:0,z:0}}};
 async function fixture(){
  const plan={commitment_id:scope.commitment_id,craft_operation_id:id(3),active_operation_id:id(3),site_event_id:id(5),
-  scope_exact_text:JSON.stringify(scope),scope_hash:payloadHash(scope),created_ms:1000,expires_ms:61000};
+  scope_exact_text:JSON.stringify(scope),scope_hash:payloadHash(scope),created_ms:1000,expires_ms:301000};
  const choices=new Map<number,Record<string,unknown>>();let plans:unknown[]=[plan];const queries:string[]=[];
  const c={execute:async(sql:string,args:unknown[])=>{
   queries.push(sql);
@@ -24,7 +24,7 @@ async function fixture(){
   const result={choice:'meet',reason:actor.soul_id===7?'honor_owed_work':'need_item',model_response_accepted:true,
    command_authorized:false,native_offer_required:true};
   choices.set(actor.soul_id,{commitment_id:id(1),soul_id:actor.soul_id,request_id:id(actor.soul_id),scope_hash:payloadHash(scope),
-   context_hash:payloadHash(context),created_ms:1000,expires_ms:61000,completed_ms:1100,state:'complete',
+   context_hash:payloadHash(context),created_ms:1000,expires_ms:301000,completed_ms:1100,state:'complete',
    result_json:result,result_hash:payloadHash(result)});
  }
  return {c,plan,choices,queries,legacy(){plans=[];}};
@@ -50,5 +50,5 @@ test('expired plans, changed scopes, absent or refused decisions fail closed',as
   }
   await expect(assertDiscoveredMeetingChoices(f.c,scope,2000)).rejects.toThrow();
  }
- const f=await fixture();await expect(assertDiscoveredMeetingChoices(f.c,scope,56000)).rejects.toThrow();
+ const f=await fixture();await expect(assertDiscoveredMeetingChoices(f.c,scope,296000)).rejects.toThrow();
 });

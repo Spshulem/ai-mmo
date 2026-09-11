@@ -17,7 +17,7 @@ local function reset()
  assert(loadfile('lua/scripts/37_meeting_scheduler.lua'))()
 end
 local ready={boot_id=boot,revalidation_required=true,command_authorized=false,native_offer_required=true,
- plans={{operation_id=id,expires_ms=20000,scope=scope}}}
+ plans={{operation_id=id,expires_ms=310000,scope=scope}}}
 reset();assert(AI_MMO.meeting_scheduler.tick());requests[1][3](200,ready);permit('permit_load_unready_unconfirmed')
 assert(AI_MMO.meeting_scheduler.outcome=='permit_load_unready_unconfirmed' and AI_MMO.meeting_scheduler.failed==1)
 assert(AI_MMO.meeting_scheduler.tick());requests[2][3](200,ready);assert(permit,'transient load denial retries the same immutable plan')
@@ -25,7 +25,7 @@ permit('permit_actor_ineligible_unconfirmed');assert(AI_MMO.meeting_scheduler.ou
 assert(AI_MMO.meeting_scheduler.tick());requests[3][3](200,ready);assert(permit,'transient actor eligibility denial retries the same immutable plan')
 reset();assert(AI_MMO.meeting_scheduler.tick() and #requests==1)
 assert(requests[1][1]=='GET' and requests[1][2]=='/living-world/native/meeting-plans/ready?boot_id='..boot);requests[1][3](200,ready)
-permit('permit_installed',{operation_id=id,scope=scope,expires_ms=20000});agreement('commands_submitted',{operation_id=id,scope=scope,expires_ms=20000})
+permit('permit_installed',{operation_id=id,scope=scope,expires_ms=310000});agreement('commands_submitted',{operation_id=id,scope=scope,expires_ms=310000})
 assert(watch and AI_MMO.meeting_scheduler.outcome=='watch_started' and AI_MMO.meeting_scheduler.started==1)
 watch('meeting_observed',id);assert(AI_MMO.meeting_scheduler.outcome=='trade_reconciled')
 assert(AI_MMO.meeting_scheduler.tick());requests[2][3](200,ready);assert(AI_MMO.meeting_scheduler.outcome=='no_ready_plan' and discoveries==1)

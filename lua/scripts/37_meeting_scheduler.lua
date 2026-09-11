@@ -51,7 +51,7 @@ function S.tick()
   for _,plan in ipairs(r.plans)do
    local s=type(plan)=='table' and plan.scope
    if type(s)~='table' or plan.operation_id~=s.commitment_id or s.boot_id~=boot
-    or not integer(plan.expires_ms,os.time()*1000+5001,os.time()*1000+61000)
+    or not integer(plan.expires_ms,os.time()*1000+5001,os.time()*1000+300001)
     or type(s.supplier)~='table' or type(s.recipient)~='table'
     or not integer(s.supplier.character_guid,1,9007199254740991)
     or not integer(s.recipient.character_guid,1,9007199254740991)then finish('ready_plans_unconfirmed');return end

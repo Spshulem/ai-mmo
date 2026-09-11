@@ -229,7 +229,9 @@ They do not certify native movement, server-Lua coordinator authorization or del
 ### Scheduling the configured opportunity
 
 The sidecar can schedule both independent evaluations automatically for one exact
-scope. Set `LIVING_WORLD_MEETING_CHOICES_ENABLED=1` and
+scope. A discovered plan and its independently journaled choices retain a bounded
+five-minute execution window, matching the native travel lease; expiry still
+revokes the permit and never implies arrival. Set `LIVING_WORLD_MEETING_CHOICES_ENABLED=1` and
 `LIVING_WORLD_MEETING_CHOICES_DEADLINE_UNIX` to a future Unix-seconds deadline no
 more than one hour away. The default is disabled. The worker runs a serialized
 tick every 15 seconds, rechecking current eligibility before each evaluation.

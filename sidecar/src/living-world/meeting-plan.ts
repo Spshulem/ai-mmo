@@ -8,6 +8,7 @@ import {currentRendezvousScope} from './native-rendezvous-evidence.ts';
 import {verifyRendezvousObligation} from './rendezvous-obligation.ts';
 import {reconcileRetiredMeeting} from './meeting-restart-recovery.ts';
 export const MeetingPlanRequest=z.object({event_id:z.string().uuid()}).strict();
+export const MEETING_EXECUTION_TTL_MS=300000;
 export function canSupersedeMeetingCommitment(state:unknown,version:unknown){
  const n=Number(version);
  return typeof state==='string'&&['failed','expired','cancelled','declined'].includes(state)&&Number.isSafeInteger(n)&&n>0;
@@ -18,7 +19,7 @@ export function projectMeetingPlan(row:Record<string,unknown>,now:number){
  const created=Number(row.created_ms),expires=Number(row.expires_ms);
  if(payloadHash(scope)!==row.scope_hash||scope.commitment_id!==row.commitment_id||
   scope.terms.craft_operation_id!==row.craft_operation_id||!Number.isSafeInteger(created)||created<=0||
-  !Number.isSafeInteger(expires)||expires!==created+60000)throw new WorkConflict('meeting plan integrity');
+  !Number.isSafeInteger(expires)||expires!==created+MEETING_EXECUTION_TTL_MS)throw new WorkConflict('meeting plan integrity');
  return {scope,site_event_id:z.string().uuid().parse(row.site_event_id),expires_ms:expires,
   state:row.active_operation_id===row.craft_operation_id&&expires>now?'current' as const:'expired' as const,
   command_authorized:false as const,native_offer_required:true as const};
@@ -80,7 +81,7 @@ export class MeetingPlanStore{
      meeting:{spawn_id,map_id,phase_mask,x,y,z:height}}});
    const at=this.now();if(!Number.isSafeInteger(at)||at<=0)throw new WorkConflict('invalid plan clock');
    const row={commitment_id:scope.commitment_id,site_event_id:event_id,craft_operation_id:operation,active_operation_id:operation,
-    scope_exact_text:JSON.stringify(scope),scope_hash:payloadHash(scope),created_ms:at,expires_ms:at+60000};
+    scope_exact_text:JSON.stringify(scope),scope_hash:payloadHash(scope),created_ms:at,expires_ms:at+MEETING_EXECUTION_TTL_MS};
    await c.execute('INSERT INTO soul_meeting_plan(commitment_id,site_event_id,craft_operation_id,active_operation_id,scope_exact_text,scope_hash,created_ms,expires_ms) VALUES(?,?,?,?,?,?,?,?)',
     [row.commitment_id,event_id,operation,operation,row.scope_exact_text,row.scope_hash,at,row.expires_ms]);
    const result=projectMeetingPlan(row,this.now());await c.commit();return {...result,duplicate:false};

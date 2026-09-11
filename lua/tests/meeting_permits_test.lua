@@ -6,11 +6,11 @@ local function reset()
  enabled=true;now=10;installs=0;requests=0;outcomes={};live=true;duplicate=false
  first={GetGUIDLow=function()return 70 end};second={GetGUIDLow=function()return 80 end}
  first.InstallRendezvousPermit=function(self,peer,operation,spawn,expires)
-  assert(self==first and peer==second and operation==id and spawn==123 and expires==30000)
+  assert(self==first and peer==second and operation==id and spawn==123 and expires==310000)
   installs=installs+1;return {operation_id=operation,spawn_id=spawn,expires_ms=expires,command_authorized=false,duplicate=duplicate}
  end
- reply={operation_id=id,expires_ms=30000,command_authorized=false,native_offer_required=true,both_chose_meet=true,
-  choices={{soul_id=7,choice='meet',expires_ms=30000},{soul_id=8,choice='meet',expires_ms=30000}},
+ reply={operation_id=id,expires_ms=310000,command_authorized=false,native_offer_required=true,both_chose_meet=true,
+  choices={{soul_id=7,choice='meet',expires_ms=310000},{soul_id=8,choice='meet',expires_ms=310000}},
   scope={commitment_id=id,boot_id=id,supplier={soul_id=7,character_guid=70,generation=1},recipient={soul_id=8,character_guid=80,generation=1},
    terms={kind='rendezvous',supplier_soul_id=7,recipient_soul_id=8,meeting={spawn_id=123}}}}
  AI_MMO={native_sessions={ready=true,boot_id=id,enrolled=function(s)return s==7 or s==8 end,confirmed=function()return live end,generation=function()return 1 end},
@@ -31,7 +31,7 @@ assert(installs==1 and #outcomes==1 and outcomes[1][1]=='permit_installed' and o
 reply.scope.supplier.soul_id=99;assert(outcomes[1][2].scope.supplier.soul_id==7)
 assert(AI_MMO.meeting_permits.active==0 and not start())
 for _,change in ipairs({
- function()enabled=false end,function()live=false end,function()now=26 end,
+ function()enabled=false end,function()live=false end,function()now=306 end,
  function()reply.command_authorized=true end,function()reply.both_chose_meet=false end,
  function()reply.choices[2].choice='decline'end,function()reply.choices[2].soul_id=7 end,
  function()reply.scope.recipient.generation=2 end,function()reply.scope.boot_id='changed'end,

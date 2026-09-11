@@ -39,12 +39,12 @@ function F.request(first,second,commitment,callback)
   local s=r.scope;local now=os.time()*1000
   assert(r.command_authorized==false and r.native_offer_required==true and r.both_chose_meet==true
    and r.operation_id==commitment and type(s)=='table' and s.commitment_id==commitment and s.boot_id==boot
-   and integer(r.expires_ms,now+5001,now+61000))
+   and integer(r.expires_ms,now+5001,now+300001))
   local actors={s.supplier,s.recipient};local choices={};assert(type(r.choices)=='table' and #r.choices==2)
   failureStage='choices'
   for _,choice in ipairs(r.choices)do
    assert(type(choice)=='table' and integer(choice.soul_id,1,9007199254740991) and not choices[choice.soul_id]
-    and choice.choice=='meet' and integer(choice.expires_ms,r.expires_ms,now+61000));choices[choice.soul_id]=true
+    and choice.choice=='meet' and integer(choice.expires_ms,r.expires_ms,now+300001));choices[choice.soul_id]=true
   end
   assert(type(actors[1])=='table' and type(actors[2])=='table' and actors[1].soul_id~=actors[2].soul_id
    and actors[1].character_guid~=actors[2].character_guid)

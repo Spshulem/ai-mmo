@@ -14,9 +14,9 @@ const context:ChoiceContext={role:'supplier',item_id:41510,count:1,obligation:'p
  preferences:normalizePolicy(generateSyntheticPlayerProfile(7,'meeting-consumption-test')),own_meeting_history:''};
 const result={choice:'meet',reason:'honor_owed_work',model_response_accepted:true,command_authorized:false,native_offer_required:true};
 const row={commitment_id:scope.commitment_id,soul_id:7,request_id:uuid(),scope_hash:payloadHash(scope),context_hash:payloadHash(context),
- state:'complete',created_ms:1000,expires_ms:61000,completed_ms:1100,result_json:result,result_hash:payloadHash(result)} as unknown as RowDataPacket;
+ state:'complete',created_ms:1000,expires_ms:301000,completed_ms:1100,result_json:result,result_hash:payloadHash(result)} as unknown as RowDataPacket;
 test('consumption exposes bounded independent intent, not command authority',()=>{
- expect(projectMeetingChoice(row,scope,7,context,2000)).toEqual({soul_id:7,choice:'meet',expires_ms:61000});
+ expect(projectMeetingChoice(row,scope,7,context,2000)).toEqual({soul_id:7,choice:'meet',expires_ms:301000});
  for(const choice of ['decline','defer'] as const){
   const r={...result,choice,reason:choice==='decline'?'prefer_other_work':'uncertain'};
   expect(projectMeetingChoice({...row,result_json:JSON.stringify(r),result_hash:payloadHash(r)},scope,7,context,2000).choice).toBe(choice);
@@ -24,9 +24,9 @@ test('consumption exposes bounded independent intent, not command authority',()=
 });
 test('consumption rejects missing authority, stale intent, changed scope/context and hash corruption',()=>{
  for(const patch of [{state:'pending'},{soul_id:8},{scope_hash:'bad'},{context_hash:'bad'},{result_hash:'bad'},
-  {expires_ms:61001},{created_ms:3000},{completed_ms:3000},{request_id:'bad'}])
+  {expires_ms:301001},{created_ms:3000},{completed_ms:3000},{request_id:'bad'}])
   expect(()=>projectMeetingChoice({...row,...patch},scope,7,context,2000)).toThrow();
- expect(()=>projectMeetingChoice(row,scope,7,context,56000)).toThrow();
+ expect(()=>projectMeetingChoice(row,scope,7,context,296000)).toThrow();
  for(const patch of [{reason:'need_item'},{model_response_accepted:false},{command_authorized:true}]){
   const r={...result,...patch};expect(()=>projectMeetingChoice({...row,result_json:r,result_hash:payloadHash(r)},scope,7,context,2000)).toThrow();
  }

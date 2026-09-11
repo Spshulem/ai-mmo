@@ -5,7 +5,7 @@ import {createInspectorRoute} from '../routes/inspector.ts';
 import {createSidecarAuthMiddleware} from '../security.ts';
 import {Hono} from 'hono';
 const decision={choice:'meet',reason:'honor_owed_work',model_response_accepted:true,command_authorized:false,native_offer_required:true};
-const complete={state:'complete',created_ms:1000,expires_ms:61000,completed_ms:1100,result_json:decision,result_hash:payloadHash(decision)};
+const complete={state:'complete',created_ms:1000,expires_ms:301000,completed_ms:1100,result_json:decision,result_hash:payloadHash(decision)};
 test('meeting inspection distinguishes pending, expired and invalid without exposing private inputs',async()=>{
  const db={execute:async(sql:string,args:number[])=>{
   expect(sql).toContain('LIMIT 3');expect(args).toEqual([7]);
@@ -15,7 +15,7 @@ test('meeting inspection distinguishes pending, expired and invalid without expo
  expect(r.records.map(x=>x.state)).toEqual(['complete','pending']);expect(r.rejected_records).toBe(1);
  expect(r.command_authorized).toBe(false);expect(r.delivery_verified).toBe(false);
  expect(JSON.stringify(r)).not.toContain('private');
- expect((await inspectMeetingChoices(db,7,62000)).records.map(x=>x.state)).toEqual(['expired','expired']);
+ expect((await inspectMeetingChoices(db,7,302000)).records.map(x=>x.state)).toEqual(['expired','expired']);
 });
 test('meeting inspection requires authentication and reports missing schema as unavailable',async()=>{
  let calls=0;const app=new Hono();app.use('*',createSidecarAuthMiddleware('test-internal-token'));

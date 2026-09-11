@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {payloadHash,WorkConflict} from './actions.ts';
 import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
 import {MeetingChoice,evaluateMeetingChoice,type ChoiceContext} from './meeting-choice.ts';
+import {MEETING_EXECUTION_TTL_MS} from './meeting-plan.ts';
 
 const Result=MeetingChoice.extend({model_response_accepted:z.boolean(),command_authorized:z.literal(false),native_offer_required:z.literal(true)});
 /** One model request per exact meeting/participant. An uncertain request remains
@@ -19,7 +20,7 @@ export class MeetingChoiceStore {
    input.item_id!==frozen.terms.item_id||input.count!==frozen.terms.count||input.obligation!=='produced_undelivered')
    throw new WorkConflict('meeting choice context changed');
   await revalidate();
-  const scopeHash=payloadHash(frozen),contextHash=payloadHash(input),request=randomUUID(),at=this.now(),expires=at+60000;
+  const scopeHash=payloadHash(frozen),contextHash=payloadHash(input),request=randomUUID(),at=this.now(),expires=at+MEETING_EXECUTION_TTL_MS;
   if(!Number.isSafeInteger(at)||at<=0||!Number.isSafeInteger(expires))throw new WorkConflict('invalid choice clock');
   const c=await this.db.getConnection();let row:RowDataPacket;
   try{
