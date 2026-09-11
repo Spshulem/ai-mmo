@@ -25,6 +25,7 @@ local function reset()
  assert(loadfile('lua/scripts/33_meeting_permits.lua'))()
 end
 local function start()return AI_MMO.meeting_permits.request(first,second,id,function(outcome,intent)outcomes[#outcomes+1]={outcome,intent}end)end
+local function unconfirmed()return #outcomes==1 and outcomes[1][1]:match('^permit_[a-z_]+_unconfirmed$')end
 reset();assert(start() and not start());ack(200,'ok');ack(200,'duplicate');timer()
 assert(installs==1 and #outcomes==1 and outcomes[1][1]=='permit_installed' and outcomes[1][2].command_authorized==false)
 reply.scope.supplier.soul_id=99;assert(outcomes[1][2].scope.supplier.soul_id==7)
@@ -37,12 +38,16 @@ for _,change in ipairs({
  function()reply.scope.terms.meeting.spawn_id=-1 end,function()reply.expires_ms=999999 end,
  function()reply.scope.supplier.character_guid=80 end,
 })do
- reset();assert(start());change();ack(200,'ok');assert(installs==0 and #outcomes==1 and outcomes[1][1]=='permit_unconfirmed')
+ reset();assert(start());change();ack(200,'ok');assert(installs==0 and unconfirmed())
 end
-reset();assert(start());timer();ack(200,'late');assert(installs==0 and #outcomes==1 and not start())
-reset();duplicate=true;assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_unconfirmed' and not start())
+reset();assert(start());timer();ack(200,'late');assert(installs==0 and outcomes[1][1]=='permit_timeout_unconfirmed' and not start())
+reset();duplicate=true;assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_duplicate_unconfirmed' and not start())
 reset();first.InstallRendezvousPermit=function()installs=installs+1;error('uncertain')end
-assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_unconfirmed' and not start())
+assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_native_rejected_unconfirmed' and not start())
+reset();first.InstallRendezvousPermit=function()installs=installs+1;return nil,'load_unready'end
+assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_load_unready_unconfirmed' and not start())
+reset();first.InstallRendezvousPermit=function()installs=installs+1;return nil,'private text must not propagate'end
+assert(start());ack(200,'ok');assert(installs==1 and outcomes[1][1]=='permit_native_rejected_unconfirmed' and not start())
 reset();enabled=false;assert(not start() and requests==0)
 reset();AI_MMO.meeting_permits.active=20;assert(not start() and requests==0)
 reset();AI_MMO.meeting_permits.count=1000;assert(not start() and requests==0)

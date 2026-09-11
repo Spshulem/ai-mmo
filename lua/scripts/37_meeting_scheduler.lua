@@ -52,7 +52,9 @@ function S.tick()
   local operation=selected.operation_id;attempted[operation]=true;S.attempts=S.attempts+1
   local requested=P.request(first,second,operation,function(permitOutcome,intent)
    if done then return end
-   if permitOutcome~='permit_installed' or type(intent)~='table' or intent.operation_id~=operation then finish('permit_unconfirmed');return end
+   if permitOutcome~='permit_installed' or type(intent)~='table' or intent.operation_id~=operation then
+    finish(type(permitOutcome)=='string' and permitOutcome:match('^permit_[a-z_]+_unconfirmed$') and permitOutcome or 'permit_unconfirmed');return
+   end
    local a,b=resolve(intent);if not a or not b then finish('actors_unavailable');return end
    local agreed=A.start(a,b,intent,function(agreementOutcome,expected)
     if done then return end
