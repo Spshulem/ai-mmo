@@ -5,6 +5,7 @@
 #include "AiObjectContext.h"
 #include "Playerbots.h"
 #include "TravelMgr.h"
+#include "TravelNode.h"
 #include "Timer.h"
 #include "UpdateTime.h"
 #include "MovementActions.h"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <chrono>
+#include <limits>
 
 inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text);
 
@@ -43,6 +45,9 @@ struct AiMmoRendezvousTarget
     AiMmoRendezvous::Leg leg;
     AiMmoRendezvous::SoloPause pause;
     uint32 routeChecked = 0;
+    bool routeAttempted = false;
+    std::vector<WorldPosition> groundRoute;
+    size_t groundRouteCursor = 0;
     bool OwnsPause(PlayerbotAI* ai) const
     {
         auto const* marker = std::get_if<NewRpgInfo::PausedSoloQuest>(&ai->rpgInfo.data);
@@ -70,39 +75,57 @@ struct AiMmoRendezvousTarget
         }
         waypoint = WorldPosition(point.GetMapId(), player->GetPositionX(), player->GetPositionY(),
             player->GetPositionZ(), point.GetOrientation());
-        if (remaining > 250.0f)
+        if (!routeAttempted)
         {
-            // Long MoveTo calls fail across unloaded terrain. Probe small,
-            // complete local paths in a bounded fan and advance only along a
-            // segment that measurably reduces distance to the agreed anchor.
-            float const heading = std::atan2(dy, dx);
-            constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f, 1.57079632679f,
-                -1.57079632679f, 2.35619449019f, -2.35619449019f, 3.14159265359f};
-            float bestGain = 0.0f;
-            for (float const offset : offsets)
+            routeAttempted = true;
+            // Playerbots' travel graph supplies the non-greedy detours that a
+            // local fan cannot discover around cliffs, buildings and zone
+            // boundaries. Reject transport/portal edges: this rendezvous owns
+            // walking only and never converts a route into a teleport.
+            TravelPath path = TravelNodeMap::getFullPath(WorldPosition(player), point, player);
+            auto nodes = path.getPath();
+            if (!nodes.empty() && nodes.size() <= 20000 && nodes.back().point.GetMapId() == point.GetMapId() &&
+                nodes.back().point.distance(point) <= 5.0f)
             {
-                float x = player->GetPositionX() + std::cos(heading + offset) * 50.0f;
-                float y = player->GetPositionY() + std::sin(heading + offset) * 50.0f;
-                float z = player->GetPositionZ() + dz * (50.0f / remaining);
-                player->UpdateAllowedPositionZ(x, y, z);
-                PathGenerator local(player);
-                local.CalculatePath(x, y, z, false);
-                auto const& localPoints = local.GetPath();
-                if (local.GetPathType() != PATHFIND_NORMAL || localPoints.size() < 2) continue;
-                auto const& end = localPoints.back();
-                float const traveled = std::hypot(std::hypot(end.x - player->GetPositionX(), end.y - player->GetPositionY()),
-                    end.z - player->GetPositionZ());
-                float const left = std::hypot(std::hypot(point.GetPositionX() - end.x, point.GetPositionY() - end.y),
-                    point.GetPositionZ() - end.z);
-                float const gain = remaining - left;
-                if (!std::isfinite(traveled) || !std::isfinite(gain) || traveled < 2.0f || gain <= bestGain) continue;
-                bestGain = gain;
-                waypoint = WorldPosition(point.GetMapId(), end.x, end.y, end.z, point.GetOrientation());
+                bool walking = true;
+                for (auto const& node : nodes)
+                    if (node.point.GetMapId() != point.GetMapId() ||
+                        (node.type != NODE_PREPATH && node.type != NODE_PATH && node.type != NODE_NODE))
+                    { walking = false; break; }
+                if (walking)
+                    for (auto const& node : nodes) groundRoute.push_back(node.point);
             }
-            return;
         }
-        // The final segment is never a guessed coordinate: require the native
-        // path to terminate within the same five-yard arrival envelope.
+        if (!groundRoute.empty())
+        {
+            size_t closest = groundRouteCursor;
+            float closestDistance = std::numeric_limits<float>::max();
+            for (size_t i = groundRouteCursor; i < groundRoute.size(); ++i)
+            {
+                float const distance = WorldPosition(player).distance(groundRoute[i]);
+                if (std::isfinite(distance) && distance < closestDistance)
+                { closest = i; closestDistance = distance; }
+            }
+            groundRouteCursor = closest;
+            size_t selected = closest;
+            for (size_t i = closest; i < groundRoute.size(); ++i)
+            {
+                float const distance = WorldPosition(player).distance(groundRoute[i]);
+                if (!std::isfinite(distance) || distance > 75.0f) break;
+                if (distance >= 2.0f) selected = i;
+            }
+            if (selected == closest && selected + 1 < groundRoute.size() &&
+                WorldPosition(player).distance(groundRoute[selected + 1]) <= 200.0f)
+                ++selected;
+            if (selected < groundRoute.size())
+            {
+                groundRouteCursor = selected;
+                waypoint = groundRoute[selected];
+                return;
+            }
+        }
+        // The fallback is local and exact. It never guesses a distant point:
+        // require a complete native path ending inside the arrival envelope.
         PathGenerator path(player);
         path.CalculatePath(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false);
         auto const& points = path.GetPath();
