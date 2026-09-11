@@ -3,6 +3,7 @@ local F={};AI_MMO.meeting_sites=F
 function F.choose(first,second)
  local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
  if os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')~='1' or not N or not N.ready or not C then return end
+ local stage='actor_scope'
  local ok,result=pcall(function()
   assert(first~=second and first:GetMapId()==second:GetMapId() and first:GetInstanceId()==0 and second:GetInstanceId()==0)
   local boot=N.boot_id;local refs={};local players={first,second}
@@ -11,6 +12,7 @@ function F.choose(first,second)
    assert(C.actor_kind(p)=='playerbot' and N.confirmed(p) and N.enrolled(soul))
    refs[i]={guid=p:GetGUIDLow(),generation=N.generation(p),soul=soul}
   end
+  stage='native_site'
   local candidates,seen={},{}
   -- Native range queries are limited to local grids, never a realm-wide scan.
   for _,p in ipairs(players)do
@@ -40,11 +42,15 @@ function F.choose(first,second)
     if not best or score<best.score or (score==best.score and s.spawn_id<best.site.spawn_id)then best={score=score,site=s}end
    end
   end
+  if not best then return end
+  stage='identity_revalidation'
   for i,p in ipairs(players)do
    assert(N.ready and N.boot_id==boot and N.confirmed(p) and p:GetGUIDLow()==refs[i].guid
     and N.generation(p)==refs[i].generation and AI_MMO.cached_playerbot_soul(p)==refs[i].soul)
   end
-  if best then return {site=best.site,boot_id=boot,command_authorized=false,path_verified=false,scope='bounded_nearby_candidates'}end
+  return {site=best.site,boot_id=boot,command_authorized=false,path_verified=false,scope='bounded_nearby_candidates'}
  end)
+ local nextOutcome=ok and result and 'site_selected' or stage
+ if F.outcome~=nextOutcome then F.outcome=nextOutcome;print('[ai-mmo] meeting_site_selection outcome='..nextOutcome)end
  if ok then return result end
 end
