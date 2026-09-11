@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {projectMeetingPlan,MeetingPlanRequest,assertCurrentMeetingPlan,canSupersedeMeetingCommitment} from './meeting-plan.ts';
+import {projectMeetingPlan,MeetingPlanRequest,assertCurrentMeetingPlan,canSupersedeMeetingCommitment,canReconcileRetiredMeeting} from './meeting-plan.ts';
 import type {PoolConnection} from 'mysql2/promise';
 import {payloadHash} from './actions.ts';
 const id='00000000-0000-4000-8000-000000000001';
@@ -32,4 +32,12 @@ test('only safely reconciled terminal states release an expired plan',()=>{
   expect(canSupersedeMeetingCommitment(state,4)).toBe(false);
  expect(canSupersedeMeetingCommitment('failed',0)).toBe(false);
  expect(canSupersedeMeetingCommitment('failed',Number.NaN)).toBe(false);
+});
+test('only a non-economic indeterminate meeting from a retired boot can be reconciled',()=>{
+ const next='00000000-0000-4000-8000-000000000002';
+ expect(canReconcileRetiredMeeting('indeterminate',3,id,next,0)).toBe(true);
+ expect(canReconcileRetiredMeeting('indeterminate',3,id,id,0)).toBe(false);
+ expect(canReconcileRetiredMeeting('indeterminate',2,id,next,0)).toBe(false);
+ expect(canReconcileRetiredMeeting('indeterminate',3,id,next,1)).toBe(false);
+ expect(canReconcileRetiredMeeting('fulfilled',4,id,next,0)).toBe(false);
 });

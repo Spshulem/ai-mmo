@@ -306,6 +306,22 @@ try{
   const newerSite={...site,event_id:uuid(),site:{...site.site,observed_ms:now}};
   await siteStore.record(newerSite);
   await assert.rejects(()=>plans.promote({event_id:newerSite.event_id}),'started agreement cannot be superseded');
+  const replacementBoot=uuid();now+=60001;await native.boot({boot_id:replacementBoot,started_ms:now});
+  for(const soul of cohort)await native.observe({boot_id:replacementBoot,soul_id:soul,character_guid:soul*10,generation:1,
+   sequence_number:1,online:true,is_bot:true,observed_ms:now});
+  await db.execute('UPDATE soul_item_demand SET boot_id=?,generation=1,observed_ms=?,expires_ms=? WHERE demand_id=?',
+   [replacementBoot,now,now+30000,intent.demand_id]);
+  await db.execute("UPDATE soul_commitment SET state='indeterminate',version=3 WHERE commitment_id=?",[freshPlan.scope.commitment_id]);
+  for(const soul of cohort)await db.execute('INSERT INTO soul_commitment_participant(commitment_id,soul_id,accepted,reserved_soul_id) VALUES(?,?,TRUE,?)',
+   [freshPlan.scope.commitment_id,soul,soul]);
+  const restartSite={...site,event_id:uuid(),boot_id:replacementBoot,
+   supplier:{...site.supplier,generation:1},recipient:{...site.recipient,generation:1},site:{...site.site,observed_ms:now}};
+  await siteStore.record(restartSite);const afterRestart=await plans.promote({event_id:restartSite.event_id});
+  assert.notEqual(afterRestart.scope.commitment_id,freshPlan.scope.commitment_id);
+  const [retired]=await db.query<mysql.RowDataPacket[]>("SELECT state,version FROM soul_commitment WHERE commitment_id=?",[freshPlan.scope.commitment_id]);
+  assert.equal(retired[0]!.state,'failed');assert.equal(Number(retired[0]!.version),4);
+  const [restartFailures]=await db.query<mysql.RowDataPacket[]>("SELECT payload_json FROM soul_commitment_event WHERE commitment_id=? AND resulting_state='failed'",[freshPlan.scope.commitment_id]);
+  assert.equal(restartFailures.length,1);assert.equal(JSON.parse(String(restartFailures[0]!.payload_json)).kind,'rendezvous_restart_failure');
   console.log('PASS plan renewal: fresh observation replaces expired unstarted or terminally failed work; historical retry stays expired; live agreement preserved');
   }
  }finally{await db.end();}
