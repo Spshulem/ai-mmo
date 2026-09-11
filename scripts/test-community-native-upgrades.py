@@ -7,7 +7,10 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
+rendezvous_lua = (root / 'runtime/native/AiMmoRendezvousLua.h').read_text()
 assert 'runtime/native/AiMmoMaterialTradePermit.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTradePermit.h' in setup
+assert rendezvous_lua.count('a->SetNextCheckDelay(0);') == 1
+assert rendezvous_lua.count('b->SetNextCheckDelay(0);') == 1
 start = setup.index('apply_once() {')
 helper = setup[start:setup.index('\n}\n', start) + 3]
 

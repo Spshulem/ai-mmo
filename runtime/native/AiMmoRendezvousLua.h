@@ -78,6 +78,14 @@ inline int StartRendezvousPair(lua_State* L, Player* first)
         a && b && !a->rendezvousTarget && !b->rendezvousTarget &&
         ReadAiMmoRendezvousReadiness(a, command) && ReadAiMmoRendezvousReadiness(b, command);
     bool const started = ready && InstallAiMmoRendezvous(a, command) && InstallAiMmoRendezvous(b, command);
+    // A random bot may be carrying a long idle delay even while its read-only
+    // snapshot remains fresh. Wake only this already-authorized pair after both
+    // targets install, so full-population scheduling cannot starve movement.
+    if (started)
+    {
+        a->SetNextCheckDelay(0);
+        b->SetNextCheckDelay(0);
+    }
     lua_pushboolean(L, started);
     return 1;
 }

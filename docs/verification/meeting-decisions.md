@@ -243,6 +243,11 @@ timeout. Deadline expiry during inference defers instead of authorizing work.
 No raw prompts or errors are logged. This schedules choices only: it neither
 discovers a meeting nor creates a manifest, reservation, resource or native offer.
 
+After both native targets install atomically, the pair installer clears only
+those two actors' pre-existing AI delays. This is targeted session hydration:
+it does not accelerate the remaining population, bypass activity/load gates,
+force movement, or treat a fresh diagnostic snapshot as gameplay progress.
+
 For a **new** scoped trial, the native controller supports
 `AI_MMO_RENDEZVOUS_DECISION_SOURCE=model` with `decision_source: "model"` in its
 private manifest. This mode ignores operator-written decision booleans and reads
