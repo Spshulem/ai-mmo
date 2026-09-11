@@ -57,53 +57,33 @@ struct AiMmoRendezvousTarget
         float const dz = point.GetPositionZ() - player->GetPositionZ();
         float const remaining = std::hypot(std::hypot(dx, dy), dz);
         if (!std::isfinite(remaining) || remaining <= 5.0f) { waypoint = point; return; }
-        float const step = std::min(250.0f, remaining);
-        float const ratio = step / remaining;
         if (player->IsFlying())
         {
             // Flying mounts do not have a navmesh path. Keep movement native,
             // but stage it in the same bounded segments rather than asking the
             // core to cross the continent in one spline.
+            float const ratio = std::min(250.0f, remaining) / remaining;
             waypoint = WorldPosition(point.GetMapId(), player->GetPositionX() + dx * ratio,
                 player->GetPositionY() + dy * ratio, player->GetPositionZ() + dz * ratio,
                 point.GetOrientation());
             return;
         }
-
-        // PathGenerator is intentionally bounded to three local probes. A raw
-        // straight-line interpolation can land across a cliff or inside bad
-        // terrain; MoveTo then retries the same impossible point until the leg
-        // stalls. Use the furthest navmesh endpoint that makes real progress,
-        // while keeping Playerbots movement and collision authoritative.
-        float const heading = std::atan2(dy, dx);
-        float bestGain = 0.0f;
-        WorldPosition best;
-        constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f};
-        for (float const offset : offsets)
-        {
-            float x = player->GetPositionX() + std::cos(heading + offset) * step;
-            float y = player->GetPositionY() + std::sin(heading + offset) * step;
-            float z = player->GetPositionZ() + dz * ratio;
-            player->UpdateAllowedPositionZ(x, y, z);
-            PathGenerator path(player);
-            path.CalculatePath(x, y, z, false);
-            PathType const type = path.GetPathType();
-            auto const& points = path.GetPath();
-            if ((type != PATHFIND_NORMAL && type != PATHFIND_INCOMPLETE) || points.size() < 2) continue;
-            auto const& end = points.back();
-            float const traveled = std::hypot(std::hypot(end.x - player->GetPositionX(), end.y - player->GetPositionY()),
-                end.z - player->GetPositionZ());
-            float const left = std::hypot(std::hypot(point.GetPositionX() - end.x, point.GetPositionY() - end.y),
-                point.GetPositionZ() - end.z);
-            float const gain = remaining - left;
-            // The core may return a bounded incomplete route for long travel,
-            // but the final leg must terminate at the exact meeting anchor.
-            if (remaining <= 250.0f && (type != PATHFIND_NORMAL || left > 5.0f)) continue;
-            if (!std::isfinite(traveled) || !std::isfinite(gain) || traveled < 5.0f || gain <= bestGain) continue;
-            bestGain = gain;
-            best = WorldPosition(point.GetMapId(), end.x, end.y, end.z, point.GetOrientation());
-        }
-        if (bestGain > 0.0f) waypoint = best;
+        // Playerbots' travel action knows how to traverse long ground routes.
+        // Preserve that behavior until the final local approach, then require
+        // the navmesh to terminate at the exact anchor instead of repeatedly
+        // driving toward an unreachable raw coordinate.
+        if (remaining > 250.0f) { waypoint = point; return; }
+        waypoint = WorldPosition(point.GetMapId(), player->GetPositionX(), player->GetPositionY(),
+            player->GetPositionZ(), point.GetOrientation());
+        PathGenerator path(player);
+        path.CalculatePath(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false);
+        auto const& points = path.GetPath();
+        if (path.GetPathType() != PATHFIND_NORMAL || points.size() < 2) return;
+        auto const& end = points.back();
+        float const left = std::hypot(std::hypot(point.GetPositionX() - end.x, point.GetPositionY() - end.y),
+            point.GetPositionZ() - end.z);
+        if (std::isfinite(left) && left <= 5.0f)
+            waypoint = WorldPosition(point.GetMapId(), end.x, end.y, end.z, point.GetOrientation());
     }
     void ResumeSolo(PlayerbotAI* ai)
     {
