@@ -69,26 +69,14 @@ local function warmMappings()
             if not state.verified and not state.pending and os.time()>=state.next_try then due=true;break end
         end
         if not due then return end
-        local players=GetPlayersInWorld() or {};local total=math.min(#players,1200)
-        if total==0 then return end
-        local bodies={}
-        for i=1,total do
-            local p=players[i]
-            local ok,guid=pcall(function()return p:GetGUIDLow()end)
-            if ok and targets[guid] then bodies[guid]=p end
-        end
         local started=0
         for _=1,#targetOrder do
             targetCursor=targetCursor%#targetOrder+1
-            local guid=targetOrder[targetCursor];local state=targetState[guid];local p=bodies[guid]
-            local eligible=false
-            if p then
-                local ok,value=pcall(function()
-                    return p:IsInWorld() and AI_MMO.chat_runtime.actor_kind(p)=='playerbot'
-                end)
-                eligible=ok and value
-            end
-            if state and not state.verified and not state.pending and os.time()>=state.next_try and eligible then
+            local guid=targetOrder[targetCursor];local state=targetState[guid]
+            -- Resolve manifest identities before looking for bodies. The
+            -- resolver is authoritative for mapping only; mapped() separately
+            -- requires a fresh in-world Playerbot before it can register.
+            if state and not state.verified and not state.pending and os.time()>=state.next_try then
                 state.pending=true;state.attempts=state.attempts+1;lookups=lookups+1;started=started+1
                 local finished=false
                 local function finish(resolved,errorName)

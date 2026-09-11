@@ -93,7 +93,7 @@ print('native session failure classification: bounded counters PASS')
 
 -- Startup backpressure must not permanently disable the prioritized cohort
 -- lookup. Recovery remains bounded and hints never register absent bodies.
-timers={};requests={};now=5000
+timers={};requests={};lookups={};now=5000
 GetPlayersInWorld=function()return {}end
 local attempts=0
 AI_MMO.sidecar_request_async=function(_,_,_,_,cb)
@@ -109,6 +109,7 @@ now=5020;tick();assert(attempts==3)
 for second=5021,5079 do now=second;tick()end
 assert(attempts==3,'failed batch observes its full cooldown')
 now=5080;tick();assert(attempts==4 and AI_MMO.native_sessions.status().targets==2)
+assert(#lookups==2,'target mappings hydrate before their bodies finish logging in')
 assert(#requests==1 and AI_MMO.native_sessions.status().fresh_acknowledged==0,'lookup hint is not native presence')
 print('native cohort retry recovery: bounded cooldown, duplicate callbacks and no invented presence PASS')
 
