@@ -28,7 +28,11 @@ inline int InstallRendezvousPermit(lua_State* L, Player* first)
     if (first->GetMap() != second->GetMap()) return reject("actor_map_mismatch");
     auto* a = GET_PLAYERBOT_AI(first); auto* b = GET_PLAYERBOT_AI(second);
     if (!a || !b) return reject("ai_unavailable");
-    if (a->rendezvousTarget || b->rendezvousTarget) return reject("active_rendezvous");
+    // Preserve terminal evidence until a new, fully revalidated plan reaches
+    // permit installation. Retire the old pair together; an active or
+    // unstarted leg on either actor keeps both old targets intact.
+    if (!CanRetireAiMmoRendezvous(a) || !CanRetireAiMmoRendezvous(b)) return reject("active_rendezvous");
+    if (!RetireAiMmoRendezvous(a) || !RetireAiMmoRendezvous(b)) return reject("active_rendezvous");
     if (!AiMmoRendezvousTarget::Eligible(a, true) || !AiMmoRendezvousTarget::Eligible(b, true)) return reject("actor_ineligible");
     if (!AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
         sWorldUpdateTime.GetPercentile(95))) return reject("load_unready");

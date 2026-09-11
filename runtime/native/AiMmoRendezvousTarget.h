@@ -96,6 +96,34 @@ struct AiMmoRendezvousTarget
     }
 };
 
+// A failed agreement leaves its native target available for lossless terminal
+// observation. A later, independently authorized agreement may retire it only
+// after Observe has proved that the old leg is terminal. Active and unstarted
+// legs remain immutable and cannot be overwritten.
+inline bool CanRetireAiMmoRendezvous(PlayerbotAI* ai)
+{
+    if (!ai || !ai->rendezvousTarget) return true;
+    ai->rendezvousTarget->Observe(ai);
+    return ai->rendezvousTarget->leg.Terminal();
+}
+
+inline bool RetireAiMmoRendezvous(PlayerbotAI* ai)
+{
+    if (!CanRetireAiMmoRendezvous(ai)) return false;
+    auto const meeting = ai->rendezvousTarget;
+    if (!meeting) return true;
+    auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+    if (target && target->getDestination() == &meeting->destination)
+    {
+        target->setTarget(TravelMgr::instance().nullTravelDestination,
+            TravelMgr::instance().nullWorldPosition, true);
+        target->setStatus(TRAVEL_STATUS_EXPIRED);
+        target->setExpireIn(1000);
+    }
+    ai->rendezvousTarget.reset();
+    return true;
+}
+
 inline bool AiMmoRendezvousScopeAuthorized(PlayerbotAI* ai, std::string const& text)
 {
     AiMmoRendezvous::Command command;

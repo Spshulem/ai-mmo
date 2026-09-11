@@ -110,10 +110,12 @@ int main()
     // safe current and p95 samples must not starve a bounded rendezvous.
     assert(LoadReady(120, 180));
     Leg leg;
+    assert(!leg.Active() && !leg.Terminal());
     assert(!leg.AllowsActivity(1000, true, true, true, 100, 100));
     assert(!leg.Start(1000, std::numeric_limits<float>::quiet_NaN()));
     assert(!leg.Start(1000, 5001));
     assert(leg.Start(1000, 500));
+    assert(leg.Active() && !leg.Terminal());
     assert(leg.AllowsActivity(1001, true, true, true, 200, 200));
     assert(!leg.AllowsActivity(1001, true, true, true, 0, 100));
     assert(!leg.AllowsActivity(1001, true, true, true, 100, 0));
@@ -126,6 +128,7 @@ int main()
     assert(!leg.Start(2000, 400));
     assert(leg.Observe(80000, 499, true) == Leg::State::Traveling);
     assert(leg.Observe(91000, 499, true) == Leg::State::Stalled);
+    assert(!leg.Active() && leg.Terminal());
     assert(!leg.AllowsActivity(91000, true, true, true, 100, 100));
     assert(leg.Observe(92000, 4, true) == Leg::State::Stalled);
     assert(!leg.Start(92000, 4));
@@ -134,12 +137,14 @@ int main()
     assert(progress.Observe(80000, 497, true) == Leg::State::Traveling);
     assert(progress.Observe(100000, 496, true) == Leg::State::Traveling);
     assert(progress.Observe(110000, 5, true) == Leg::State::Waiting);
+    assert(progress.Active() && !progress.Terminal());
     assert(std::string(progress.Name()) == "waiting" && progress.checked == 110000);
     assert(progress.arrived == 110000);
     assert(progress.AllowsActivity(139999, true, true, true, 100, 100));
     assert(!progress.AllowsActivity(140000, true, true, true, 100, 100));
     assert(progress.Observe(139999, 4, true) == Leg::State::Waiting);
     assert(progress.Observe(140000, 4, true) == Leg::State::WaitExpired);
+    assert(!progress.Active() && progress.Terminal());
     assert(progress.Observe(140001, 0, true) == Leg::State::WaitExpired);
     assert(std::string(progress.Name()) == "wait_expired" && progress.checked == 140000);
     assert(!progress.Start(150000, 4));

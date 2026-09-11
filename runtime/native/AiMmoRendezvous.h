@@ -90,6 +90,13 @@ struct Leg
     uint32_t arrived = 0;
     uint32_t checked = 0;
     float best = 0;
+    bool Active() const
+    { return state == State::Traveling || state == State::Waiting; }
+    bool Terminal() const
+    {
+        return state == State::WaitExpired || state == State::Stalled ||
+            state == State::Expired || state == State::Interrupted;
+    }
     void CheckOwnership(uint32_t now, bool authorized, bool ownsDestination)
     {
         if ((state == State::Traveling || state == State::Waiting) && (!authorized || !ownsDestination))
