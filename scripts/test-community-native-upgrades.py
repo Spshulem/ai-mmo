@@ -27,7 +27,9 @@ assert 'if (remaining > 250.0f) return true;' in rendezvous_lua
 assert 'return reject("site_unreachable")' in rendezvous_lua
 assert '#include "PathGenerator.h"' in rendezvous_target
 assert 'if (player->IsFlying())' in rendezvous_target
-assert 'if (remaining > 250.0f) { waypoint = point; return; }' in rendezvous_target
+assert 'std::cos(heading + offset) * 50.0f' in rendezvous_target
+assert 'local.GetPathType() != PATHFIND_NORMAL' in rendezvous_target
+assert 'gain <= bestGain' in rendezvous_target
 assert 'path.GetPathType() != PATHFIND_NORMAL' in rendezvous_target
 assert 'std::isfinite(left) && left <= 5.0f' in rendezvous_target
 assert 'uint32(getMSTime() - routeChecked) >= 15000' in rendezvous_target

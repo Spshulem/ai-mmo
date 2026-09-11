@@ -68,13 +68,41 @@ struct AiMmoRendezvousTarget
                 point.GetOrientation());
             return;
         }
-        // Playerbots' travel action knows how to traverse long ground routes.
-        // Preserve that behavior until the final local approach, then require
-        // the navmesh to terminate at the exact anchor instead of repeatedly
-        // driving toward an unreachable raw coordinate.
-        if (remaining > 250.0f) { waypoint = point; return; }
         waypoint = WorldPosition(point.GetMapId(), player->GetPositionX(), player->GetPositionY(),
             player->GetPositionZ(), point.GetOrientation());
+        if (remaining > 250.0f)
+        {
+            // Long MoveTo calls fail across unloaded terrain. Probe small,
+            // complete local paths in a bounded fan and advance only along a
+            // segment that measurably reduces distance to the agreed anchor.
+            float const heading = std::atan2(dy, dx);
+            constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f, 1.57079632679f,
+                -1.57079632679f, 2.35619449019f, -2.35619449019f, 3.14159265359f};
+            float bestGain = 0.0f;
+            for (float const offset : offsets)
+            {
+                float x = player->GetPositionX() + std::cos(heading + offset) * 50.0f;
+                float y = player->GetPositionY() + std::sin(heading + offset) * 50.0f;
+                float z = player->GetPositionZ() + dz * (50.0f / remaining);
+                player->UpdateAllowedPositionZ(x, y, z);
+                PathGenerator local(player);
+                local.CalculatePath(x, y, z, false);
+                auto const& localPoints = local.GetPath();
+                if (local.GetPathType() != PATHFIND_NORMAL || localPoints.size() < 2) continue;
+                auto const& end = localPoints.back();
+                float const traveled = std::hypot(std::hypot(end.x - player->GetPositionX(), end.y - player->GetPositionY()),
+                    end.z - player->GetPositionZ());
+                float const left = std::hypot(std::hypot(point.GetPositionX() - end.x, point.GetPositionY() - end.y),
+                    point.GetPositionZ() - end.z);
+                float const gain = remaining - left;
+                if (!std::isfinite(traveled) || !std::isfinite(gain) || traveled < 2.0f || gain <= bestGain) continue;
+                bestGain = gain;
+                waypoint = WorldPosition(point.GetMapId(), end.x, end.y, end.z, point.GetOrientation());
+            }
+            return;
+        }
+        // The final segment is never a guessed coordinate: require the native
+        // path to terminate within the same five-yard arrival envelope.
         PathGenerator path(player);
         path.CalculatePath(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false);
         auto const& points = path.GetPath();
