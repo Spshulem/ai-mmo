@@ -10,13 +10,24 @@ namespace LuaPlayer
 inline bool AiMmoMeetingSiteReachable(Player* player, CreatureData const& spawn)
 {
     if (!player || player->GetMapId() != spawn.mapid) return false;
-    if (player->GetDistance(spawn.posX, spawn.posY, spawn.posZ) <= 5.0f || player->IsFlying()) return true;
+    float const remaining = player->GetDistance(spawn.posX, spawn.posY, spawn.posZ);
+    if (!std::isfinite(remaining)) return false;
+    if (remaining <= 5.0f || player->IsFlying()) return true;
     PathGenerator path(player);
     path.CalculatePath(spawn.posX, spawn.posY, spawn.posZ, false);
+    PathType const type = path.GetPathType();
     auto const& points = path.GetPath();
-    if (path.GetPathType() != PATHFIND_NORMAL || points.size() < 2) return false;
+    if (points.size() < 2) return false;
     auto const& end = points.back();
-    return std::hypot(std::hypot(end.x - spawn.posX, end.y - spawn.posY), end.z - spawn.posZ) <= 5.0f;
+    float const left = std::hypot(std::hypot(end.x - spawn.posX, end.y - spawn.posY), end.z - spawn.posZ);
+    if (type == PATHFIND_NORMAL) return left <= 5.0f;
+    if (remaining <= 250.0f || type != PATHFIND_INCOMPLETE) return false;
+    float const traveled = std::hypot(std::hypot(end.x - player->GetPositionX(), end.y - player->GetPositionY()),
+        end.z - player->GetPositionZ());
+    // Long cross-zone paths are intentionally truncated by the core. Admit a
+    // distant site only when that bounded native path makes real progress;
+    // the final <=250-yard leg must still resolve as a complete path below.
+    return std::isfinite(traveled) && std::isfinite(left) && traveled >= 5.0f && remaining - left >= 5.0f;
 }
 
 // Internal map-callback capability installation. The controller must first
