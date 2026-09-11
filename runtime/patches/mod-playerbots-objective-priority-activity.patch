@@ -6,7 +6,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +    // Keep the two explicitly selected living-world participants hydrated even
 +    // when ambient solo activity is scaled down. This does not bypass the
 +    // separate native load gate that admits rendezvous or economic effects.
-+    if (activityType != OUT_OF_PARTY_ACTIVITY && AiMmoObjectiveSnapshot::Priority(
++    if (activityType == ALL_ACTIVITY && AiMmoObjectiveSnapshot::Priority(
 +            std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS"), bot->GetGUID().GetCounter()))
 +        return true;
 +    // all bots forced active, no rotation or scaling needed

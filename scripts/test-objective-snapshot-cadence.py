@@ -13,7 +13,8 @@ assert 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")' in patch
 assert "objectiveSnapshotStartedMs" in patch
 assert "AiMmoObjectiveSnapshot::Priority(" in activity_patch
 assert 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")' in activity_patch
-assert "activityType != OUT_OF_PARTY_ACTIVITY" in activity_patch
+assert "activityType == ALL_ACTIVITY" in activity_patch
+assert "activityType != OUT_OF_PARTY_ACTIVITY" not in activity_patch
 assert "GetMaxUpdateTimeOfCurrentTable" not in activity_patch
 assert setup.index("mod-playerbots-objective-snapshot.patch") < setup.index("mod-playerbots-objective-snapshot-cadence.patch")
 assert setup.index("mod-playerbots-objective-snapshot-cadence.patch") < setup.index("mod-playerbots-objective-priority-activity.patch")
