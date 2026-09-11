@@ -170,11 +170,12 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     local nativeEnabled = os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED') == '1'
     local heartbeat = method == 'POST' and
         (path == '/living-world/native/boot' or path == '/living-world/native/session')
-    local cooperation = method == 'POST' and (path:match('^/living%-world/native/rendezvous/') or
-        path:match('^/living%-world/native/material%-trade/') or
-        path:match('^/living%-world/native/production/'))
+    -- Every authenticated native control-plane request may advance the same
+    -- serial evidence chain. Cohort discovery, fresh demand, meeting planning
+    -- and delivery must not be starved behind population/model background work.
+    -- The shared cap still preserves two additional slots for directed chat.
+    local cooperation = path:match('^/living%-world/native/')
         or method == 'GET' and path:match('^/living%-world/souls/%d+/item%-demand/%d+$')
-        or method == 'POST' and path == '/living-world/native/item-demand'
     -- A serial agreement continuation needs capacity alongside its heartbeat.
     -- Ordinary population work leaves both slots free; human replies retain
     -- their two additional slots and the total request cap stays unchanged.
