@@ -48,12 +48,9 @@ local function send(first,second,expected,reply,dynamic)
  local claimed,result=pcall(os.execute,'mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-rendezvous-'..operation..'.once 2>/dev/null')
  if not claimed or (result~=true and result~=0)then return false,'attempt_claim_unavailable' end
  if dynamic then dynamic_attempted[operation]=true;F.dynamic_count=F.dynamic_count+1 else F.used=true end
- local command='go rendezvous '..operation..' '..string.format('%.0f',spawn)
- for _,p in ipairs({first,second})do
-  local sent=pcall(function()p:Whisper(command,0,p)end)
-  if not sent then return true,'native_indeterminate' end
- end
- -- Whisper only queues a command; native observations must prove travel.
+ local installedOk,installed=pcall(function()return first:StartRendezvousPair(second,operation,spawn)end)
+ if not installedOk or installed~=true then return true,'native_indeterminate' end
+ -- Native observations still must prove both travel legs and arrival.
  return true,'commands_submitted'
 end
 function F.send(first,second,expected,reply)return send(first,second,expected,reply,false)end

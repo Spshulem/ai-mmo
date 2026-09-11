@@ -1,0 +1,7 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -648,2 +648,3 @@
+     { "InstallRendezvousPermit", &LuaPlayer::InstallRendezvousPermit },
++    { "StartRendezvousPair", &LuaPlayer::StartRendezvousPair },
+     { "ReadMeetingSite", &LuaPlayer::ReadMeetingSite },

@@ -59,6 +59,24 @@ inline int InstallRendezvousPermit(lua_State* L, Player* first)
     lua_pushboolean(L,false); lua_setfield(L,-2,"command_authorized");
     return 1;
 }
+// Execute an already-authorized bilateral dispatch on one owning world
+// callback. This removes lossy self-whisper command delivery from the native
+// control path while retaining the exact permit, identity and load checks.
+inline int StartRendezvousPair(lua_State* L, Player* first)
+{
+    Player* second = ALE::CHECKOBJ<Player>(L, 2);
+    std::string operation = ALE::CHECKVAL<std::string>(L, 3);
+    uint32 spawn = ALE::CHECKVAL<uint32>(L, 4);
+    auto* a = first ? GET_PLAYERBOT_AI(first) : nullptr;
+    auto* b = second ? GET_PLAYERBOT_AI(second) : nullptr;
+    std::string command = "go rendezvous " + operation + " " + std::to_string(spawn);
+    bool const ready = first && second && first != second && first->GetMap() == second->GetMap() &&
+        a && b && !a->rendezvousTarget && !b->rendezvousTarget &&
+        ReadAiMmoRendezvousReadiness(a, command) && ReadAiMmoRendezvousReadiness(b, command);
+    bool const started = ready && InstallAiMmoRendezvous(a, command) && InstallAiMmoRendezvous(b, command);
+    lua_pushboolean(L, started);
+    return 1;
+}
 // Read-only world-data observation, independent of any trial or movement lease.
 // Called on the owning map callback; no target installation or actor reservation.
 inline int ReadMeetingSite(lua_State* L, Player* first)

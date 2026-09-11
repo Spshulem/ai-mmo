@@ -167,7 +167,10 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-ren
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-readiness.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-meeting-site.patch"
-apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-meeting-permit.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-meeting-permit.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "InstallRendezvousPermit", &LuaPlayer::InstallRendezvousPermit }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-start.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "StartRendezvousPair", &LuaPlayer::StartRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-cancellation-upgrade.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-material-stack-upgrade.patch" \

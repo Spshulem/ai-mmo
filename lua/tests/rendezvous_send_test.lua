@@ -8,9 +8,9 @@ os.getenv=function(key)
 end
 os.time=function()return 10 end
 local first={GetGUIDLow=function()return 70 end};local second={GetGUIDLow=function()return 80 end}
-local expected,reply,claims,sends
+local expected,reply,claims,sends,startResult
 local function reset()
- claims,sends=0,{}
+ claims,sends,startResult=0,{},true
  local scope={commitment_id=uuid,boot_id=uuid,supplier={soul_id=7,character_guid=70,generation=1},
   recipient={soul_id=8,character_guid=80,generation=1},terms={kind='rendezvous',meeting={spawn_id=30,map_id=0,phase_mask=1,x=0,y=0,z=0}}}
  expected={operation_id=uuid,scope=scope,expires_ms=30000}
@@ -20,10 +20,11 @@ local function reset()
   chat_runtime={actor_kind=function()return 'playerbot'end},cached_playerbot_soul=function(p)return p==first and 7 or 8 end}
  for _,p in ipairs({first,second})do
   p.ReadRendezvousReadiness=function(self)return {operation_id=uuid,character_guid=self:GetGUIDLow(),eligible=true,attempted=false,meeting=scope.terms.meeting}end
-  p.Whisper=function(self,command,language,to)
-   assert(claims==1 and to==self and language==0 and command=='go rendezvous '..uuid..' 30')
-   sends[#sends+1]=self:GetGUIDLow()
-  end
+ end
+ first.StartRendezvousPair=function(self,peer,operation,spawn)
+  assert(claims==1 and self==first and peer==second and operation==uuid and spawn==30)
+  if startResult then sends={70,80} end
+  return startResult
  end
  os.execute=function(command)assert(command=='mkdir -m 700 /azerothcore/env/dist/logs/ai-mmo-rendezvous-'..uuid..'.once 2>/dev/null');claims=claims+1;return true end
  assert(loadfile('lua/scripts/25_production_json.lua'))();assert(loadfile('lua/scripts/31_rendezvous_send.lua'))()
@@ -38,13 +39,13 @@ reset();reply.dispatch.expires_ms=11000;expected.expires_ms=11000;assert(not sen
 reset();AI_MMO.native_sessions.generation=function()return 2 end;assert(not send() and claims==0)
 reset();second.ReadRendezvousReadiness=function()return nil end;assert(not send() and claims==0 and #sends==0)
 reset();os.execute=function()claims=claims+1;return nil end;assert(not send() and #sends==0)
-reset();first.Whisper=function()error('uncertain send')end;ok,status=send()
+reset();first.StartRendezvousPair=function()error('uncertain send')end;ok,status=send()
 assert(ok and status=='native_indeterminate' and #sends==0 and not send() and claims==1)
-reset();second.Whisper=function()error('uncertain second send')end;ok,status=send()
-assert(ok and status=='native_indeterminate' and #sends==1 and not send() and claims==1)
+reset();startResult=false;ok,status=send()
+assert(ok and status=='native_indeterminate' and #sends==0 and not send() and claims==1)
 -- Recreating the Lua module cannot bypass the durable marker after a restart.
 assert(loadfile('lua/scripts/31_rendezvous_send.lua'))();os.execute=function()return nil end
-assert(not send() and #sends==1)
+assert(not send() and #sends==0)
 if dynamic then
  reset();dynamicEnabled=false;assert(not send() and claims==0);dynamicEnabled=true
  reset();expected.scope.commitment_id='22222222-2222-4222-8222-222222222222';reply.dispatch.scope.commitment_id=expected.scope.commitment_id

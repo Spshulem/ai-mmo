@@ -25,6 +25,7 @@ calls = '\n'.join(invocation(name) for name in (
     'mod-ale-rendezvous-readiness.patch',
     'mod-ale-meeting-site.patch',
     'mod-ale-meeting-permit.patch',
+    'mod-ale-rendezvous-start.patch',
     'mod-ale-rendezvous-cancellation-upgrade.patch',
     'mod-ale-material-stack-upgrade.patch',
     'mod-ale-material-trade-permit.patch'))
@@ -33,6 +34,7 @@ read = '    { "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair },\n'
 ready = '    { "ReadRendezvousReadiness", &LuaPlayer::ReadRendezvousReadiness },\n'
 site = '    { "ReadMeetingSite", &LuaPlayer::ReadMeetingSite },\n'
 permit = '    { "InstallRendezvousPermit", &LuaPlayer::InstallRendezvousPermit },\n'
+start_pair = '    { "StartRendezvousPair", &LuaPlayer::StartRendezvousPair },\n'
 cancel = '    { "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair },\n'
 trade = '    { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },\n'
 prepare = '    { "PrepareMaterialTradeStack", &LuaPlayer::PrepareMaterialTradeStack },\n'
@@ -60,8 +62,8 @@ with tempfile.TemporaryDirectory(prefix='aimmo-community-upgrades-') as director
             subprocess.run(['bash', '--noprofile', '--norc', '-euc', helper + '\n' + calls], check=True,
                 env={**os.environ, 'BASH_ENV': '/dev/null', 'PROJECT_ROOT': str(root), 'RUNTIME': str(runtime)})
             assert header.read_text() == new_player
-            for line in (read, ready, site, permit, cancel, trade, prepare,trade_permit):
-                assert methods.read_text().count(line) == 1
+            for line in (read, ready, site, permit, start_pair, cancel, trade, prepare,trade_permit):
+                assert methods.read_text().count(line) == 1, (stage, line, methods.read_text())
             if repeat:
                 assert before == (header.read_bytes(), methods.read_bytes()), stage
     # Optional operator-provided native source snapshot. Copy only the two
@@ -78,8 +80,8 @@ with tempfile.TemporaryDirectory(prefix='aimmo-community-upgrades-') as director
                 env={**os.environ, 'BASH_ENV': '/dev/null', 'PROJECT_ROOT': str(root), 'RUNTIME': str(runtime)})
             assert header.read_text().count('AiMmoRendezvous::Cancellation rendezvousCancellation;') == 1
             assert header.read_text().count('#include "AiMmoRendezvous.h"') == 1
-            for line in (read, ready, site, permit, cancel, trade, prepare,trade_permit):
-                assert methods.read_text().count(line) == 1
+            for line in (read, ready, site, permit, start_pair, cancel, trade, prepare,trade_permit):
+                assert methods.read_text().count(line) == 1, (line, methods.read_text())
             if repeat:
                 assert before == (header.read_bytes(), methods.read_bytes())
         assert originals == [(source / name).read_bytes() for name in relative]
