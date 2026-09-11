@@ -1,9 +1,9 @@
-local first,second,calls,nearby,ready,boot,generation,allow,stale
-os.getenv=function(k)if k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'end end
+local first,second,calls,nearby,ready,boot,generation,allow,stale,anchor
+os.getenv=function(k)if k=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED'then return '1'elseif k=='AI_MMO_MEETING_ANCHOR_SPAWN_ID'then return anchor end end
 os.time=function()return 10 end
 local function creature(id,x)return {GetDBTableGUIDLow=function()return id end,GetHomePosition=function()return x,0,0 end}end
 local function reset()
- calls=0;ready=true;boot='current';generation=1;allow=true;stale=false
+ calls=0;ready=true;boot='current';generation=1;allow=true;stale=false;anchor=nil
  nearby={creature(30,50),creature(40,3950)}
  local function player(guid,x)
   return {GetGUIDLow=function()return guid end,GetMapId=function()return 0 end,GetInstanceId=function()return 0 end,
@@ -32,4 +32,7 @@ reset();local old=first.ReadMeetingSite;first.ReadMeetingSite=function(...)gener
 assert(AI_MMO.meeting_sites.choose(first,second)==nil)
 reset();nearby={};for i=1,100 do nearby[i]=creature(i,i)end
 assert(AI_MMO.meeting_sites.choose(first,second)~=nil and calls==8)
+reset();anchor='99';nearby={};local anchored=AI_MMO.meeting_sites.choose(first,second)
+assert(anchored.site.spawn_id==99 and calls==1,'configured anchor remains natively validated and bounded')
+reset();anchor='99,100';assert(AI_MMO.meeting_sites.choose(first,second).site.spawn_id==30,'malformed anchor selects nobody')
 print('PASS meeting sites: bounded candidate ranking, deduplication, native rejection, stale/session/instance gates; no movement or transport')

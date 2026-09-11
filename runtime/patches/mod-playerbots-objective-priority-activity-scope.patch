@@ -1,8 +1,0 @@
-diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
---- a/src/Bot/PlayerbotAI.cpp
-+++ b/src/Bot/PlayerbotAI.cpp
-@@ -4720,3 +4720,3 @@ bool PlayerbotAI::AllowActive(ActivityType activityType)
--    if (activityType != OUT_OF_PARTY_ACTIVITY && AiMmoObjectiveSnapshot::Priority(
-+    if (activityType == ALL_ACTIVITY && AiMmoObjectiveSnapshot::Priority(
-             std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS"), bot->GetGUID().GetCounter()))
-         return true;

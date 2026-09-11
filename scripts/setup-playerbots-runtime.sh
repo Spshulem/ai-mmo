@@ -85,10 +85,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoObjectiveSnapshot.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoObjectiveSnapshot.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-snapshot-cadence.patch" \
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")'
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-priority-activity.patch" \
-  "src/Bot/PlayerbotAI.cpp" 'Keep the two explicitly selected living-world participants hydrated'
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-priority-activity-scope.patch" \
-  "src/Bot/PlayerbotAI.cpp" 'activityType == ALL_ACTIVITY && AiMmoObjectiveSnapshot::Priority('
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-remove-objective-priority-activity.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-bot-party-leader.patch" \
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID")'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \

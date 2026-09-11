@@ -14,6 +14,10 @@ function F.choose(first,second)
   end
   stage='native_site'
   local candidates,seen={},{}
+  local configured=tonumber(os.getenv('AI_MMO_MEETING_ANCHOR_SPAWN_ID') or '')
+  if configured and configured%1==0 and configured>0 and configured<=4294967295 then
+   seen[configured]=true;candidates[#candidates+1]={spawn=configured,score=-1}
+  end
   -- Native range queries are limited to local grids, never a realm-wide scan.
   for _,p in ipairs(players)do
    -- Meeting anchors may be neutral to both actors. Do not apply a reaction
