@@ -295,8 +295,7 @@ try{
    'a fresh plan replaces an expired, terminally failed agreement');
   const [retiredFailed]=await db.query<mysql.RowDataPacket[]>('SELECT active_operation_id FROM soul_meeting_plan WHERE commitment_id=?',[scope.commitment_id]);
   assert.equal(retiredFailed[0]!.active_operation_id,null,'terminal failed plan releases only its operation pointer');
-  // Restore the separate unstarted planner fixture for its historical retry assertion.
-  await db.execute('UPDATE soul_meeting_plan SET active_operation_id=craft_operation_id WHERE commitment_id=?',[plannedScope.commitment_id]);
+  // Historical retries remain immutable while the replacement owns the craft operation.
   assert.equal((await plans.promote({event_id:site.event_id})).state,'expired');
   await db.execute("INSERT INTO soul_commitment(commitment_id,proposal_hash,proposal_json,state,version,deadline_ms) VALUES(?,?,CAST(? AS JSON),'proposed',0,?)",
    [freshPlan.scope.commitment_id,payloadHash(freshPlan.scope),JSON.stringify(freshPlan.scope),now+60000]);
