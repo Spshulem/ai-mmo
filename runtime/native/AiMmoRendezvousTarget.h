@@ -18,16 +18,21 @@ inline bool AiMmoRendezvousAuthorized(PlayerbotAI* ai, std::string const& text);
 // enabling the private trial gate. Restart never authorizes a replay.
 struct AiMmoRendezvousTarget
 {
-    static bool Eligible(PlayerbotAI* ai, bool allowSoloQuest = false)
+    static bool JourneyIntact(PlayerbotAI* ai, bool allowSoloQuest = false)
     {
-        auto* p = ai->GetBot();
-        auto const* quest = std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);
-        return p && p->IsInWorld() && p->IsAlive() && !p->IsInCombat() && !p->GetGroup() &&
+        auto* p = ai ? ai->GetBot() : nullptr;
+        auto const* quest = ai ? std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data) : nullptr;
+        return p && p->IsInWorld() && p->IsAlive() && !p->GetGroup() &&
             !p->InBattleground() && !p->InBattlegroundQueue() && !p->IsBeingTeleported() &&
-            !p->IsInFlight() && !p->GetTradeData() && !p->IsNonMeleeSpellCast(false) &&
+            !p->IsInFlight() && !p->GetTradeData() &&
             !ai->HasRealPlayerMaster() && WorldPosition(p).isOverworld() &&
             (!quest || (allowSoloQuest && quest->questId && quest->commitmentId.empty() &&
                 p->GetQuestStatus(quest->questId) == QUEST_STATUS_INCOMPLETE));
+    }
+    static bool Eligible(PlayerbotAI* ai, bool allowSoloQuest = false)
+    {
+        auto* p = ai ? ai->GetBot() : nullptr;
+        return JourneyIntact(ai, allowSoloQuest) && !p->IsInCombat() && !p->IsNonMeleeSpellCast(false);
     }
     WorldPosition point;
     std::string operation;
@@ -62,9 +67,11 @@ struct AiMmoRendezvousTarget
         leg.CheckOwnership(getMSTime(), AiMmoRendezvousAuthorized(ai,
             "go rendezvous " + operation + " " + std::to_string(spawnId)),
             target && target->getDestination() == &destination);
-        bool const eligible = p && Eligible(ai) && (!pause.quest || OwnsPause(ai)) &&
+        bool const journeyIntact = p && JourneyIntact(ai) && (!pause.quest || OwnsPause(ai)) &&
             p->GetMapId() == point.GetMapId() && p->GetPhaseMask() == destination.phase;
-        auto state = leg.Observe(getMSTime(), p ? p->GetDistance(point) : 0, eligible);
+        bool const temporarilyBusy = journeyIntact && (p->IsInCombat() || p->IsNonMeleeSpellCast(false));
+        auto state = temporarilyBusy ? leg.Pause(getMSTime()) :
+            leg.Observe(getMSTime(), p ? p->GetDistance(point) : 0, journeyIntact);
         if (p && before == AiMmoRendezvous::Leg::State::Traveling && state == AiMmoRendezvous::Leg::State::Waiting)
             p->StopMoving();
         if (state != AiMmoRendezvous::Leg::State::Traveling && state != AiMmoRendezvous::Leg::State::Waiting)

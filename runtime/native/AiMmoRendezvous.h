@@ -118,6 +118,15 @@ struct Leg
         if (state != State::Unstarted || !std::isfinite(distance) || distance < 0 || distance > 5000) return false;
         started = progress = checked = now; best = distance; state = State::Traveling; return true;
     }
+    State Pause(uint32_t now)
+    {
+        if (state != State::Traveling && state != State::Waiting) return state;
+        checked = now;
+        if (uint32_t(now - started) >= 300000) state = State::Expired;
+        else if (state == State::Traveling) progress = now;
+        else arrived = now;
+        return state;
+    }
     State Observe(uint32_t now, float distance, bool eligible)
     {
         if (state != State::Traveling && state != State::Waiting) return state;

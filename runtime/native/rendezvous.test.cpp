@@ -127,7 +127,9 @@ int main()
     assert(!leg.AllowsActivity(301000, true, true, true, 100, 100));
     assert(!leg.Start(2000, 400));
     assert(leg.Observe(80000, 499, true) == Leg::State::Traveling);
-    assert(leg.Observe(91000, 499, true) == Leg::State::Stalled);
+    assert(leg.Pause(90000) == Leg::State::Traveling);
+    assert(leg.Observe(179999, 499, true) == Leg::State::Traveling);
+    assert(leg.Observe(180000, 499, true) == Leg::State::Stalled);
     assert(!leg.Active() && leg.Terminal());
     assert(!leg.AllowsActivity(91000, true, true, true, 100, 100));
     assert(leg.Observe(92000, 4, true) == Leg::State::Stalled);
@@ -172,7 +174,12 @@ int main()
     Leg waitingCombat;
     assert(waitingCombat.Start(1000, 5));
     assert(waitingCombat.Observe(1001, 5, true) == Leg::State::Waiting);
-    assert(waitingCombat.Observe(1002, 5, false) == Leg::State::Interrupted);
+    assert(waitingCombat.Pause(30000) == Leg::State::Waiting);
+    assert(waitingCombat.Observe(59999, 5, true) == Leg::State::Waiting);
+    assert(waitingCombat.Observe(60000, 5, true) == Leg::State::WaitExpired);
+    Leg busyDeadline;
+    assert(busyDeadline.Start(1000, 500));
+    assert(busyDeadline.Pause(301000) == Leg::State::Expired);
     Leg deadline;
     assert(deadline.Start(1000, 500));
     assert(deadline.Observe(301000, 4, true) == Leg::State::Expired);
