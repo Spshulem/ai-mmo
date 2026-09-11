@@ -68,11 +68,12 @@ apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.pa
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-moderation.patch" \
   "src/server/game/Chat/Channels/Channel.cpp" "_moderation && !member->second.IsModerator()"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-lua-headers.patch"
-apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-channel-chat.patch"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-channel-chat.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '"SendChatMessageToChannel"'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whisper-delivery.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SendWhisperToPlayer"'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whisper-eligibility.patch" \
-  "src/LuaEngine/methods/UnitMethods.h" "!target->isAcceptWhispers()"
+  "src/LuaEngine/methods/UnitMethods.h" "target->isAcceptWhispers()"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-chat-audience.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"
