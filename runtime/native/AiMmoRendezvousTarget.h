@@ -52,8 +52,8 @@ struct AiMmoRendezvousTarget
         float const dy = point.GetPositionY() - player->GetPositionY();
         float const dz = point.GetPositionZ() - player->GetPositionZ();
         float const remaining = std::hypot(std::hypot(dx, dy), dz);
-        if (!std::isfinite(remaining) || remaining <= 1000.0f) { waypoint = point; return; }
-        float const ratio = 1000.0f / remaining;
+        if (!std::isfinite(remaining) || remaining <= 250.0f) { waypoint = point; return; }
+        float const ratio = 250.0f / remaining;
         waypoint = WorldPosition(point.GetMapId(), player->GetPositionX() + dx * ratio,
             player->GetPositionY() + dy * ratio, player->GetPositionZ() + dz * ratio,
             point.GetOrientation());
