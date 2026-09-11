@@ -1,7 +1,7 @@
 diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/TravelStrategy.cpp
 --- a/src/Ai/Base/Strategy/TravelStrategy.cpp
 +++ b/src/Ai/Base/Strategy/TravelStrategy.cpp
-@@ -81,6 +81,18 @@ std::vector<NextAction> TravelStrategy::getDefaultActions()
+@@ -82,5 +82,17 @@ std::vector<NextAction> TravelStrategy::getDefaultActions()
  {
 -    return {
 -        NextAction("travel", 1.0f)
