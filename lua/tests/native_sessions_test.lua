@@ -7,7 +7,7 @@ end
 os.time=function()return now end
 os.getenv=function(key)if key=='LIVING_WORLD_NATIVE_EVIDENCE_ENABLED' then return '1' elseif key=='LIVING_WORLD_COHORT' then return '7,8' end end
 function RegisterPlayerEvent(id,fn)hooks[id]=fn end
-function CreateLuaEvent(fn,ms,repeats)timers[#timers+1]={fn=fn,ms=ms,repeats=repeats}end
+function CreateLuaEvent(fn,ms,repeats)timers[#timers+1]={fn=fn,ms=ms,repeats=repeats};return #timers end
 local function actor(soul,bot)
  return {soul=soul,bot=bot,IsInWorld=function()return true end,GetGUIDLow=function()return soul*10 end}
 end
@@ -90,6 +90,21 @@ assert(AI_MMO.native_sessions.status().timeouts==1)
 now=3030;tick();requests[#requests].cb(0,nil,{error='private error must not be logged'})
 assert(AI_MMO.native_sessions.status().transport_errors==1)
 print('native session failure classification: bounded counters PASS')
+
+-- If the transport queues but its timeout cannot be registered, the shared
+-- lane must fail closed immediately rather than freezing all future refreshes.
+timers={};requests={};now=4000
+local createEvent=CreateLuaEvent
+CreateLuaEvent=function(fn,ms,repeats)
+ if ms==10000 and repeats==1 then return nil end
+ return createEvent(fn,ms,repeats)
+end
+AI_MMO.sidecar_request_async=nil;GetPlayersInWorld=function()return {a,b}end
+assert(loadfile('lua/scripts/09_native_sessions.lua'))();tick=timers[1].fn
+tick();assert(#requests==1 and AI_MMO.native_sessions.status().timeouts==1)
+now=4002;tick();assert(#requests==2,'missing watchdog must release the native session lane for retry')
+CreateLuaEvent=createEvent
+print('native session watchdog registration failure: fail-closed retry PASS')
 
 -- Startup backpressure must not permanently disable the prioritized cohort
 -- lookup. Recovery remains bounded and hints never register absent bodies.

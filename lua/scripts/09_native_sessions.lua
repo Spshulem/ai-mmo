@@ -172,7 +172,11 @@ local function send(path,body,done)
     end
     local ok,queued=pcall(AI_MMO.sidecar_post_async,path,body,nil,function(status,_,headers)finish(status,headers)end)
     if not ok or not queued then finish(0) end
-    CreateLuaEvent(function()finish(0,{error='timeout'})end,10000,1)
+    -- A queued transport without either callback or timer would hold the
+    -- single native-session lane forever. Fail this attempt closed when the
+    -- watchdog itself cannot be installed so targeted heartbeats can retry.
+    local timed,watchdog=pcall(CreateLuaEvent,function()finish(0,{error='timeout'})end,10000,1)
+    if not timed or not watchdog then finish(0,{error='timeout'}) end
 end
 local function tick()
     local now=os.time()
