@@ -5,6 +5,9 @@ local S={busy=false,attempts=0,started=0,arrivals=0,failed=0,outcome='disabled'}
 local attempted={}
 local function integer(v,lo,hi)return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
 local function enabled()return os.getenv('AI_MMO_DYNAMIC_MEETINGS_ENABLED')=='1' and os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')=='1'end
+local function setOutcome(value)
+ if S.outcome~=value then S.outcome=value;print('[ai-mmo] meeting_scheduler outcome='..value)end
+end
 local function players(guid1,guid2)
  local first,second;local world=GetPlayersInWorld() or {}
  for i=1,math.min(#world,1200)do local p=world[i];local guid=p:GetGUIDLow()
@@ -24,7 +27,7 @@ function S.tick()
   or type(AI_MMO.sidecar_request_async)~='function' or type(AI_MMO.production_decode)~='function'then return false end
  local boot=N.boot_id;if type(boot)~='string' or #boot~=36 or boot:find('[^0-9a-f%-]')then return false end
  S.busy=true;local done=false
- local function finish(outcome)if done then return end;done=true;S.busy=false;S.outcome=outcome;if outcome:match('unconfirmed$')then S.failed=S.failed+1 end end
+ local function finish(outcome)if done then return end;done=true;S.busy=false;setOutcome(outcome);if outcome:match('unconfirmed$')then S.failed=S.failed+1 end end
  local function resolve(intent)
   local first,second=actors(intent);if not first or not second then return end
   return first,second
@@ -57,13 +60,13 @@ function S.tick()
     local p,q=resolve(expected);if not p or not q then finish('actors_unavailable');return end
     local watched=W.start(p,q,expected,function(watchOutcome,event)
      if watchOutcome=='meeting_observed'then
-      S.arrivals=S.arrivals+1;S.outcome='meeting_observed'
+      S.arrivals=S.arrivals+1;setOutcome('meeting_observed')
       local delivery=AI_MMO.dynamic_delivery
       local x,y=resolve(expected)
       if not delivery or type(delivery.start)~='function' or not x or not y
-       or not delivery.start(x,y,expected,event,function(outcome)S.outcome=outcome end)then S.outcome='delivery_preflight_rejected'end
-     elseif watchOutcome=='meeting_handed_off'then S.outcome='meeting_handed_off'
-     else S.outcome=watchOutcome end
+       or not delivery.start(x,y,expected,event,function(outcome)setOutcome(outcome)end)then setOutcome('delivery_preflight_rejected')end
+     elseif watchOutcome=='meeting_handed_off'then setOutcome('meeting_handed_off')
+     else setOutcome(watchOutcome) end
     end)
     if not watched then finish('watch_unconfirmed');return end
     S.started=S.started+1;finish('watch_started')
@@ -80,6 +83,6 @@ function S.tick()
  return true
 end
 if enabled()then
- S.outcome='waiting'
- CreateLuaEvent(function()if not pcall(S.tick)then S.busy=false;S.failed=S.failed+1;S.outcome='ready_plans_unconfirmed'end end,2000,0)
+ setOutcome('waiting')
+ CreateLuaEvent(function()if not pcall(S.tick)then S.busy=false;S.failed=S.failed+1;setOutcome('ready_plans_unconfirmed')end end,2000,0)
 end
