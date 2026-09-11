@@ -20,6 +20,8 @@ assert 'temporarilyBusy ? leg.Pause(getMSTime())' in rendezvous_target
 assert 'remaining <= 250.0f' in rendezvous_target
 assert 'destination.addPoint(&waypoint)' in rendezvous_target
 assert 'setTarget(&meeting->destination, &meeting->waypoint)' in rendezvous_target
+assert 'ai->DoSpecificAction("move to travel target", Event(), true)' in rendezvous_target
+assert 'bool dispatching = false' in rendezvous_target
 assert 'meeting->leg.AllowsActivity(getMSTime(),' in rendezvous_activity
 start = setup.index('apply_once() {')
 helper = setup[start:setup.index('\n}\n', start) + 3]

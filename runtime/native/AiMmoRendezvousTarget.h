@@ -40,6 +40,7 @@ struct AiMmoRendezvousTarget
     uint32 spawnId;
     AiMmoRendezvous::Leg leg;
     AiMmoRendezvous::SoloPause pause;
+    bool dispatching = false;
     bool OwnsPause(PlayerbotAI* ai) const
     {
         auto const* marker = std::get_if<NewRpgInfo::PausedSoloQuest>(&ai->rpgInfo.data);
@@ -88,6 +89,16 @@ struct AiMmoRendezvousTarget
         bool const temporarilyBusy = journeyIntact && (p->IsInCombat() || p->IsNonMeleeSpellCast(false));
         auto state = temporarilyBusy ? leg.Pause(getMSTime()) :
             leg.Observe(getMSTime(), p ? p->GetDistance(point) : 0, journeyIntact);
+        // The ambient action selector may keep higher-relevance solo work even
+        // with the rendezvous multiplier installed. Drive only Playerbots' own
+        // path-checked travel action while this exact leg owns the target.
+        if (p && state == AiMmoRendezvous::Leg::State::Traveling && !temporarilyBusy && !p->isMoving() &&
+            !dispatching && target && target->getDestination() == &destination)
+        {
+            dispatching = true;
+            ai->DoSpecificAction("move to travel target", Event(), true);
+            dispatching = false;
+        }
         if (p && before == AiMmoRendezvous::Leg::State::Traveling && state == AiMmoRendezvous::Leg::State::Waiting)
             p->StopMoving();
         if (state != AiMmoRendezvous::Leg::State::Traveling && state != AiMmoRendezvous::Leg::State::Waiting)
