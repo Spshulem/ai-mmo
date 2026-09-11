@@ -57,14 +57,18 @@ export class MeetingPlanStore{
    const [active]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_meeting_plan WHERE active_operation_id=? FOR UPDATE',[operation]);
    if(active.length){
     const old=projectMeetingPlan(active[0]!,this.now());
-    if(old.state==='current'){
+    const [agreements]=await c.execute<RowDataPacket[]>('SELECT commitment_id,state,version FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[old.scope.commitment_id]);
+    const agreement=agreements[0];
+    // A terminal agreement releases its operation immediately, even when the
+    // plan's original travel clock has time left. Otherwise a failed native
+    // leg blocks a fresh, independently authorized retry until arbitrary TTL.
+    if(old.state==='current'&&(!agreement||!canSupersedeMeetingCommitment(String(agreement.state),Number(agreement.version)))){
      if(old.scope.boot_id!==site.boot_id||payloadHash(old.scope.supplier)!==payloadHash(site.supplier)||
       payloadHash(old.scope.recipient)!==payloadHash(site.recipient))throw new WorkConflict('active meeting identity changed');
      await c.commit();return {...old,duplicate:true};
     }
-    const [agreements]=await c.execute<RowDataPacket[]>('SELECT commitment_id,state,version FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[old.scope.commitment_id]);
-    if(agreements.length){
-     const agreement=agreements[0]!,state=String(agreement.state),version=Number(agreement.version);
+    if(agreement){
+     const state=String(agreement.state),version=Number(agreement.version);
      if(state==='indeterminate'&&await reconcileRetiredMeeting(c,active[0]!,site.boot_id)){agreement.state='failed';agreement.version=4;}
      // A terminal failure is reconciled only when the commitment reached the
      // terminal version used by the rendezvous result store. Fulfilled meetings
