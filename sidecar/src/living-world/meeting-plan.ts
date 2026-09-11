@@ -16,12 +16,12 @@ export function canSupersedeMeetingCommitment(state:unknown,version:unknown){
 export function projectMeetingPlan(row:Record<string,unknown>,now:number){
  if(typeof row.scope_exact_text!=='string'||!Number.isSafeInteger(now)||now<=0)throw new WorkConflict('meeting plan integrity');
  const scope=RendezvousScopeSchema.parse(JSON.parse(row.scope_exact_text));
- const created=Number(row.created_ms),expires=Number(row.expires_ms);
+ const created=Number(row.created_ms),expires=Number(row.expires_ms),duration=expires-created;
  if(payloadHash(scope)!==row.scope_hash||scope.commitment_id!==row.commitment_id||
   scope.terms.craft_operation_id!==row.craft_operation_id||!Number.isSafeInteger(created)||created<=0||
-  !Number.isSafeInteger(expires)||expires!==created+MEETING_EXECUTION_TTL_MS)throw new WorkConflict('meeting plan integrity');
+  !Number.isSafeInteger(expires)||![60000,MEETING_EXECUTION_TTL_MS].includes(duration))throw new WorkConflict('meeting plan integrity');
  return {scope,site_event_id:z.string().uuid().parse(row.site_event_id),expires_ms:expires,
-  state:row.active_operation_id===row.craft_operation_id&&expires>now?'current' as const:'expired' as const,
+  state:duration===MEETING_EXECUTION_TTL_MS&&row.active_operation_id===row.craft_operation_id&&expires>now?'current' as const:'expired' as const,
   command_authorized:false as const,native_offer_required:true as const};
 }
 /** Legacy explicitly configured trials have no plan row. Discovered plans must

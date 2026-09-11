@@ -17,6 +17,11 @@ test('meeting inspection distinguishes pending, expired and invalid without expo
  expect(JSON.stringify(r)).not.toContain('private');
  expect((await inspectMeetingChoices(db,7,302000)).records.map(x=>x.state)).toEqual(['expired','expired']);
 });
+test('meeting inspection retains expired legacy one-minute choices as history',async()=>{
+ const legacy={...complete,expires_ms:61000};
+ const db={execute:async()=>[[legacy],[]]} as never;
+ expect((await inspectMeetingChoices(db,7,62000)).records.map(x=>x.state)).toEqual(['expired']);
+});
 test('meeting inspection requires authentication and reports missing schema as unavailable',async()=>{
  let calls=0;const app=new Hono();app.use('*',createSidecarAuthMiddleware('test-internal-token'));
  app.route('/inspector',createInspectorRoute(()=>({execute:async()=>{calls++;throw Error('private database failure');}}) as never));

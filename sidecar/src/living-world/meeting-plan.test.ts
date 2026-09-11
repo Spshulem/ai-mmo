@@ -13,6 +13,7 @@ test('meeting plan projection preserves scope and distinguishes expiry from auth
  const result=projectMeetingPlan(row,10000);expect(result.scope).toEqual(scope);expect(result.state).toBe('current');
  expect(result.command_authorized).toBe(false);expect(result.native_offer_required).toBe(true);
  expect(projectMeetingPlan(row,310000).state).toBe('expired');
+ expect(projectMeetingPlan({...row,expires_ms:70000},10000).state).toBe('expired');
  expect(projectMeetingPlan({...row,active_operation_id:null},10000).state).toBe('expired');
  for(const patch of [{scope_hash:'bad'},{expires_ms:70001},{commitment_id:'bad'},{craft_operation_id:'bad'},{scope_exact_text:'{}'}])
   expect(()=>projectMeetingPlan({...row,...patch},10000)).toThrow();

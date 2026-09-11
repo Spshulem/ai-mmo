@@ -12,7 +12,7 @@ export async function inspectMeetingChoices(db:Pick<Pool,'execute'>,soulId:numbe
  const records=rows.flatMap(row=>{
   try{
    const created=Number(row.created_ms),expires=Number(row.expires_ms);
-   if(!Number.isSafeInteger(created)||created<=0||created>now||expires!==created+MEETING_EXECUTION_TTL_MS)throw Error('clock');
+   if(!Number.isSafeInteger(created)||created<=0||created>now||![60000,MEETING_EXECUTION_TTL_MS].includes(expires-created))throw Error('clock');
    let decision=null;
    if(row.state==='complete'){
     const raw=typeof row.result_json==='string'?JSON.parse(row.result_json):row.result_json;
