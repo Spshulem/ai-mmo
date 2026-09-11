@@ -158,4 +158,13 @@ struct Leg
         return "invalid";
     }
 };
+
+// Pure action-selection gate shared by the normal Playerbots strategy path and
+// its fixture. It does not execute an action, inspect Lua state, or mutate a
+// rendezvous. The caller must supply fresh native eligibility and ownership.
+inline bool ShouldScheduleTravel(Leg::State state, bool eligible, bool targetOwned,
+    bool loadReady, bool activityAllowed)
+{
+    return state == Leg::State::Traveling && eligible && targetOwned && loadReady && activityAllowed;
+}
 }

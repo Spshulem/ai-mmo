@@ -10,6 +10,7 @@ setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
 rendezvous_lua = (root / 'runtime/native/AiMmoRendezvousLua.h').read_text()
 rendezvous_target = (root / 'runtime/native/AiMmoRendezvousTarget.h').read_text()
 rendezvous_activity = (root / 'runtime/patches/mod-playerbots-rendezvous-activity.patch').read_text()
+rendezvous_selection = (root / 'runtime/patches/mod-playerbots-rendezvous-selection.patch').read_text()
 assert 'runtime/native/AiMmoMaterialTradePermit.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTradePermit.h' in setup
 assert rendezvous_lua.count('a->SetNextCheckDelay(0);') == 1
 assert rendezvous_lua.count('b->SetNextCheckDelay(0);') == 1
@@ -21,6 +22,9 @@ assert 'remaining <= 250.0f' in rendezvous_target
 assert 'destination.addPoint(&waypoint)' in rendezvous_target
 assert 'setTarget(&meeting->destination, &meeting->waypoint)' in rendezvous_target
 assert 'meeting->leg.AllowsActivity(getMSTime(),' in rendezvous_activity
+assert 'AiMmoRendezvous::ShouldScheduleTravel(meeting->leg.state' in rendezvous_selection
+assert 'NextAction("move to travel target", 1.0f)' in rendezvous_selection
+assert 'DoSpecificAction' not in rendezvous_selection
 start = setup.index('apply_once() {')
 helper = setup[start:setup.index('\n}\n', start) + 3]
 

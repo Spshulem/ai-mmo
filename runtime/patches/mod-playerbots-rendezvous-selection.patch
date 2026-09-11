@@ -1,0 +1,24 @@
+diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/TravelStrategy.cpp
+--- a/src/Ai/Base/Strategy/TravelStrategy.cpp
++++ b/src/Ai/Base/Strategy/TravelStrategy.cpp
+@@ -81,6 +81,18 @@ std::vector<NextAction> TravelStrategy::getDefaultActions()
+ {
+-    return {
+-        NextAction("travel", 1.0f)
+-    };
++    std::vector<NextAction> actions{NextAction("travel", 1.0f)};
++    auto const meeting = botAI->rendezvousTarget;
++    if (!meeting) return actions;
++
++    meeting->Observe(botAI);
++    auto* target = botAI->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
++    if (AiMmoRendezvous::ShouldScheduleTravel(meeting->leg.state,
++            AiMmoRendezvousTarget::Eligible(botAI),
++            target && target->getDestination() == &meeting->destination,
++            AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
++                sWorldUpdateTime.GetPercentile(95)),
++            botAI->AllowActivity(TRAVEL_ACTIVITY)))
++        actions.insert(actions.begin(), NextAction("move to travel target", 1.0f));
++
++    return actions;
+ }

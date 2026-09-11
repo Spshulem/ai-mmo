@@ -7,6 +7,13 @@
 using namespace AiMmoRendezvous;
 int main()
 {
+    using State = AiMmoRendezvous::Leg::State;
+    assert(AiMmoRendezvous::ShouldScheduleTravel(State::Traveling, true, true, true, true));
+    assert(!AiMmoRendezvous::ShouldScheduleTravel(State::Waiting, true, true, true, true));
+    assert(!AiMmoRendezvous::ShouldScheduleTravel(State::Traveling, false, true, true, true));
+    assert(!AiMmoRendezvous::ShouldScheduleTravel(State::Traveling, true, false, true, true));
+    assert(!AiMmoRendezvous::ShouldScheduleTravel(State::Traveling, true, true, false, true));
+    assert(!AiMmoRendezvous::ShouldScheduleTravel(State::Traveling, true, true, true, false));
     SitePoint a{0,1,0,0,0},b{0,1,4000,0,0},site{0,1,2000,0,0};
     assert(SharedSite(a,b,site,true,true));
     assert(!SharedSite(a,b,site,true,false));
