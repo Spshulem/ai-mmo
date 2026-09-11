@@ -51,7 +51,17 @@ inline int PrepareMaterialTradeStack(lua_State* L, Player* supplier)
     Item* source=ALE::CHECKOBJ<Item>(L,2);
     uint32 count=ALE::CHECKVAL<uint32>(L,3),reserve=ALE::CHECKVAL<uint32>(L,4);
     std::string trial=ALE::CHECKVAL<std::string>(L,5);
-    Item* item=AiMmoMaterialTrade::PrepareStack(supplier,source,count,reserve,trial);
+    bool dynamicAuthorized=false;
+    if(lua_gettop(L)>=7)
+    {
+        Player* recipient=ALE::CHECKOBJ<Player>(L,6);uint32 spawn=ALE::CHECKVAL<uint32>(L,7);
+        auto const now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        auto supplierBody=reinterpret_cast<uintptr_t>(supplier),recipientBody=reinterpret_cast<uintptr_t>(recipient);
+        dynamicAuthorized=recipient&&AiMmoMaterialTrade::Configured("AI_MMO_DYNAMIC_MEETINGS_ENABLED","1")&&
+            AiMmoRendezvous::MeetingPermitRegistry().Allows(supplier->GetGUID().GetCounter(),supplierBody,trial,spawn,now,true)&&
+            AiMmoRendezvous::MeetingPermitRegistry().Allows(recipient->GetGUID().GetCounter(),recipientBody,trial,spawn,now,true);
+    }
+    Item* item=AiMmoMaterialTrade::PrepareStack(supplier,source,count,reserve,trial,dynamicAuthorized);
     if (!item) { lua_pushnil(L);return 1; }
     lua_newtable(L);
     auto number=[&](char const* key,uint32 value){lua_pushnumber(L,value);lua_setfield(L,-2,key);};

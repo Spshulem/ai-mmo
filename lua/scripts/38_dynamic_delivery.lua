@@ -2,11 +2,11 @@
 -- The server derives the immutable terms; this module only reports fresh local
 -- holdings, obtains bilateral native offers, and executes an authorized trade.
 local D={active=0,started=0,completed=0,failed=0};AI_MMO.dynamic_delivery=D
-local attempted={}
+local attempted,preparationAttempted={},{}
 local function integer(v,lo,hi)return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
 local function uuid(v)return type(v)=='string' and #v==36 and not v:find('[^0-9a-f%-]')end
 local function enabled()return os.getenv('AI_MMO_DYNAMIC_MEETINGS_ENABLED')=='1' and os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')=='1'end
-local function stack(player,itemId,count)
+local function stack(player,itemId,count,allowLarger)
  for _,bag in ipairs({255,19,20,21,22})do
   local last=bag==255 and 38 or 35
   if bag~=255 then
@@ -15,9 +15,9 @@ local function stack(player,itemId,count)
   end
   for slot=(bag==255 and 23 or 0),last do
    local item=player:GetItemByPos(bag,slot)
-   if item and item:GetEntry()==itemId and item:GetCount()==count and item:CanBeTraded() and not item:IsSoulBound()
+   if item and item:GetEntry()==itemId and (item:GetCount()==count or allowLarger and item:GetCount()>count) and item:CanBeTraded() and not item:IsSoulBound()
     and not item:IsBoundAccountWide() and not player:HasQuestForItem(itemId)then
-    return bag,slot,item:GetGUIDLow()
+    return bag,slot,item:GetGUIDLow(),item
    end
   end
  end
@@ -33,7 +33,22 @@ function D.start(first,second,expected,event,callback)
  if supplier:GetGUIDLow()~=s.supplier.character_guid or recipient:GetGUIDLow()~=s.recipient.character_guid then return false end
  local itemId,count=s.terms.item_id,s.terms.count
  if not integer(itemId,1,4294967295) or not integer(count,1,100000)then return false end
- local bag,slot,guid=stack(supplier,itemId,count);if not bag then callback('exact_stack_unavailable');return false end
+ local bag,slot,guid=stack(supplier,itemId,count)
+ if not bag then
+  local sourceBag,sourceSlot,sourceGuid,source=stack(supplier,itemId,count,true)
+  if not sourceBag or preparationAttempted[expected.operation_id]then callback('exact_stack_unavailable');return false end
+  preparationAttempted[expected.operation_id]=true
+  local marker='/azerothcore/env/dist/logs/ai-mmo-dynamic-stack-'..expected.operation_id..'.once'
+  local claimed=os.execute('mkdir -m 700 '..marker..' 2>/dev/null')
+  if claimed~=true and claimed~=0 then callback('stack_preparation_claim_unavailable');return false end
+  local ok,value=pcall(function()return supplier:PrepareMaterialTradeStack(source,count,0,expected.operation_id,
+   recipient,s.terms.meeting.spawn_id)end)
+  if not ok or type(value)~='table' then callback('stack_preparation_unconfirmed');return false end
+  local observed=supplier:GetItemByPos(value.bag,value.slot)
+  if not observed or observed:GetEntry()~=itemId or observed:GetGUIDLow()~=value.guid or observed:GetCount()~=count
+   or value.count~=count or value.guid==sourceGuid then callback('stack_preparation_unconfirmed');return false end
+  bag,slot,guid=value.bag,value.slot,value.guid
+ end
  local supplierCount,recipientCount=supplier:GetItemCount(itemId,false),recipient:GetItemCount(itemId,false)
  local supplierMoney,recipientMoney=supplier:GetCoinage(),recipient:GetCoinage()
  if not integer(supplierCount,count,100000) or not integer(recipientCount,0,100000-count)

@@ -74,6 +74,7 @@ test = r'''
 struct lua_State {void* memory=nullptr;Player* recipient=nullptr;Item* item=nullptr;std::string trial;
  std::string top;std::map<std::string,std::string> fields;int(*reader)(lua_State*)=nullptr;};
 void* lua_touserdata(lua_State* l,int){return l->memory;}int lua_upvalueindex(int n){return n;}
+int lua_gettop(lua_State*){return 5;}
 void lua_newtable(lua_State* l){l->top="table";}void lua_pushboolean(lua_State* l,bool b){l->top=b?"true":"false";}
 void lua_setfield(lua_State* l,int,const char* name){l->fields[name]=l->top;}
 void lua_pushstring(lua_State* l,const char* s){l->top=s;}void lua_pushnumber(lua_State* l,double n){l->top=std::to_string(n);}

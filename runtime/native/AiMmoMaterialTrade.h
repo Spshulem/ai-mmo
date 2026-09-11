@@ -49,13 +49,14 @@ inline Snapshot Observe(Player* supplier, Player* recipient, uint32 item)
 }
 // Prepare only the supplier's own inventory. This is not trade consent or
 // dispatch. Use the ordinary core split operation, never SetCount/CreateItem.
-inline Item* PrepareStack(Player* supplier, Item* item, uint32 count, uint32 reserve, std::string const& trial)
+inline Item* PrepareStack(Player* supplier, Item* item, uint32 count, uint32 reserve, std::string const& trial,
+    bool dynamicAuthorized=false)
 {
     if (!Ready(supplier) || !item || trial.size()!=36 ||
         !Configured("LIVING_WORLD_NATIVE_EVIDENCE_ENABLED", "1") ||
-        !Configured("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID", trial) ||
+        (!dynamicAuthorized&&(!Configured("LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID", trial) ||
         !Configured("LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID", std::to_string(supplier->GetGUID().GetCounter())) ||
-        !Configured("LIVING_WORLD_MATERIAL_TRADE_ITEM_ID", std::to_string(item->GetEntry())) ||
+        !Configured("LIVING_WORLD_MATERIAL_TRADE_ITEM_ID", std::to_string(item->GetEntry())))) ||
         item->GetOwnerGUID()!=supplier->GetGUID() || !count || count>20 || reserve>100000 ||
         !Player::IsInventoryPos(item->GetBagSlot(),item->GetSlot()) || item->IsInTrade() ||
         !item->CanBeTraded(false,true) || item->IsSoulBound() || item->IsBoundAccountWide() ||

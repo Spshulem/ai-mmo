@@ -10,13 +10,13 @@ os.time=function()return 10 end
 function CreateLuaEvent(cb,ms,n)assert(ms==4000 and n==1);timer=cb;return 1 end
 local function reset()
  enabled='1';sent=0;callbacks=0;outcome=nil
- local item={GetEntry=function()return 41510 end,GetCount=function()return 1 end,CanBeTraded=function()return true end,
+ local item={GetEntry=function()return 41510 end,GetCount=function()return 5 end,CanBeTraded=function()return true end,
   IsSoulBound=function()return false end,IsBoundAccountWide=function()return false end}
  first={GetGUIDLow=function()return 70 end,GetItemByPos=function(_,bag,slot)if bag==255 and slot==23 then return item end end,
   HasQuestForItem=function()return false end}
  second={GetGUIDLow=function()return 80 end}
  opportunity={boot_id=id,checked_ms=10000,supplier={soul_id=7,character_guid=70,generation=1},recipient={soul_id=8,character_guid=80,generation=1},
-  terms={craft_operation_id=id,demand_id=id,item_id=41510,count=1,ignored='private'}}
+  terms={craft_operation_id=id,demand_id=id,item_id=41510,count=2,ignored='private'}}
  selected={boot_id=id,command_authorized=false,site={first_guid=70,second_guid=80,observed_ms=10000,spawn_id=30,
   map_id=0,phase_mask=1,x=0,y=-1057.43994140625,z=402.97198486328125,first_distance=20,second_distance=30,ignored='private'}}
  reply={event_id=id,duplicate=false,command_authorized=false}
@@ -38,4 +38,4 @@ reset();opportunity.supplier.generation=2;assert(not publish() and sent==0)
 reset();first.GetItemByPos=function()end;assert(not publish() and sent==0)
 reset();selected=nil;assert(not publish() and sent==0)
 reset();enabled='0';assert(not publish() and sent==0)
-print('PASS meeting site publisher: whitelisted observation, current actors, no duplicate callbacks, timeout, no fabricated site or authority')
+print('PASS meeting site publisher: whitelisted observation, sufficient stock, current actors, timeout and no fabricated authority')
