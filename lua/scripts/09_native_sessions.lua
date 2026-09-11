@@ -134,6 +134,12 @@ local function mapped(p)
     end
     return soul
 end
+local function playerByGuid(guid)
+    if type(GetPlayerByGUID)=='function' then
+        local ok,player=pcall(GetPlayerByGUID,guid)
+        if ok and player and player:GetGUIDLow()==guid then return player end
+    end
+end
 local function lifecycle(_,p,online)
     local guid=p:GetGUIDLow()
     local soul=mapped(p) or N.known[guid]
@@ -196,12 +202,19 @@ local function tick()
     -- concurrently under a noisy 1,000-body world.
     if targets and now>=targetRefreshAt then
         targetRefreshAt=now+5
-        local players=GetPlayersInWorld() or {}
-        for i=1,math.min(#players,1200) do
-            local p=players[i]
-            local ok,soul=pcall(mapped,p)
-            if ok and soul and p:IsInWorld() then
-                local guid=p:GetGUIDLow();N.known[guid]=soul;enqueue(soul,guid,true)
+        for _,guid in ipairs(targetOrder) do
+            local p=playerByGuid(guid)
+            if not p then
+                -- Compatibility fallback for Eluna builds without direct GUID lookup.
+                for _,candidate in ipairs(GetPlayersInWorld() or {}) do
+                    if candidate:GetGUIDLow()==guid then p=candidate;break end
+                end
+            end
+            if p then
+                local ok,soul=pcall(mapped,p)
+                if ok and soul and p:IsInWorld() then
+                    N.known[guid]=soul;enqueue(soul,guid,true)
+                end
             end
         end
     elseif not targets and now-lastScan>=10 then

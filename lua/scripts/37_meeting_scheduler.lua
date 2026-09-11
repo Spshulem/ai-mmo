@@ -10,9 +10,17 @@ local function setOutcome(value)
  if S.outcome~=value then S.outcome=value;print('[ai-mmo] meeting_scheduler outcome='..value)end
 end
 local function players(guid1,guid2)
- local first,second;local world=GetPlayersInWorld() or {}
+ local function direct(guid)
+  if type(GetPlayerByGUID)~='function'then return end
+  local ok,p=pcall(GetPlayerByGUID,guid)
+  if ok and p and p:GetGUIDLow()==guid then return p end
+ end
+ local first,second=direct(guid1),direct(guid2)
+ if first and second then return first,second end
+ local world=GetPlayersInWorld() or {}
  for i=1,math.min(#world,1200)do local p=world[i];local guid=p:GetGUIDLow()
-  if guid==guid1 then first=p end;if guid==guid2 then second=p end
+  if not first and guid==guid1 then first=p end;if not second and guid==guid2 then second=p end
+  if first and second then break end
  end
  return first,second
 end

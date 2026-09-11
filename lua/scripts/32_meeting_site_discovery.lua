@@ -21,11 +21,20 @@ function O.tick()
   O.cursor=O.cursor%#r.opportunities+1
   local q=r.opportunities[O.cursor]
   if type(q)~='table' or type(q.supplier)~='table' or type(q.recipient)~='table'then O.busy=false;setOutcome('invalid_opportunity');return end
-  local first,second;local players=GetPlayersInWorld() or {}
-  for i=1,math.min(#players,1200)do
-   local p=players[i];local guid=p:GetGUIDLow()
-   if guid==q.supplier.character_guid then first=p end
-   if guid==q.recipient.character_guid then second=p end
+  local function direct(guid)
+   if type(GetPlayerByGUID)~='function'then return end
+   local ok,p=pcall(GetPlayerByGUID,guid)
+   if ok and p and p:GetGUIDLow()==guid then return p end
+  end
+  local first,second=direct(q.supplier.character_guid),direct(q.recipient.character_guid)
+  if not first or not second then
+   local players=GetPlayersInWorld() or {}
+   for i=1,math.min(#players,1200)do
+    local p=players[i];local guid=p:GetGUIDLow()
+    if not first and guid==q.supplier.character_guid then first=p end
+    if not second and guid==q.recipient.character_guid then second=p end
+    if first and second then break end
+   end
   end
   if not first or not second then O.busy=false;setOutcome('actors_unavailable');return end
   local called,started=pcall(F.publish,first,second,q,function(outcome,event)
