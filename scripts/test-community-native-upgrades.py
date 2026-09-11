@@ -22,7 +22,9 @@ assert 'temporarilyBusy ? leg.Pause(getMSTime())' in rendezvous_target
 assert 'remaining <= 5.0f' in rendezvous_target
 assert 'std::min(250.0f, remaining)' in rendezvous_target
 assert rendezvous_lua.count('AiMmoMeetingSiteReachable') >= 3
-assert 'remaining <= 250.0f || type != PATHFIND_INCOMPLETE' in rendezvous_lua
+assert 'if (remaining <= 250.0f)' in rendezvous_lua
+assert 'path.GetPathType() != PATHFIND_NORMAL' in rendezvous_lua
+assert 'Core path generation is range-bounded' in rendezvous_lua
 assert 'remaining - left >= 5.0f' in rendezvous_lua
 assert 'return reject("site_unreachable")' in rendezvous_lua
 assert '#include "PathGenerator.h"' in rendezvous_target
