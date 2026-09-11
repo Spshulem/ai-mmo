@@ -207,6 +207,12 @@ set_conf "AiPlayerbot.EnablePeriodicOnlineOffline" "0"
 set_conf "AiPlayerbot.DisabledWithoutRealPlayer" "0"
 set_conf "AiPlayerbot.AutoDoQuests" "1"
 set_conf "AiPlayerbot.EnableNewRpgStrategy" "1"
+# At four-figure populations, stock scheduling can run ten decision iterations
+# per due bot and stall the single world thread long enough to expire native
+# evidence. Spread equivalent autonomous work across ticks; dynamic react delay
+# still accelerates combat and human-owned bots relative to idle world actors.
+set_conf "AiPlayerbot.IterationsPerTick" "1"
+set_conf "AiPlayerbot.ReactDelay" "250"
 set_conf "AiPlayerbot.BotActiveAloneDurationSeconds" "30"
 set_conf "AiPlayerbot.BotActiveAloneForceWhenInRadius" "150"
 set_conf "AiPlayerbot.BotActiveAloneForceWhenInZone" "1"
