@@ -93,6 +93,8 @@ if grep -Fq 'Keep the two explicitly selected living-world participants hydrated
   git -C "$RUNTIME/modules/mod-playerbots" apply \
     "$PROJECT_ROOT/runtime/patches/mod-playerbots-remove-objective-priority-activity.patch"
 fi
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-priority-activity.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'Keep only the exact two configured meeting actors hydrated'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-bot-party-leader.patch" \
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID")'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \

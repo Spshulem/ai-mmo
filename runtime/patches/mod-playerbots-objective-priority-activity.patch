@@ -1,0 +1,13 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4716,2 +4716,8 @@ bool PlayerbotAI::AllowActive(ActivityType activityType)
+-    // all bots forced active, no rotation or scaling needed
++    // Keep only the exact two configured meeting actors hydrated while ambient
++    // solo activity is scaled down. Economic and rendezvous authorization keep
++    // their separate native identity, load, permit and ownership gates.
++    if (activityType == ALL_ACTIVITY && AiMmoObjectiveSnapshot::Priority(
++            std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS"), bot->GetGUID().GetCounter()))
++        return true;
++    // all bots forced active, no rotation or scaling needed
+     auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&rpgInfo.data);
