@@ -34,6 +34,13 @@ function T.tick()
     if os.time()>=deadline then stop('expired_without_attempt');return end
     local F,D,N,C=AI_MMO.craft_production,AI_MMO.item_demand,AI_MMO.native_sessions,AI_MMO.chat_runtime
     if not F or not D or not N or not N.ready or not C or F.busy or D.busy then return end
+    -- Startup registration is serialized. Do not consume the persistent trial
+    -- marker while the authority cohort is still being reconstructed.
+    if type(N.status)=='function' then
+        local ok,state=pcall(N.status)
+        if not ok or type(state)~='table' or type(state.targets)~='number' or type(state.fresh_acknowledged)~='number'
+            or (state.targets>0 and state.fresh_acknowledged<state.targets) then return end
+    end
     if F.used then stop('attempt_already_consumed');return end
     if not N.enrolled(soul) or not N.enrolled(buyer) then stop('participant_not_enrolled');return end
     local crafter,customer
