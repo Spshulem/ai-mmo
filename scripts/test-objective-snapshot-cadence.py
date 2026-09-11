@@ -6,12 +6,20 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 header = root / "runtime/native/AiMmoObjectiveSnapshot.h"
 patch = (root / "runtime/patches/mod-playerbots-objective-snapshot-cadence.patch").read_text()
+activity_patch = (root / "runtime/patches/mod-playerbots-objective-priority-activity.patch").read_text()
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 
 assert 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")' in patch
 assert "objectiveSnapshotStartedMs" in patch
+assert "AiMmoObjectiveSnapshot::Priority(" in activity_patch
+assert 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")' in activity_patch
+assert "activityType != OUT_OF_PARTY_ACTIVITY" in activity_patch
+assert "GetMaxUpdateTimeOfCurrentTable" not in activity_patch
 assert setup.index("mod-playerbots-objective-snapshot.patch") < setup.index("mod-playerbots-objective-snapshot-cadence.patch")
+assert setup.index("mod-playerbots-objective-snapshot-cadence.patch") < setup.index("mod-playerbots-objective-priority-activity.patch")
 subprocess.run(["git", "apply", "--numstat", str(root / "runtime/patches/mod-playerbots-objective-snapshot-cadence.patch")],
+               check=True, capture_output=True, text=True)
+subprocess.run(["git", "apply", "--numstat", str(root / "runtime/patches/mod-playerbots-objective-priority-activity.patch")],
                check=True, capture_output=True, text=True)
 
 source = r'''
