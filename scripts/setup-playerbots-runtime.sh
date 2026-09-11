@@ -186,9 +186,22 @@ set_conf() {
   perl -0pi -e "s/^\\Q${key}\\E\\s*=.*\$/${key} = ${value}/m" "$PLAYERBOTS_CONF"
 }
 
-set_conf "AiPlayerbot.MinRandomBots" "30"
-set_conf "AiPlayerbot.MaxRandomBots" "50"
-set_conf "AiPlayerbot.RandomBotAccountCount" "5"
+BOT_MIN="${AI_MMO_MIN_RANDOM_BOTS:-30}"
+BOT_MAX="${AI_MMO_MAX_RANDOM_BOTS:-50}"
+BOT_ACCOUNTS="${AI_MMO_RANDOM_BOT_ACCOUNT_COUNT:-5}"
+for value in "$BOT_MIN" "$BOT_MAX" "$BOT_ACCOUNTS"; do
+  if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: population overrides must be non-negative integers." >&2
+    exit 1
+  fi
+done
+if (( BOT_MIN > BOT_MAX || BOT_MAX > 1000 || BOT_ACCOUNTS < 1 || BOT_ACCOUNTS > 1000 )); then
+  echo "ERROR: population overrides are outside supported bounds." >&2
+  exit 1
+fi
+set_conf "AiPlayerbot.MinRandomBots" "$BOT_MIN"
+set_conf "AiPlayerbot.MaxRandomBots" "$BOT_MAX"
+set_conf "AiPlayerbot.RandomBotAccountCount" "$BOT_ACCOUNTS"
 set_conf "AiPlayerbot.AddClassAccountPoolSize" "0"
 set_conf "AiPlayerbot.RandomBotAccountPrefix" '"aimsouls"'
 set_conf "AiPlayerbot.RandomBotAutologin" "1"
