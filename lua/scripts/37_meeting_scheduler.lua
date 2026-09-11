@@ -3,6 +3,7 @@
 -- scope, consent, movement, arrival or delivery.
 local S={busy=false,attempts=0,started=0,arrivals=0,failed=0,outcome='disabled'};AI_MMO.meeting_scheduler=S
 local attempted={}
+local nextDiscovery=0
 local function integer(v,lo,hi)return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
 local function enabled()return os.getenv('AI_MMO_DYNAMIC_MEETINGS_ENABLED')=='1' and os.getenv('LIVING_WORLD_NATIVE_EVIDENCE_ENABLED')=='1'end
 local function setOutcome(value)
@@ -47,7 +48,17 @@ function S.tick()
     or not integer(s.recipient.character_guid,1,9007199254740991)then finish('ready_plans_unconfirmed');return end
    if not attempted[plan.operation_id] then selected=plan;break end
   end
-  if not selected then finish('no_ready_plan');return end
+  if not selected then
+   -- Some loaded realms exhaust a standalone timer slot while 1,000 bodies
+   -- initialize. Reuse this already-live coordinator at the original bounded
+   -- cadence so meeting discovery cannot remain silently stranded.
+   local discovery=AI_MMO.meeting_site_discovery
+   if os.time()>=nextDiscovery and discovery and type(discovery.tick)=='function'then
+    nextDiscovery=os.time()+60
+    pcall(discovery.tick)
+   end
+   finish('no_ready_plan');return
+  end
   local first,second=resolve(selected);if not first or not second then finish('actors_unavailable');return end
   local operation=selected.operation_id;attempted[operation]=true;S.attempts=S.attempts+1
   local requested=P.request(first,second,operation,function(permitOutcome,intent)
