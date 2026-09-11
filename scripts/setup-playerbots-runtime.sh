@@ -82,6 +82,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" "format=native-objective-v1"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-travel-snapshot.patch" \
   "src/Bot/PlayerbotAI.cpp" 'out << " travel_set="'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoObjectiveSnapshot.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoObjectiveSnapshot.h"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-snapshot-cadence.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-bot-party-leader.patch" \
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID")'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \

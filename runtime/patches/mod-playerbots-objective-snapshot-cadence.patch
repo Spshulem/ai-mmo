@@ -1,0 +1,30 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -6,2 +6,3 @@
+ #include "AiMmoRendezvousTarget.h"
++#include "AiMmoObjectiveSnapshot.h"
+ #include "PlayerbotAI.h"
+@@ -24,2 +25,3 @@
+ std::unordered_map<PlayerbotAI const*, ObjectiveSnapshot> objectiveSnapshots;
++uint32 objectiveSnapshotStartedMs = 0;
+ }
+@@ -274,12 +276,14 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal, bool isStunned)
+     bool captureObjective = false;
+     {
+         std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
+-        auto found = objectiveSnapshots.find(this);
+-        captureObjective = found == objectiveSnapshots.end()
+-            ? objectiveSnapshots.size() < 4096
+-            : GetMSTimeDiffToNow(found->second.capturedMs) >= 1000;
++        auto const found = objectiveSnapshots.find(this);
++        bool const captured = found != objectiveSnapshots.end();
++        uint32 const capturedMs = captured ? found->second.capturedMs : 0;
++        uint32 const now = getMSTime();
++        if (!objectiveSnapshotStartedMs) objectiveSnapshotStartedMs = now;
++        captureObjective = (!captured ? objectiveSnapshots.size() < 4096 : true) &&
++            AiMmoObjectiveSnapshot::Due(captured, capturedMs, now, objectiveSnapshotStartedMs,
++                std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS"), bot->GetGUID().GetCounter());
+     }
+     if (captureObjective && bot->GetMap())
+     {

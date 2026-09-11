@@ -5,6 +5,9 @@ services:
     environment:
       AI_MMO_MEETING_SITE_DISCOVERY_ENABLED: "${AI_MMO_MEETING_SITE_DISCOVERY_ENABLED:-0}"
       AI_MMO_DYNAMIC_MEETINGS_ENABLED: "${AI_MMO_DYNAMIC_MEETINGS_ENABLED:-0}"
+      # Two comma-separated body GUIDs may retain one-second objective snapshots.
+      # Every other body is staggered onto a 30-second diagnostic cadence.
+      AI_MMO_OBJECTIVE_PRIORITY_GUIDS: "${AI_MMO_OBJECTIVE_PRIORITY_GUIDS:-}"
       LIVING_WORLD_SUPPLY_POLICY: "${LIVING_WORLD_SUPPLY_POLICY:-}"
       LIVING_WORLD_RECIPE_DEMAND_POLICY: "${LIVING_WORLD_RECIPE_DEMAND_POLICY:-}"
       LIVING_WORLD_PURCHASE_SOUL_ID: "${LIVING_WORLD_PURCHASE_SOUL_ID:-}"
