@@ -25,15 +25,18 @@ export class CraftProductionReconciliationStore{
   const request=Request.parse(raw);
   if(request.observed_ms>this.now()||this.now()-request.observed_ms>300000)throw new WorkConflict('reconciliation observation stale');
   return this.tx(async c=>{
+   // Commitment-first ordering serializes identical operator requests without
+   // competing missing-row gap locks on the reconciliation journal.
+   const [commitments]=await c.execute<RowDataPacket[]>('SELECT state,version FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[request.commitment_id]);
+   const commitment=commitments[0];
+   if(!commitment)throw new WorkConflict('commitment not reconcilable');
    const [prior]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_craft_production_reconciliation WHERE reconciliation_id=? FOR UPDATE',[request.reconciliation_id]);
    if(prior[0]){
     const evidence=decode(prior[0].evidence_json);
     if(prior[0].evidence_hash!==payloadHash(evidence)||evidence?.request_hash!==payloadHash(request))throw new WorkConflict('reconciliation identity reused');
     return {state:'quarantined' as const,outcome:'quarantined_unknown' as const,duplicate:true,production_credited:false,delivery_credited:false,replay_authorized:false};
    }
-   const [commitments]=await c.execute<RowDataPacket[]>('SELECT state,version FROM soul_commitment WHERE commitment_id=? FOR UPDATE',[request.commitment_id]);
-   const commitment=commitments[0];
-   if(!commitment||commitment.state!=='indeterminate'||Number(commitment.version)!==request.expected_version)throw new WorkConflict('commitment not reconcilable');
+   if(commitment.state!=='indeterminate'||Number(commitment.version)!==request.expected_version)throw new WorkConflict('commitment not reconcilable');
    const [reservations]=await c.execute<RowDataPacket[]>('SELECT * FROM soul_craft_demand_reservation WHERE operation_id=? FOR UPDATE',[request.operation_id]);
    const reservation=reservations[0];
    if(!reservation||reservation.commitment_id!==request.commitment_id||reservation.state!=='reserved'||reservation.delivery_operation_id!==null||reservation.delivered_ms!==null)
