@@ -375,18 +375,24 @@ function AI_MMO.find_playerbot_soul_async(playerOrGuid, callback)
         character_guid = guid,
     }, nil, function(status, response)
         local soulId = nil
-        if status >= 200 and status < 300 and response then
+        local succeeded = status >= 200 and status < 300
+        if succeeded and response then
             soulId = tonumber(response:match('"soul_id"%s*:%s*(%d+)'))
         end
-        PLAYERBOT_MAPPING_CACHE[guid] = {
-            soul_id = soulId,
-            checked_at = os.time(),
-        }
+        -- Transport failures are unknown, not authoritative mapping misses.
+        -- Caching them would suppress the native reporter's bounded retries.
+        if succeeded then
+            PLAYERBOT_MAPPING_CACHE[guid] = {
+                soul_id = soulId,
+                checked_at = os.time(),
+            }
+        end
         local waiters = PLAYERBOT_LOOKUP_WAITERS[guid] or {}
         PLAYERBOT_LOOKUP_WAITERS[guid] = nil
+        local errorName=nil
+        if not succeeded then errorName="lookup_failed" end
         for _, waiter in ipairs(waiters) do
-            local ok, err = pcall(waiter, soulId,
-                (status >= 200 and status < 300) and nil or "lookup_failed")
+            local ok, err = pcall(waiter, soulId,errorName)
             if not ok then
                 print(string.format("[ai-mmo] async Playerbot lookup callback failed guid=%d: %s",
                     guid, tostring(err)))
@@ -409,10 +415,7 @@ function AI_MMO.find_playerbot_soul(playerOrGuid)
     local resp = AI_MMO.sidecar_post("/playerbot/lookup", {
         character_guid = guid,
     })
-    if not resp then
-        PLAYERBOT_MAPPING_CACHE[guid] = { checked_at = os.time() }
-        return nil
-    end
+    if not resp then return nil end
     local soulId = tonumber(resp:match('"soul_id"%s*:%s*(%d+)'))
     PLAYERBOT_MAPPING_CACHE[guid] = {
         soul_id = soulId,
