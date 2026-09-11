@@ -72,7 +72,12 @@ function F.request(first,second,commitment,callback)
  local function received(status,raw)
   if done then return end
   local ok,intent=pcall(process,status,raw)
-  finish(ok and 'permit_installed' or 'permit_'..failureStage..'_unconfirmed',ok and intent or nil)
+  local outcome=ok and 'permit_installed' or 'permit_'..failureStage..'_unconfirmed'
+  -- Load admission is transient and no native claim was made. Permit a later
+  -- tick to re-read the same immutable plan; every other uncertain outcome is
+  -- one-shot to avoid replaying a possibly installed capability.
+  if outcome=='permit_load_unready_unconfirmed'then attempted[commitment]=nil end
+  finish(outcome,ok and intent or nil)
  end
  attempted[commitment]=true;F.count=F.count+1;F.active=F.active+1
  local scheduled,timer=pcall(CreateLuaEvent,function()finish('permit_timeout_unconfirmed')end,4000,1)
