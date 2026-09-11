@@ -82,6 +82,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" "format=native-objective-v1"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-travel-snapshot.patch" \
   "src/Bot/PlayerbotAI.cpp" 'out << " travel_set="'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-load-diagnostics-upgrade.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoObjectiveSnapshot.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoObjectiveSnapshot.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-snapshot-cadence.patch" \
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_OBJECTIVE_PRIORITY_GUIDS")'
@@ -127,6 +128,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous.patch" \
   "src/Ai/Base/Strategy/TravelStrategy.cpp" "class AiMmoRendezvousPriority : public Multiplier"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-activity.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-load-gate-upgrade.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-solo-pause.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous-cancellation-upgrade.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-approach.patch"
