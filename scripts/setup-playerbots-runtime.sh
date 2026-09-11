@@ -212,7 +212,7 @@ set_conf "AiPlayerbot.EnableNewRpgStrategy" "1"
 # evidence. Spread equivalent autonomous work across ticks; dynamic react delay
 # still accelerates combat and human-owned bots relative to idle world actors.
 set_conf "AiPlayerbot.IterationsPerTick" "1"
-set_conf "AiPlayerbot.ReactDelay" "250"
+set_conf "AiPlayerbot.ReactDelay" "1000"
 set_conf "AiPlayerbot.BotActiveAloneDurationSeconds" "30"
 set_conf "AiPlayerbot.BotActiveAloneForceWhenInRadius" "150"
 set_conf "AiPlayerbot.BotActiveAloneForceWhenInZone" "1"

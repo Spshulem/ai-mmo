@@ -322,7 +322,7 @@ AI_MMO.apply_playerbot_program = ApplyStoredOrCompile
 
 -- Stagger startup work so dozens of bot logins do not block the world thread
 -- on the sidecar at once. The repeating retry handles sidecar-late startup.
-RegisterPlayerEvent(3, function(_event, player)
+if os.getenv('AI_MMO_PLAYERBOT_PROGRAM_REAPPLY_ON_LOGIN')~='0'then RegisterPlayerEvent(3, function(_event, player)
     if not player or not AI_MMO.is_playerbot_session(player) then return end
     local stagger = 5000 + ((player:GetGUIDLow() % 30) * 2000)
     player:RegisterEvent(function(_e, _delay, _repeats, bot)
@@ -335,7 +335,7 @@ RegisterPlayerEvent(3, function(_event, player)
         if LookupSoul(bot:GetGUIDLow()) then CompileAndApply(bot, "daily") end
     end, DAILY_MS + stagger, 0)
     player:RegisterEvent(MonitorSoulBotIdle, IDLE_SAMPLE_MS + stagger, 0)
-end)
+end)end
 
 RegisterPlayerEvent(4, function(_, player)
     if not player then return end
@@ -372,4 +372,5 @@ end
 RegisterPlayerEvent(6, HandleSoulBotDeath)
 RegisterPlayerEvent(8, HandleSoulBotDeath)
 
-print("[ai-mmo] playerbot_program.lua loaded; nc/co changes are individually issued, verified, and idle-recovered")
+print("[ai-mmo] playerbot_program.lua loaded; nc/co changes are individually issued, verified, and idle-recovered; login_reapply="..
+    tostring(os.getenv('AI_MMO_PLAYERBOT_PROGRAM_REAPPLY_ON_LOGIN')~='0'))
