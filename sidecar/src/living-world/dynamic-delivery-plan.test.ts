@@ -27,6 +27,6 @@ test('dynamic preparation accepts measurements, never caller-defined terms or pr
 test('dynamic payment is server-controlled, exact and balance bounded',()=>{
  expect(dynamicDeliveryPayment(100,500,1000)).toEqual({price_copper:100,recipient_gold_reserve:900});
  expect(dynamicDeliveryPayment(0,500,1000)).toEqual({price_copper:0,recipient_gold_reserve:1000});
- for(const args of [[1001,500,1000],[1,2147483647,1000],[-1,500,1000],[1.5,500,1000]] as const)
-  expect(()=>dynamicDeliveryPayment(...args)).toThrow();
+ for(const [price,supplier,recipient] of [[1001,500,1000],[1,2147483647,1000],[-1,500,1000],[1.5,500,1000]] as const)
+  expect(()=>dynamicDeliveryPayment(price,supplier,recipient)).toThrow();
 });
