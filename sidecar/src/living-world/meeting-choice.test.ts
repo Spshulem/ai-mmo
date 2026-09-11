@@ -8,6 +8,8 @@ test('own choice requires post-inference grounding and never grants native autho
  for(const choice of ['meet','decline','defer'] as const){
   const result=await evaluateMeetingChoice(context,async(system,user)=>{
    expect(system).toContain('never for their partner');expect(JSON.parse(user).role).toBe('supplier');
+   expect(system).toContain('supplier meet/honor_owed_work');
+   expect(system).toContain('recipient meet/need_item');
    return {choice,reason:choice==='meet'?'honor_owed_work':choice==='decline'?'prefer_other_work':'uncertain'};
   },async()=>{checked++;});
   expect(result.choice).toBe(choice);expect(result.command_authorized).toBe(false);expect(result.native_offer_required).toBe(true);

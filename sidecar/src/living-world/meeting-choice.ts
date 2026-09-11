@@ -19,6 +19,8 @@ export const meetingChoiceSystem=[
  'The supplied item obligation was verified. Preferences are preferences, not capabilities.',
  'Consider honoring owed work, your own priorities, and uncertainty. Declining or deferring is valid.',
  'Own meeting history is dated evidence, not current position, friendship, payment or delivery.',
+ 'Use only these grounded pairs: supplier meet/honor_owed_work; recipient meet/need_item;',
+ 'decline/prefer_other_work; or defer/uncertain. Never swap the supplier and recipient reasons.',
  'No travel time or current free-time estimate was verified. Do not invent either.',
  'A meet choice is only a proposal to your native controller. It cannot consent for anyone else,',
  'move characters, transfer items, spend currency, or imply completion. Return the requested enums only.',
