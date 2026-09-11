@@ -8,9 +8,9 @@ setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 required = [
     "sLFGDungeonStore.GetNumRows()",
     "sLFGDungeonStore.LookupEntry(i)",
-    "LFG_TYPE_DUNGEON",
-    "LFG_TYPE_HEROIC",
-    "LFG_TYPE_RAID",
+    "lfg::LFG_TYPE_DUNGEON",
+    "lfg::LFG_TYPE_HEROIC",
+    "lfg::LFG_TYPE_RAID",
     "LfgDungeons[TEAM_ALLIANCE].push_back(dungeon->ID)",
     "LfgDungeons[TEAM_HORDE].push_back(dungeon->ID)",
 ]

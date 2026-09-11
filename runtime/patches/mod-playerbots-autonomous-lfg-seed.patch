@@ -13,8 +13,8 @@ diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 +        LFGDungeonEntry const* dungeon = sLFGDungeonStore.LookupEntry(i);
 +        if (!dungeon)
 +            continue;
-+        if (dungeon->TypeID != LFG_TYPE_RANDOM && dungeon->TypeID != LFG_TYPE_DUNGEON &&
-+            dungeon->TypeID != LFG_TYPE_HEROIC && dungeon->TypeID != LFG_TYPE_RAID)
++        if (dungeon->TypeID != lfg::LFG_TYPE_RANDOM && dungeon->TypeID != lfg::LFG_TYPE_DUNGEON &&
++            dungeon->TypeID != lfg::LFG_TYPE_HEROIC && dungeon->TypeID != lfg::LFG_TYPE_RAID)
 +            continue;
 +        LfgDungeons[TEAM_ALLIANCE].push_back(dungeon->ID);
 +        LfgDungeons[TEAM_HORDE].push_back(dungeon->ID);
