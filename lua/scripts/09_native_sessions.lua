@@ -163,7 +163,7 @@ function N.status()
     end
     for _ in pairs(targets or {})do targetCount=targetCount+1 end
     return {enabled=N.enabled,ready=N.ready,active=active,pending=pending,fresh_acknowledged=acknowledged,
-        targets=targetCount,manifest_attempts=manifestAttempts,lookups=lookups,retries=retries,
+        targets=targetCount,cohort_size=count,manifest_attempts=manifestAttempts,lookups=lookups,retries=retries,
         sends=sends,accepted=accepted,failed=failed,tick_errors=tickErrors,last_status=lastStatus,
         backpressure=backpressure,timeouts=timeouts,transport_errors=transportErrors}
 end

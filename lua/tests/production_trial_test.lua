@@ -47,6 +47,12 @@ reset();local t=load();t.tick();assert(requests==1 and casts==0);reply();reply()
 assert(casts==1 and claims==1 and t.outcome=='crafted_and_reconciled')
 -- Module reload retains the disk claim, even though the Lua caller is new.
 t=load();t.tick();reply();assert(casts==1 and t.outcome=='attempt_claim_unavailable')
+reset();AI_MMO.native_sessions.status=function()return {cohort_size=2,targets=0,fresh_acknowledged=0}end
+t=load();t.tick();assert(requests==0 and claims==0 and t.enabled)
+AI_MMO.native_sessions.status=function()return {cohort_size=2,targets=2,fresh_acknowledged=1}end
+t.tick();assert(requests==0 and claims==0 and t.enabled)
+AI_MMO.native_sessions.status=function()return {cohort_size=2,targets=2,fresh_acknowledged=2}end
+t.tick();assert(requests==1 and claims==0)
 reset();env.LIVING_WORLD_PRODUCTION_TRIAL_ID='';assert(not load().enabled and #timers==0)
 reset();env.LIVING_WORLD_PRODUCTION_BUYER_SOUL_ID='7';assert(not load().enabled)
 reset();env.LIVING_WORLD_PRODUCTION_DEADLINE_UNIX='4000';assert(not load().enabled)

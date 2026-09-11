@@ -38,8 +38,9 @@ function T.tick()
     -- marker while the authority cohort is still being reconstructed.
     if type(N.status)=='function' then
         local ok,state=pcall(N.status)
-        if not ok or type(state)~='table' or type(state.targets)~='number' or type(state.fresh_acknowledged)~='number'
-            or (state.targets>0 and state.fresh_acknowledged<state.targets) then return end
+        if not ok or type(state)~='table' or type(state.cohort_size)~='number' or state.cohort_size<1
+            or type(state.targets)~='number' or state.targets~=state.cohort_size
+            or type(state.fresh_acknowledged)~='number' or state.fresh_acknowledged<state.cohort_size then return end
     end
     if F.used then stop('attempt_already_consumed');return end
     if not N.enrolled(soul) or not N.enrolled(buyer) then stop('participant_not_enrolled');return end
