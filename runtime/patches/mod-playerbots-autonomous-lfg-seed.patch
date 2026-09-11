@@ -1,7 +1,7 @@
 diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
 --- a/src/Bot/RandomPlayerbotMgr.cpp
 +++ b/src/Bot/RandomPlayerbotMgr.cpp
-@@ -1327,6 +1327,24 @@ void RandomPlayerbotMgr::CheckLfgQueue()
+@@ -1327,3 +1327,20 @@ void RandomPlayerbotMgr::CheckLfgQueue()
 +    // An autonomous realm may have no human already in LFG. In that state the
 +    // old queue-derived catalog is empty, so every bot's LfgJoinAction returns
 +    // before it can become the first queued participant. Seed both faction
