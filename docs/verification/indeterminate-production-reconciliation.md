@@ -16,8 +16,8 @@ bun run scripts/reconcile-craft-production.ts \
   --expected-version <version>
 ```
 
-After reviewing the preview, repeat with `--apply` and optionally provide a
-stable `--reconciliation-id`. Apply rejects a fresh dispatch, a changed state,
+After reviewing the preview, repeat with `--apply` and a stable
+`--reconciliation-id`. Reuse that ID for an exact retry. Apply rejects a fresh dispatch, a changed state,
 an existing native result, any settlement, conflicting identity reuse, or an
 already-reconciled operation. A late receipt after quarantine is rejected; it
 cannot reopen or replay the native mutation.

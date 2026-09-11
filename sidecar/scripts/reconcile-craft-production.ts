@@ -1,5 +1,4 @@
 // Operator-only reconciliation. Read-only by default; --apply is required.
-import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import type {RowDataPacket} from 'mysql2/promise';
 import {pool,closePool} from '../src/db.ts';
@@ -28,7 +27,7 @@ async function main(){
  if(!apply)return;
  if(!eligible)throw new Error('reconciliation preview is not eligible');
  const result=await new CraftProductionReconciliationStore(db).quarantine({kind:'craft_production_reconciliation',
-  reconciliation_id:uuid.parse(value('--reconciliation-id')??randomUUID()),operation_id:operationId,commitment_id:commitmentId,
+  reconciliation_id:uuid.parse(value('--reconciliation-id')),operation_id:operationId,commitment_id:commitmentId,
   expected_version:expectedVersion,outcome:'quarantined_unknown',observed_ms:Date.now()});
  console.log(JSON.stringify(result));
 }

@@ -132,6 +132,21 @@ try{
   const observed=Date.now(),reconciliation={kind:'craft_production_reconciliation',reconciliation_id:unknownReconciliation,
     operation_id:unknownOperation,commitment_id:unknownCommitment,expected_version:2,outcome:'quarantined_unknown',observed_ms:observed};
   const reconciler=new CraftProductionReconciliationStore(db,()=>observed,0);
+  await db.execute("UPDATE soul_commitment SET state='accepted' WHERE commitment_id=?",[unknownCommitment]);
+  await assert.rejects(()=>reconciler.quarantine(reconciliation));
+  await db.execute("UPDATE soul_commitment SET state='indeterminate' WHERE commitment_id=?",[unknownCommitment]);
+  await db.execute("UPDATE soul_craft_demand_reservation SET intent_hash='bad' WHERE operation_id=?",[unknownOperation]);
+  await assert.rejects(()=>reconciler.quarantine(reconciliation));
+  await db.execute('UPDATE soul_craft_demand_reservation SET intent_hash=? WHERE operation_id=?',[payloadHash(unknownIntent),unknownOperation]);
+  await db.execute('UPDATE soul_commitment_participant SET reserved_soul_id=NULL WHERE commitment_id=?',[unknownCommitment]);
+  await assert.rejects(()=>reconciler.quarantine(reconciliation));
+  await db.execute('UPDATE soul_commitment_participant SET reserved_soul_id=42 WHERE commitment_id=?',[unknownCommitment]);
+  const unknownReceipt={kind:'craft_production_result',event_id:unknownOperation,receipt:{...receipt,operation_id:unknownOperation,
+    commitment_id:unknownCommitment,soul_id:42,character_guid:420,observed_ms:observed}};
+  await db.execute(`INSERT INTO soul_world_event(event_id,actor_soul_id,occurred_at_ms,payload_hash,payload_json)
+    VALUES(?,42,?,?,CAST(? AS JSON))`,[unknownOperation,observed,payloadHash(unknownReceipt),JSON.stringify(unknownReceipt)]);
+  await assert.rejects(()=>reconciler.quarantine(reconciliation));
+  await db.execute('DELETE FROM soul_world_event WHERE event_id=?',[unknownOperation]);
   const quarantined=await Promise.all(Array.from({length:20},()=>reconciler.quarantine(reconciliation)));
   assert.equal(quarantined.filter(result=>!result.duplicate).length,1);
   assert(quarantined.every(result=>!result.production_credited&&!result.delivery_credited&&!result.replay_authorized));
