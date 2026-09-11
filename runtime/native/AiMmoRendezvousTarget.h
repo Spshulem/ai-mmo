@@ -8,6 +8,7 @@
 #include "Timer.h"
 #include "UpdateTime.h"
 #include "MovementActions.h"
+#include "PathGenerator.h"
 #include <cstdlib>
 #include <chrono>
 
@@ -40,6 +41,7 @@ struct AiMmoRendezvousTarget
     uint32 spawnId;
     AiMmoRendezvous::Leg leg;
     AiMmoRendezvous::SoloPause pause;
+    uint32 routeChecked = 0;
     bool OwnsPause(PlayerbotAI* ai) const
     {
         auto const* marker = std::get_if<NewRpgInfo::PausedSoloQuest>(&ai->rpgInfo.data);
@@ -48,15 +50,44 @@ struct AiMmoRendezvousTarget
     void AdvanceWaypoint(Player* player)
     {
         if (!player || player->GetMapId() != point.GetMapId()) return;
+        routeChecked = getMSTime();
         float const dx = point.GetPositionX() - player->GetPositionX();
         float const dy = point.GetPositionY() - player->GetPositionY();
         float const dz = point.GetPositionZ() - player->GetPositionZ();
         float const remaining = std::hypot(std::hypot(dx, dy), dz);
         if (!std::isfinite(remaining) || remaining <= 250.0f) { waypoint = point; return; }
-        float const ratio = 250.0f / remaining;
-        waypoint = WorldPosition(point.GetMapId(), player->GetPositionX() + dx * ratio,
-            player->GetPositionY() + dy * ratio, player->GetPositionZ() + dz * ratio,
-            point.GetOrientation());
+
+        // PathGenerator is intentionally bounded to three local probes. A raw
+        // straight-line interpolation can land across a cliff or inside bad
+        // terrain; MoveTo then retries the same impossible point until the leg
+        // stalls. Use the furthest navmesh endpoint that makes real progress,
+        // while keeping Playerbots movement and collision authoritative.
+        float const heading = std::atan2(dy, dx);
+        float bestGain = 0.0f;
+        WorldPosition best;
+        constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f};
+        for (float const offset : offsets)
+        {
+            float x = player->GetPositionX() + std::cos(heading + offset) * 250.0f;
+            float y = player->GetPositionY() + std::sin(heading + offset) * 250.0f;
+            float z = player->GetPositionZ() + dz * (250.0f / remaining);
+            player->UpdateAllowedPositionZ(x, y, z);
+            PathGenerator path(player);
+            path.CalculatePath(x, y, z, false);
+            PathType const type = path.GetPathType();
+            auto const& points = path.GetPath();
+            if ((type != PATHFIND_NORMAL && type != PATHFIND_INCOMPLETE) || points.size() < 2) continue;
+            auto const& end = points.back();
+            float const traveled = std::hypot(std::hypot(end.x - player->GetPositionX(), end.y - player->GetPositionY()),
+                end.z - player->GetPositionZ());
+            float const left = std::hypot(std::hypot(point.GetPositionX() - end.x, point.GetPositionY() - end.y),
+                point.GetPositionZ() - end.z);
+            float const gain = remaining - left;
+            if (!std::isfinite(traveled) || !std::isfinite(gain) || traveled < 5.0f || gain <= bestGain) continue;
+            bestGain = gain;
+            best = WorldPosition(point.GetMapId(), end.x, end.y, end.z, point.GetOrientation());
+        }
+        if (bestGain > 0.0f) waypoint = best;
     }
     void ResumeSolo(PlayerbotAI* ai)
     {
@@ -78,6 +109,10 @@ struct AiMmoRendezvousTarget
         auto* p = ai->GetBot();
         if (p && p->GetMapId() == point.GetMapId() && p->GetDistance(point) > 5.0f &&
             p->GetDistance(waypoint) <= 10.0f) AdvanceWaypoint(p);
+        else if (p && p->GetMapId() == point.GetMapId() && !p->isMoving() &&
+            p->GetDistance(point) > 5.0f && p->GetDistance(waypoint) > 10.0f &&
+            uint32(getMSTime() - routeChecked) >= 15000)
+            AdvanceWaypoint(p);
         auto before = leg.state;
         auto* target = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
         leg.CheckOwnership(getMSTime(), AiMmoRendezvousAuthorized(ai,

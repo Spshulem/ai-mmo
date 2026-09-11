@@ -19,6 +19,9 @@ assert 'AiMmoRendezvousTarget::JourneyIntact(b, true)' in rendezvous_lua
 assert 'AiMmoRendezvousTarget::JourneyIntact(ai, true)' in rendezvous_target
 assert 'temporarilyBusy ? leg.Pause(getMSTime())' in rendezvous_target
 assert 'remaining <= 250.0f' in rendezvous_target
+assert '#include "PathGenerator.h"' in rendezvous_target
+assert 'constexpr float offsets[] = {0.0f, 0.78539816339f, -0.78539816339f}' in rendezvous_target
+assert 'uint32(getMSTime() - routeChecked) >= 15000' in rendezvous_target
 assert 'destination.addPoint(&waypoint)' in rendezvous_target
 assert 'setTarget(&meeting->destination, &meeting->waypoint)' in rendezvous_target
 assert 'meeting->leg.AllowsActivity(getMSTime(),' in rendezvous_activity
