@@ -69,6 +69,12 @@ test('rendezvous load evidence uses current tick and p95 while retaining histori
   if(slow.available)expect(slow.reagent_runtime?.load_gate?.ready).toBe(false);else throw Error('expected valid slow load evidence');
   expect(parseNativeObjective(sample+activity+' world_tick_last_ms=120').available).toBe(false);
 });
+test('native field names may contain bounded digits without widening token syntax',()=>{
+  const activity=' reagent_lease=1 world_tick_max_ms=344 activity_all=0 activity_all_ms=1100 activity_travel=0 activity_travel_ms=1100 activity_move=0 activity_move_ms=1100';
+  expect(parseNativeObjective(sample+activity+' world_tick_last_ms=120 world_tick_p95_ms=180').available).toBe(true);
+  expect(parseNativeObjective(sample+activity+' 9world_tick_ms=1').available).toBe(false);
+  expect(parseNativeObjective(sample+activity+' world-tick-p95-ms=1').available).toBe(false);
+});
 test("native objective reports cached selection, not completion",()=>{
   const result=parseNativeObjective(sample);expect(result.available).toBe(true);
   if(result.available){expect(result.quest_id).toBe(12829);expect(result.target_distance).toBe(321.5);expect(result.age_ms).toBe(200);expect(result.completion_certified).toBe(false);}

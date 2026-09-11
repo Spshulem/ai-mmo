@@ -40,7 +40,7 @@ export function parseNativeObjective(text:string){
   if(text.length>1024)return {available:false as const,reason:"invalid"};
   const fields:Record<string,string>={};
   for(const token of text.trim().split(/\s+/)){
-    const pair=/^([a-z_]+)=([a-z0-9_.+-]+)$/.exec(token);
+    const pair=/^([a-z][a-z0-9_]*)=([a-z0-9_.+-]+)$/.exec(token);
     if(!pair||Object.hasOwn(fields,pair[1]!))return {available:false as const,reason:"invalid"};
     fields[pair[1]!]=pair[2]!;
   }
