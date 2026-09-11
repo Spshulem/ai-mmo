@@ -159,6 +159,8 @@ if ! git -C "$RUNTIME/modules/mod-ale" apply --reverse --check "$PROJECT_ROOT/ru
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-pvp-trial.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-seed.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch" \
+  "src/Ai/Base/Actions/LfgActions.cpp" "if (list.size() >= 50)"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCraftCast.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-production.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTrade.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTrade.h"

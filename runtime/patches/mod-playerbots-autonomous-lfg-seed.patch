@@ -23,15 +23,3 @@ diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
      for (std::vector<Player*>::iterator i = players.begin(); i != players.end(); ++i)
      {
          Player* player = *i;
-diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
---- a/src/Ai/Base/Actions/LfgActions.cpp
-+++ b/src/Ai/Base/Actions/LfgActions.cpp
-@@ -125,2 +125,8 @@ bool LfgJoinAction::JoinLFG()
-         list.insert(dungeon->ID);
-+
-+        // AzerothCore's CMSG_LFG_JOIN reader rejects more than 50 entries.
-+        // The authoritative autonomous catalog can be larger for high-level
-+        // characters, so bound the ordinary client packet at its native cap.
-+        if (list.size() >= 50)
-+            break;
-     }

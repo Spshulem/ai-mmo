@@ -2,7 +2,9 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-seed.patch").read_text()
+seed_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-seed.patch").read_text()
+cap_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch").read_text()
+patch = seed_patch + cap_patch
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 
 required = [
@@ -17,7 +19,8 @@ required = [
 ]
 for anchor in required:
     assert anchor in patch, anchor
-assert "new WorldPacket(CMSG_LFG_JOIN)" not in patch
+assert "new WorldPacket(CMSG_LFG_JOIN)" not in seed_patch
 assert "list.size() >= 51" not in patch
 assert "mod-playerbots-autonomous-lfg-seed.patch" in setup
+assert "mod-playerbots-autonomous-lfg-packet-cap.patch" in setup
 print("PASS autonomous LFG seed: authoritative catalog; native eligibility retained; packet choices capped at 50")
