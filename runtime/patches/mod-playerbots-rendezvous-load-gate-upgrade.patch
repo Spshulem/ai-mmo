@@ -1,13 +1,26 @@
 diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/TravelStrategy.cpp
 --- a/src/Ai/Base/Strategy/TravelStrategy.cpp
 +++ b/src/Ai/Base/Strategy/TravelStrategy.cpp
-@@ -62,1 +62,2 @@
+@@ -61,8 +61,9 @@
+         if (!meeting || !action || action->getName() != "move to travel target" ||
+             meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling || !AiMmoRendezvousTarget::Eligible(botAI))
+             return 1.0f;
+         auto* target = botAI->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
+         if (!target || target->getDestination() != &meeting->destination ||
 -            sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable() > 200 || !botAI->AllowActivity(TRAVEL_ACTIVITY))
 +            !AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
 +                sWorldUpdateTime.GetPercentile(95)) || !botAI->AllowActivity(TRAVEL_ACTIVITY))
+             return 1.0f;
+         return 5.0f;
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -4740,1 +4740,1 @@
+@@ -4739,7 +4739,7 @@
+         if (meeting->leg.AllowsActivity(getMSTime(), authorized,
+                 AiMmoRendezvousTarget::Eligible(this),
+                 target && target->getDestination() == &meeting->destination,
 -                sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable()) &&
 +                sWorldUpdateTime.GetLastUpdateTime(), sWorldUpdateTime.GetPercentile(95)) &&
+             (activityType == ALL_ACTIVITY || activityType == TRAVEL_ACTIVITY ||
+              activityType == DETAILED_MOVE_ACTIVITY || activityType == RPG_ACTIVITY))
+             return true;
