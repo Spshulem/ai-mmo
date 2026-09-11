@@ -15,6 +15,7 @@ assert '-    if (activityType == ALL_ACTIVITY && AiMmoObjectiveSnapshot::Priorit
 assert "GetMaxUpdateTimeOfCurrentTable" not in activity_patch
 assert setup.index("mod-playerbots-objective-snapshot.patch") < setup.index("mod-playerbots-objective-snapshot-cadence.patch")
 assert setup.index("mod-playerbots-objective-snapshot-cadence.patch") < setup.index("mod-playerbots-remove-objective-priority-activity.patch")
+assert "if grep -Fq 'Keep the two explicitly selected living-world participants hydrated'" in setup
 subprocess.run(["git", "apply", "--numstat", str(root / "runtime/patches/mod-playerbots-objective-snapshot-cadence.patch")],
                check=True, capture_output=True, text=True)
 subprocess.run(["git", "apply", "--numstat", str(root / "runtime/patches/mod-playerbots-remove-objective-priority-activity.patch")],
