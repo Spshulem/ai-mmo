@@ -60,6 +60,11 @@ services:
       # autonomous-realm gate permits exact five-bot proposals while retaining
       # every native role, compatibility, proposal and dungeon transition.
       AI_MMO_ALLOW_BOT_ONLY_LFG: "${AI_MMO_ALLOW_BOT_ONLY_LFG:-1}"
+      # Optional earned-item economy trial. Both gates default off: the native
+      # method accepts only an already-owned trade-good stack at an auctioneer,
+      # while Lua permits one persisted attempt for the whole realm.
+      AC_AI_MMO_OWNED_AUCTION_ENABLED: "${AI_MMO_OWNED_AUCTION_ENABLED:-0}"
+      AI_MMO_OWNED_AUCTION_TRIAL: "${AI_MMO_OWNED_AUCTION_TRIAL:-0}"
       AI_MMO_MEETING_SITE_DISCOVERY_ENABLED: "${AI_MMO_MEETING_SITE_DISCOVERY_ENABLED:-0}"
       AI_MMO_MEETING_ANCHOR_SPAWN_ID: "${AI_MMO_MEETING_ANCHOR_SPAWN_ID:-}"
       AI_MMO_DYNAMIC_MEETINGS_ENABLED: "${AI_MMO_DYNAMIC_MEETINGS_ENABLED:-0}"

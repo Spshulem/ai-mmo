@@ -2,6 +2,12 @@
 
 `Player:SubmitOwnedAuction(auctioneer, item, bidCopper, buyoutCopper)` is an opt-in native Lua method. `AiMmo.OwnedAuctionEnabled` defaults to false; enable it only for a controlled trial.
 
+The shipped Compose overlay maps `AI_MMO_OWNED_AUCTION_ENABLED` to that native
+configuration key and passes `AI_MMO_OWNED_AUCTION_TRIAL` to Lua. Both values
+default to `0`. Set both to `1` only for the bounded trial below; the persistent
+realm marker prevents a second attempt after a submission or indeterminate
+result.
+
 ## Earned-loot trial (not a deployed market)
 
 Loot evidence captures the actor's current session epoch. The timer re-resolves that reference; logout/relogin and expired observations invalidate it. Tests exercise the registered timer as well as direct submission helpers. The timer fix alone does not enable either trial gate or prove a sale.

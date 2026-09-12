@@ -3,7 +3,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-patch = Path(__file__).resolve().parents[1] / "runtime/patches/mod-ale-owned-auction.patch"
+root = Path(__file__).resolve().parents[1]
+patch = root / "runtime/patches/mod-ale-owned-auction.patch"
+compose = (root / "runtime/docker-compose.override.yml").read_text()
+example = (root / ".env.example").read_text()
+assert 'AC_AI_MMO_OWNED_AUCTION_ENABLED: "${AI_MMO_OWNED_AUCTION_ENABLED:-0}"' in compose
+assert 'AI_MMO_OWNED_AUCTION_TRIAL: "${AI_MMO_OWNED_AUCTION_TRIAL:-0}"' in compose
+assert "AI_MMO_OWNED_AUCTION_ENABLED=0" in example
+assert "AI_MMO_OWNED_AUCTION_TRIAL=0" in example
 lines = patch.read_text().splitlines()
 start = next(i for i,s in enumerate(lines) if s.startswith("+    // Trusted"))
 stop = next(i for i in range(start,len(lines)) if lines[i].startswith("     int GroupInvite"))
