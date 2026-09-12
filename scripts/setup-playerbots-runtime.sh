@@ -159,6 +159,8 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-sta
   "src/LuaEngine/hooks/ServerHooks.cpp" "Dropping stale timed event ref={}"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-missing-call-stack-guard.patch" \
   "src/LuaEngine/LuaEngine.cpp" "Dropping call with missing function"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-noncallable-result-guard.patch" \
+  "src/LuaEngine/LuaEngine.cpp" "Preserve the result-count contract"
 # The quote upgrade changes the original training method. Check the final form
 # before testing the base patch so repeated installs do not reapply either one.
 if ! git -C "$RUNTIME/modules/mod-ale" apply --reverse --check "$PROJECT_ROOT/runtime/patches/mod-ale-craft-training-quote.patch" >/dev/null 2>&1; then
