@@ -1,8 +1,7 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -6,2 +6,3 @@
- #include "AiMmoRendezvousTarget.h"
+@@ -6,1 +6,2 @@
 +#include "AiMmoObjectiveSnapshot.h"
  #include "PlayerbotAI.h"
 @@ -24,2 +25,3 @@

@@ -229,7 +229,11 @@ cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.
 mkdir -p "$RUNTIME/env/dist/etc/modules"
 for module_config in mod_ale mod_ahbot; do
   if [ ! -f "$RUNTIME/env/dist/etc/modules/${module_config}.conf" ]; then
-    cp "$RUNTIME/env/dist/etc/modules/${module_config}.conf.dist" \
+    case "$module_config" in
+      mod_ale) module_dir="mod-ale" ;;
+      mod_ahbot) module_dir="mod-ah-bot" ;;
+    esac
+    cp "$RUNTIME/modules/${module_dir}/conf/${module_config}.conf.dist" \
       "$RUNTIME/env/dist/etc/modules/${module_config}.conf"
   fi
 done
