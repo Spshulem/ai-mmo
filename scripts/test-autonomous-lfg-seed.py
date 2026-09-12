@@ -7,7 +7,9 @@ compatible_types_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-
 cap_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch").read_text()
 telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch").read_text()
 session_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch").read_text()
-patch = seed_patch + compatible_types_patch + cap_patch + telemetry_patch + session_telemetry_patch
+playerbot_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch").read_text()
+deduplicate_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch").read_text()
+patch = seed_patch + compatible_types_patch + cap_patch + telemetry_patch + session_telemetry_patch + playerbot_telemetry_patch
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 
 required = [
@@ -20,7 +22,8 @@ required = [
     "LfgDungeons[TEAM_HORDE].push_back(dungeon->ID)",
     "sLFGMgr->GetState(player->GetGUID())",
     "LFG authoritative state: tracked={}",
-    "sWorldSessionMgr->GetAllSessions()",
+    "GetPlayerBotsBegin()",
+    "Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr",
 ]
 for anchor in required:
     assert anchor in patch, anchor
@@ -32,5 +35,11 @@ assert "mod-playerbots-autonomous-lfg-compatible-types.patch" in setup
 assert "mod-playerbots-autonomous-lfg-packet-cap.patch" in setup
 assert "mod-playerbots-autonomous-lfg-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-session-telemetry.patch" in setup
+assert "mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" in setup
+assert "mod-playerbots-autonomous-lfg-deduplicate.patch" in setup
+assert "LFG_TYPE_RANDOM" in deduplicate_patch
+assert '"An autonomous realm may have no human already in LFG"' in setup
+assert '"Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr"' in setup
+assert "if ! grep -Fq 'Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr'" in setup
 assert "character names" in telemetry_patch
-print("PASS autonomous LFG seed: authoritative catalog and state telemetry; native eligibility retained; packet choices capped at 50")
+print("PASS autonomous LFG seed: idempotent compatible catalog and Playerbot state telemetry; native eligibility retained; packet choices capped at 50")

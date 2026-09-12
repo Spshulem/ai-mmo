@@ -162,15 +162,28 @@ if ! git -C "$RUNTIME/modules/mod-ale" apply --reverse --check "$PROJECT_ROOT/ru
   apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-training-quote.patch"
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-pvp-trial.patch"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-seed.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-seed.patch" \
+  "src/Bot/RandomPlayerbotMgr.cpp" "An autonomous realm may have no human already in LFG"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-compatible-types.patch" \
   "src/Bot/RandomPlayerbotMgr.cpp" "dungeon->TypeID != lfg::LFG_TYPE_DUNGEON && dungeon->TypeID != lfg::LFG_TYPE_HEROIC"
+if grep -Fq 'dungeon->TypeID != lfg::LFG_TYPE_RANDOM && dungeon->TypeID != lfg::LFG_TYPE_DUNGEON' \
+  "$RUNTIME/modules/mod-playerbots/src/Bot/RandomPlayerbotMgr.cpp"; then
+  git -C "$RUNTIME/modules/mod-playerbots" apply --check \
+    "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch"
+  git -C "$RUNTIME/modules/mod-playerbots" apply \
+    "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch"
+fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "if (list.size() >= 50)"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch" \
   "src/Bot/RandomPlayerbotMgr.cpp" "LFG authoritative state: tracked={}"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch" \
-  "src/Bot/RandomPlayerbotMgr.cpp" "sWorldSessionMgr->GetAllSessions()"
+if ! grep -Fq 'Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr' \
+  "$RUNTIME/modules/mod-playerbots/src/Bot/RandomPlayerbotMgr.cpp"; then
+  apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch" \
+    "src/Bot/RandomPlayerbotMgr.cpp" "sWorldSessionMgr->GetAllSessions()"
+fi
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" \
+  "src/Bot/RandomPlayerbotMgr.cpp" "Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCraftCast.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-production.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTrade.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTrade.h"
