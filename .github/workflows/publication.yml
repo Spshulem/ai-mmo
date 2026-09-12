@@ -34,6 +34,8 @@ jobs:
           python3 scripts/test-urgent-group-packets.py
           python3 scripts/test-runtime-patches.py
           python3 scripts/test-delegated-dungeon-leader.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-party-absence.cpp -o /tmp/ai-mmo-party-absence-test
+          /tmp/ai-mmo-party-absence-test
           python3 scripts/test-quest-progress-window.py
           python3 scripts/test-owned-quest-target.py
           python3 scripts/test-owned-quest-spawn.py

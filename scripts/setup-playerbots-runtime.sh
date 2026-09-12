@@ -127,6 +127,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID")'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-delegated-dungeon-leader.patch" \
   "src/Bot/PlayerbotAI.cpp" 'A real player can deliberately hand native party leadership'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyAbsence.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoPartyAbsence.h"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-party-absence.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'AI MMO bounded human-party absence'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \
   "src/Ai/World/Rpg/NewRpgInfo.h" "std::string commitmentId;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-progress-window.patch" \

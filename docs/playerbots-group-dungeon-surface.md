@@ -136,3 +136,25 @@ Repeat the observational capture with `--phase queued`, `dungeon`,
 only when every required actor and baseline is expected to be present. The
 result is structured JSON containing each pass, failure, or incomplete gate;
 it does not turn inferred chat intent into proof of an in-game transition.
+
+## Reconnection and abandoned parties
+
+Autonomous random Playerbots no longer send the native canned login/master
+greetings to every returning human. This does not manufacture a replacement
+conversation; soul chat continues to depend on actual chat events and context.
+
+Ordinary parties (including five-player LFG groups) retain a five-minute grace
+period while all human members are offline. Once that period expires, each
+autonomous bot requests a normal native group leave and its ordinary solo AI
+can resume. Any online human preserves the party, even in a different zone.
+Short reconnects reset the grace. Bots defer leaving while a live party member
+is fighting or the bot is dead or teleporting. Raids, battlegrounds, bot-only
+parties, and player-controlled alts are excluded. Unknown member accounts fail
+closed. Restarting the server starts a fresh grace period.
+
+Verification must distinguish an `AI MMO party absence leave requested` log
+from actual persisted departure and resumed activity. Test a short reconnect
+(party retained, no four canned whispers), then an absence longer than five
+minutes (native departures, solo activity), and an online second human (party
+retained). Existing online parties are never dissolved merely because this
+change was deployed.
