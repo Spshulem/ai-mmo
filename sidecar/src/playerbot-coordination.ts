@@ -4,11 +4,12 @@ export const PlayerbotCoordinationChannelSchema = z.enum(["party", "raid", "batt
 export const PlayerbotCoordinationIntentSchema = z.enum([
   "attack_enemy_flag_carrier", "protect_flag_carrier", "battleground_tactics",
   "attack_leader_target", "pull_leader_target", "follow_leader", "hold_position",
-  "retreat", "quest_help",
+  "retreat", "quest_help", "tank_lead",
 ]);
 export const PlayerbotCoordinationCommandSchema = z.enum([
   "do attack enemy flag carrier", "do bg protect fc", "do bg tactics",
   "do attack my target", "do pull my target", "do follow", "do stay", "do flee",
+  "group.SetLeader",
   "go 857.674;1146.16;11.529", "go 1144.9;850.049;-110.522",
   "go 978.269;1043.84;-44.4588", "go 1167.98;1202.9;-56.4743",
   "go 803.826;874.909;-55.2547",
@@ -28,6 +29,7 @@ const COMMAND_FOR_INTENT = {
   hold_position: "do stay",
   retreat: "do flee",
   quest_help: null,
+  tank_lead: "group.SetLeader",
 } as const;
 const COMMAND_FOR_OBJECTIVE = {
   lumber_mill: "go 857.674;1146.16;11.529",

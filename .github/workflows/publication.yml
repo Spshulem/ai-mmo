@@ -33,6 +33,7 @@ jobs:
           python3 scripts/test-autonomous-lfg-seed.py
           python3 scripts/test-urgent-group-packets.py
           python3 scripts/test-runtime-patches.py
+          python3 scripts/test-delegated-dungeon-leader.py
           python3 scripts/test-quest-progress-window.py
           python3 scripts/test-owned-quest-target.py
           python3 scripts/test-owned-quest-spawn.py

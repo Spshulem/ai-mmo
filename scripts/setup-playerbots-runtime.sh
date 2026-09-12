@@ -49,6 +49,21 @@ apply_once() {
   git -C "$repo" apply "$patch"
 }
 
+# Patch payloads are themselves checked by `git diff --check`, so an added
+# patch file cannot contain whitespace-only context lines. This narrow helper
+# is reserved for exact-line replacements against the locked Playerbots ref.
+apply_once_unidiff_zero() {
+  local repo="$1" patch="$2" marker_path="$3" marker="$4"
+  if grep -Fq -- "$marker" "$repo/$marker_path"; then
+    return
+  fi
+  if git -C "$repo" apply --reverse --check --unidiff-zero "$patch" >/dev/null 2>&1; then
+    return
+  fi
+  git -C "$repo" apply --check --unidiff-zero "$patch"
+  git -C "$repo" apply --unidiff-zero "$patch"
+}
+
 if [ ! -d "$RUNTIME/.git" ]; then
   checkout_repo "$RUNTIME" "$AZEROTHCORE_URL" "$AZEROTHCORE_REF"
 else
@@ -110,6 +125,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" 'Keep only the exact two configured meeting actors hydrated'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-bot-party-leader.patch" \
   "src/Bot/PlayerbotAI.cpp" 'std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID")'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-delegated-dungeon-leader.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'A real player can deliberately hand native party leadership'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \
   "src/Ai/World/Rpg/NewRpgInfo.h" "std::string commitmentId;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-progress-window.patch" \

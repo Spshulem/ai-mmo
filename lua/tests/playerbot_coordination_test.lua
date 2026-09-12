@@ -8,18 +8,20 @@ local function make(id,opt)
  function p:GetGUID()return {GetCounter=function()return self.id end}end
  function p:GetName()return 'P'..self.id end
  function p:GetRace()return 1 end
- function p:GetClass()return 1 end
- function p:GetMostPointsTalentTree()return 0 end
+ function p:GetClass()return opt.class or 1 end
+ function p:GetMostPointsTalentTree()return opt.tree or 0 end
  function p:GetLevel()return 80 end
  function p:GetTeam()return 0 end
  function p:GetMapId()return opt.map or 529 end
- function p:GetInstanceId()return 2 end
- function p:InBattleground()return true end
+ function p:GetInstanceId()return opt.instance or 2 end
+ function p:GetMap()return {IsDungeon=function()return opt.dungeon==true end}end
+ function p:InBattleground()return opt.battleground~=false end
  function p:GetGroup()return self.group end
  function p:GetX()return self.x end
  function p:GetY()return 0 end
  function p:GetZ()return 0 end
  function p:IsInCombat()return false end
+ function p:HasAura(spell)return opt.aura==spell end
  function p:GetSelection()return nil end
  function p:GetDistance()return 5 end
  function p:GetQuestStatus()return self.quest end
@@ -29,10 +31,14 @@ local function make(id,opt)
  return p
 end
 local function make_group(members,leader)
- local g={}
+ local g={leader=leader}
  function g:GetMembers()return members end
- function g:IsLeader(guid)return guid:GetCounter()==leader.id end
- function g:GetLeaderGUID()return leader:GetGUID() end
+ function g:GetMembersCount()return #members end
+ function g:IsLeader(guid)return guid:GetCounter()==self.leader.id end
+ function g:GetLeaderGUID()return self.leader:GetGUID() end
+ function g:SetLeader(guid)for _,p in ipairs(members)do if p.id==guid:GetCounter()then self.leader=p;return end end end
+ function g:IsRaidGroup()return false end
+ function g:IsBGGroup()return false end
  for _,p in ipairs(members)do p.group=g end
  return g
 end
@@ -52,6 +58,7 @@ local lm=AI_MMO.playerbot_coordination.classify('go LM','battleground')
 assert(lm.kind=='battleground_tactics' and lm.objective=='lumber_mill')
 assert(AI_MMO.playerbot_coordination.classify('help with |Hquest:123:1|h[Test]|h','party').quest_id==123)
 assert(AI_MMO.playerbot_coordination.classify('nice heal','party')==nil)
+assert(AI_MMO.playerbot_coordination.classify('let the tank lead','party').kind=='tank_lead')
 
 local human,b1,b2=make(1),make(2,{bot=true}),make(3,{bot=true})
 local group=make_group({human,b1,b2},human)
@@ -92,4 +99,26 @@ commands,receipts,lines={},{},{}
 local h3,r1=make(20),make(21,{bot=true});group=make_group({h3,r1},h3)
 hooks[20](20,h3,'what is the plan?',3,0,group)
 assert(#lines==2 and lines[1].chat_type==3,'raid questions remain in native raid chat')
+
+commands,receipts,lines={},{},{}
+local lead=make(30,{dungeon=true,instance=7,battleground=false})
+local tank=make(31,{bot=true,class=1,tree=2,dungeon=true,instance=7,battleground=false})
+local heal=make(32,{bot=true,class=5,tree=0,dungeon=true,instance=7,battleground=false})
+local dps1=make(33,{bot=true,class=8,dungeon=true,instance=7,battleground=false})
+local dps2=make(34,{bot=true,class=4,dungeon=true,instance=7,battleground=false})
+group=make_group({lead,tank,heal,dps1,dps2},lead)
+hooks[20](20,lead,'tank lead please',2,0,group)
+assert(group.leader==tank,'verified tank becomes the native party leader')
+assert(#receipts==2 and receipts[1].intent=='tank_lead' and receipts[1].outcome=='issued' and
+ receipts[2].outcome=='completed' and receipts[2].target_guid==tank.id,
+ 'tank-lead handoff persists issued and observed completion')
+assert(#lines==5 and lines[1].from==tank.id and lines[1].text=='lead transferred to P31 - /follow P31',
+ 'one observed party line names the exact follow target')
+
+commands,receipts,lines={},{},{}
+local split=make(35,{bot=true,class=8,dungeon=true,instance=8,battleground=false})
+group=make_group({lead,tank,heal,dps1,split},lead)
+hooks[20](20,lead,'make the tank leader',2,0,group)
+assert(group.leader==lead and #receipts==1 and receipts[1].outcome=='rejected',
+ 'split parties fail closed instead of transferring leadership')
 print('playerbot coordination tests: PASS')

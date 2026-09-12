@@ -176,6 +176,8 @@ describe("Playerbot Lua production contracts", () => {
       "coordination-event", "'issued'", "'completed'", "'timeout'",
       "group_context", "A suggested tactic is a proposal", "Model output is dialogue only",
       "[2]='party'", "[3]='raid'", "channel=='raid' and 3 or 2",
+      "kind='tank_lead'", "group:SetLeader(tank:GetGUID())", "is_leader(group,tank)",
+      "the human party leader has to hand off lead", "the whole party needs to be together inside the dungeon",
     ]) expect(source).toContain(anchor);
     expect(source).not.toContain("handle(20,bot,line");
     const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();

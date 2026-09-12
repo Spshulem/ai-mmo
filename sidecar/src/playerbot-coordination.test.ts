@@ -26,4 +26,11 @@ describe("grounded playerbot coordination receipt", () => {
     expect(PlayerbotCoordinationEventSchema.parse({ ...base, intent: "battleground_tactics",
       command: "go 857.674;1146.16;11.529", objective: "lumber_mill" }).objective).toBe("lumber_mill");
   });
+  test("accepts only the closed native tank-leader handoff", () => {
+    const handoff = { ...base, channel: "party", intent: "tank_lead",
+      command: "group.SetLeader", outcome: "completed", target_guid: 17 } as const;
+    expect(PlayerbotCoordinationEventSchema.parse(handoff)).toEqual(handoff);
+    expect(() => PlayerbotCoordinationEventSchema.parse({ ...handoff,
+      command: "do follow" })).toThrow();
+  });
 });

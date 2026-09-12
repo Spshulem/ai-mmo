@@ -55,7 +55,8 @@ local function live(p)
     return ok and value==true
 end
 local function guid(p)if type(p)=='number'then return p end;return p and p.GetGUIDLow and p:GetGUIDLow() or nil end
-local function is_bot(p)return live(p) and AI_MMO.is_playerbot_session(p) and AI_MMO.cached_playerbot_soul(p)~=nil end
+local function is_playerbot(p)return live(p) and AI_MMO.is_playerbot_session(p)end
+local function is_bot(p)return is_playerbot(p) and AI_MMO.cached_playerbot_soul(p)~=nil end
 local function eligible_reader(p,speaker,channel)
     if not is_bot(p) then return false end
     if channel=='battleground' then
@@ -98,6 +99,9 @@ function C.classify(message,channel)
     if quest and (text:find('quest') or text:find('help') or text:find('do ')) then
         return {kind='quest_help',quest_id=quest}
     end
+    if text:find('tank lead') or text:find('tank should lead') or
+        text:find('let the tank lead') or text:find('make the tank leader') or
+        text:find('give the tank lead') then return {kind='tank_lead'} end
     if channel=='battleground' then
         if text:find('efc') or text:find('enemy flag carrier') or text:find('kill flag carrier') then return {kind='attack_enemy_flag_carrier'} end
         if text:find('protect fc') or text:find('help fc') or text:find('escort flag') or text:find('our flag carrier') then return {kind='protect_flag_carrier'} end
@@ -156,6 +160,19 @@ local function role_name(player)
     if class==7 then return tree==2 and 'healer' or 'damage' end
     if class==11 then return tree==2 and 'healer' or (tree==1 and 'tank' or 'damage') end
     return 'damage'
+end
+local function is_tank_role(player)
+    local class,tree=player:GetClass(),0
+    pcall(function()tree=player:GetMostPointsTalentTree()end)
+    if class==1 then return tree==2 end
+    if class==2 then return tree==1 end
+    if class==6 then return tree==0 end
+    if class==11 and tree==1 then
+        local thickHide=false
+        pcall(function()thickHide=player:HasAura(16931)end)
+        return thickHide
+    end
+    return false
 end
 local function group_scope(group,channel,speaker)
     local leader=nil
@@ -229,7 +246,7 @@ local function compose_group_reply(speaker,members,channel,message,trustedHint)
         -- require an independently observed player/bot chat event below.
     end)
 end
-local function persist(bot,speaker,channel,intent,command,outcome,id,before,after,readers,actors,speakerBot,objective)
+local function persist(bot,speaker,channel,intent,command,outcome,id,before,after,readers,actors,speakerBot,objective,targetOverride)
     if not bot or not AI_MMO.sidecar_post_async then return end
     AI_MMO.sidecar_post_async('/playerbot/coordination-event',{
         character_guid=guid(bot),speaker_guid=guid(speaker),correlation_id=id,channel=channel,
@@ -237,8 +254,76 @@ local function persist(bot,speaker,channel,intent,command,outcome,id,before,afte
         speaker_is_playerbot=type(speaker)=='number' and speakerBot==true or is_bot(speaker),
         map_id=after and after.map or before.map,instance_id=after and after.instance or before.instance,
         moved=after and moved(before,after) or false,in_combat=after and after.combat or before.combat,
-        target_guid=after and after.target or before.target,
+        target_guid=targetOverride or (after and after.target or before.target),
     },nil,function()end)
+end
+local function reject_tank_lead(bot,speaker,channel,members,readers,text)
+    local state,id=position(bot),correlation(speaker,bot)
+    persist(bot,speaker,channel,'tank_lead',nil,'rejected',id,state,nil,readers,1)
+    send_group_line(bot,members,channel,text)
+end
+local function transfer_tank_lead(group,members,speaker,channel,readers,bots)
+    local witness=bots[1]
+    if channel~='party' then
+        reject_tank_lead(witness,speaker,channel,members,readers,'tank lead only works in dungeon party chat')
+        return
+    end
+    if is_playerbot(speaker) then
+        reject_tank_lead(witness,speaker,channel,members,readers,'the human party leader has to hand off lead')
+        return
+    end
+    if not is_leader(group,speaker) then
+        reject_tank_lead(witness,speaker,channel,members,readers,'only the current party leader can hand off lead')
+        return
+    end
+    local count=#members
+    pcall(function()count=group:GetMembersCount()end)
+    if count<2 or count>5 or #members~=count then
+        reject_tank_lead(witness,speaker,channel,members,readers,'the whole party needs to be online before i take lead')
+        return
+    end
+    local invalidType=false
+    pcall(function()invalidType=group:IsRaidGroup() or group:IsBGGroup()end)
+    if invalidType then
+        reject_tank_lead(witness,speaker,channel,members,readers,'tank lead is limited to dungeon parties')
+        return
+    end
+    local mapId,instanceId=speaker:GetMapId(),speaker:GetInstanceId()
+    local inDungeon=false
+    pcall(function()local map=speaker:GetMap();inDungeon=map and map:IsDungeon()end)
+    if not inDungeon then
+        reject_tank_lead(witness,speaker,channel,members,readers,'hand off lead after the full party enters the dungeon')
+        return
+    end
+    local tanks={}
+    for _,member in ipairs(members) do
+        local colocated=live(member) and member:GetMapId()==mapId and member:GetInstanceId()==instanceId
+        local inCombat=false;pcall(function()inCombat=member:IsInCombat()end)
+        if not colocated or inCombat then
+            reject_tank_lead(witness,speaker,channel,members,readers,
+                inCombat and 'wait until the party is out of combat to hand off lead' or
+                'the whole party needs to be together inside the dungeon')
+            return
+        end
+        if is_bot(member) and is_tank_role(member) then tanks[#tanks+1]=member end
+    end
+    if #tanks~=1 then
+        reject_tank_lead(witness,speaker,channel,members,readers,
+            #tanks==0 and "i can't verify a tank in this party" or 'more than one tank is eligible - name who should lead')
+        return
+    end
+    local tank=tanks[1]
+    local before,id=position(tank),correlation(speaker,tank)
+    persist(tank,speaker,channel,'tank_lead','group.SetLeader','issued',id,before,nil,readers,1,nil,nil,guid(tank))
+    local changed=pcall(function()group:SetLeader(tank:GetGUID())end)
+    local observed=changed and is_leader(group,tank)
+    persist(tank,speaker,channel,'tank_lead',changed and 'group.SetLeader' or nil,
+        observed and 'completed' or 'rejected',id,before,position(tank),readers,1,nil,nil,guid(tank))
+    if observed then
+        send_group_line(tank,members,channel,'lead transferred to '..tank:GetName()..' - /follow '..tank:GetName())
+    else
+        send_group_line(witness,members,channel,"lead didn't transfer - staying on the current leader")
+    end
 end
 local function action_complete(kind,before,after)
     if kind=='hold_position' then return before.moving and not after.moving and not moved(before,after) end
@@ -322,6 +407,7 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
     table.sort(bots,function(a,b)return guid(a)<guid(b)end)
 
     local kind=intent.kind
+    if kind=='tank_lead' then transfer_tank_lead(group,members,speaker,channel,#readers,bots);return end
     if kind=='quest_link_required' then send_group_line(bots[1],members,channel,'link the quest so i can check my log');return end
     if kind=='dungeon_ready' then
         compose_group_reply(speaker,members,channel,message,leader and
