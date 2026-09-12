@@ -77,6 +77,8 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whi
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-chat-audience.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-native-cohort-initialization.patch" \
+  "src/Bot/RandomPlayerbotMgr.cpp" 'GetEventValue(botId, "ai_mmo_initialize")'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-activity-diagnostics.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-objective-snapshot.patch" \
   "src/Bot/PlayerbotAI.cpp" "format=native-objective-v1"
@@ -242,7 +244,7 @@ for value in "$BOT_MIN" "$BOT_MAX" "$BOT_ACCOUNTS"; do
     exit 1
   fi
 done
-if (( BOT_MIN > BOT_MAX || BOT_MAX > 1000 || BOT_ACCOUNTS < 1 || BOT_ACCOUNTS > 1000 )); then
+if (( BOT_MIN > BOT_MAX || BOT_MAX > 3000 || BOT_ACCOUNTS < 1 || BOT_ACCOUNTS > 300 || BOT_MAX > BOT_ACCOUNTS * 10 )); then
   echo "ERROR: population overrides are outside supported bounds." >&2
   exit 1
 fi
@@ -263,6 +265,26 @@ set_conf "AiPlayerbot.SyncQuestWithPlayer" "1"
 set_conf "AiPlayerbot.ApplyInstanceStrategies" "1"
 set_conf "AiPlayerbot.RandomBotJoinLfg" "1"
 set_conf "AiPlayerbot.RandomBotSuggestDungeons" "0"
+# Bias only newly initialized bodies toward a useful realm-wide level spread.
+# The existing persistent population is never rerolled by these settings.
+set_conf "AiPlayerbot.RandomBotMinLevelChance" "0.02"
+set_conf "AiPlayerbot.RandomBotMaxLevelChance" "0.15"
+# Roughly 22% of the ten-class account template initializes as a healer while
+# preserving tanks and every DPS class. This prevents faction-local LFG pools
+# from stalling on healer scarcity at large population sizes.
+set_conf "AiPlayerbot.RandomClassSpecProb.2.0" "45"
+set_conf "AiPlayerbot.RandomClassSpecProb.2.1" "30"
+set_conf "AiPlayerbot.RandomClassSpecProb.2.2" "25"
+set_conf "AiPlayerbot.RandomClassSpecProb.5.0" "45"
+set_conf "AiPlayerbot.RandomClassSpecProb.5.1" "35"
+set_conf "AiPlayerbot.RandomClassSpecProb.5.2" "20"
+set_conf "AiPlayerbot.RandomClassSpecProb.7.0" "25"
+set_conf "AiPlayerbot.RandomClassSpecProb.7.1" "25"
+set_conf "AiPlayerbot.RandomClassSpecProb.7.2" "50"
+set_conf "AiPlayerbot.RandomClassSpecProb.11.0" "20"
+set_conf "AiPlayerbot.RandomClassSpecProb.11.1" "20"
+set_conf "AiPlayerbot.RandomClassSpecProb.11.2" "45"
+set_conf "AiPlayerbot.RandomClassSpecProb.11.3" "15"
 # Soul context owns social advertisements; native combat, quests and group
 # mechanics remain enabled. No disconnected canned recruitment/toxic chatter.
 for setting in SuggestInstance SuggestQuest SuggestGrindMaterials SuggestGrindReputation SuggestSell SuggestSomething SuggestSomethingToxic SuggestToxicLinks SuggestThunderfury; do

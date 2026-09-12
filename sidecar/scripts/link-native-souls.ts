@@ -7,7 +7,7 @@ const apply=Bun.argv.includes("--apply");
 const prefix=process.env.PLAYERBOT_ACCOUNT_PREFIX ?? "aimsouls";
 const accounts=ownedAccountNames(prefix,Number(process.env.PLAYERBOT_ACCOUNT_COUNT ?? 5));
 const maxNew=Number(process.env.SOUL_LINK_MAX_NEW ?? 10);
-if(!Number.isSafeInteger(maxNew)||maxNew<0||maxNew>300) throw new Error("SOUL_LINK_MAX_NEW must be 0..300");
+if(!Number.isSafeInteger(maxNew)||maxNew<0||maxNew>3000) throw new Error("SOUL_LINK_MAX_NEW must be 0..3000");
 if(apply&&process.env.SOUL_LINK_MAINTENANCE!=="world-stopped") throw new Error("stop worldserver before applying links");
 const db=pool(), conn=await db.getConnection();
 let lock=false;

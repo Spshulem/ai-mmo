@@ -5,11 +5,11 @@ import { estimatedModelCostUsd } from "./model-usage.ts";
 
 const scaler = Bun.file(new URL("../scripts/scale-living-population.ts", import.meta.url));
 
-describe("1,000-person population scale", () => {
-  test("produces 1,000 stable unique human-readable names without a model", () => {
-    const names = Array.from({ length: 1000 }, (_, index) => scaledSoulName(index));
-    expect(new Set(names).size).toBe(1000);
-    expect(scaledSoulPersona(names[999]!, 999).generated_without_model).toBeTrue();
+describe("3,000-person population scale", () => {
+  test("produces 3,000 stable unique human-readable names without a model", () => {
+    const names = Array.from({ length: 3000 }, (_, index) => scaledSoulName(index));
+    expect(new Set(names).size).toBe(3000);
+    expect(scaledSoulPersona(names[2999]!, 2999).generated_without_model).toBeTrue();
   });
 
   test("defaults below one dollar and conservatively reserves model calls", () => {
@@ -30,8 +30,11 @@ describe("1,000-person population scale", () => {
 
   test("serializes apply-mode deficit calculation with a database advisory lock", async () => {
     const source = await scaler.text();
+    expect(source).toContain("--target-embodied=");
+    expect(source).toContain("target_mode");
+    expect(source).toContain("soul_playerbot");
     expect(source).toContain("SELECT GET_LOCK(?, 10) AS acquired");
     expect(source).toContain("SELECT RELEASE_LOCK(?)");
-    expect(source.indexOf("SELECT GET_LOCK")).toBeLessThan(source.lastIndexOf("SELECT COUNT(*) count FROM soul"));
+    expect(source.indexOf("SELECT GET_LOCK")).toBeLessThan(source.lastIndexOf("populationPlan(connection"));
   });
 });
