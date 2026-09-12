@@ -29,6 +29,11 @@ assert(loadfile('lua/scripts/01_chat_runtime.lua'))()
 local logout,login=hooks[4],hooks[3]
 assert(loadfile('lua/scripts/playerbot_bridge.lua'))()
 local h,b=actor('Human',42,false),actor('Bot',7,true)
+local ready='|cffffffff[Hp]|cff00ff00x5, |cffffffff[Food]|cff00ff00x20, |cffffffff[Mp]|cff00ff00x5, |cffffffff[Water]|cff00ff00x20'
+assert(hooks[19](19,b,ready,0,0,h)==false,'native ready-check inventory chatter must be suppressed')
+assert(#requests==0,'native ready-check chatter must never invoke the model')
+assert(hooks[19](19,b,'normal native bot whisper',0,0,h)==nil,'ordinary bot whispers must remain untouched')
+assert(#requests==0,'bot-originated whispers must not enter human-to-soul conversation')
 hooks[19](19,h,'hey',0,0,b)
 h.valid=false;b.valid=false
 h,b=actor('Human',42,false),actor('Bot',7,true)

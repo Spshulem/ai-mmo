@@ -37,6 +37,19 @@ local function IsInWorld(unit)
     return ok and value == true
 end
 
+-- Playerbots emits the same color-coded consumable inventory line from every
+-- member during a ready check. The actual ready-check result travels in the
+-- native raid packet; this informational whisper is neither Soul dialogue nor
+-- an independently chosen response. Suppress only that exact upstream shape
+-- so it cannot masquerade as LLM conversation. Ordinary bot whispers pass
+-- through unchanged.
+local function IsNativeReadyCheckInventory(message)
+    if type(message) ~= "string" or #message > 240 then return false end
+    local plain = message:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    if plain:match("^%[Hp%]x%d+,%s*%[Food%]x%d+$") then return true end
+    return plain:match("^%[Hp%]x%d+,%s*%[Food%]x%d+,%s*%[Mp%]x%d+,%s*%[Water%]x%d+$") ~= nil
+end
+
 local function ConversationKey(speaker, addressingPlayer)
     return tostring(addressingPlayer and addressingPlayer:GetGUIDLow() or 0) .. ":" ..
         tostring(speaker:GetGUIDLow())
@@ -337,7 +350,13 @@ end
 RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
     if not IsInWorld(sender) or not IsInWorld(receiver) or sender == receiver then return end
     if AI_MMO.playerbot_group and AI_MMO.playerbot_group.is_synthetic(sender, receiver, msg) then return end
-    if AI_MMO.is_playerbot_session(sender) then return end
+    if AI_MMO.is_playerbot_session(sender) then
+        if IsNativeReadyCheckInventory(msg) then
+            print("[ai-mmo] suppressed native Playerbot ready-check inventory chatter")
+            return false
+        end
+        return
+    end
 
     local senderRef, receiverRef = Chat.capture(sender), Chat.capture(receiver)
     local correlationId = NewGroupCorrelationId(sender, receiver)

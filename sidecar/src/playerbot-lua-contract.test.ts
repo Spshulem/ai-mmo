@@ -98,6 +98,8 @@ describe("Playerbot Lua production contracts", () => {
     expect(bridge).toContain("SendWhisperToPlayer(safeText, target)");
     expect(bridge).toContain('delivered ~= true');
     expect(bridge).toContain("mapped player whisper received bytes=%d");
+    expect(bridge).toContain("IsNativeReadyCheckInventory");
+    expect(bridge).toContain("suppressed native Playerbot ready-check inventory chatter");
     expect(bridge).not.toContain("whisper from %s to %s: %s");
     expect(bridge).not.toContain("bot:Yell(text, 0)");
     expect(alePatch).toContain("int SendWhisperToPlayer(lua_State* L, Unit* unit)");
