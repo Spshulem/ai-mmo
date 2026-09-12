@@ -5,7 +5,7 @@ local function number(text,key)return tonumber((text or ''):match('"'..key..'"%s
 CreateLuaEvent(function()
     local N,C,E=AI_MMO.native_sessions,AI_MMO.chat_runtime,AI_MMO.quest_execution
     if busy or done or not N or not N.ready or not E or E.done then return end
-    local players=GetPlayersInWorld() or {};local n=math.min(#players,1200)
+    local players=GetPlayersInWorld() or {};local n=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
     for i=1,math.min(n,32) do
         cursor=cursor%n+1;local p=players[cursor]
         local soul=AI_MMO.cached_playerbot_soul(p)

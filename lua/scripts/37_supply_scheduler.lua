@@ -70,7 +70,7 @@ end
 local cursor=0
 CreateLuaEvent(function()
  if not S.enabled or S.busy then return end
- local players=GetPlayersInWorld() or {};local count=math.min(#players,1200)
+ local players=GetPlayersInWorld() or {};local count=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
  for _=1,math.min(count,32)do
   cursor=cursor%count+1
   local ok,started=pcall(S.begin,players[cursor]);if ok and started then return end

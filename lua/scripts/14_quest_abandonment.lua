@@ -96,7 +96,7 @@ end
 CreateLuaEvent(function()
     local N=AI_MMO.native_sessions
     if busy or done or not N or not N.ready then return end
-    local players=GetPlayersInWorld() or {};local n=math.min(#players,1200)
+    local players=GetPlayersInWorld() or {};local n=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
     for i=1,math.min(n,32) do
         cursor=cursor%n+1;local soul=AI_MMO.cached_playerbot_soul(players[cursor])
         if soul and N.enrolled(soul) then

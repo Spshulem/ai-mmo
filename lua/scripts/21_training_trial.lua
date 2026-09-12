@@ -27,7 +27,7 @@ function T.tick()
     if F.used then stop('attempt_already_consumed');return end
     if not N.enrolled(soul) then stop('learner_not_enrolled');return end
     local players=GetPlayersInWorld() or {}
-    for i=1,math.min(#players,1200) do
+    for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS) do
         local p=players[i]
         if C.actor_kind(p)=='playerbot' and AI_MMO.cached_playerbot_soul(p)==soul and N.confirmed(p) then
             local nearby=p:GetCreaturesInRange(10) or {}

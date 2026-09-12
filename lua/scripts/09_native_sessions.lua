@@ -97,10 +97,10 @@ local function warmMappings()
         end
         return
     end
-    local players=GetPlayersInWorld() or {};local total=math.min(#players,1200)
+    local players=GetPlayersInWorld() or {};local total=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
     if total==0 then return end
     local started=0
-    for _=1,math.min(total,targets and 1200 or 32) do
+    for _=1,math.min(total,targets and AI_MMO.chat_runtime.MAX_PLAYERS or 32) do
         lookupCursor=lookupCursor%total+1
         local p=players[lookupCursor]
         if (not targets or targets[p:GetGUIDLow()]) and p:IsInWorld() and AI_MMO.chat_runtime.actor_kind(p)=='playerbot' and not AI_MMO.cached_playerbot_soul(p) then
@@ -220,7 +220,7 @@ local function tick()
     elseif not targets and now-lastScan>=10 then
         lastScan=now
         local players=GetPlayersInWorld() or {}
-        for i=1,math.min(#players,1200) do
+        for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS) do
             local p=players[i]
             local ok,soul=pcall(mapped,p)
             if ok and soul and p:IsInWorld() then

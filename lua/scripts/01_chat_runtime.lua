@@ -2,9 +2,9 @@
 -- enter this buffer. Objects are resolved afresh after every asynchronous hop.
 AI_MMO.chat_runtime = {}
 local R = AI_MMO.chat_runtime
--- Cover the intended realm population plus human headroom. Keep all callers
+-- Cover the supported 3,000-body realm plus human headroom. Keep all callers
 -- on the same bound so a listener is not discarded before eligibility checks.
-R.MAX_PLAYERS = 1200
+R.MAX_PLAYERS = 3200
 local epochs, history, offers = {}, {}, {}
 local MAX_HISTORY, TTL = 64, 180
 local attention={}

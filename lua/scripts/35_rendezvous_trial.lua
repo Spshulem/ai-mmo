@@ -68,7 +68,7 @@ function T.tick()
   decisions[a.soul_id]='meet'
  end
  local actors={};local players=GetPlayersInWorld() or {}
- for i=1,math.min(#players,1200)do
+ for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)do
   local p=players[i]
   for index,a in ipairs({scope.supplier,scope.recipient})do
    if p:GetGUIDLow()==a.character_guid and C.actor_kind(p)=='playerbot' and N.confirmed(p)

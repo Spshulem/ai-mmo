@@ -68,7 +68,7 @@ local function admit(p,t,now)
     queueHead(now)
     local e=R.waiting[id]
     if not e then
-        if R.tail>=1200 then
+        if R.tail>=AI_MMO.chat_runtime.MAX_PLAYERS then
             local compact={}
             for i=R.head,R.tail do
                 local prior=R.queue[i]
@@ -77,7 +77,7 @@ local function admit(p,t,now)
                 elseif prior and R.waiting[prior.id]==prior then R.waiting[prior.id]=nil end
             end
             R.queue=compact;R.head=1;R.tail=#compact
-            if R.tail>=1200 then return false end
+            if R.tail>=AI_MMO.chat_runtime.MAX_PLAYERS then return false end
         end
         e={id=id,task=t,at=now,seen=now};R.waiting[id]=e
         R.tail=R.tail+1;R.queue[R.tail]=e

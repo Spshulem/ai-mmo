@@ -48,7 +48,7 @@ function T.tick()
  if not F or not D or not N or not N.ready or not C or D.busy then return end
  if F.used then stop('attempt_already_consumed');return end
  local s,r;local players=GetPlayersInWorld() or {}
- for i=1,math.min(#players,1200)do
+ for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)do
   local p=players[i]
   if N.confirmed(p) and C.actor_kind(p)=='playerbot'then
    if p:GetGUIDLow()==supplierGuid then s=p elseif p:GetGUIDLow()==recipientGuid then r=p end

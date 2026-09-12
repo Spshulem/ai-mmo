@@ -83,7 +83,7 @@ end
 CreateLuaEvent(function()
  if not D.enabled or not AI_MMO.item_demand or AI_MMO.item_demand.busy then return end
  refreshHints()
- local players=GetPlayersInWorld() or {};local count=math.min(#players,1200)
+ local players=GetPlayersInWorld() or {};local count=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
  turn=(turn+1)%4
  -- At most one of four available observation turns prioritizes an owed item;
  -- normal recipe discovery retains capacity. Hints grant no stock or authority.

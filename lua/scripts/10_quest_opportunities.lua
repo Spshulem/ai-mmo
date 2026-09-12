@@ -58,7 +58,7 @@ if O.enabled then
     CreateLuaEvent(function()
         local N=AI_MMO.native_sessions
         if O.done or not N or not N.ready then return end
-        local players=GetPlayersInWorld() or {};local n=math.min(#players,1200)
+        local players=GetPlayersInWorld() or {};local n=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
         local remote=os.getenv('LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED')=='1'
         local enrolled={}
         if remote then
