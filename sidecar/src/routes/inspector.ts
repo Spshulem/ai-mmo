@@ -94,6 +94,8 @@ const SAFE_DETAIL_KEYS = new Set([
   "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
   "channel", "zone_id", "tier", "admission_reason", "priority_score",
   "estimated_cost_usd", "pricing_version",
+  "speaker_kind", "reader_count", "actor_count", "map_id", "instance_id", "objective",
+  "moved", "in_combat",
 ]);
 
 function safeDetail(value: unknown): Record<string, string | number | boolean | null> {

@@ -36,6 +36,7 @@ import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
 import { PLAYER_CHAT_STYLE } from "../player-chat-style.ts";
+import { PlayerbotCoordinationEventSchema } from "../playerbot-coordination.ts";
 import { publicChatCancellationRoute } from '../public-chat-cancellation.ts';
 import {createDuelRoute} from '../soul-runtime/duel.ts';
 import {
@@ -212,6 +213,36 @@ playerbotRoute.post("/group-event", zValidator("json", PlayerbotGroupEventSchema
   return c.json({ ok: true });
 });
 
+playerbotRoute.post("/coordination-event", zValidator("json", PlayerbotCoordinationEventSchema), async (c) => {
+  const event = c.req.valid("json");
+  const db = pool();
+  const [rows] = await db.execute<MapRow[]>(
+    `SELECT sp.soul_id, ch.name AS character_name
+     FROM soul_playerbot sp
+     JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+     WHERE sp.character_guid = ? LIMIT 1`, [event.character_guid]);
+  const mapped = rows[0];
+  if (!mapped) return c.json({ error: "mapped soul not found" }, 404);
+  await recordSoulActivity(db, {
+    eventType: `coordination.${event.outcome}`,
+    source: "coordination",
+    soulId: mapped.soul_id,
+    playerPresent: !event.speaker_is_playerbot,
+    correlationId: event.correlation_id,
+    summary: `${mapped.character_name} ${event.outcome} ${event.intent} from ${event.channel} chat.`,
+    detail: {
+      channel: event.channel, intent: event.intent, command: event.command,
+      objective: event.objective ?? null,
+      speaker_kind: event.speaker_is_playerbot ? "playerbot" : "human",
+      reader_count: event.reader_count, actor_count: event.actor_count,
+      map_id: event.map_id, instance_id: event.instance_id,
+      moved: event.moved, in_combat: event.in_combat,
+      target_guid: event.target_guid ?? null,
+    },
+  });
+  return c.json({ ok: true });
+});
+
 const ChatSchema = z.object({
   // Either a real soul mapping, or pass char details for an on-the-fly
   // lightweight persona (random bots without a persona).
@@ -238,7 +269,7 @@ const ChatSchema = z.object({
   // reads their shared memory and records only the soul's line; it never
   // fabricates an incoming player message.
   proactive: z.boolean().default(false),
-  channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "whisper"]).default("say"),
+  channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "raid", "battleground", "whisper"]).default("say"),
   group_intent: z.enum(["invite", "accept", "follow", "role", "queue", "leave", "status"]).optional(),
   group_correlation_id: z.string().uuid().optional(),
   zone_id: z.number().int().nonnegative().optional(),
@@ -276,6 +307,8 @@ const CHANNEL_GUIDE: Record<string, string> = {
   lfg: "LFG channel — looking for group for a dungeon or quest. Mention level/role if it fits.",
   trade: "Trade channel — buying/selling/looking-for. Brief, transactional.",
   party: "Party chat — banter with your group, in-character.",
+  raid: "Raid chat — concise coordination grounded in the current encounter and group state.",
+  battleground: "Battleground chat — terse tactical updates, questions, and proposals. Suggestions are not completed actions.",
 };
 
 playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {

@@ -159,4 +159,18 @@ describe("Playerbot Lua production contracts", () => {
     }
     expect(source).not.toContain("RegisterPlayerEvent(12");
   });
+
+  test("routes party, raid and battleground chat through grounded native coordination", async () => {
+    const source = await Bun.file(new URL("06_playerbot_coordination.lua", luaRoot)).text();
+    for (const anchor of [
+      "RegisterPlayerEvent(20,handle)", "MAX_READERS, MAX_ACTORS", "MAX_ACTORS, POLL_MS, POLLS = 40, 8",
+      "do attack enemy flag carrier", "do bg protect fc", "do bg tactics", "do attack my target",
+      "go 857.674;1146.16;11.529", "go 1144.9;850.049;-110.522",
+      "GetQuestStatus", "already finished that quest", "quest_link_required",
+      "coordination-event", "'issued'", "'completed'", "'timeout'",
+      "group_context", "A suggested tactic is a proposal", "handle(20,bot,line",
+    ]) expect(source).toContain(anchor);
+    const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    expect(bridge).not.toContain("RegisterPlayerEvent(20, HandleGroupChat)");
+  });
 });

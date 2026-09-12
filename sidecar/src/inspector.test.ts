@@ -24,7 +24,8 @@ function fakeDb() {
       event_id: "11111111-1111-4111-8111-111111111111", occurred_at: "2026-08-17T01:00:00Z",
       event_type: "conversation.soul_reply", source: "conversation", soul_id: 1,
       soul_name: "Beryl", player_present: 1, correlation_id: null, summary: "Beryl replied.",
-      detail_json: { model: "test", authorization: "Bearer secret", player_guid: 99 },
+      detail_json: { model: "test", reader_count: 8, actor_count: 4, moved: true,
+        authorization: "Bearer secret", player_guid: 99, target_guid: 123 },
     }], []],
     [[{ hour: "2026-08-17T01:00:00Z", count: 3 }], []],
     [[{ scenario: "cross_session_memory", status: "pending", evidence_note: null, verified_at: null }], []],
@@ -220,7 +221,7 @@ describe("Soul Inspector", () => {
     expect(body.souls[0].program.pb_strategies).toEqual({ enable: ["quest"], disable: ["pvp"] });
     expect(body.souls[0].player_profile).toMatchObject({ mode: "player_like", fictional_region: "US Midwest", rp_intensity: 10 });
     expect(body.souls[0].population).toEqual({ tier: "hot", reason: "near_human", priority: 800 });
-    expect(body.events[0].detail).toEqual({ model: "test" });
+    expect(body.events[0].detail).toEqual({ model: "test", reader_count: 8, actor_count: 4, moved: true });
     expect(body.model_usage).toEqual({
       input_tokens: 1200, output_tokens: 300, estimated_cost_usd: 0.0006, estimate_only: true,
     });

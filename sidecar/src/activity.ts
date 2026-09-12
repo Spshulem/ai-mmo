@@ -11,6 +11,10 @@ export const SOUL_ACTIVITY_TYPES = [
   "group.completed",
   "group.timeout",
   "group.rejected",
+  "coordination.issued",
+  "coordination.completed",
+  "coordination.rejected",
+  "coordination.timeout",
   "reflection.updated",
   "population.transition",
   "public_chat.posted",
@@ -20,7 +24,7 @@ export type SoulActivityType = typeof SOUL_ACTIVITY_TYPES[number];
 
 export interface SoulActivityInput {
   eventType: SoulActivityType;
-  source: "conversation" | "observation" | "program" | "group" | "reflection" | "population" | "public_chat";
+  source: "conversation" | "observation" | "program" | "group" | "coordination" | "reflection" | "population" | "public_chat";
   soulId?: number;
   playerPresent?: boolean;
   correlationId?: string;

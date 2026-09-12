@@ -8,7 +8,7 @@ R.MAX_PLAYERS = 3200
 -- Native object inspection is intentionally chunked. Three rotating windows
 -- cover a 3,000-body realm without making one Lua callback walk every player.
 R.SCAN_WINDOW = 1200
-local epochs, history, offers = {}, {}, {}
+local epochs, history, groupHistory, offers = {}, {}, {}, {}
 local MAX_HISTORY, TTL = 64, 180
 local attention={}
 function R.attend(bot,seconds)
@@ -89,6 +89,52 @@ function R.context(p)
         if os.time()-e.at<=TTL and e.scope==scope and R.resolve(e.audience[guid]) and
            R.resolve(e.speaker) and R.shares(p,R.resolve(e.speaker)) then
             table.insert(result,1,{speaker=e.speaker.name,text=e.text})
+            if #result>=8 then break end
+        end
+    end
+    return result
+end
+
+local function group_key(p, channel)
+    if not live(p) or not p.GetGroup then return nil end
+    local ok, group = pcall(function() return p:GetGroup() end)
+    if not ok or not group or not group.GetLeaderGUID then return nil end
+    local leader = nil
+    pcall(function()
+        local guid = group:GetLeaderGUID()
+        leader = guid and guid.GetCounter and guid:GetCounter() or tostring(guid)
+    end)
+    if not leader then return nil end
+    return table.concat({channel or 'party', p:GetTeam(), p:GetMapId(), p:GetInstanceId(), leader}, ':')
+end
+
+-- Party, raid and battleground context is deliberately separate from public
+-- zone chat. Membership is revalidated on every read so a stale group line can
+-- never leak after a leave, kick, instance transfer or group replacement.
+function R.observe_group(speaker, text, members, channel, synthetic)
+    local ref, key = R.capture(speaker), group_key(speaker, channel)
+    if not ref or not key or type(text)~='string' then return nil end
+    local event={speaker=ref,text=text:sub(1,500),key=key,channel=channel,
+        at=os.time(),audience={},synthetic=synthetic==true}
+    for _,member in ipairs(members or {}) do
+        if live(member) and group_key(member,channel)==key then
+            event.audience[member:GetGUIDLow()]=R.capture(member)
+        end
+    end
+    groupHistory[#groupHistory+1]=event
+    while #groupHistory>MAX_HISTORY do table.remove(groupHistory,1) end
+    return event
+end
+
+function R.group_context(p, channel)
+    local result, guid, key = {}, p:GetGUIDLow(), group_key(p,channel)
+    if not key then return result end
+    for i=#groupHistory,1,-1 do
+        local event=groupHistory[i]
+        local speaker=R.resolve(event.speaker)
+        if os.time()-event.at<=TTL and event.key==key and event.channel==channel and
+           R.resolve(event.audience[guid]) and speaker and group_key(speaker,channel)==key then
+            table.insert(result,1,{speaker=event.speaker.name,text=event.text})
             if #result>=8 then break end
         end
     end

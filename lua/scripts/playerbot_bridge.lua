@@ -449,6 +449,7 @@ local function HandleGroupChat(_event, player, msg, _type, _lang, activeGroup)
     end)
 end
 
-RegisterPlayerEvent(20, HandleGroupChat)
-
-print("[ai-mmo] playerbot_bridge.lua loaded; async /say + /whisper + party soul chat ready")
+-- Group/raid/battleground traffic is owned by 06_playerbot_coordination.lua.
+-- It observes every mapped participant and binds speech to native receipts;
+-- this legacy question-only helper remains local solely for old test fixtures.
+print("[ai-mmo] playerbot_bridge.lua loaded; async /say + /whisper soul chat ready")

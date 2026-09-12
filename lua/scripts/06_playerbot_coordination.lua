@@ -1,0 +1,342 @@
+-- Grounded party, raid and battleground coordination for mapped souls.
+--
+-- Chat is perception, not proof. Known tactical phrases compile to a closed
+-- set of Playerbots actions. Every addressed mapped soul is considered, but
+-- only a bounded cohort acts and one soul answers. Issued actions are observed
+-- before completion is persisted; unsupported or ineligible requests fail
+-- truthfully instead of becoming roleplay promises.
+
+AI_MMO.playerbot_coordination = AI_MMO.playerbot_coordination or {}
+local C = AI_MMO.playerbot_coordination
+local Chat = AI_MMO.chat_runtime
+
+local MAX_READERS, MAX_ACTORS, POLL_MS, POLLS = 40, 8, 500, 12
+local CHAT_TYPES={ [1]='party',[2]='raid',[39]='raid',[40]='raid',[44]='battleground',[45]='battleground',[51]='party' }
+local LEADER_TYPES={ [39]=true,[40]=true,[45]=true,[51]=true }
+local ACTIONS={
+    attack_enemy_flag_carrier='do attack enemy flag carrier',
+    protect_flag_carrier='do bg protect fc',
+    battleground_tactics='do bg tactics',
+    attack_leader_target='do attack my target',
+    pull_leader_target='do pull my target',
+    follow_leader='do follow', hold_position='do stay', retreat='do flee',
+}
+-- Exact Arathi Basin node destinations from the pinned Playerbots path set.
+-- Named calls use ordinary Playerbots `go` pathing rather than pretending the
+-- generic tactics selector honored a location it never received.
+local AB_OBJECTIVES={
+    lumber_mill='go 857.674;1146.16;11.529',
+    gold_mine='go 1144.9;850.049;-110.522',
+    blacksmith='go 978.269;1043.84;-44.4588',
+    stables='go 1167.98;1202.9;-56.4743',
+    farm='go 803.826;874.909;-55.2547',
+}
+local REPLIES={
+    attack_enemy_flag_carrier={'trying efc','trying to switch efc'},
+    protect_flag_carrier={'trying to peel to our fc','trying to help fc'},
+    battleground_tactics={'trying that switch','changing course'},
+    attack_leader_target={'trying your target','trying to swap target'},
+    pull_leader_target={'trying the pull','starting the pull if clear'},
+    follow_leader={'trying to stack on lead','coming if pathing lets me'},
+    hold_position={'trying to hold here','stopping here if clear'},
+    retreat={'trying to back out','trying to fall back'},
+}
+local LAST_SCOPE, LAST_REPLY, CONSENSUS = {}, {}, {}
+local handle
+
+local function live(p)
+    if not p or not p.IsInWorld then return false end
+    local ok,value=pcall(function()return p:IsInWorld()end)
+    return ok and value==true
+end
+local function guid(p)if type(p)=='number'then return p end;return p and p.GetGUIDLow and p:GetGUIDLow() or nil end
+local function is_bot(p)return live(p) and AI_MMO.is_playerbot_session(p) and AI_MMO.cached_playerbot_soul(p)~=nil end
+local function eligible_reader(p,speaker,channel)
+    if not is_bot(p) then return false end
+    if channel=='battleground' then
+        local same=false
+        pcall(function()same=p:InBattleground() and p:GetMapId()==speaker:GetMapId() and p:GetInstanceId()==speaker:GetInstanceId()end)
+        return same
+    end
+    return true
+end
+local function normalize(s)return (s or ''):lower():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''):gsub('[%p]',' '):gsub('%s+',' '):gsub('^ ',''):gsub(' $','')end
+local function selected_guid(p)
+    local value=nil
+    pcall(function()local target=p:GetSelection();value=target and target:GetGUIDLow() or nil end)
+    return value
+end
+local function position(p)
+    local state={x=0,y=0,z=0,map=0,instance=0,combat=false,moving=false,target=selected_guid(p)}
+    pcall(function()state.x=p:GetX();state.y=p:GetY();state.z=p:GetZ();state.map=p:GetMapId();state.instance=p:GetInstanceId();state.combat=p:IsInCombat();state.moving=p:IsMoving()end)
+    return state
+end
+local function distance(a,b)
+    local ok,value=pcall(function()return a:GetDistance(b)end)
+    return ok and tonumber(value) or nil
+end
+local function moved(a,b)
+    if a.map~=b.map or a.instance~=b.instance then return true end
+    local dx,dy,dz=b.x-a.x,b.y-a.y,b.z-a.z
+    return dx*dx+dy*dy+dz*dz>=4
+end
+local function correlation(speaker,bot)
+    return string.format('%08x-%04x-4%03x-%x%03x-%04x%04x%04x',os.time()%0x100000000,
+        math.random(0,0xffff),math.random(0,0xfff),math.random(8,11),math.random(0,0xfff),
+        (guid(speaker)or 0)%0x10000,(guid(bot)or 0)%0x10000,math.random(0,0xffff))
+end
+
+function C.classify(message,channel)
+    local text=normalize(message)
+    if text=='' or #text>500 then return nil end
+    local quest=tonumber((message or ''):match('|Hquest:(%d+)'))
+    if quest and (text:find('quest') or text:find('help') or text:find('do ')) then
+        return {kind='quest_help',quest_id=quest}
+    end
+    if channel=='battleground' then
+        if text:find('efc') or text:find('enemy flag carrier') or text:find('kill flag carrier') then return {kind='attack_enemy_flag_carrier'} end
+        if text:find('protect fc') or text:find('help fc') or text:find('escort flag') or text:find('our flag carrier') then return {kind='protect_flag_carrier'} end
+        local objective=nil
+        if text:match('%f[%a]lm%f[%A]') or text:find('lumber mill') then objective='lumber_mill'
+        elseif text:match('%f[%a]gm%f[%A]') or text:find('gold mine') or text:find(' mines') then objective='gold_mine'
+        elseif text:match('%f[%a]bs%f[%A]') or text:find('blacksmith') or text:find(' mid') then objective='blacksmith'
+        elseif text:match('%f[%a]st%f[%A]') or text:find('stables') then objective='stables'
+        elseif text:find(' farm') then objective='farm' end
+        if objective then return {kind='battleground_tactics',objective=objective} end
+        if text:match('^go ') or text:match('%f[%a]dr%f[%A]') or
+           text:find(' lumber mill') or text:find(' mines') or text:find(' blacksmith') or
+           text:find(' stables') or text:find(' farm') or text:find(' mid') or text:find(' tunnel') or
+           text:find(' roof') or text:find(' graveyard') or text:find(' flag room') or text:find(' base') then
+            return {kind='battleground_tactics'}
+        end
+    end
+    if text:find('attack my target') or text:find('focus my target') or text:find('burn this') or text:find('kill this') then return {kind='attack_leader_target'} end
+    if text:find('pull my target') or text=='pull' or text:find('start the pull') then return {kind='pull_leader_target'} end
+    if text:find('follow') or text:find('stack on') or text:find('regroup') or text:find('come to me') or text:find('come here') then return {kind='follow_leader'} end
+    if text:find('hold here') or text:find('hold position') or text:find('stay here') or text=='wait' or text:find('defend here') then return {kind='hold_position'} end
+    if text:find('retreat') or text:find('fall back') or text:find('back out') or text:find('reset the fight') then return {kind='retreat'} end
+    if text:find('run a dungeon') or text:find('do a dungeon') or text:find('queue dungeon') then return {kind='dungeon_ready'} end
+    if text:find('this quest') or text:find('that quest') or text:find('quest together') then return {kind='quest_link_required'} end
+    return nil
+end
+
+local function group_members(player)
+    local group=nil;pcall(function()group=player:GetGroup()end)
+    if not group or not group.GetMembers then return nil,{} end
+    local ok,members=pcall(function()return group:GetMembers()end)
+    return group,ok and members or {}
+end
+local function is_leader(group,player)
+    if not group or not group.IsLeader or not player.GetGUID then return false end
+    local ok,value=pcall(function()return group:IsLeader(player:GetGUID())end)
+    return ok and value==true
+end
+local function quest_reply(bot,quest)
+    local status=nil
+    pcall(function()status=bot:GetQuestStatus(quest)end)
+    if status==6 then return nil,'already finished that quest' end
+    if status==1 then return nil,'already done with it - just need to turn it in' end
+    if status==3 then return 'follow_leader','i have that quest too - grouping on it' end
+    if status==5 then return nil,'that quest is failed for me right now' end
+    return nil,"i don't have that quest - try sharing it first"
+end
+local function response_type(channel)return channel=='battleground' and 44 or channel=='raid' and 2 or 1 end
+local function group_scope(group,channel,speaker)
+    local leader=nil
+    pcall(function()
+        local value=group:GetLeaderGUID()
+        leader=value and value.GetCounter and value:GetCounter() or tostring(value)
+    end)
+    return table.concat({channel,tostring(speaker:GetMapId()),tostring(speaker:GetInstanceId()),tostring(leader)},':')
+end
+local function command_for(intent,bot)
+    if intent.kind=='battleground_tactics' and intent.objective then
+        if bot:GetMapId()~=529 then return nil end
+        return AB_OBJECTIVES[intent.objective]
+    end
+    return ACTIONS[intent.kind]
+end
+local function send_group_line(bot,members,channel,text)
+    text=AI_MMO.client_text(text)
+    for _,recipient in ipairs(members) do if live(recipient) then
+        pcall(function()bot:SendChatMessageToPlayer(response_type(channel),0,text,recipient)end)
+    end end
+    if Chat.observe_group then Chat.observe_group(bot,text,members,channel,true) end
+end
+local function conversational(message)
+    local text=normalize(message)
+    return message:find('%?')~=nil or text:find('where to') or text:find('what is the plan') or
+        text:find("what's the plan") or text:find('who needs') or text:find('anyone need') or
+        text:find('ready check') or text=='ready'
+end
+local function compose_group_reply(speaker,members,channel,message)
+    local groupKey=channel..':'..tostring(guid(speaker))
+    if (LAST_REPLY[groupKey]or 0)>os.time() then return end
+    local responder=nil
+    for _,member in ipairs(members) do
+        if eligible_reader(member,speaker,channel) then
+            if not responder then responder=member end
+            local group=nil;pcall(function()group=member:GetGroup()end)
+            if group and is_leader(group,member) then responder=member;break end
+        end
+    end
+    if not responder then return end
+    LAST_REPLY[groupKey]=os.time()+15
+    local responderRef=Chat.capture(responder)
+    local state=position(responder)
+    local activity=nil
+    if AI_MMO.soul_progress and AI_MMO.soul_progress.describe then
+        local ok,value=pcall(AI_MMO.soul_progress.describe,responder)
+        if ok and type(value)=='string' then activity=value:sub(1,800) end
+    end
+    AI_MMO.sidecar_post_async('/playerbot/chat',{
+        soul_id=AI_MMO.cached_playerbot_soul(responder),character_guid=guid(responder),
+        char_name=responder:GetName(),char_race=responder:GetRace(),char_class=responder:GetClass(),
+        char_level=responder:GetLevel(),channel=channel,original_msg=message,
+        context_lines=Chat.group_context and Chat.group_context(responder,channel) or {},
+        activity_context=activity,hint=string.format(
+            'Native group facts: map=%d instance=%d members=%d in_combat=%s. A suggested tactic is a proposal, not a completed action.',
+            state.map,state.instance,#members,tostring(state.combat)),
+    },nil,function(status,response)
+        local bot=Chat.resolve(responderRef)
+        if status<200 or status>=300 or not response or not bot then return end
+        local _,current=group_members(bot)
+        if #current==0 then return end
+        local line=AI_MMO.json_get_string(response,'say')
+        if not line or line=='' then return end
+        send_group_line(bot,current,channel,line)
+        -- A leader's generated proposal still passes through the same closed
+        -- classifier, authority checks and native observation path. A
+        -- non-leader suggestion needs a second independent soul to agree.
+        if C.classify(line,channel) then handle(20,bot,line,response_type(channel),0,bot:GetGroup()) end
+    end)
+end
+local function persist(bot,speaker,channel,intent,command,outcome,id,before,after,readers,actors,speakerBot,objective)
+    if not bot or not AI_MMO.sidecar_post_async then return end
+    AI_MMO.sidecar_post_async('/playerbot/coordination-event',{
+        character_guid=guid(bot),speaker_guid=guid(speaker),correlation_id=id,channel=channel,
+        intent=intent,objective=objective,command=command,outcome=outcome,reader_count=readers,actor_count=actors,
+        speaker_is_playerbot=type(speaker)=='number' and speakerBot==true or is_bot(speaker),
+        map_id=after and after.map or before.map,instance_id=after and after.instance or before.instance,
+        moved=after and moved(before,after) or false,in_combat=after and after.combat or before.combat,
+        target_guid=after and after.target or before.target,
+    },nil,function()end)
+end
+local function action_complete(kind,before,after)
+    if kind=='hold_position' then return before.moving and not after.moving and not moved(before,after) end
+    if kind=='follow_leader' then
+        return after.leader_distance and before.leader_distance and
+            (after.leader_distance<=10 or after.leader_distance<=before.leader_distance-2)
+    end
+    if kind=='attack_leader_target' or kind=='pull_leader_target' or kind=='attack_enemy_flag_carrier' then
+        return (not before.combat and after.combat) or (after.target and after.target~=before.target)
+    end
+    return moved(before,after) or (not before.combat and after.combat) or (after.target and after.target~=before.target)
+end
+local function issue(bot,speaker,channel,intent,readers,actors,reply,members)
+    local kind,command=intent.kind,command_for(intent,bot)
+    local speakerRef,speakerGuid,speakerBot=Chat.capture(speaker),guid(speaker),is_bot(speaker)
+    local before,id=position(bot),correlation(speaker,bot)
+    before.leader_distance=distance(bot,speaker)
+    if not command then
+        persist(bot,speaker,channel,kind,nil,'rejected',id,before,nil,readers,actors,nil,intent.objective)
+        return false
+    end
+    local invoked=pcall(function()bot:Whisper(command,0,bot)end)
+    persist(bot,speaker,channel,kind,command,invoked and 'issued' or 'rejected',id,before,nil,readers,actors,nil,intent.objective)
+    if not invoked then return false end
+    local remaining,done=POLLS,false
+    bot:RegisterEvent(function(_,_,_,liveBot)
+        if done then return end
+        remaining=remaining-1
+        local liveSpeaker=Chat.resolve(speakerRef)
+        if not live(liveBot) then done=true;return end
+        local after=position(liveBot)
+        after.leader_distance=liveSpeaker and distance(liveBot,liveSpeaker) or nil
+        if liveSpeaker and action_complete(kind,before,after) then
+            done=true
+            persist(liveBot,liveSpeaker,channel,kind,command,'completed',id,before,after,readers,actors,nil,intent.objective)
+            return
+        end
+        if remaining<=0 then done=true;persist(liveBot,speakerGuid,channel,kind,command,'timeout',id,before,after,readers,actors,speakerBot,intent.objective) end
+    end,POLL_MS,POLLS)
+    if reply then send_group_line(bot,members,channel,reply) end
+    return true
+end
+
+handle=function(_event,speaker,message,chatType,_language,activeGroup)
+    local channel=CHAT_TYPES[chatType]
+    if not channel or not live(speaker) or type(message)~='string' or #message==0 or #message>500 then return end
+    local group,members=activeGroup,{}
+    if group and group.GetMembers then local ok,value=pcall(function()return group:GetMembers()end);if ok then members=value end end
+    if #members==0 then group,members=group_members(speaker) end
+    if not group or #members==0 then return end
+    if Chat.observe_group then Chat.observe_group(speaker,AI_MMO.client_text(message),members,channel,false) end
+    local intent=C.classify(message,channel)
+    if not intent then
+        if conversational(message) then compose_group_reply(speaker,members,channel,message) end
+        return
+    end
+
+    local readers,bots={},{}
+    for _,member in ipairs(members) do
+        if #readers<MAX_READERS and eligible_reader(member,speaker,channel) then readers[#readers+1]=member end
+    end
+    if #readers==0 then return end
+
+    local leader=is_leader(group,speaker) or LEADER_TYPES[chatType]==true
+    local speakerIsBot=is_bot(speaker)
+    if speakerIsBot and not leader then
+        local key=group_scope(group,channel,speaker)..':'..intent.kind..':'..tostring(intent.objective or '')
+        local bucket=CONSENSUS[key] or {at=os.time(),seen={}}
+        if os.time()-bucket.at>30 then bucket={at=os.time(),seen={}} end
+        bucket.seen[guid(speaker)]=true;CONSENSUS[key]=bucket
+        local votes=0;for _ in pairs(bucket.seen)do votes=votes+1 end
+        if votes<2 then return end
+    elseif not leader and channel~='battleground' then
+        return
+    end
+    local limit=leader and MAX_ACTORS or math.min(4,MAX_ACTORS)
+    for _,bot in ipairs(readers) do
+        if guid(bot)~=guid(speaker) and #bots<limit then bots[#bots+1]=bot end
+    end
+    if #bots==0 then return end
+    table.sort(bots,function(a,b)return guid(a)<guid(b)end)
+
+    local kind=intent.kind
+    if kind=='quest_link_required' then send_group_line(bots[1],members,channel,'link the quest so i can check my log');return end
+    if kind=='dungeon_ready' then
+        send_group_line(bots[1],members,channel,leader and 'party is here - queue when ready' or 'lead needs to queue us');return
+    end
+    if kind=='quest_help' then
+        local firstReply,eligibleCount=nil,0
+        for _,bot in ipairs(bots) do
+            local botKind,botReply=quest_reply(bot,intent.quest_id)
+            if not firstReply then firstReply=botReply end
+            if botKind then eligibleCount=eligibleCount+1;issue(bot,speaker,channel,{kind=botKind},#readers,#bots,nil,members)
+            else
+                local state,id=position(bot),correlation(speaker,bot)
+                persist(bot,speaker,channel,'quest_help',nil,'rejected',id,state,nil,#readers,#bots)
+            end
+        end
+        send_group_line(bots[1],members,channel,firstReply or
+            (eligibleCount>0 and 'i have that quest too - trying to follow lead' or "i can't take that quest right now"))
+        return
+    end
+    if (kind=='follow_leader' or kind=='hold_position' or kind=='attack_leader_target' or kind=='pull_leader_target') and not leader then return end
+
+    local scope=channel..':'..tostring(intent.kind)..':'..tostring(guid(speaker))
+    if (LAST_SCOPE[scope]or 0)>os.time() then return end
+    LAST_SCOPE[scope]=os.time()+8
+    local choices=REPLIES[kind]or{'on it'}
+    local reply=choices[(guid(bots[1])%#choices)+1]
+    local issued=0
+    for _,bot in ipairs(bots) do
+        if issue(bot,speaker,channel,intent,#readers,#bots,nil,members) then issued=issued+1 end
+    end
+    if issued>0 then send_group_line(bots[1],members,channel,reply)
+    elseif intent.objective then send_group_line(bots[1],members,channel,"can't route that objective in this battleground") end
+end
+
+RegisterPlayerEvent(20,handle)
+print('[ai-mmo] 06_playerbot_coordination.lua loaded; grounded party/raid/BG control ready')
