@@ -75,6 +75,8 @@ assert(#lines==3 and lines[1].text=='already finished that quest')
 commands,receipts,lines={},{},{}
 hooks[20](20,human,'where to folks?',44,0,group)
 assert(#commands==0 and #lines==3 and lines[1].text=='go mines','one soul may propose but not unilaterally command')
+hooks[20](20,b1,'go mines',44,0,group)
+assert(#commands==0,'generated dialogue must not count as a native-command consensus vote')
 hooks[20](20,b2,'go mines',44,0,group)
 assert(#commands==1 and commands[1].bot==2 and commands[1].command=='go 1144.9;850.049;-110.522',
  'a second independent soul turns the bounded proposal into native action')

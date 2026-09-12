@@ -205,10 +205,10 @@ local function compose_group_reply(speaker,members,channel,message)
         local line=AI_MMO.json_get_string(response,'say')
         if not line or line=='' then return end
         send_group_line(bot,current,channel,line)
-        -- A leader's generated proposal still passes through the same closed
-        -- classifier, authority checks and native observation path. A
-        -- non-leader suggestion needs a second independent soul to agree.
-        if C.classify(line,channel) then handle(20,bot,line,response_type(channel),0,bot:GetGroup()) end
+        -- Model output is dialogue only. Never feed generated prose back into
+        -- the native command classifier: doing so would let an untrusted chat
+        -- prompt borrow the responder's group-leader authority. Native actions
+        -- require an independently observed player/bot chat event below.
     end)
 end
 local function persist(bot,speaker,channel,intent,command,outcome,id,before,after,readers,actors,speakerBot,objective)
