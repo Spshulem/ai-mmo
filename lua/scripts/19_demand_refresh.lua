@@ -19,7 +19,7 @@ for value in ids:gmatch('[^,]+') do
 end
 if not item or not target or not duration or #cohort==0 then return end
 D.enabled=true;D.deadline=os.time()+duration
-local cursor=0
+local cursor,playerCursor=0,0
 function D.tick()
     if not D.enabled then return end
     if os.time()>=D.deadline then D.enabled=false;return end
@@ -28,8 +28,10 @@ function D.tick()
     cursor=cursor%#cohort+1;local soul=cohort[cursor]
     if not N.enrolled(soul) then return end
     local players=GetPlayersInWorld() or {}
-    for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS) do
-        local p=players[i]
+    local total=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
+    for _=1,math.min(total,AI_MMO.chat_runtime.SCAN_WINDOW) do
+        playerCursor=playerCursor%total+1
+        local p=players[playerCursor]
         if C.actor_kind(p)=='playerbot' and AI_MMO.cached_playerbot_soul(p)==soul and N.confirmed(p) then
             F.publish(p,item,target,function()end)
             return

@@ -17,7 +17,7 @@ N.enabled=true;N.boot_id=boot
 function N.enrolled(soul)return cohort[soul]==true end
 local started=os.time()*1000
 local active,activeSince,activeFinish,nextTry,retries,lastScan=false,0,nil,0,0,0
-local lookupCursor,lookups=0,0
+local lookupCursor,scanCursor,lookups=0,0,0
 local targets,manifestPending,manifestAttempts,nextManifest,manifestAt=nil,false,0,0,0
 local targetState,targetOrder,targetCursor,targetRefreshAt={}, {},0,0
 local sends,accepted,failed,tickErrors,lastStatus=0,0,0,0,0
@@ -220,8 +220,10 @@ local function tick()
     elseif not targets and now-lastScan>=10 then
         lastScan=now
         local players=GetPlayersInWorld() or {}
-        for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS) do
-            local p=players[i]
+        local total=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
+        for _=1,math.min(total,AI_MMO.chat_runtime.SCAN_WINDOW) do
+            scanCursor=scanCursor%total+1
+            local p=players[scanCursor]
             local ok,soul=pcall(mapped,p)
             if ok and soul and p:IsInWorld() then
                 local guid=p:GetGUIDLow();N.known[guid]=soul;enqueue(soul,guid,true)

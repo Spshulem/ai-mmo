@@ -54,7 +54,7 @@ local raw=os.getenv('LIVING_WORLD_RECIPE_DEMAND_POLICY') or ''
 if #raw>0 and #raw<=4096 and type(AI_MMO.production_decode)=='function' then
  local ok,ids=pcall(AI_MMO.production_decode,raw);if ok then D.configure(ids)end
 end
-local cursor,turn,priorityCursor=0,0,0
+local cursor,turn,priorityCursor,priorityPlayerCursor=0,0,0,0
 local hints,hintBoot,hintExpiry,hintPending,nextHints={},nil,0,false,0
 local function refreshHints()
  local N=AI_MMO.native_sessions
@@ -83,15 +83,17 @@ end
 CreateLuaEvent(function()
  if not D.enabled or not AI_MMO.item_demand or AI_MMO.item_demand.busy then return end
  refreshHints()
- local players=GetPlayersInWorld() or {};local count=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
+ local players=GetPlayersInWorld() or {};local total=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
+ if total==0 then return end
+ local count=math.min(total,AI_MMO.chat_runtime.SCAN_WINDOW)
  turn=(turn+1)%4
  -- At most one of four available observation turns prioritizes an owed item;
  -- normal recipe discovery retains capacity. Hints grant no stock or authority.
  if turn==0 and #hints>0 and AI_MMO.native_sessions and AI_MMO.native_sessions.ready
   and hintBoot==AI_MMO.native_sessions.boot_id and os.time()<hintExpiry then
   priorityCursor=priorityCursor%#hints+1;local wanted=hints[priorityCursor]
-  for i=1,count do
-   local p=players[i]
+  for _=1,count do
+   priorityPlayerCursor=priorityPlayerCursor%total+1;local p=players[priorityPlayerCursor]
    if AI_MMO.cached_playerbot_soul(p)==wanted.soul_id then
     local ok,started,attempted=pcall(D.begin,p,wanted.item_id)
     if ok and (started or attempted) then return end
@@ -103,7 +105,7 @@ CreateLuaEvent(function()
  -- Scan at most the realm bound, but publish only one observation per tick.
  -- Each observation still requires fresh identity, a learned recipe and stock.
  for _=1,count do
-  cursor=cursor%count+1
+  cursor=cursor%total+1
   local ok,started,attempted=pcall(D.begin,players[cursor])
   if ok and (started or attempted) then return end
  end

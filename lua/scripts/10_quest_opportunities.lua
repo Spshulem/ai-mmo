@@ -62,8 +62,9 @@ if O.enabled then
         local remote=os.getenv('LIVING_WORLD_QUEST_RENDEZVOUS_ENABLED')=='1'
         local enrolled={}
         if remote then
-            for i=1,n do
-                if N.enrolled(AI_MMO.cached_playerbot_soul(players[i])) and #enrolled<50 then enrolled[#enrolled+1]=players[i] end
+            for _=1,math.min(n,AI_MMO.chat_runtime.SCAN_WINDOW) do
+                cursor=cursor%n+1
+                if N.enrolled(AI_MMO.cached_playerbot_soul(players[cursor])) and #enrolled<50 then enrolled[#enrolled+1]=players[cursor] end
             end
             -- Rendezvous eligibility is cohort-scoped. Do not spend minutes
             -- rotating through unrelated bodies before checking its leader.

@@ -1,6 +1,6 @@
 -- Read-only, bounded native samples. Counts are not objective/completion
 -- receipts. Never logs identities, chat, inventory or human positions.
-local A={limit=AI_MMO.chat_runtime.MAX_PLAYERS}
+local A={limit=AI_MMO.chat_runtime.SCAN_WINDOW,cursor=0}
 AI_MMO.native_activity_audit=A
 local pvpMaps={[489]=true,[529]=true,[30]=true,[566]=true,[628]=true,
     [559]=true,[562]=true,[572]=true,[617]=true,[618]=true}
@@ -10,9 +10,12 @@ function A.sample(players)
         ws_alliance=0,ws_horde=0,ws_instances=0,bracket_alliance=0,bracket_horde=0,
         truncated=#players>A.limit and 1 or 0}
     local instances={}
-    for i=1,math.min(#players,A.limit) do
+    local total=math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)
+    local sample=math.min(total,A.limit)
+    for _=1,sample do
+        A.cursor=A.cursor%total+1
         c.sampled=c.sampled+1
-        local p=players[i]
+        local p=players[A.cursor]
         local kind=AI_MMO.chat_runtime.actor_kind(p)
         if kind=='human' then c.humans=c.humans+1
         elseif kind~='playerbot' then c.unknown=c.unknown+1
