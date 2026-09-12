@@ -72,6 +72,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoTradeCompletion.h" "$RUNTIME/s
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-trade-completion.patch"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-solo-fast-match.patch" \
   "src/server/game/DungeonFinding/LFGQueue.cpp" "AI MMO solo fast match formed an authoritative five-player proposal"
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-update-time-thread-safety.patch" \
+  "src/server/game/Time/UpdateTime.cpp" "std::recursive_mutex updateTimeMutex;"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.patch" \
   "src/server/game/Chat/Channels/Channel.h" "bool CanSay(ObjectGuid who) const;"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-moderation.patch" \
