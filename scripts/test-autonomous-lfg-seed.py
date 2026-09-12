@@ -11,6 +11,7 @@ telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-telemet
 session_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch").read_text()
 playerbot_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch").read_text()
 deduplicate_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch").read_text()
+fast_match_patch = (root / "runtime/patches/azerothcore-lfg-solo-fast-match.patch").read_text()
 patch = seed_patch + compatible_types_patch + cap_patch + cadence_patch + telemetry_patch + session_telemetry_patch + playerbot_telemetry_patch
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 
@@ -23,6 +24,7 @@ for patch_path in [
     root / "runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch",
     root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch",
     root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch",
+    root / "runtime/patches/azerothcore-lfg-solo-fast-match.patch",
 ]:
     subprocess.run(["git", "apply", "--numstat", str(patch_path)], check=True, capture_output=True, text=True)
 
@@ -53,6 +55,15 @@ assert "mod-playerbots-autonomous-lfg-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-session-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-deduplicate.patch" in setup
+assert "azerothcore-lfg-solo-fast-match.patch" in setup
+assert 'std::getenv("AI_MMO_LFG_FAST_MATCH")' in fast_match_patch
+assert "CheckCompatibility(" in fast_match_patch
+assert "LFG_COMPATIBLES_MATCH" in fast_match_patch
+assert "do not feed this autonomous solo cohort" in fast_match_patch
+assert "AddProposal(" not in fast_match_patch, "fast finder must retain the authoritative proposal path"
+assert "Teleport" not in fast_match_patch, "fast finder must not bypass native dungeon teleport"
+compose = (root / "runtime/docker-compose.override.yml").read_text()
+assert 'AI_MMO_LFG_FAST_MATCH: "${AI_MMO_LFG_FAST_MATCH:-1}"' in compose
 assert "LFG_TYPE_RANDOM" in deduplicate_patch
 assert '"An autonomous realm may have no human already in LFG"' in setup
 assert '"Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr"' in setup

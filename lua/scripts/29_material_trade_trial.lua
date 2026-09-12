@@ -48,7 +48,11 @@ function T.tick()
  if not F or not D or not N or not N.ready or not C or D.busy then return end
  if F.used then stop('attempt_already_consumed');return end
  local s,r;local players=GetPlayersInWorld() or {}
- for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)do
+ -- Tests and compatible older chat runtimes may not publish MAX_PLAYERS.
+ -- The production bridge still supplies the bound; otherwise the already
+ -- materialized player array is the finite scan limit.
+ local scanLimit=tonumber(AI_MMO.chat_runtime.MAX_PLAYERS) or #players
+ for i=1,math.min(#players,scanLimit)do
   local p=players[i]
   if N.confirmed(p) and C.actor_kind(p)=='playerbot'then
    if p:GetGUIDLow()==supplierGuid then s=p elseif p:GetGUIDLow()==recipientGuid then r=p end

@@ -163,6 +163,12 @@ check_source_anchor surface.lfg_role_check "$LFG_PACKET_SOURCE" 'CMSG_LFG_SET_RO
   "bots answer Dungeon Finder role checks"
 check_source_anchor surface.lfg_proposal "$LFG_PACKET_SOURCE" 'CMSG_LFG_PROPOSAL_RESULT' \
   "bots answer Dungeon Finder proposals"
+check_source_anchor surface.urgent_lfg "$RUNTIME/modules/mod-playerbots/src/Bot/PlayerbotAI.cpp" \
+  'Role checks and proposals have short server-side deadlines' \
+  "role checks and proposals wake the addressed bot immediately"
+check_source_anchor surface.urgent_ready_check "$RUNTIME/modules/mod-playerbots/src/Bot/PlayerbotAI.cpp" \
+  'A ready check is a time-sensitive native group packet' \
+  "ready checks wake the addressed bot immediately"
 check_source_anchor surface.lfg_teleport "$LFG_PACKET_SOURCE" 'CMSG_LFG_TELEPORT' \
   "bots expose the pinned Dungeon Finder teleport path"
 check_source_anchor surface.group_module "$GROUP_LUA" 'AI_MMO.playerbot_group' \
@@ -205,7 +211,7 @@ AiPlayerbot.SummonWhenGroup|0
 AiPlayerbot.SyncQuestWithPlayer|1
 AiPlayerbot.ApplyInstanceStrategies|1
 AiPlayerbot.RandomBotJoinLfg|1
-AiPlayerbot.RandomBotSuggestDungeons|1
+AiPlayerbot.RandomBotSuggestDungeons|0
 AiPlayerbot.EnablePeriodicOnlineOffline|0
 AiPlayerbot.DisabledWithoutRealPlayer|0
 EOF

@@ -35,7 +35,10 @@ local function reset()
   p.GetX=function()return 1 end;p.GetY=function()return 1 end;p.GetZ=function()return 1 end
   p.ReadRendezvousReadiness=function(self)return {operation_id=id,character_guid=self:GetGUIDLow(),observed_ms=10000,
    eligible=true,attempted=false,meeting=scope.terms.meeting,position={map_id=0,phase_mask=1,x=1,y=1,z=1}}end
-  p.Whisper=function(self,command,lang,target)assert(claims==1 and target==self and lang==0);sends[#sends+1]=command end
+  p.StartRendezvousPair=function(self,peer,operation,spawn)
+   assert(claims==1 and self==first and peer==second and operation==id and spawn==30)
+   sends[#sends+1]=operation;return true
+  end
  end
  os.execute=function()claims=claims+1;return true end
  CreateLuaEvent=function(fn,delay)timers[#timers+1]={fn=fn,delay=delay};return #timers end
@@ -63,8 +66,8 @@ local function authorization(duplicate)
   dispatch={operation_id=id,scope=expected.scope,issued_ms=10000,expires_ms=30000}})
 end
 reset();readyDispatch();ack(6,authorization(false))
-assert(#sends==2 and claims==1 and #outcomes==1 and outcomes[1]=='commands_submitted' and not start())
-for _,t in ipairs(timers)do t.fn()end;ack(6,authorization(false));assert(#sends==2 and #outcomes==1)
+assert(#sends==1 and claims==1 and #outcomes==1 and outcomes[1]=='commands_submitted' and not start())
+for _,t in ipairs(timers)do t.fn()end;ack(6,authorization(false));assert(#sends==1 and #outcomes==1)
 reset();assert(not start({[7]='meet',[8]='decline'}) and #requests==0)
 reset();readyDispatch();ack(6,authorization(true));assert(#sends==0 and claims==0 and outcomes[1]=='not_authorized')
 reset();readyDispatch();live=false;ack(6,authorization(false));assert(#sends==0 and outcomes[1]=='actor_changed')
@@ -73,8 +76,8 @@ assert(#requests==1 and #sends==0 and outcomes[1]=='agreement_timeout')
 reset();assert(start());ack(1,'{"duplicate":true,"command_authorized":false}');assert(outcomes[1]=='offer_unconfirmed' and #sends==0)
 reset();assert(start());ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')
 ack(3,'{"state":"accepted","version":2}');assert(#requests==3 and outcomes[1]=='proposal_unconfirmed')
-reset();readyDispatch();second.Whisper=function()error('partial send')end;ack(6,authorization(false))
-assert(#sends==1 and claims==1 and outcomes[1]=='native_indeterminate' and not start())
+reset();readyDispatch();first.StartRendezvousPair=function()error('native send failed')end;ack(6,authorization(false))
+assert(#sends==0 and claims==1 and outcomes[1]=='native_indeterminate' and not start())
 reset();local deliveries=0
 AI_MMO.material_trade_trial={meetingObserved=function(intent,event)
  assert(intent.operation_id==id and intent.scope.terms.item_id==123 and event==id);deliveries=deliveries+1;return true
@@ -117,7 +120,7 @@ assert(#requests==1 and outcomes[1]=='decline_unconfirmed')
 reset();CreateLuaEvent=function()error('no timer')end;assert(not decline() and #requests==0)
 reset();AI_MMO.sidecar_post_async=function()error('no transport')end;assert(decline())
 assert(outcomes[1]=='decline_unconfirmed' and #sends==0)
-print('PASS composed rendezvous agreement: bilateral acceptance, actor-scoped durable decline, stale/timeout handling, exact dispatch and partial-send no replay; native/HTTP doubles')
+print('PASS composed rendezvous agreement: bilateral acceptance, actor-scoped durable decline, stale/timeout handling, exact atomic dispatch and no replay; native/HTTP doubles')
 
 -- Use the real serializer and slot accounting for the complete handshake,
 -- with population requests and a heartbeat kept in flight throughout.
@@ -139,7 +142,7 @@ ack(8,'{"state":"proposed","version":0}')
 ack(9,'{"state":"proposed","version":1}')
 ack(10,'{"state":"accepted","version":2}')
 assert(#requests==11 and #sends==0)
-ack(11,authorization(false));assert(#sends==2 and claims==1 and AI_MMO.HTTP_INFLIGHT==5)
+ack(11,authorization(false));assert(#sends==1 and claims==1 and AI_MMO.HTTP_INFLIGHT==5)
 print('PASS real transport agreement: serial evidence and continuation survive background plus heartbeat load')
 
 reset();assert(start());ack(1,'{"duplicate":false,"command_authorized":false}');ack(2,'{"duplicate":false,"command_authorized":false}')

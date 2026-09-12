@@ -18,7 +18,8 @@ local function players(guid1,guid2)
  local first,second=direct(guid1),direct(guid2)
  if first and second then return first,second end
  local world=GetPlayersInWorld() or {}
- for i=1,math.min(#world,AI_MMO.chat_runtime.MAX_PLAYERS)do local p=world[i];local guid=p:GetGUIDLow()
+ local scanLimit=tonumber(AI_MMO.chat_runtime and AI_MMO.chat_runtime.MAX_PLAYERS) or #world
+ for i=1,math.min(#world,scanLimit)do local p=world[i];local guid=p:GetGUIDLow()
   if not first and guid==guid1 then first=p end;if not second and guid==guid2 then second=p end
   if first and second then break end
  end

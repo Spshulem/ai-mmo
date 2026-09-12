@@ -29,7 +29,8 @@ function O.tick()
   local first,second=direct(q.supplier.character_guid),direct(q.recipient.character_guid)
   if not first or not second then
    local players=GetPlayersInWorld() or {}
-   for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS)do
+   local scanLimit=tonumber(AI_MMO.chat_runtime and AI_MMO.chat_runtime.MAX_PLAYERS) or #players
+   for i=1,math.min(#players,scanLimit)do
     local p=players[i];local guid=p:GetGUIDLow()
     if not first and guid==q.supplier.character_guid then first=p end
     if not second and guid==q.recipient.character_guid then second=p end

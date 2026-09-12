@@ -1,7 +1,7 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -296,2 +296,23 @@
+@@ -296,2 +296,25 @@
              << " summon_on_group=" << sPlayerbotAIConfig.summonWhenGroup;
 +        // Read travel on the owning AI thread, never on the remote worker.
 +        auto* travel = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();

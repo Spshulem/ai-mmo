@@ -56,7 +56,7 @@ diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/Trav
 @@ -9,1 +9,2 @@
 +#include "AiMmoRendezvousTarget.h"
  #include "Playerbots.h"
-@@ -48,1 +49,23 @@
+@@ -48,1 +49,24 @@
 +class AiMmoRendezvousPriority : public Multiplier
 +{
 +public:

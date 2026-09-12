@@ -46,7 +46,8 @@ function T.tick()
     if not N.enrolled(soul) or not N.enrolled(buyer) then stop('participant_not_enrolled');return end
     local crafter,customer
     local players=GetPlayersInWorld() or {}
-    for i=1,math.min(#players,AI_MMO.chat_runtime.MAX_PLAYERS) do
+    local scanLimit=tonumber(AI_MMO.chat_runtime.MAX_PLAYERS) or #players
+    for i=1,math.min(#players,scanLimit) do
         local p=players[i]
         if C.actor_kind(p)=='playerbot' and N.confirmed(p) then
             local id=AI_MMO.cached_playerbot_soul(p)

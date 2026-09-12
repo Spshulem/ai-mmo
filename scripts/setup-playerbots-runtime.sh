@@ -70,6 +70,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSpellCompletion.h" "$RUNTIME/s
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-spell-completion.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoTradeCompletion.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoTradeCompletion.h"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-trade-completion.patch"
+apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-solo-fast-match.patch" \
+  "src/server/game/DungeonFinding/LFGQueue.cpp" "AI MMO solo fast match formed an authoritative five-player proposal"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.patch" \
   "src/server/game/Chat/Channels/Channel.h" "bool CanSay(ObjectGuid who) const;"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-moderation.patch" \
@@ -197,6 +199,8 @@ if ! grep -Fq 'Synthetic Playerbots live in PlayerbotHolder rather than WorldSes
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" \
   "src/Bot/RandomPlayerbotMgr.cpp" "Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-urgent-group-packets.patch" \
+  "src/Bot/PlayerbotAI.cpp" "Role checks and proposals have short server-side deadlines"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCraftCast.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-production.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTrade.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTrade.h"
@@ -223,6 +227,12 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-mat
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"
+for module_config in mod_ale mod_ahbot; do
+  if [ ! -f "$RUNTIME/env/dist/etc/modules/${module_config}.conf" ]; then
+    cp "$RUNTIME/env/dist/etc/modules/${module_config}.conf.dist" \
+      "$RUNTIME/env/dist/etc/modules/${module_config}.conf"
+  fi
+done
 PLAYERBOTS_CONF="$RUNTIME/env/dist/etc/modules/playerbots.conf"
 if [ ! -f "$PLAYERBOTS_CONF" ]; then
   cp "$RUNTIME/modules/mod-playerbots/conf/playerbots.conf.dist" "$PLAYERBOTS_CONF"
