@@ -48,16 +48,18 @@ Stop the worldserver before binding each newly initialized cohort. Preview the
 exact bodies and identities, then apply a bounded batch:
 
 ```bash
-SOUL_LINK_MAINTENANCE=world-stopped \
-SOUL_LINK_MAX_NEW=500 \
-PLAYERBOT_ACCOUNT_COUNT=150 \
-./scripts/compose.sh run --rm --no-deps ai-mmo-sidecar \
+./scripts/compose.sh run --rm --no-deps \
+  -e SOUL_LINK_MAINTENANCE=world-stopped \
+  -e SOUL_LINK_MAX_NEW=500 \
+  -e PLAYERBOT_ACCOUNT_COUNT=150 \
+  ai-mmo-sidecar \
   bun run scripts/link-native-souls.ts
 
-SOUL_LINK_MAINTENANCE=world-stopped \
-SOUL_LINK_MAX_NEW=500 \
-PLAYERBOT_ACCOUNT_COUNT=150 \
-./scripts/compose.sh run --rm --no-deps ai-mmo-sidecar \
+./scripts/compose.sh run --rm --no-deps \
+  -e SOUL_LINK_MAINTENANCE=world-stopped \
+  -e SOUL_LINK_MAX_NEW=500 \
+  -e PLAYERBOT_ACCOUNT_COUNT=150 \
+  ai-mmo-sidecar \
   bun run scripts/link-native-souls.ts --apply
 ```
 

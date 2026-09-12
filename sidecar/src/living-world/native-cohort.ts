@@ -2,7 +2,7 @@ import { SoulBehaviorProgramSchema } from "../types.ts";
 
 export function ownedAccountNames(prefix: string, count: number): string[] {
   if (!/^[A-Za-z][A-Za-z0-9_]{2,20}$/.test(prefix)) throw new Error("invalid bot account prefix");
-  if (!Number.isSafeInteger(count) || count < 1 || count > 120) throw new Error("account count must be 1..120");
+  if (!Number.isSafeInteger(count) || count < 1 || count > 300) throw new Error("account count must be 1..300");
   return Array.from({ length: count }, (_, i) => `${prefix.toUpperCase()}${i}`);
 }
 const races: Record<number, string> = { 1:"Human",2:"Orc",3:"Dwarf",4:"NightElf",5:"Undead",6:"Tauren",7:"Gnome",8:"Troll",10:"BloodElf",11:"Draenei" };

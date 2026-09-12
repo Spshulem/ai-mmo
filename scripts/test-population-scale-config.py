@@ -4,6 +4,7 @@ root = Path(__file__).resolve().parents[1]
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 scaler = (root / "sidecar/scripts/scale-living-population.ts").read_text()
 linker = (root / "sidecar/scripts/link-native-souls.ts").read_text()
+native_cohort = (root / "sidecar/src/living-world/native-cohort.ts").read_text()
 example = (root / ".env.example").read_text()
 
 assert "BOT_MAX > 3000" in setup
@@ -19,6 +20,7 @@ assert 'RandomClassSpecProb.11.2" "45"' in setup
 assert "--target-embodied=" in scaler
 assert "target - existing - reusable" in scaler
 assert "SOUL_LINK_MAX_NEW must be 0..3000" in linker
+assert "account count must be 1..300" in native_cohort
 assert "LIVING_EMBODIED_TARGET=" in example
 
 print("3,000-soul population configuration contract passed")
