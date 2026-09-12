@@ -6,7 +6,8 @@ seed_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-seed.patch")
 compatible_types_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-compatible-types.patch").read_text()
 cap_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch").read_text()
 telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch").read_text()
-patch = seed_patch + compatible_types_patch + cap_patch + telemetry_patch
+session_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch").read_text()
+patch = seed_patch + compatible_types_patch + cap_patch + telemetry_patch + session_telemetry_patch
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
 
 required = [
@@ -19,6 +20,7 @@ required = [
     "LfgDungeons[TEAM_HORDE].push_back(dungeon->ID)",
     "sLFGMgr->GetState(player->GetGUID())",
     "LFG authoritative state: tracked={}",
+    "sWorldSessionMgr->GetAllSessions()",
 ]
 for anchor in required:
     assert anchor in patch, anchor
@@ -29,5 +31,6 @@ assert "mod-playerbots-autonomous-lfg-seed.patch" in setup
 assert "mod-playerbots-autonomous-lfg-compatible-types.patch" in setup
 assert "mod-playerbots-autonomous-lfg-packet-cap.patch" in setup
 assert "mod-playerbots-autonomous-lfg-telemetry.patch" in setup
+assert "mod-playerbots-autonomous-lfg-session-telemetry.patch" in setup
 assert "character names" in telemetry_patch
 print("PASS autonomous LFG seed: authoritative catalog and state telemetry; native eligibility retained; packet choices capped at 50")
