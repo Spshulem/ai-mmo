@@ -187,7 +187,10 @@ local function SelectedSayBot(player)
         local selected=player:GetSelection()
         return selected and selected:ToPlayer()
     end)
-    if not ok or not target or not AI_MMO.is_playerbot_session(target) or not Chat.near(player,target,25) then return nil end
+    -- Client-visible player selection plus native proximity establishes the
+    -- candidate. The asynchronous durable mapping below is authoritative;
+    -- IsBot() is not, and differs across Playerbots session wrappers.
+    if not ok or not target or not Chat.near(player,target,25) then return nil end
     return target
 end
 

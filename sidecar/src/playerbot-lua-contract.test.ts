@@ -118,6 +118,8 @@ describe("Playerbot Lua production contracts", () => {
     }
     const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
     expect(bridge).toContain("find_playerbot_soul_async");
+    expect(bridge).toContain("The asynchronous durable mapping below is authoritative");
+    expect(bridge).not.toContain("not AI_MMO.is_playerbot_session(target)");
     expect(bridge).toContain("StartNextConversation");
     expect(bridge).toContain("return false");
   });

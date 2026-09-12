@@ -50,6 +50,7 @@ b.distance=26;speak('hey');assert(#requests==0);b.distance=3
 b.phase=2;speak('hey');assert(#requests==0);b.phase=1
 assert(speak('hey')==nil,'human speech must pass through')
 assert(#requests==1 and requests[1].body.channel=='say' and requests[1].body.player_guid==42)
+assert(requests[1].body.activity_context==nil,'missing native activity remains explicit')
 hooks[18](18,h,'rapid repeat',0,0);assert(#requests==1)
 requests[1].fn(200,'{}');requests[1].fn(200,'{}');assert(#said==1,'one response per request')
 speak('again');h.target=other;requests[2].fn(200,'{}');assert(#said==1,'changed target cancels response')
