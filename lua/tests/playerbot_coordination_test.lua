@@ -9,6 +9,7 @@ local function make(id,opt)
  function p:GetName()return 'P'..self.id end
  function p:GetRace()return 1 end
  function p:GetClass()return 1 end
+ function p:GetMostPointsTalentTree()return 0 end
  function p:GetLevel()return 80 end
  function p:GetTeam()return 0 end
  function p:GetMapId()return opt.map or 529 end
@@ -80,4 +81,11 @@ assert(#commands==0,'generated dialogue must not count as a native-command conse
 hooks[20](20,b2,'go mines',44,0,group)
 assert(#commands==1 and commands[1].bot==2 and commands[1].command=='go 1144.9;850.049;-110.522',
  'a second independent soul turns the bounded proposal into native action')
+
+commands,receipts,lines={},{},{}
+local h2,c1,c2=make(10),make(11,{bot=true}),make(12,{bot=true})
+group=make_group({h2,c1,c2},h2)
+hooks[20](20,h2,'should we run a dungeon?',1,0,group)
+assert(#commands==0 and #lines==3 and lines[1].from==11 and lines[1].text=='go mines',
+ 'dungeon planning uses one soul reply instead of a canned party-wide line')
 print('playerbot coordination tests: PASS')

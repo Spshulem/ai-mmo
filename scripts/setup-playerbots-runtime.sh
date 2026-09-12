@@ -205,6 +205,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Script/Playerbots.cpp" "An autonomous realm may legitimately form a native LFG party"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-urgent-group-packets.patch" \
   "src/Bot/PlayerbotAI.cpp" "Role checks and proposals have short server-side deadlines"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-direct-ready-check.patch" \
+  "src/Bot/PlayerbotAI.cpp" "Observe the packet delivered to this bot"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCraftCast.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-production.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMaterialTrade.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMaterialTrade.h"

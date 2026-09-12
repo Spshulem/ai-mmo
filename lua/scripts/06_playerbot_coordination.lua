@@ -41,7 +41,7 @@ local REPLIES={
     hold_position={'trying to hold here','stopping here if clear'},
     retreat={'trying to back out','trying to fall back'},
 }
-local LAST_SCOPE, LAST_REPLY, CONSENSUS = {}, {}, {}
+local LAST_SCOPE, LAST_REPLY, CONSENSUS, RESPONDER_CURSOR = {}, {}, {}, {}
 local handle
 
 local function live(p)
@@ -141,6 +141,17 @@ local function quest_reply(bot,quest)
     return nil,"i don't have that quest - try sharing it first"
 end
 local function response_type(channel)return channel=='battleground' and 44 or channel=='raid' and 2 or 1 end
+local function role_name(player)
+    local class,tree=player:GetClass(),0
+    pcall(function()tree=player:GetMostPointsTalentTree()end)
+    if class==1 then return tree==2 and 'tank' or 'damage' end
+    if class==2 then return tree==0 and 'healer' or (tree==1 and 'tank' or 'damage') end
+    if class==5 then return tree==2 and 'damage' or 'healer' end
+    if class==6 then return tree==0 and 'tank' or 'damage' end
+    if class==7 then return tree==2 and 'healer' or 'damage' end
+    if class==11 then return tree==2 and 'healer' or (tree==1 and 'tank' or 'damage') end
+    return 'damage'
+end
 local function group_scope(group,channel,speaker)
     local leader=nil
     pcall(function()
@@ -169,17 +180,19 @@ local function conversational(message)
         text:find("what's the plan") or text:find('who needs') or text:find('anyone need') or
         text:find('ready check') or text=='ready'
 end
-local function compose_group_reply(speaker,members,channel,message)
-    local groupKey=channel..':'..tostring(guid(speaker))
+local function compose_group_reply(speaker,members,channel,message,trustedHint)
+    local group=nil;pcall(function()group=speaker:GetGroup()end)
+    local groupKey=group and group_scope(group,channel,speaker) or channel..':'..tostring(guid(speaker))
     if (LAST_REPLY[groupKey]or 0)>os.time() then return end
-    local responder=nil
+    local candidates={}
     for _,member in ipairs(members) do
-        if eligible_reader(member,speaker,channel) then
-            if not responder then responder=member end
-            local group=nil;pcall(function()group=member:GetGroup()end)
-            if group and is_leader(group,member) then responder=member;break end
-        end
+        if guid(member)~=guid(speaker) and eligible_reader(member,speaker,channel) then candidates[#candidates+1]=member end
     end
+    if #candidates==0 then return end
+    table.sort(candidates,function(a,b)return guid(a)<guid(b)end)
+    local cursor=(RESPONDER_CURSOR[groupKey]or 0)%#candidates+1
+    RESPONDER_CURSOR[groupKey]=cursor
+    local responder=candidates[cursor]
     if not responder then return end
     LAST_REPLY[groupKey]=os.time()+15
     local responderRef=Chat.capture(responder)
@@ -195,8 +208,8 @@ local function compose_group_reply(speaker,members,channel,message)
         char_level=responder:GetLevel(),channel=channel,original_msg=message,
         context_lines=Chat.group_context and Chat.group_context(responder,channel) or {},
         activity_context=activity,hint=string.format(
-            'Native group facts: map=%d instance=%d members=%d in_combat=%s. A suggested tactic is a proposal, not a completed action.',
-            state.map,state.instance,#members,tostring(state.combat)),
+            'Native group facts for this soul: role=%s map=%d instance=%d members=%d in_combat=%s. %s A suggested tactic is a proposal, not a completed action.',
+            role_name(responder),state.map,state.instance,#members,tostring(state.combat),trustedHint or ''),
     },nil,function(status,response)
         local bot=Chat.resolve(responderRef)
         if status<200 or status>=300 or not response or not bot then return end
@@ -306,7 +319,10 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
     local kind=intent.kind
     if kind=='quest_link_required' then send_group_line(bots[1],members,channel,'link the quest so i can check my log');return end
     if kind=='dungeon_ready' then
-        send_group_line(bots[1],members,channel,leader and 'party is here - queue when ready' or 'lead needs to queue us');return
+        compose_group_reply(speaker,members,channel,message,leader and
+            'The speaker is the native party leader. Do not claim the party is queued or inside a dungeon unless the facts say so; if not queued, say the leader still needs to submit Dungeon Finder.' or
+            'The speaker is not the native party leader. Do not claim you can queue the party; say the leader must decide and submit it.')
+        return
     end
     if kind=='quest_help' then
         local firstReply,eligibleCount=nil,0
