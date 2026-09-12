@@ -53,6 +53,8 @@ export interface ConversationOpts {
    * intent) but is NOT written to memory — only the real player_message is.
    */
   promptHint?: string;
+  /** Trusted present-tense native activity for this speaking body. */
+  nativeActivity?: string;
   /** System-priority identity/voice rules for synthetic player characters. */
   systemProfile?: string;
   /** Trusted, audience-scoped durable evidence; never persisted as a chat turn. */
@@ -226,6 +228,14 @@ export async function buildConversation(
   }
   if (opts.channelGuide) {
     systemLines.push(``, opts.channelGuide);
+  }
+  if (opts.nativeActivity) {
+    systemLines.push(
+      ``,
+      `=== Current native activity ===`,
+      opts.nativeActivity,
+      `This is the only authoritative present-tense objective. Do not invent a different task, progress, inventory operation, queue, or destination.`,
+    );
   }
   if (opts.actionMode === "soul") {
     systemLines.push(

@@ -56,7 +56,10 @@ speak('again');h.target=other;requests[2].fn(200,'{}');assert(#said==1,'changed 
 h.target=b;speak('again');login(3,h);requests[3].fn(200,'{}');assert(#said==1,'old actor epoch cancelled')
 b.moving=true;speak('what are you doing');assert(#requests==3 and said[#said]:find('moving'))
 b.combat=true;speak('what are you doing?');assert(said[#said]:find('fight'))
+b.combat=false;speak('what are you doing right now?');assert(said[#said]:find("can't confirm"))
 b.combat=false;b.moving=false
 hooks[19](19,h,'what are you doing?',0,0,b);assert(said[#said]:find("can't confirm"))
+hooks[19](19,h,'what did I just ask you, and what is your exact current objective in the game?',0,0,b)
+assert(said[#said]:find("can't confirm"),'compound objective questions must stay on native activity')
 for _,line in ipairs(said)do assert(not line:find('malt') and not line:find('farming'))end
 print('directed say selection, privacy and native status tests: PASS')

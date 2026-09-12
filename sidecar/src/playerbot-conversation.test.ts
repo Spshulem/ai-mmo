@@ -137,6 +137,7 @@ describe("directed Playerbot conversation", () => {
       player_guid: 42, player_name: "Testplayer", player_message: "want to tank?",
       actionMode: "none", speakerDescriptor: "a synthetic player-character",
       systemProfile: "Use ordinary modern MMO chat. Preferred role: tank.",
+      nativeActivity: "My plan is level 31; I'm 30 now, with 120 XP gained.",
       contextLines: [{speaker:'Otherbot',text:'anyone want to group?'}],
     }, runtime);
     expect(system).toContain("Use ordinary modern MMO chat. Preferred role: tank.");
@@ -144,5 +145,7 @@ describe("directed Playerbot conversation", () => {
     expect(system).not.toContain('Never mention "AI"');
     expect(system).toContain('legacy fantasy biography and memories are background');
     expect(system).toContain('Do not invent spare items');
+    expect(system).toContain("My plan is level 31; I'm 30 now, with 120 XP gained.");
+    expect(system).toContain('only authoritative present-tense objective');
   });
 });

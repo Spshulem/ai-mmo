@@ -369,6 +369,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         player_message: req.original_msg,
         proactive: req.proactive,
         promptHint: req.hint || undefined,
+        nativeActivity: req.activity_context,
         systemProfile: playerProfile ? profilePrompt(playerProfile) : undefined,
         contextLines: req.context_lines,
         commitmentContext,
