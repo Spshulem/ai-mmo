@@ -178,5 +178,6 @@ describe("Playerbot Lua production contracts", () => {
     const source = await Bun.file(new URL("soul_observe.lua", luaRoot)).text();
     expect(source).toContain('string.format("%u:%s", tonumber(pid) or 0, eventKind)');
     expect(source).not.toContain('tostring(pid) .. ":" .. eventKind');
+    expect(source).not.toContain('string.format("%s (level %d)", name, lvl)');
   });
 });

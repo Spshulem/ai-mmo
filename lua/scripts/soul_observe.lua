@@ -140,7 +140,7 @@ local function CreatureDescription(c)
     if not c then return "an unseen foe" end
     local name = c:GetName() or "a foe"
     local lvl = c:GetLevel() or 0
-    if lvl > 0 then return string.format("%s (level %d)", name, lvl) end
+    if lvl > 0 then return name .. " (level " .. lvl .. ")" end
     return name
 end
 
