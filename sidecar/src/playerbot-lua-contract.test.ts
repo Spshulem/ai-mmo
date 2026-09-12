@@ -175,6 +175,7 @@ describe("Playerbot Lua production contracts", () => {
       "GetQuestStatus", "already finished that quest", "quest_link_required",
       "coordination-event", "'issued'", "'completed'", "'timeout'",
       "group_context", "A suggested tactic is a proposal", "Model output is dialogue only",
+      "[2]='party'", "[3]='raid'", "channel=='raid' and 3 or 2",
     ]) expect(source).toContain(anchor);
     expect(source).not.toContain("handle(20,bot,line");
     const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();

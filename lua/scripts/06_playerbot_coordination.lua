@@ -11,7 +11,12 @@ local C = AI_MMO.playerbot_coordination
 local Chat = AI_MMO.chat_runtime
 
 local MAX_READERS, MAX_ACTORS, POLL_MS, POLLS = 40, 8, 500, 12
-local CHAT_TYPES={ [1]='party',[2]='raid',[39]='raid',[40]='raid',[44]='battleground',[45]='battleground',[51]='party' }
+-- AzerothCore ChatMsg values: PARTY=2, RAID=3, RAID_LEADER=39,
+-- RAID_WARNING=40, BATTLEGROUND=44, BATTLEGROUND_LEADER=45 and
+-- PARTY_LEADER=51. Keep input classification and emitted packet types on the
+-- same enum; treating PARTY_LEADER as `party` but emitting type 1 made soul
+-- replies appear as nearby /say text.
+local CHAT_TYPES={ [2]='party',[3]='raid',[39]='raid',[40]='raid',[44]='battleground',[45]='battleground',[51]='party' }
 local LEADER_TYPES={ [39]=true,[40]=true,[45]=true,[51]=true }
 local ACTIONS={
     attack_enemy_flag_carrier='do attack enemy flag carrier',
@@ -140,7 +145,7 @@ local function quest_reply(bot,quest)
     if status==5 then return nil,'that quest is failed for me right now' end
     return nil,"i don't have that quest - try sharing it first"
 end
-local function response_type(channel)return channel=='battleground' and 44 or channel=='raid' and 2 or 1 end
+local function response_type(channel)return channel=='battleground' and 44 or channel=='raid' and 3 or 2 end
 local function role_name(player)
     local class,tree=player:GetClass(),0
     pcall(function()tree=player:GetMostPointsTalentTree()end)

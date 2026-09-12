@@ -25,7 +25,7 @@ local function make(id,opt)
  function p:GetQuestStatus()return self.quest end
  function p:Whisper(command)commands[#commands+1]={bot=self.id,command=command};self.x=self.x+3 end
  function p:RegisterEvent(fn,_delay,repeats)for i=1,repeats do fn(0,0,repeats-i,self)end end
- function p:SendChatMessageToPlayer(_type,_lang,text,recipient)lines[#lines+1]={from=self.id,to=recipient.id,text=text}end
+ function p:SendChatMessageToPlayer(chatType,_lang,text,recipient)lines[#lines+1]={from=self.id,to=recipient.id,text=text,chat_type=chatType}end
  return p
 end
 local function make_group(members,leader)
@@ -59,7 +59,7 @@ hooks[20](20,human,'go LM',44,0,group)
 assert(#commands==2 and commands[1].command=='go 857.674;1146.16;11.529' and commands[2].command==commands[1].command)
 assert(#receipts==4,'each actor must persist issued and one completed receipt')
 assert(receipts[1].reader_count==2 and receipts[1].actor_count==2 and receipts[1].speaker_is_playerbot==false)
-assert(#lines==3,'one grounded response is delivered to every group member')
+assert(#lines==3 and lines[1].chat_type==44,'one grounded battleground response is delivered to every group member')
 
 commands,receipts,lines={},{},{}
 local nonleader=make(4);group=make_group({human,nonleader,b1,b2},human)
@@ -85,7 +85,11 @@ assert(#commands==1 and commands[1].bot==2 and commands[1].command=='go 1144.9;8
 commands,receipts,lines={},{},{}
 local h2,c1,c2=make(10),make(11,{bot=true}),make(12,{bot=true})
 group=make_group({h2,c1,c2},h2)
-hooks[20](20,h2,'should we run a dungeon?',1,0,group)
-assert(#commands==0 and #lines==3 and lines[1].from==11 and lines[1].text=='go mines',
- 'dungeon planning uses one soul reply instead of a canned party-wide line')
+hooks[20](20,h2,'should we run a dungeon?',51,0,group)
+assert(#commands==0 and #lines==3 and lines[1].from==11 and lines[1].text=='go mines' and lines[1].chat_type==2,
+ 'party-leader questions receive one soul reply through native party chat')
+commands,receipts,lines={},{},{}
+local h3,r1=make(20),make(21,{bot=true});group=make_group({h3,r1},h3)
+hooks[20](20,h3,'what is the plan?',3,0,group)
+assert(#lines==2 and lines[1].chat_type==3,'raid questions remain in native raid chat')
 print('playerbot coordination tests: PASS')
