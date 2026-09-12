@@ -6,6 +6,7 @@ scaler = (root / "sidecar/scripts/scale-living-population.ts").read_text()
 linker = (root / "sidecar/scripts/link-native-souls.ts").read_text()
 native_cohort = (root / "sidecar/src/living-world/native-cohort.ts").read_text()
 example = (root / ".env.example").read_text()
+compose = (root / "runtime/docker-compose.override.yml").read_text()
 chat_runtime = (root / "lua/scripts/01_chat_runtime.lua").read_text()
 population_scripts = [
     path.read_text()
@@ -27,6 +28,8 @@ assert "target - existing - reusable" in scaler
 assert "SOUL_LINK_MAX_NEW must be 0..3000" in linker
 assert "account count must be 1..300" in native_cohort
 assert "LIVING_EMBODIED_TARGET=" in example
+assert "AIMMO_PLAYER_LIMIT=3200" in example
+assert 'AC_PLAYER_LIMIT: "${AIMMO_PLAYER_LIMIT:-3200}"' in compose
 assert "R.MAX_PLAYERS = 3200" in chat_runtime
 assert "R.SCAN_WINDOW = 1200" in chat_runtime
 assert not any("math.min(#players,1200)" in source for source in population_scripts)

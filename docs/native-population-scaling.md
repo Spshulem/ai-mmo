@@ -15,6 +15,9 @@ without a soul.
   install. An upgraded realm may retain an additional historical standby body;
   keep it mapped even though the active cap remains 3,000.
 - `AI_MMO_MIN_RANDOM_BOTS` and `AI_MMO_MAX_RANDOM_BOTS` control active bodies.
+- `AIMMO_PLAYER_LIMIT` is the total world-session ceiling, including bots.
+  Keep it above the active-bot target; the shipped `3200` default leaves room
+  for human testers at the supported 3,000-body ceiling.
 - New bodies receive a durable one-time initialization marker. On their first
   live session, Playerbots assigns their level, talents, equipment, professions
   and location, then clears the marker. Existing bodies are not rerolled.
