@@ -9,6 +9,13 @@ PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUNTIME="$PROJECT_ROOT/azerothcore"
 LOCK="$PROJECT_ROOT/runtime/playerbots.lock"
 
+if [[ -f "$PROJECT_ROOT/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$PROJECT_ROOT/.env"
+  set +a
+fi
+
 # shellcheck source=/dev/null
 source "$LOCK"
 

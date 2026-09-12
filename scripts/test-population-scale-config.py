@@ -7,6 +7,7 @@ linker = (root / "sidecar/scripts/link-native-souls.ts").read_text()
 example = (root / ".env.example").read_text()
 
 assert "BOT_MAX > 3000" in setup
+assert 'source "$PROJECT_ROOT/.env"' in setup
 assert "BOT_ACCOUNTS > 300" in setup
 assert "BOT_MAX > BOT_ACCOUNTS * 10" in setup
 assert 'RandomBotMinLevelChance" "0.02"' in setup
