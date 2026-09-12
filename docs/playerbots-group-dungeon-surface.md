@@ -36,6 +36,13 @@ world-packet path. The adapter must never synthesize arbitrary bot commands,
 claim a group-state transition before observing it, or substitute an LLM guess
 for Playerbots' class/spec role selection.
 
+Upstream `mod-playerbots` rejects a Dungeon Finder proposal when every member
+is a Playerbot. The reconstruction overlay keeps that guard by default and adds
+an explicit `AI_MMO_ALLOW_BOT_ONLY_LFG=1` autonomous-realm exception. It accepts
+only an exact five-member proposal whose current members are all live
+Playerbots; it does not bypass AzerothCore's compatibility, role assignment,
+proposal, acceptance, teleport, encounter or completion state machines.
+
 The one unavoidable UI boundary is Dungeon Finder submission itself: after the
 party is formed, the human leader selects the dungeon and presses the queue
 button in the 3.3.5a client. The pinned Playerbots packet handlers own bot role

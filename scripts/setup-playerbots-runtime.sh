@@ -201,6 +201,8 @@ if ! grep -Fq 'Synthetic Playerbots live in PlayerbotHolder rather than WorldSes
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" \
   "src/Bot/RandomPlayerbotMgr.cpp" "Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-proposals.patch" \
+  "src/Script/Playerbots.cpp" "An autonomous realm may legitimately form a native LFG party"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-urgent-group-packets.patch" \
   "src/Bot/PlayerbotAI.cpp" "Role checks and proposals have short server-side deadlines"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCraftCast.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCraftCast.h"

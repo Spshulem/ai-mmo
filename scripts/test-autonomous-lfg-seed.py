@@ -12,6 +12,7 @@ session_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg
 playerbot_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch").read_text()
 deduplicate_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch").read_text()
 fast_match_patch = (root / "runtime/patches/azerothcore-lfg-solo-fast-match.patch").read_text()
+proposal_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-proposals.patch").read_text()
 update_time_patch = (root / "runtime/patches/azerothcore-update-time-thread-safety.patch").read_text()
 patch = seed_patch + compatible_types_patch + cap_patch + cadence_patch + telemetry_patch + session_telemetry_patch + playerbot_telemetry_patch
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
@@ -26,6 +27,7 @@ for patch_path in [
     root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch",
     root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch",
     root / "runtime/patches/azerothcore-lfg-solo-fast-match.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-proposals.patch",
     root / "runtime/patches/azerothcore-update-time-thread-safety.patch",
 ]:
     subprocess.run(["git", "apply", "--numstat", str(patch_path)], check=True, capture_output=True, text=True)
@@ -59,6 +61,8 @@ assert "mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-deduplicate.patch" in setup
 assert "azerothcore-lfg-solo-fast-match.patch" in setup
 assert 'std::getenv("AI_MMO_LFG_FAST_MATCH")' in fast_match_patch
+assert 'std::getenv("AI_MMO_ALLOW_BOT_ONLY_LFG")' in proposal_patch
+assert "liveBotCount == MAXGROUPSIZE" in proposal_patch
 assert "std::recursive_mutex updateTimeMutex;" in update_time_patch
 assert "std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);" in update_time_patch
 assert "azerothcore-update-time-thread-safety.patch" in setup

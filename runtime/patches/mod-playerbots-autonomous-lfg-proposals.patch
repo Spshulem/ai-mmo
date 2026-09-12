@@ -1,0 +1,53 @@
+diff --git a/src/Script/Playerbots.cpp b/src/Script/Playerbots.cpp
+--- a/src/Script/Playerbots.cpp
++++ b/src/Script/Playerbots.cpp
+@@ -27,6 +27,8 @@
+ #include "PlayerbotCommandScript.h"
+ #include "cmath"
+ #include "BattleGroundTactics.h"
++#include <cstdlib>
++#include <cstring>
+-
++
+ class PlayerbotsDatabaseScript : public DatabaseScript
+ {
+@@ -391,17 +393,35 @@ public:
+     bool OnPlayerbotCheckLFGQueue(lfg::Lfg5Guids const& guidsList) override
+     {
+         bool nonBotFound = false;
++        uint8 liveBotCount = 0;
+-
++
+         for (ObjectGuid const& guid : guidsList.guids)
+         {
++            if (guid.IsEmpty())
++                continue;
++
+             Player* player = ObjectAccessor::FindPlayer(guid);
+-
++
+             if (guid.IsGroup() || (player && !PlayerbotsMgr::instance().GetPlayerbotAI(player)))
+             {
+                 nonBotFound = true;
+                 break;
+             }
++
++            // An autonomous realm may legitimately form a native LFG party
++            // without a human already in its queue. Keep the upstream guard
++            // unless the operator explicitly enables this mode, and require
++            // an exact five-player proposal made only of current live
++            // Playerbots. AzerothCore still owns compatibility, roles,
++            // proposal acceptance, teleport and dungeon execution.
++            if (!player || !player->IsInWorld() || !PlayerbotsMgr::instance().GetPlayerbotAI(player))
++                return false;
++            ++liveBotCount;
+         }
+-
+-        return nonBotFound;
++
++        if (nonBotFound)
++            return true;
++
++        char const* autonomousLfg = std::getenv("AI_MMO_ALLOW_BOT_ONLY_LFG");
++        return autonomousLfg && std::strcmp(autonomousLfg, "1") == 0 && liveBotCount == MAXGROUPSIZE;
+     }
