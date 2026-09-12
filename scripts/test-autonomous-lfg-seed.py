@@ -1,16 +1,30 @@
 """Static contract for the Playerbots autonomous-LFG bootstrap patch."""
 from pathlib import Path
+import subprocess
 
 root = Path(__file__).resolve().parents[1]
 seed_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-seed.patch").read_text()
 compatible_types_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-compatible-types.patch").read_text()
 cap_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch").read_text()
+cadence_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch").read_text()
 telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch").read_text()
 session_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch").read_text()
 playerbot_telemetry_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch").read_text()
 deduplicate_patch = (root / "runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch").read_text()
-patch = seed_patch + compatible_types_patch + cap_patch + telemetry_patch + session_telemetry_patch + playerbot_telemetry_patch
+patch = seed_patch + compatible_types_patch + cap_patch + cadence_patch + telemetry_patch + session_telemetry_patch + playerbot_telemetry_patch
 setup = (root / "scripts/setup-playerbots-runtime.sh").read_text()
+
+for patch_path in [
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-seed.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-compatible-types.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-deduplicate.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-session-telemetry.patch",
+    root / "runtime/patches/mod-playerbots-autonomous-lfg-playerbot-telemetry.patch",
+]:
+    subprocess.run(["git", "apply", "--numstat", str(patch_path)], check=True, capture_output=True, text=True)
 
 required = [
     "sLFGDungeonStore.GetNumRows()",
@@ -18,6 +32,7 @@ required = [
     "lfg::LFG_TYPE_DUNGEON",
     "lfg::LFG_TYPE_HEROIC",
     "if (list.size() >= 50)",
+    'TriggerNode("often", { NextAction("lfg join", relevance) })',
     "LfgDungeons[TEAM_ALLIANCE].push_back(dungeon->ID)",
     "LfgDungeons[TEAM_HORDE].push_back(dungeon->ID)",
     "sLFGMgr->GetState(player->GetGUID())",
@@ -33,6 +48,7 @@ assert "list.size() >= 51" not in patch
 assert "mod-playerbots-autonomous-lfg-seed.patch" in setup
 assert "mod-playerbots-autonomous-lfg-compatible-types.patch" in setup
 assert "mod-playerbots-autonomous-lfg-packet-cap.patch" in setup
+assert "mod-playerbots-autonomous-lfg-cadence.patch" in setup
 assert "mod-playerbots-autonomous-lfg-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-session-telemetry.patch" in setup
 assert "mod-playerbots-autonomous-lfg-playerbot-telemetry.patch" in setup

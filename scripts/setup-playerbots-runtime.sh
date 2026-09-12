@@ -175,6 +175,8 @@ if grep -Fq 'dungeon->TypeID != lfg::LFG_TYPE_RANDOM && dungeon->TypeID != lfg::
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "if (list.size() >= 50)"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch" \
+  "src/Ai/Base/Strategy/LfgStrategy.cpp" "persistent autonomous realm needs enough concurrent participants"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch" \
   "src/Bot/RandomPlayerbotMgr.cpp" "LFG authoritative state: tracked={}"
 if ! grep -Fq 'Synthetic Playerbots live in PlayerbotHolder rather than WorldSessionMgr' \
