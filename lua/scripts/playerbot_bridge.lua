@@ -203,12 +203,18 @@ end
 
 local function HandleHumanSay(player,msg,chatType,language)
     -- Public /say only. Never interpret addon, yell, or emote payloads as chat.
-    if chatType~=CHAT_MSG_SAY or language==0xFFFFFFFF or type(msg)~='string' or #msg==0 or #msg>500 then return end
+    if chatType~=CHAT_MSG_SAY or language==0xFFFFFFFF or type(msg)~='string' or #msg==0 or #msg>500 then
+        print(string.format('[ai-mmo] directed say ignored reason=chat_envelope type=%d language=%d',
+            tonumber(chatType) or -1,tonumber(language) or -1))
+        return
+    end
     local bot=SelectedSayBot(player)
-    if not bot then return end
+    if not bot then print('[ai-mmo] directed say ignored reason=no_near_selected_player');return end
     local now=os.time()
     for guid,deadline in pairs(DIRECTED_SAY_NEXT) do if deadline<=now then DIRECTED_SAY_NEXT[guid]=nil end end
-    if (DIRECTED_SAY_NEXT[player:GetGUIDLow()] or 0)>now then return end
+    if (DIRECTED_SAY_NEXT[player:GetGUIDLow()] or 0)>now then
+        print('[ai-mmo] directed say ignored reason=human_cooldown');return
+    end
     DIRECTED_SAY_NEXT[player:GetGUIDLow()]=now+8
     local playerRef,botRef=Chat.capture(player),Chat.capture(bot)
     local correlation=NewGroupCorrelationId(player,bot)
