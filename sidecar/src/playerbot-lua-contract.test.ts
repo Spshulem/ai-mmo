@@ -173,4 +173,10 @@ describe("Playerbot Lua production contracts", () => {
     const bridge = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
     expect(bridge).not.toContain("RegisterPlayerEvent(20, HandleGroupChat)");
   });
+
+  test("does not invoke ALE Player tostring while throttling observations", async () => {
+    const source = await Bun.file(new URL("soul_observe.lua", luaRoot)).text();
+    expect(source).toContain('string.format("%u:%s", tonumber(pid) or 0, eventKind)');
+    expect(source).not.toContain('tostring(pid) .. ":" .. eventKind');
+  });
 });

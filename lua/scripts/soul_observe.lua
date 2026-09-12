@@ -101,7 +101,9 @@ local function ObserveNearby(player, eventKind, observation, reactionAnim)
     if not player or not player:IsInWorld() then return end
     local pid = player:GetGUIDLow()
     local now = os.time()
-    local throttleKey = tostring(pid) .. ":" .. eventKind
+    -- The pinned ALE binding can route global tostring through Player.__tostring;
+    -- formatting the numeric GUID directly avoids that binding collision.
+    local throttleKey = string.format("%u:%s", tonumber(pid) or 0, eventKind)
     if lastObserve[throttleKey] and lastObserve[throttleKey] > now then return end
     lastObserve[throttleKey] = now + OBSERVE_COOLDOWN
 
