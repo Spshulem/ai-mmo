@@ -63,12 +63,12 @@ assert(#lines==3 and lines[1].chat_type==44,'one grounded battleground response 
 
 commands,receipts,lines={},{},{}
 local nonleader=make(4);group=make_group({human,nonleader,b1,b2},human)
-hooks[20](20,nonleader,'follow me',1,0,group)
+hooks[20](20,nonleader,'follow me',2,0,group)
 assert(#commands==0 and #lines==0,'non-leader party commands must not execute')
 
 commands,receipts,lines={},{},{}
 b1.quest=6;b2.quest=3;group=make_group({human,b1,b2},human)
-hooks[20](20,human,'help with |Hquest:123:1|h[Test]|h',1,0,group)
+hooks[20](20,human,'help with |Hquest:123:1|h[Test]|h',2,0,group)
 assert(#commands==1 and commands[1].bot==3 and commands[1].command=='do follow')
 assert(receipts[1].intent=='quest_help' and receipts[1].outcome=='rejected' and receipts[1].command==nil)
 assert(#lines==3 and lines[1].text=='already finished that quest')
