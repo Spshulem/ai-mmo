@@ -31,7 +31,7 @@ local function actor(name,id,bot)
  function p:GetLevel()return 80 end
  function p:Say(text)
   said[#said+1]=text
-  assert(hooks[18](18,self,text,0,0)==nil,'generated response must not recurse or be suppressed')
+  assert(hooks[18](18,self,text,1,0)==nil,'generated response must not recurse or be suppressed')
  end
  function p:SendWhisperToPlayer(text)said[#said+1]=text;return true end
  players[name]=p;return p
@@ -40,18 +40,18 @@ assert(loadfile('lua/scripts/01_chat_runtime.lua'))()
 local login=hooks[3]
 assert(loadfile('lua/scripts/playerbot_bridge.lua'))()
 local h,b,other=actor('Human',42,false),actor('Bot',7,true),actor('Other',8,true)
-local function speak(text,kind,language)now=now+9;return hooks[18](18,h,text,kind or 0,language or 0)end
+local function speak(text,kind,language)now=now+9;return hooks[18](18,h,text,kind or 1,language or 0)end
 assert(speak('hey')==nil and #requests==0,'no arbitrary nearest-bot chorus')
 h.target={ToPlayer=function()return nil end};speak('hey');assert(#requests==0,'creature selections are not soul players')
 h.target=b
-assert(speak('hey',1)==nil and #requests==0,'ignore yell')
-assert(speak('payload',0,0xFFFFFFFF)==nil and #requests==0,'ignore addon payload')
+assert(speak('hey',6)==nil and #requests==0,'ignore yell')
+assert(speak('payload',1,0xFFFFFFFF)==nil and #requests==0,'ignore addon payload')
 b.distance=26;speak('hey');assert(#requests==0);b.distance=3
 b.phase=2;speak('hey');assert(#requests==0);b.phase=1
 assert(speak('hey')==nil,'human speech must pass through')
 assert(#requests==1 and requests[1].body.channel=='say' and requests[1].body.player_guid==42)
 assert(requests[1].body.activity_context==nil,'missing native activity remains explicit')
-hooks[18](18,h,'rapid repeat',0,0);assert(#requests==1)
+hooks[18](18,h,'rapid repeat',1,0);assert(#requests==1)
 requests[1].fn(200,'{}');requests[1].fn(200,'{}');assert(#said==1,'one response per request')
 speak('again');h.target=other;requests[2].fn(200,'{}');assert(#said==1,'changed target cancels response')
 h.target=b;speak('again');login(3,h);requests[3].fn(200,'{}');assert(#said==1,'old actor epoch cancelled')

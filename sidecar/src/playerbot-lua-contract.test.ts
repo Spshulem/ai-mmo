@@ -71,6 +71,8 @@ describe("Playerbot Lua production contracts", () => {
 
   test("propagates authoritative bot/player identities for whispers and near-bot say", async () => {
     const source = await Bun.file(new URL("playerbot_bridge.lua", luaRoot)).text();
+    expect(source).toContain("local CHAT_MSG_SAY = 0x01");
+    expect(source).toContain("chatType~=CHAT_MSG_SAY");
     expect(source).toContain("character_guid = speaker:GetGUIDLow()");
     expect(source).toContain("FindNearestRealPlayer");
     expect(source).toContain("body.proactive = true");

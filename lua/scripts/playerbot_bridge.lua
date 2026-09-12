@@ -20,6 +20,7 @@ local CHAT_QUEUES = {}
 local GROUP_CORRELATION_SEQUENCE = 0
 local DIRECTED_SAY_NEXT = {}
 local Chat = AI_MMO.chat_runtime
+local CHAT_MSG_SAY = 0x01
 
 local function NewGroupCorrelationId(sender, receiver)
     GROUP_CORRELATION_SEQUENCE = (GROUP_CORRELATION_SEQUENCE + 1) % 0x10000
@@ -202,7 +203,7 @@ end
 
 local function HandleHumanSay(player,msg,chatType,language)
     -- Public /say only. Never interpret addon, yell, or emote payloads as chat.
-    if chatType~=0 or language==0xFFFFFFFF or type(msg)~='string' or #msg==0 or #msg>500 then return end
+    if chatType~=CHAT_MSG_SAY or language==0xFFFFFFFF or type(msg)~='string' or #msg==0 or #msg>500 then return end
     local bot=SelectedSayBot(player)
     if not bot then return end
     local now=os.time()
