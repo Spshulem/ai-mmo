@@ -1,0 +1,20 @@
+diff --git a/src/LuaEngine/LuaEngine.cpp b/src/LuaEngine/LuaEngine.cpp
+--- a/src/LuaEngine/LuaEngine.cpp
++++ b/src/LuaEngine/LuaEngine.cpp
+@@ -846,8 +846,13 @@ bool ALE::ExecuteCall(int params, int res)
+     int base = top - params;
+-
++
+     // Expected: function, [parameters]
+-    ASSERT(base > 0);
++    if (base <= 0)
++    {
++        ALE_LOG_ERROR("[ALE]: Dropping call with missing function: params={} results={} stack_top={}.", params, res, top);
++        lua_settop(L, 0);
++        return false;
++    }
+-
++
+     // Check function type
+     if (!lua_isfunction(L, base))
+     {
