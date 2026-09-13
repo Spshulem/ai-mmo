@@ -1,6 +1,7 @@
 export {};
 
 import { parseSoakHours } from "./cli.ts";
+import { soakOnlineBodies } from "./soak-snapshot.ts";
 
 const baseUrl = process.env.AI_MMO_INSPECTOR_URL ?? "http://127.0.0.1:8787";
 const token = process.env.SIDECAR_INTERNAL_TOKEN;
@@ -21,8 +22,8 @@ do {
     throw new Error(`probe failed health=${health.status} population=${population.status} inspector=${inspector.status}`);
   }
   const status = await population.json() as Record<string, unknown>;
-  const snapshot = await inspector.json() as { counts?: Record<string, number>; souls?: Array<{ online?: boolean }> };
-  samples.push({ at: new Date().toISOString(), status, online: snapshot.souls?.filter((s) => s.online).length ?? 0, counts: snapshot.counts ?? {} });
+  const snapshot = await inspector.json() as { counts?: Record<string, number> };
+  samples.push({ at: new Date().toISOString(), status, online: soakOnlineBodies(snapshot), counts: snapshot.counts ?? {} });
   if (Date.now() - startedAt < durationMs) await Bun.sleep(intervalMs);
 } while (Date.now() - startedAt < durationMs);
 
@@ -32,7 +33,7 @@ const output = {
   first: samples[0], last: samples.at(-1),
   acceptance: {
     continuous_probe_success: true,
-    note: "This proves sidecar/API continuity only; client-visible chat and dungeon gates still require in-game evidence.",
+    note: "This records successful API probes and full population totals at sample times; gaps between probes, native uptime, client-visible chat and dungeon completion require separate evidence.",
   },
 };
 console.log(JSON.stringify(output, null, 2));
