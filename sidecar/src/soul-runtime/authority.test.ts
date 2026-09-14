@@ -1,0 +1,39 @@
+import '../test-env.ts';
+import { test, expect } from 'bun:test';
+import { AuthorityRequestSchema, validateChoice, digest, claimable } from './authority.ts';
+
+const options=[{action:'duel' as const,description:'Challenge this player here'}];
+test('refusals, clarifications and continuations cannot carry actions',()=>{
+  for(const choice of ['decline','clarify','continue']){
+    expect(()=>validateChoice({choice,action:'duel',say:'no',reason:'busy'},options)).toThrow();
+    expect(validateChoice({choice,action:null,say:'no',reason:'busy'},options).action).toBeNull();
+  }
+});
+test('model cannot introduce a capability, command, or empty acceptance',()=>{
+  for(const action of ['invite','do attack','buy',null])
+    expect(()=>validateChoice({choice:'accept',action,say:'sure',reason:'available'},options)).toThrow();
+  expect(validateChoice({choice:'accept',action:'duel',say:'sure',reason:'available'},options).action).toBe('duel');
+});
+test('snapshot and request hashes are insensitive to object property ordering, not content',()=>{
+  expect(digest({a:1,b:{c:2,d:3}})).toBe(digest({b:{d:3,c:2},a:1}));
+  expect(digest({a:1})).not.toBe(digest({a:2}));
+});
+test('single-use claims bind actor, peer, exact snapshot and expiry',()=>{
+  const req={snapshot:'boot:1|alive|group:3',character_guid:10,player_guid:20};
+  const row={...req,state:'ready',expired:0,snapshot_hash:digest(req.snapshot)};
+  expect(claimable(row,req)).toBe(true);
+  for(let i=0;i<100;i++){
+    expect(claimable({...row,state:'claimed'},req)).toBe(false);
+    expect(claimable({...row,expired:1},req)).toBe(false);
+    expect(claimable(row,{...req,snapshot:req.snapshot+i})).toBe(false);
+    expect(claimable(row,{...req,character_guid:11+i})).toBe(false);
+    expect(claimable(row,{...req,player_guid:21+i})).toBe(false);
+  }
+});
+test('request envelope rejects duplicate or unbounded options',()=>{
+  const q={decision_id:'00000000-0000-4000-8000-000000000001',character_guid:10,player_guid:20,
+    channel:'whisper',message:'duel?',snapshot:'alive',context:'',options};
+  expect(AuthorityRequestSchema.safeParse(q).success).toBe(true);
+  expect(AuthorityRequestSchema.safeParse({...q,options:[...options,...options]}).success).toBe(false);
+  expect(AuthorityRequestSchema.safeParse({...q,message:'x'.repeat(501)}).success).toBe(false);
+});

@@ -189,6 +189,11 @@ must review the upstream and platform terms that apply in their jurisdiction.
 
 ## Showing the AI layer
 
+The [decision-authority implementation notes](specs/1-living-world/soul-runtime/decision-authority/implementation-status.md)
+describe the experimental soul-owned decision ledger, isolated database tests,
+and remaining native enforcement gates. Its directed-chat cohort is disabled
+by default; current native autopilot is not full soul decision authority.
+
 The private **Soul Inspector** makes the adaptive layer inspectable without
 pretending that a language model is driving every game tick. After installation,
 open `http://127.0.0.1:8787/inspector` and paste the locally configured

@@ -28,6 +28,7 @@ import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
 import { ModelBudgetExceededError } from "./model-budget.ts";
 import {startMeetingChoiceWorker} from './living-world/meeting-choice-worker.ts';
+import {createAuthorityRoute} from './soul-runtime/authority-route.ts';
 
 const app = new Hono();
 
@@ -64,6 +65,7 @@ app.route("/soul/program", soulProgramRoute);
 app.route("/npc/trade", npcTradeRoute);
 app.route("/world/event", worldEventRoute);
 app.route("/playerbot", playerbotRoute);
+app.route("/soul/authority", createAuthorityRoute());
 app.route("/economy", economyRoute);
 // Specific runtime identities must be mounted before the general v2 route;
 // they use a separate runtime token and must not pass through two auth layers.

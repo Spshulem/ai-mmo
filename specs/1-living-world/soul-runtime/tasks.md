@@ -1,5 +1,9 @@
 # Delivery tasks
 
+2026-09-13: The [decision-authority backlog](decision-authority/tasks.md) is the
+current cross-system implementation order. Checkmarks below describe earlier
+deliveries only; they do not mark the new soul-authority requirements complete.
+
 - [x] S0 Scope user failures, thesis mapping, measurable outcomes and rollout boundaries.
 - [x] S1a Write regression tests for explicit/cancelled/ambiguous requests and no-replay transitions.
 - [x] S1b Implement durable per-soul duel commitment and native receipt projection.

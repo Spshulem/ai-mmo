@@ -1,0 +1,147 @@
+-- Soul-owned semantic decisions. Candidate discovery never grants execution.
+-- This migration adapter covers directed conversation; other native schedulers
+-- remain explicitly legacy until their authority gates are installed.
+AI_MMO.soul_authority={}
+local A=AI_MMO.soul_authority
+local pending={}
+local Chat=AI_MMO.chat_runtime
+-- Directed-conversation canary only, NOT a native plan-authority switch.
+-- Keep disabled until the independent native command path is fenced.
+function A.enabled(bot)
+    local wanted=tostring(bot:GetGUIDLow())
+    for id in (os.getenv('AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS') or ''):gmatch('%d+') do
+        if id==wanted then return true end
+    end
+    return false
+end
+
+function A.snapshot(p,b)
+    local g=AI_MMO.playerbot_group
+    local s=g and g.snapshot(p,b) or {}
+    local group=b:GetGroup()
+    local members={}
+    if group then
+        for _,m in ipairs(group:GetMembers() or {}) do members[#members+1]=m:GetGUIDLow() end
+    end
+    table.sort(members)
+    local leader=0
+    if group then pcall(function()leader=group:GetLeaderGUID():GetCounter()end) end
+    local selected=0
+    pcall(function()local t=p:GetSelection();if t then selected=t:GetGUIDLow()end end)
+    return table.concat({Chat.scope(p),Chat.scope(b),p:GetGUIDLow(),b:GetGUIDLow(),
+        tostring(p:IsAlive()),tostring(b:IsAlive()),tostring(p:IsInCombat()),tostring(b:IsInCombat()),
+        tostring(s.grouped),tostring(s.bot_in_other_group),tostring(s.sender_is_leader),
+        tostring(s.allow_all_proven),leader,selected,table.concat(members,','),
+        tostring(Chat.near(p,b,15)),tostring(Chat.near(p,b,25))},'|')
+end
+
+local function candidates(p,b)
+    local options,actions={},{}
+    local g=AI_MMO.playerbot_group
+    if g then
+        local s=g.snapshot(p,b)
+        for _,kind in ipairs({'invite','accept','follow','leave'}) do
+            local allowed=(kind=='invite' or kind=='accept') and not s.grouped and not s.bot_in_other_group
+                or kind=='follow' and s.grouped and s.sender_is_leader and s.allow_all_proven
+                or kind=='leave' and s.grouped
+            if allowed then
+                local plan=g.plan({kind=kind},s)
+                if plan and plan.chat_command and not plan.follow_after_group and plan.fanout_limit==1 then
+                    options[#options+1]={action=kind,description=plan.acknowledgement}
+                    actions[kind]=plan
+                end
+            end
+        end
+    end
+    if AI_MMO.soul_duel and os.getenv('AI_MMO_SOUL_DUEL_ENABLED')=='1' and Chat.near(p,b,15)
+      and p:IsAlive() and b:IsAlive() and not p:IsInCombat() and not b:IsInCombat() then
+        options[#options+1]={action='duel',description='Attempt a native duel challenge to this player here now; they must consent.'}
+        actions.duel=true
+    end
+    return options,actions
+end
+
+function A.handle(p,b,message,channel,id,send)
+    local key=b:GetGUIDLow()
+    if pending[key] then
+        -- Explicit transport status, not invented soul dialogue or acceptance.
+        p:SendBroadcastMessage('That player is processing an earlier message. Please try again shortly.')
+        return true
+    end
+    local pRef,bRef=Chat.capture(p),Chat.capture(b)
+    if not pRef or not bRef then return true end
+    local snapshot=A.snapshot(p,b)
+    local options=candidates(p,b)
+    local lines={}
+    for _,line in ipairs(Chat.context(b) or {}) do
+        lines[#lines+1]=tostring(line.speaker)..': '..tostring(line.text)
+    end
+    if AI_MMO.soul_progress then lines[#lines+1]=AI_MMO.soul_progress.describe(b) end
+    local job={};pending[key]=job
+    local function finish()if pending[key]==job then pending[key]=nil end end
+    local function deliver(bot,player,line)
+        local ok,result=pcall(send,bot,player,line)
+        AI_MMO.sidecar_post_async('/soul/authority/delivery',{
+            decision_id=id,character_guid=key,player_guid=pRef.guid,
+            outcome=ok and result==true and 'native_accepted' or 'unknown',
+        },nil,function()end)
+    end
+    local function actors()
+        local player,bot=Chat.resolve(pRef),Chat.resolve(bRef)
+        if pending[key]~=job or not player or not bot then return end
+        if A.snapshot(player,bot)~=snapshot then return end
+        if channel=='say' then
+            local selected=player:GetSelection()
+            if not selected or selected:GetGUIDLow()~=key or not Chat.near(player,bot,25) then return end
+        end
+        return player,bot
+    end
+    Chat.attend(b,120)
+    AI_MMO.sidecar_post_async('/soul/authority/decide',{
+        decision_id=id,character_guid=key,player_guid=p:GetGUIDLow(),channel=channel,
+        message=message,snapshot=snapshot,context=table.concat(lines,'\n'):sub(1,4000),options=options,
+    },nil,function(code,raw)
+        local player,bot=actors()
+        if not player then finish();return end
+        if code~=200 or not raw then
+            player:SendBroadcastMessage('Soul response unavailable; no new action was approved.')
+            finish();return
+        end
+        local choice=AI_MMO.json_get_string(raw,'choice')
+        local action=AI_MMO.json_get_string(raw,'action')
+        local line=AI_MMO.json_get_string(raw,'say')
+        if not line or line=='' then finish();return end
+        if choice~='accept' then deliver(bot,player,line);finish();return end
+        local _,fresh=candidates(player,bot)
+        if not action or not fresh[action] then finish();return end
+        AI_MMO.sidecar_post_async('/soul/authority/claim',{
+            decision_id=id,character_guid=key,player_guid=pRef.guid,snapshot=snapshot,
+        },nil,function(claimCode,claimRaw)
+            local currentPlayer,currentBot=actors()
+            if not currentPlayer or claimCode~=200 or not claimRaw
+              or AI_MMO.json_get_string(claimRaw,'action')~=action then finish();return end
+            local _,current=candidates(currentPlayer,currentBot)
+            if not current[action] then finish();return end
+            local outcome='rejected'
+            -- Claim is one-shot; a callback failure never retries native effects.
+            local ok=pcall(function()
+                deliver(currentBot,currentPlayer,line)
+                if action=='duel' then
+                    AI_MMO.soul_duel.handle(currentPlayer,currentBot,'duel me here',id,true)
+                    outcome='issued'
+                else
+                    local plan=current[action];plan.correlation_id=id
+                    local result=AI_MMO.playerbot_group.dispatch(currentPlayer,currentBot,plan)
+                    outcome=result and result.status=='dispatched' and 'issued' or 'rejected'
+                end
+            end)
+            AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+                decision_id=id,character_guid=key,player_guid=pRef.guid,outcome=ok and outcome or 'unknown',
+            },nil,function()end)
+            finish()
+        end)
+    end)
+    CreateLuaEvent(function()finish()end,60000,1)
+    return true
+end
+print('[ai-mmo] soul_authority loaded; directed choices require durable model approval')

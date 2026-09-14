@@ -47,8 +47,11 @@ local function receipt(job,state)
     end
     if not job.receiptFailed then drain() end
 end
-function D.handle(player,bot,text,id)
+function D.handle(player,bot,text,id,approved)
     if not D.is_related(text) then return false end
+    if AI_MMO.soul_authority and AI_MMO.soul_authority.enabled(bot) and not approved then
+        return AI_MMO.soul_authority.handle(player,bot,text,'whisper',id,say)
+    end
     Chat.attend(bot,120)
     if not D.is_request(text) then
         say(bot,player,"if you want to challenge me here, use /duel or say 'duel me here'; no new challenge sent")

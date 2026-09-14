@@ -64,6 +64,7 @@ jobs:
           lua5.2 lua/tests/recipe_demand_scheduler_test.lua
           lua5.2 lua/tests/soul_observe_test.lua
           lua5.2 lua/tests/playerbot_coordination_test.lua
+          lua5.2 lua/tests/soul_authority_test.lua
           lua5.2 lua/tests/material_trade_trial_test.lua
           lua5.2 lua/tests/production_json_test.lua
           lua5.2 lua/tests/craft_production_test.lua

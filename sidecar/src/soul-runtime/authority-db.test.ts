@@ -1,0 +1,90 @@
+import '../test-env.ts';
+import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
+import mysql,{type Pool} from 'mysql2/promise';
+import {createAuthorityRoute} from './authority-route.ts';
+import {inspectAuthority} from './authority-inspector.ts';
+import {digest} from './authority.ts';
+import type {completeStructured} from '../llm.ts';
+
+// Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
+// All mutations occur in a randomly named test database that this process owns.
+describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle',()=>{
+  const schema=`ai_mmo_authority_test_${crypto.randomUUID().replaceAll('-','')}`;
+  let admin:Pool,db:Pool,created=false;
+  beforeAll(async()=>{
+    const config={host:process.env.MYSQL_HOST??'127.0.0.1',port:Number(process.env.MYSQL_PORT??3306),
+      user:process.env.MYSQL_USER??'root',password:process.env.MYSQL_PASSWORD,connectionLimit:8};
+    admin=mysql.createPool(config);
+    await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
+    db=mysql.createPool({...config,database:schema});
+    for(const table of ['soul','soul_playerbot','soul_goal','memory','soul_commitment',
+      'soul_commitment_participant','soul_commitment_event','soul_world_event'])
+      await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
+    const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
+    await db.query(migration);
+    await db.query("INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone) VALUES(1,1,1,'AuthorityFixture',?,'alliance','fixture')",[JSON.stringify({vibe:'cautious'})]);
+    // Derive required mapping defaults from native schema; no live character is used.
+    await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class) VALUES(1,101,1,1,1)");
+  });
+  afterAll(async()=>{
+    if(db)await db.end();
+    if(admin){if(created&&/^ai_mmo_authority_test_[a-f0-9]{32}$/.test(schema))await admin.query(`DROP DATABASE \`${schema}\``);await admin.end();}
+  });
+  const request=(id=crypto.randomUUID())=>({decision_id:id,character_guid:101,player_guid:202,
+    channel:'whisper',message:'Would you invite me?',snapshot:'session1|alive|solo',context:'No current activity verified.',
+    options:[{action:'invite',description:'Attempt a party invitation to this player'}]});
+  const post=(app:ReturnType<typeof createAuthorityRoute>,path:string,body:unknown)=>app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const infer=(choice='accept')=>(async()=>({parsed:{choice,action:choice==='accept'?'invite':null,say:choice==='accept'?'I can try inviting you.':'Not right now.',reason:'current preference'},tokensIn:12,tokensOut:8})) as typeof completeStructured;
+  test('serialized inference, single claim, duplicate receipt and private delivery memory',async()=>{
+    let release!:()=>void;
+    let started!:()=>void;
+    const entered=new Promise<void>(resolve=>started=resolve);
+    const barrier=new Promise<void>(resolve=>release=resolve);
+    const app=createAuthorityRoute(()=>db,(async()=>{started();await barrier;return infer()({} as never);}) as typeof completeStructured);
+    const q=request(),first=post(app,'/decide',q);
+    await entered;
+    const competing=await post(app,'/decide',{...request(),player_guid:303});
+    expect(competing.status).toBe(409);
+    expect((await competing.json() as {error:string}).error).toBe('soul_decision_busy');
+    release();expect((await first).status).toBe(200);
+    expect((await post(app,'/decide',q)).status).toBe(409);
+    const claim={decision_id:q.decision_id,character_guid:101,player_guid:202,snapshot:q.snapshot};
+    expect((await post(app,'/claim',{...claim,snapshot:'stale'})).status).toBe(409);
+    expect((await post(app,'/claim',{...claim,player_guid:303})).status).toBe(409);
+    const claims=await Promise.all([post(app,'/claim',claim),post(app,'/claim',claim)]);
+    expect(claims.map(r=>r.status).sort()).toEqual([200,409]);
+    const delivery={decision_id:q.decision_id,character_guid:101,player_guid:202,outcome:'native_accepted'};
+    const deliveries=await Promise.all([post(app,'/delivery',delivery),post(app,'/delivery',delivery)]);
+    expect((await Promise.all(deliveries.map(r=>r.json() as Promise<{recorded:boolean}>))).filter(r=>r.recorded)).toHaveLength(1);
+    const [memory]=await db.query<any[]>('SELECT speaker FROM memory ORDER BY id');
+    expect(memory.map(r=>r.speaker)).toEqual(['player','soul']);
+    const receipt={...delivery,outcome:'issued'};
+    expect((await (await post(app,'/receipt',receipt)).json() as {recorded:boolean}).recorded).toBe(true);
+    expect((await (await post(app,'/receipt',receipt)).json() as {recorded:boolean}).recorded).toBe(false);
+    const inspection=await inspectAuthority(db,1);
+    expect(inspection.completion_certified).toBe(false);
+    expect(inspection.native_plan_authority).toBe(false);
+    expect(JSON.stringify(inspection)).not.toContain(q.message);
+    expect(JSON.stringify(inspection)).not.toContain('current preference');
+  });
+  test('decline cannot claim; public delivery never becomes private memory',async()=>{
+    const app=createAuthorityRoute(()=>db,infer('decline')),q={...request(),channel:'say'};
+    expect((await post(app,'/decide',q)).status).toBe(200);
+    expect((await post(app,'/claim',{decision_id:q.decision_id,character_guid:101,player_guid:202,snapshot:q.snapshot})).status).toBe(409);
+    await post(app,'/delivery',{decision_id:q.decision_id,character_guid:101,player_guid:202,outcome:'native_accepted'});
+    const [rows]=await db.query<any[]>('SELECT COUNT(*) total FROM memory');
+    expect(rows[0].total).toBe(2);
+  });
+  test('provider failure is durable and expired acceptance cannot dispatch',async()=>{
+    const fail=createAuthorityRoute(()=>db,(async()=>{throw new Error('fixture outage');}) as typeof completeStructured);
+    fail.onError((_e,c)=>c.json({error:'model_unavailable'},503));
+    const q=request();expect((await post(fail,'/decide',q)).status).toBe(503);
+    const [rows]=await db.query<any[]>('SELECT state FROM soul_authority_decision WHERE decision_id=?',[q.decision_id]);
+    expect(rows[0].state).toBe('failed');
+    const good=createAuthorityRoute(()=>db,infer()),q2=request();
+    expect((await post(good,'/decide',q2)).status).toBe(200);
+    await db.query('UPDATE soul_authority_decision SET deadline=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE decision_id=?',[q2.decision_id]);
+    expect((await post(good,'/claim',{decision_id:q2.decision_id,character_guid:101,player_guid:202,snapshot:q2.snapshot})).status).toBe(409);
+    expect(digest(q2.snapshot)).not.toBe(digest('other session'));
+  });
+});

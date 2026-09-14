@@ -1,5 +1,10 @@
 # Coherent player souls
 
+2026-09-13: [Soul decision authority](decision-authority/spec.md) now controls
+who chooses goals and commitments across this runtime. The original duel slice
+below is historical foundation; its fixed choice/reply handlers do not satisfy
+the new requirement for model-owned decisions.
+
 ## User scenarios and evidence
 
 E1: A player requests a duel in party and whisper; the soul verbally accepts but starts an unrelated recruitment conversation. E2: The player corrects the meeting place to "here"; the soul repeats its own invented location as an agreement. E3: OpenAGI's thesis requires directional adaptive scrutiny, short/medium/long memory and specialization through division. These are user-provided observations and design direction, not BuildBetter customer data.

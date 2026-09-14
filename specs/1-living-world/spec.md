@@ -4,6 +4,11 @@ Date: 2026-09-04 · Branch: `codex/1-living-world` · Status: scoped; implementa
 
 ## Goal
 
+2026-09-13 architecture clarification: [Soul decision authority](soul-runtime/decision-authority/spec.md)
+governs all new living-world work. Autonomous native execution is restricted to
+approved plans; new goals and commitments require soul decisions. The existing
+population and budget are unchanged by this scope.
+
 Make AI MMO feel like a persistent community playing Wrath-era World of Warcraft: recognizable players with their own plans, relationships, progress, and reasons to return. Reliable game mechanics and occasional model-assisted judgment should produce observable consequences together.
 
 The first cohesive milestone is **one convincing evening in Westfall and Deadmines, followed by a meaningful reunion the next day**. The eventual capacity target is 1,000 simultaneously active, embodied synthetic players on one realm. That is a capacity goal to validate, distinct from the existing ability to create 1,000 persistent identities.
@@ -41,7 +46,7 @@ P1 stories ship incrementally; US1 supplies the first independently playable sli
 - FR-01: Every action and memory must distinguish intention, acceptance, execution, and observed outcome; success requires game evidence. [E3]
 - FR-02: Private messages and instance-/group-/guild-limited events reach only eligible observers. Actor claims cannot grant authority over another player. [E3]
 - FR-03: A restart, repeated request, delayed response, or model outage must not duplicate a party commitment, economic transfer, or completed reward. Unknown outcomes remain unknown until reconciled. [E1, E5]
-- FR-04: The world keeps playing without model calls, protects human-interaction capacity, and stops authorizing new model spend at its configured daily ceiling. Billing uncertainty must be visible. [E5]
+- FR-04: Characters continue valid approved plans without per-action model calls, protect human-interaction capacity, and stop authorizing new model spend at the configured daily ceiling. Without an approved plan they wait safely rather than choose unrelated native goals. Billing uncertainty must be visible. [E5; decision-authority DA15–DA16]
 - FR-05: The private Inspector explains decisions through goals, relevant observations, accepted plans, and actual outcomes; it does not expose secrets, private messages to unrelated observers, or hidden reasoning. [E3]
 
 ### Story requirements

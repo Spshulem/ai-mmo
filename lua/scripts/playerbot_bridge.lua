@@ -236,6 +236,10 @@ local function HandleHumanSay(player,msg,chatType,language)
         if not soulId or not player or not bot or not StillSelected(player,bot) then return end
         Chat.attend(bot,120)
         print(string.format('[ai-mmo] directed say received correlation=%s bot=%d bytes=%d',correlation,botRef.guid,#msg))
+        if AI_MMO.soul_authority and AI_MMO.soul_authority.enabled(bot) then
+            AI_MMO.soul_authority.handle(player,bot,msg,'say',correlation,function(b,_,line)return ReemitSay(b,line,true)end)
+            return
+        end
         if AI_MMO.soul_duel and AI_MMO.soul_duel.handle(player,bot,msg,correlation) then return end
         local statusReply=ActivityReply(bot,msg)
         if statusReply then ReemitSay(bot,statusReply,true);return end
@@ -370,6 +374,14 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         local sender, receiver = Chat.resolve(senderRef), Chat.resolve(receiverRef)
         if not soulId or not sender or not receiver then return end
         Chat.attend(receiver,120)
+        if AI_MMO.soul_authority and AI_MMO.soul_authority.enabled(receiver) then
+            AI_MMO.soul_authority.handle(sender,receiver,msg,'whisper',correlationId,function(b,p,line)
+                local delivered=SendWhisperFromBot(b,p,line)
+                deliveryOutcome(soulId,delivered and 'native_accepted' or 'native_rejected')
+                return delivered
+            end)
+            return
+        end
         if AI_MMO.soul_duel and AI_MMO.soul_duel.handle(sender,receiver,msg,correlationId) then return end
         local statusReply=ActivityReply(receiver,msg)
         if statusReply then

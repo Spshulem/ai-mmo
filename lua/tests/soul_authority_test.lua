@@ -1,0 +1,54 @@
+local requests,sent,dispatches,timers={}, {}, {}, {}
+local phase='accept'
+function RegisterPlayerEvent()end
+function CreateLuaEvent(fn)timers[#timers+1]=fn end
+local function actor(id)
+ local a={id=id,combat=false}
+ function a:GetGUIDLow()return self.id end
+ function a:GetGroup()return nil end
+ function a:GetSelection()return nil end
+ function a:IsAlive()return true end
+ function a:IsInCombat()return self.combat end
+ function a:SendBroadcastMessage(s)sent[#sent+1]=s end
+ return a
+end
+local p,b=actor(1),actor(2)
+AI_MMO={chat_runtime={scope=function()return '0:1:1:1:1'end,near=function()return true end,
+ capture=function(a)return {guid=a.id,actor=a}end,resolve=function(ref)return ref.actor end,attend=function()end,context=function()return{}end},
+ playerbot_group={snapshot=function()return {grouped=false,bot_in_other_group=false}end,
+ plan=function(i)return {chat_command='invite',fanout_limit=1,follow_after_group=false,acknowledgement='invite',intent=i}end,
+ dispatch=function(_,_,plan)dispatches[#dispatches+1]=plan;return {status='dispatched'}end},
+ json_get_string=function(raw,key)return raw[key]end,
+ sidecar_post_async=function(path,body,_,cb)
+  requests[#requests+1]={path=path,body=body,cb=cb}
+  assert(body.player_guid==1,'missing or wrong player identity')
+  if path:find('/decide') then
+   if phase=='delayed' then return end
+   if phase=='error' then cb(503,nil);return end
+   cb(200,{choice=phase,action=phase=='accept' and 'invite' or nil,say=phase=='accept' and 'sure' or 'no'})
+  elseif path:find('/claim') then
+   if phase=='claim_error' then cb(409,nil) else cb(200,{action='invite'})end
+  else cb(200,{})end
+ end}
+dofile('lua/scripts/02_soul_authority.lua')
+local function send(_,_,s)sent[#sent+1]=s;return true end
+for _,choice in ipairs({'decline','clarify','continue','error'})do
+ phase=choice;AI_MMO.soul_authority.handle(p,b,'invite?','whisper',choice,send)
+ assert(#dispatches==0,'refusal or model error dispatched')
+end
+phase='accept';AI_MMO.soul_authority.handle(p,b,'invite?','whisper','accept',send)
+assert(#dispatches==1)
+assert(requests[#requests].path=='/soul/authority/receipt')
+phase='delayed';AI_MMO.soul_authority.handle(p,b,'invite?','whisper','stale',send)
+local old=requests[#requests];p.combat=true
+old.cb(200,{choice='accept',action='invite',say='sure'})
+assert(#dispatches==1,'stale combat state dispatched')
+p.combat=false
+AI_MMO.soul_authority.handle(p,b,'invite?','whisper','dup',send)
+old=requests[#requests]
+AI_MMO.soul_authority.handle(p,b,'invite?','whisper','busy',send)
+assert(requests[#requests]==old,'overlapping soul inference admitted')
+old.cb(200,{choice='decline',say='no'})
+old.cb(200,{choice='accept',action='invite',say='sure'})
+assert(#dispatches==1,'duplicate callback dispatched')
+print('PASS soul authority: accept, refusal, failure, stale state, overlap and duplicate callback')

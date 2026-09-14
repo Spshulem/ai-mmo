@@ -1,0 +1,102 @@
+import { Hono } from 'hono';
+import { zValidator } from '@hono/zod-validator';
+import { z } from 'zod';
+import type { RowDataPacket, ResultSetHeader } from 'mysql2';
+import { pool } from '../db.ts';
+import { completeStructured } from '../llm.ts';
+import { env } from '../env.ts';
+import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validateChoice, claimable } from './authority.ts';
+import { commitmentMemory } from '../living-world/commitment-memory.ts';
+
+const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
+  player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
+const receiptSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
+  player_guid:z.number().int().positive(),outcome:z.enum(['issued','rejected','unknown'])}).strict();
+const deliverySchema=receiptSchema.extend({outcome:z.enum(['native_accepted','unknown'])});
+interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
+function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
+
+export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
+  const app=new Hono();
+  app.post('/decide',zValidator('json',AuthorityRequestSchema),async c=>{
+    const q=c.req.valid('json'), db=getDb(), conn=await db.getConnection();
+    let soul:RowDataPacket|undefined;
+    try {
+      await conn.beginTransaction();
+      // Lock the durable body mapping, not a missing decision row. Every writer
+      // serializes here, including requests from different humans/channels.
+      const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[q.character_guid]);
+      if(!mapping[0]) {await conn.rollback();return c.json({error:'unmapped_soul'},404);}
+      const [same]=await conn.execute<DecisionRow[]>('SELECT *,deadline<=NOW(3) expired FROM soul_authority_decision WHERE decision_id=?',[q.decision_id]);
+      if(same[0]) {await conn.rollback();return c.json({error:same[0].request_hash===digest(q)?'decision_already_received':'decision_id_conflict'},409);}
+      const [busy]=await conn.execute<RowDataPacket[]>("SELECT decision_id FROM soul_authority_decision WHERE soul_id=? AND state IN ('thinking','ready','claimed') AND deadline>NOW(3) LIMIT 1",[mapping[0].soul_id]);
+      if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
+      const [souls]=await conn.execute<RowDataPacket[]>('SELECT id,name,persona_json FROM soul WHERE id=?',[mapping[0].soul_id]);
+      soul=souls[0];
+      if(!soul){await conn.rollback();return c.json({error:'missing_soul'},404);}
+      await conn.execute("INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,request_hash,snapshot_hash,request_json,state,deadline) VALUES(?,?,?,?,?,?,?,'thinking',TIMESTAMPADD(SECOND,45,NOW(3)))",
+        [q.decision_id,soul.id,q.character_guid,q.player_guid,digest(q),digest(q.snapshot),JSON.stringify(q)]);
+      await conn.commit();
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+    try {
+      // Private pair memory must not be injected into public decisions.
+      const [memories]=q.channel==='whisper'?await db.execute<RowDataPacket[]>('SELECT speaker,content FROM memory WHERE soul_id=? AND player_guid=? ORDER BY ts DESC LIMIT 10',[soul!.id,q.player_guid]):[[]];
+      const obligations=q.channel==='whisper'?await commitmentMemory(db,soul!.id,q.player_guid):'';
+      const [goals]=await db.execute<RowDataPacket[]>('SELECT goal_text,goal_source FROM soul_goal WHERE soul_id=? LIMIT 1',[soul!.id]);
+      const output=await infer({model:env.MODEL_CHATTER,system:AUTHORITY_PROMPT,
+        user:JSON.stringify({persona:decode(soul!.persona_json),goal:goals[0]??null,obligations,
+          memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,options:q.options}),
+        schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(40000)});
+      const choice=validateChoice(output.parsed,q.options);
+      const [updated]=await db.execute<ResultSetHeader>("UPDATE soul_authority_decision SET result_json=?,state=?,deadline=TIMESTAMPADD(SECOND,15,NOW(3)) WHERE decision_id=? AND state='thinking' AND deadline>NOW(3)",
+        [JSON.stringify({...choice,model:env.MODEL_CHATTER,tokens_in:output.tokensIn,tokens_out:output.tokensOut}),choice.action?'ready':'observed',q.decision_id]);
+      if(updated.affectedRows!==1) return c.json({error:'decision_expired'},409);
+      return c.json({...choice,decision_id:q.decision_id});
+    }catch(e){
+      await db.execute("UPDATE soul_authority_decision SET state='failed' WHERE decision_id=? AND state='thinking'",[q.decision_id]);
+      throw e;
+    }
+  });
+  app.post('/claim',zValidator('json',claimSchema),async c=>{
+    const q=c.req.valid('json'),db=getDb(),conn=await db.getConnection();
+    try{
+      await conn.beginTransaction();
+      const [rows]=await conn.execute<DecisionRow[]>('SELECT *,deadline<=NOW(3) expired FROM soul_authority_decision WHERE decision_id=? FOR UPDATE',[q.decision_id]);
+      const row=rows[0];
+      if(!row||!claimable(row,q)){await conn.rollback();return c.json({error:'approval_not_current'},409);}
+      const stored=decode(row.result_json);
+      const choice=ChoiceSchema.parse({choice:stored.choice,action:stored.action,say:stored.say,reason:stored.reason});
+      if(choice.choice!=='accept'||!choice.action){await conn.rollback();return c.json({error:'action_not_approved'},409);}
+      await conn.execute("UPDATE soul_authority_decision SET state='claimed',deadline=TIMESTAMPADD(SECOND,45,NOW(3)) WHERE decision_id=?",[q.decision_id]);
+      await conn.commit();return c.json({decision_id:q.decision_id,action:choice.action});
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
+  app.post('/receipt',zValidator('json',receiptSchema),async c=>{
+    const q=c.req.valid('json');
+    const [r]=await getDb().execute<ResultSetHeader>("UPDATE soul_authority_decision SET state='observed',result_json=JSON_SET(result_json,'$.dispatch_outcome',?) WHERE decision_id=? AND character_guid=? AND player_guid=? AND state='claimed'",[q.outcome,q.decision_id,q.character_guid,q.player_guid]);
+    return c.json({recorded:r.affectedRows===1,completion_certified:false});
+  });
+  app.post('/delivery',zValidator('json',deliverySchema),async c=>{
+    const q=c.req.valid('json'),conn=await getDb().getConnection();
+    try {
+      await conn.beginTransaction();
+      const [rows]=await conn.execute<RowDataPacket[]>(
+        "SELECT * FROM soul_authority_decision WHERE decision_id=? AND character_guid=? AND player_guid=? FOR UPDATE",
+        [q.decision_id,q.character_guid,q.player_guid]);
+      const row=rows[0],result=row&&decode(row.result_json);
+      if(!row||!result||!['ready','claimed','observed'].includes(row.state)||result.delivery_outcome){
+        await conn.rollback();return c.json({recorded:false});
+      }
+      await conn.execute("UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,'$.delivery_outcome',?) WHERE decision_id=?",[q.outcome,q.decision_id]);
+      const request=AuthorityRequestSchema.parse(decode(row.request_json));
+      // Save the actual pair exchange only after native transport acceptance.
+      // Neither this nor speech itself certifies the promised gameplay outcome.
+      if(q.outcome==='native_accepted'&&request.channel==='whisper') {
+        await conn.execute("INSERT INTO memory(player_guid,soul_id,speaker,content) VALUES (?,?,'player',?),(?,?,'soul',?)",
+          [q.player_guid,row.soul_id,request.message,q.player_guid,row.soul_id,result.say]);
+      }
+      await conn.commit();return c.json({recorded:true,client_read_certified:false});
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
+  return app;
+}

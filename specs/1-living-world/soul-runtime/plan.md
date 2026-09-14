@@ -1,5 +1,10 @@
 # Implementation plan
 
+2026-09-13: Follow the [decision-authority migration plan](decision-authority/plan.md)
+and [ordered tasks](decision-authority/tasks.md) for new work. Earlier S1–S5
+mechanisms remain reusable foundations, but native/keyword goal selection and
+deterministic social acceptance are superseded by explicit soul approval.
+
 Keep the current Playerbots/Eluna body and TypeScript sidecar. Extract OpenAGI's principles into a realm-scoped runtime; do not import the personal daemon, desktop integrations or personal memories. Existing conversation memory and soul_action infrastructure remain migration inputs, not proof of a unified agent.
 
 S1: Intercept explicit duel requests in the native bridge before persona generation. Use current actor references, matching map/instance/phase, distance, combat/death checks and native spell 7266. Never force player consent. Reserve one per-soul durable intent before dispatch, and never replay an ambiguous reservation. Event9 is request evidence, event10 start, event11 end. Record terminal episodes for private later recall. Default gate off until deployment tests pass.

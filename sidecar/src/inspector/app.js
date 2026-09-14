@@ -93,7 +93,23 @@ function objectivePanel(soul){
   const meetingButton=node("button","","Inspect meeting choices"),meetingOutput=node("div","muted","No meeting choices loaded.");
   meetingButton.type="button";
   meetingButton.addEventListener("click",()=>loadMeetingChoices(soul.id,meetingButton,meetingOutput));
-  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput,meetingButton,meetingOutput);return panel;
+  const authorityButton=node("button","","Inspect soul decisions"),authorityOutput=node("pre","muted","No decision sample loaded.");
+  authorityButton.type="button";
+  authorityButton.addEventListener("click",()=>loadAuthority(soul.id,authorityButton,authorityOutput));
+  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput,meetingButton,meetingOutput,authorityButton,authorityOutput);return panel;
+}
+async function loadAuthority(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;
+  try{
+    const response=await fetch(`/inspector/api/authority/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    if(!response.ok)throw new Error(`Decision inspection unavailable (${response.status})`);
+    const data=await response.json();
+    if(token!==requestToken||sequence!==loadSequence)return;
+    output.textContent=JSON.stringify(data,null,2);
+  }catch(error){if(token===requestToken&&sequence===loadSequence)output.textContent=error.message;}
+  finally{button.disabled=false;}
 }
 async function loadMeetingChoices(soulId,button,output){
   if(!token||button.disabled)return;
