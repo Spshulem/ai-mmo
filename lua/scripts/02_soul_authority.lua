@@ -149,4 +149,6 @@ function A.handle(p,b,message,channel,id,send)
     CreateLuaEvent(function()finish()end,60000,1)
     return true
 end
-print('[ai-mmo] soul_authority loaded; directed choices require durable model approval')
+local configured=0
+for _ in (os.getenv('AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS') or ''):gmatch('%d+') do configured=configured+1 end
+print('[ai-mmo] soul_authority loaded; configured_chat_canary='..configured..'; gameplay_plan_authority=false')

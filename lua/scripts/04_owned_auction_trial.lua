@@ -34,8 +34,8 @@ local function claim(r)
     local file=io.open(path..'/intent.json','w')
     if not file then return false end
     local written=file:write(string.format(
-        '{"source":"native_loot_event","owner":%d,"item":%d,"entry":2589,"count":%d,"money_before":%d,"bid":%d,"buyout":%d,"observed_at":%d,"attempt_at":%d}\n',
-        r.owner,r.item,r.count,r.money,r.bid,r.buyout,r.at,r.attempt))
+        '{"source":"native_loot_event","decision_id":"%s","owner":%d,"item":%d,"entry":2589,"count":%d,"money_before":%d,"bid":%d,"buyout":%d,"observed_at":%d,"attempt_at":%d}\n',
+        r.decision_id,r.owner,r.item,r.count,r.money,r.bid,r.buyout,r.at,r.attempt))
     local closed=file:close()
     return written~=nil and closed~=nil
 end
@@ -98,6 +98,7 @@ function T.request(p,auctioneer,now,claimOnce)
         },nil,function(claimCode,body)
             if not current() or claimCode~=200 or AI_MMO.json_get_string(body or '', 'action')~='list_auction' then finish();return end
             r.approved=snapshot
+            r.decision_id=id
             local ok,result=pcall(T.attempt,p,auctioneer,os.time(),claimOnce)
             AI_MMO.sidecar_post_async('/soul/authority/receipt',{
                 decision_id=id,character_guid=r.owner,player_guid=r.owner,
