@@ -1,5 +1,6 @@
 local timer,logs
-AI_MMO={chat_runtime={actor_kind=function(p)return p.kind or 'playerbot' end},
+AI_MMO={chat_runtime={SCAN_WINDOW=1200,MAX_PLAYERS=3200,
+    actor_kind=function(p)return p.kind or 'playerbot' end},
     cached_playerbot_soul=function(p)return p.soul end}
 function CreateLuaEvent(fn,ms,repeats)assert(ms==60000 and repeats==0);timer=fn end
 local function bot(soul,fields)
@@ -33,6 +34,27 @@ local broken=bot(4);broken.GetMapId=function()error('stale')end
 c=A.sample({broken});assert(c.read_errors==1 and c.souls==1)
 local many={};for i=1,1201 do many[i]=bot(i)end
 c=A.sample(many);assert(c.sampled==1200 and c.truncated==1)
+-- A stable 3,000-player roster is covered incrementally, never synchronously.
+local seen={}
+local roster={}
+for i=1,3000 do roster[i]=bot(i) end
+local originalKind=AI_MMO.chat_runtime.actor_kind
+AI_MMO.chat_runtime.actor_kind=function(p)
+    seen[p.soul]=true
+    return originalKind(p)
+end
+A.cursor=0
+for _=1,3 do
+    c=A.sample(roster)
+    assert(c.sampled==1200 and c.truncated==1)
+end
+local unique=0;for _ in pairs(seen) do unique=unique+1 end
+assert(unique==3000,'rotation must not repeatedly inspect only the first window')
+c=A.sample({roster[1]})
+assert(c.sampled==1,'population shrink must normalize the cursor')
+c=A.sample({})
+assert(c.sampled==0,'empty roster must avoid modulo by zero')
+AI_MMO.chat_runtime.actor_kind=originalKind
 local originalPrint=print
 print=function(line)logs=line end
 function GetPlayersInWorld()return {}end
