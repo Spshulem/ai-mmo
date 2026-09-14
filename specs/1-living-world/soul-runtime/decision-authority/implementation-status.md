@@ -47,6 +47,11 @@ This table is a partial audit. Login, reset, queue, native automatic duel and
 maintenance entry points still require exhaustive classification and shadow
 instrumentation. T01–T03 are not complete.
 
+The [first verified native entry inventory](native-entry-inventory.md) records
+exact source paths for incoming duel acceptance, LFG join, RPG target selection,
+factory setup and random-bot scheduling. It distinguishes feasibility checks
+from soul consent and lists the uninspected boundaries; it is not live proof.
+
 ## Setup and verification
 
 1. Apply numbered migrations using `scripts/apply-ai-mmo-migrations.sh` against
