@@ -43,5 +43,22 @@ int main()
         assert(!ledger.Begin(next, 20, "leave", 6001));
     }
     assert(ledger.Status().find("consumed=1") != std::string::npos);
+    // Interrupted adapter cleanup must not lock this session forever. Expiry
+    // frees the slot, but never makes the old decision eligible for replay.
+    for (bool enqueue : {false, true})
+    {
+        Ledger interrupted;
+        auto replacement = "00000000-0000-4000-8000-000000000003";
+        assert(interrupted.Begin(id, 20, "follow", 100));
+        if (enqueue) assert(interrupted.Enqueue(20, "follow", 101) == id);
+        assert(!interrupted.Begin(replacement, 20, "leave", 5099));
+        assert(interrupted.Begin(replacement, 20, "leave", 5100));
+        assert(!interrupted.End(id)); // late cleanup cannot cancel replacement
+        assert(!interrupted.Consume(id, 20, "follow", 5101));
+        assert(interrupted.Enqueue(20, "leave", 5101) == replacement);
+        assert(interrupted.End(replacement));
+        assert(interrupted.Consume(replacement, 20, "leave", 5102));
+        assert(!interrupted.Begin(id, 20, "follow", 5103));
+    }
     std::cout << "PASS native soul command permits: 100 expiry/replay cases, concurrency, identity, session and command bounds\n";
 }

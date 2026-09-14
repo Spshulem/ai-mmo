@@ -72,6 +72,9 @@ public:
     bool Begin(std::string const& id, std::uint32_t peer, std::string const& command, std::uint64_t now, std::uint64_t peerGeneration = 1)
     {
         std::lock_guard<std::mutex> lock(mutex);
+        // An interrupted adapter may never call End. Release expired slots,
+        // but retain their IDs so recovery cannot replay an uncertain command.
+        if (offered && now >= offered->deadline) offered.reset();
         if (queued && now >= queued->deadline) queued.reset();
         if (offered || queued || !peer || !ValidId(id) || !Command(command) || used.count(id) || used.size() >= 1024)
             return false;

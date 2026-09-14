@@ -26,6 +26,13 @@ protection. This is **chat-only enforcement**, not a foreground gameplay plan.
 Native automatic invitations/duels, RPG target selection and other schedulers
 remain separate, uncertified boundaries.
 
+Interrupted chat-adapter cleanup now releases expired offered and queued permit
+slots on the next request, while retaining the original decision IDs. Focused
+native regression cases cover interruption before/after enqueue, exact expiry,
+late cleanup, replacement execution and denied replay. This is recovery of a
+bounded chat permit, not cancellation or resumption of a foreground plan; it
+does not complete T05/T11 or authorize cohort promotion.
+
 | Entry point | Current decision owner | Remaining enforcement |
 | --- | --- | --- |
 | `playerbot_bridge.lua` directed whisper/selected say | Legacy rules normally; experimental model choice when enrolled | Fence native command dispatch before enabling the cohort |
