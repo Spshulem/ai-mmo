@@ -49,6 +49,48 @@ apply_once() {
   git -C "$repo" apply "$patch"
 }
 
+# Insert-only patches can still apply after their binding context moves. Check
+# every definition and binding, not just reverse applicability or one marker.
+# Partial/duplicate installs require explicit repair; never add to them blindly.
+apply_once_complete() {
+  local repo="$1" patch="$2"
+  shift 2
+  local path marker count present=0 expected=$(($# / 2))
+  if [ "$#" -eq 0 ] || [ $(($# % 2)) -ne 0 ]; then
+    echo "ERROR: complete patch check requires path/marker pairs" >&2
+    return 1
+  fi
+  local -a checks=("$@")
+  while [ "$#" -gt 0 ]; do
+    path="$1" marker="$2"
+    shift 2
+    [ -f "$repo/$path" ] || return 1
+    count=$(grep -Fc -- "$marker" "$repo/$path" || true)
+    case "$count" in
+      0) ;;
+      1) present=$((present + 1)) ;;
+      *) echo "ERROR: duplicate native patch marker in $path" >&2; return 1 ;;
+    esac
+  done
+  if [ "$present" -eq "$expected" ]; then return; fi
+  if [ "$present" -ne 0 ]; then
+    echo "ERROR: partial native patch installation: $(basename "$patch")" >&2
+    return 1
+  fi
+  git -C "$repo" apply --check "$patch"
+  git -C "$repo" apply "$patch"
+  # Validate both the method and Lua registration after a fresh installation.
+  set -- "${checks[@]}"
+  while [ "$#" -gt 0 ]; do
+    count=$(grep -Fc -- "$2" "$repo/$1" || true)
+    if [ "$count" != 1 ]; then
+      echo "ERROR: native patch postcondition failed in $1" >&2
+      return 1
+    fi
+    shift 2
+  done
+}
+
 # Patch payloads are themselves checked by `git diff --check`, so an added
 # patch file cannot contain whitespace-only context lines. This narrow helper
 # is reserved for exact-line replacements against the locked Playerbots ref.
@@ -188,7 +230,12 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-spawn.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-party-login.patch"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch"
-apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-reagent-purchase.patch"
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-reagent-purchase.patch" \
+  "src/LuaEngine/methods/PlayerMethods.h" 'int CraftReagentPurchase(' \
+  "src/LuaEngine/methods/PlayerMethods.h" 'int QuoteCraftReagent(' \
+  "src/LuaEngine/methods/PlayerMethods.h" 'int BuyCraftReagent(' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "QuoteCraftReagent", &LuaPlayer::QuoteCraftReagent }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "BuyCraftReagent", &LuaPlayer::BuyCraftReagent }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-stale-timer-guard.patch" \
   "src/LuaEngine/hooks/ServerHooks.cpp" "Dropping stale timed event ref={}"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-missing-call-stack-guard.patch" \

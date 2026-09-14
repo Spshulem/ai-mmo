@@ -55,6 +55,7 @@ jobs:
       - name: Native crafting Lua contracts
         run: |
           python3 scripts/test-community-native-upgrades.py
+          python3 scripts/test-craft-install-idempotency.py
           sudo apt-get update
           sudo apt-get install -y lua5.2
           lua5.2 lua/tests/material_trade_test.lua
