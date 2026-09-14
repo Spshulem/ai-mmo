@@ -36,6 +36,8 @@ jobs:
           python3 scripts/test-delegated-dungeon-leader.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-party-absence.cpp -o /tmp/ai-mmo-party-absence-test
           /tmp/ai-mmo-party-absence-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-soul-authority.cpp -o /tmp/ai-mmo-soul-authority-test
+          /tmp/ai-mmo-soul-authority-test
           python3 scripts/test-quest-progress-window.py
           python3 scripts/test-owned-quest-target.py
           python3 scripts/test-owned-quest-spawn.py
@@ -65,6 +67,7 @@ jobs:
           lua5.2 lua/tests/soul_observe_test.lua
           lua5.2 lua/tests/playerbot_coordination_test.lua
           lua5.2 lua/tests/soul_authority_test.lua
+          lua5.2 lua/tests/soul_native_group_test.lua
           lua5.2 lua/tests/material_trade_trial_test.lua
           lua5.2 lua/tests/production_json_test.lua
           lua5.2 lua/tests/craft_production_test.lua

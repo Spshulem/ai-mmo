@@ -79,7 +79,17 @@ checkout_repo "$RUNTIME/modules/mod-playerbots" "$MOD_PLAYERBOTS_URL" "$MOD_PLAY
 checkout_repo "$RUNTIME/modules/mod-ale" "$MOD_ALE_URL" "$MOD_ALE_REF"
 checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoSoulAuthority.h"
+apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-soul-authority.patch" \
+  "src/server/game/Entities/Player/Player.h" "AiMmoSoulAuthority::Ledger soulChatAuthority;"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-authority.patch" \
+  "src/LuaEngine/methods/PlayerMethods.h" "int IssueSoulGroupCommand"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-soul-authority.patch" \
+  "src/Bot/PlayerbotAI.cpp" "bool PlayerbotAI::HandleSoulChatCommand"
+
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-lua52.patch"
+apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-bounded-build-jobs.patch" \
+  "apps/docker/Dockerfile" 'cmake --build . --config "$CTYPE" -j 8'
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-curl.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSpellCompletion.h" "$RUNTIME/src/server/game/Spells/AiMmoSpellCompletion.h"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-spell-completion.patch"

@@ -15,11 +15,22 @@ plan lease and does not replace native RPG, travel or economic autonomy.
 
 ## Confirmed independent authority paths
 
+Native chat fencing is now implemented in the tracked core, ALE and Playerbot
+patches. The ALE adapter creates a five-second single-use permit; both native
+command overloads and the deferred command queue check it. The queue carries
+the exact decision ID and resolves the sender anew. A different native sender
+session, changed command, expired permit, duplicate callback or missing native
+binding cannot reuse it. Native security checks remain in force. The per-Player
+ledger retains up to 1,024 decision IDs, then blocks rather than evicting replay
+protection. This is **chat-only enforcement**, not a foreground gameplay plan.
+Native automatic invitations/duels, RPG target selection and other schedulers
+remain separate, uncertified boundaries.
+
 | Entry point | Current decision owner | Remaining enforcement |
 | --- | --- | --- |
 | `playerbot_bridge.lua` directed whisper/selected say | Legacy rules normally; experimental model choice when enrolled | Fence native command dispatch before enabling the cohort |
 | Upstream `src/Script/Playerbots.cpp::OnPlayerCanUseChat` | Independently invokes native `HandleCommand` for whispers, groups, guilds and channels | A Lua return is not a universal veto; ordinary chat must not authorize a command |
-| Upstream `src/Bot/PlayerbotAI.cpp::HandleCommand` (both overloads) | Native command parser and security checks | Explicit trusted adapter permit, single use and actor/target scoped; no chat-carried secret |
+| Upstream `src/Bot/PlayerbotAI.cpp::HandleCommand` (both overloads) | Native single-use chat permit for enrolled actors | Full-binary build and live denial/acceptance checks; broader plan authority remains separate |
 | `06_playerbot_coordination.lua` | Keyword coordination/delegation | Unified soul event/decision path, accepted tactical policy and observed result |
 | `05_soul_duel.lua` and native duel handlers | Experimental choice gates the chat adapter only | Native incoming consent, scheduling/cancellation and end-to-memory verification |
 | `playerbot_program.lua` and native RPG/travel/factory/reset | Legacy strategy/target selection | Versioned foreground plans, bounded target/maintenance leases and blocked replanning |
@@ -53,6 +64,12 @@ instrumentation. T01–T03 are not complete.
    `AUTHORITY_MIGRATION_PATH` if the SQL file is mounted elsewhere. Default CI
    skips this integration suite explicitly; a skip is not a pass.
 4. From the repository root, run `lua5.2 lua/tests/soul_authority_test.lua`.
+   Also run `lua5.2 lua/tests/soul_native_group_test.lua` and compile/run
+   `scripts/test-soul-authority.cpp` with C++17 and pthread support on the native
+   build host. `scripts/setup-playerbots-runtime.sh` installs the common core
+   header and the three native patches. These changes require a worldserver
+   rebuild; a Lua reload alone cannot install native enforcement. Keep the
+   cohort empty until the full build and live gates pass.
 5. In authenticated Inspector, select a soul and use **Inspect soul decisions**.
    Empty history means no sampled decisions, not full authority coverage.
 

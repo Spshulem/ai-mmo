@@ -62,6 +62,11 @@ local function candidates(p,b)
 end
 
 function A.handle(p,b,message,channel,id,send)
+    local nativeOk,nativeStatus=pcall(function()return b:ReadSoulChatAuthority()end)
+    if not nativeOk or not nativeStatus then
+        p:SendBroadcastMessage('Soul control is unavailable; this request cannot approve a native action.')
+        return true
+    end
     local key=b:GetGUIDLow()
     if pending[key] then
         -- Explicit transport status, not invented soul dialogue or acceptance.
@@ -130,7 +135,7 @@ function A.handle(p,b,message,channel,id,send)
                     AI_MMO.soul_duel.handle(currentPlayer,currentBot,'duel me here',id,true)
                     outcome='issued'
                 else
-                    local plan=current[action];plan.correlation_id=id
+                    local plan=current[action];plan.correlation_id=id;plan.soul_decision_id=id
                     local result=AI_MMO.playerbot_group.dispatch(currentPlayer,currentBot,plan)
                     outcome=result and result.status=='dispatched' and 'issued' or 'rejected'
                 end

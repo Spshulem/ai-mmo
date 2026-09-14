@@ -6,6 +6,7 @@ local function actor(id)
  local a={id=id,combat=false}
  function a:GetGUIDLow()return self.id end
  function a:GetGroup()return nil end
+ function a:ReadSoulChatAuthority()return 'chat_only=1' end
  function a:GetSelection()return nil end
  function a:IsAlive()return true end
  function a:IsInCombat()return self.combat end
