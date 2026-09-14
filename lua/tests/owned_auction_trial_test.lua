@@ -4,7 +4,7 @@ local hooks,timers={},{}
 function RegisterPlayerEvent(id,fn)hooks[id]=fn end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
 AI_MMO={is_playerbot_session=function(p)return not p.human end}
-local p={money=2000}
+local p={money=2000,linen=43,skills={}}
 function p:IsInWorld()return true end
 function p:GetName()return 'Fixture' end
 function GetPlayerByName()return p end
@@ -12,14 +12,21 @@ assert(loadfile('lua/scripts/01_chat_runtime.lua'))()
 local item={count=3,guid=77}
 function p:GetGUIDLow()return 7 end
 function p:GetGUID()return 7 end
+function p:GetTeam()return 0 end
+function p:GetMapId()return 0 end
+function p:GetInstanceId()return 0 end
+function p:GetPhaseMask()return 1 end
+function p:GetZoneId()return 12 end
 function p:IsAlive()return true end
 function p:IsInCombat()return false end
-function p:HasSkill()return self.profession end
+function p:HasSkill(id)return self.skills[id]~=nil end
+function p:GetSkillValue(id)return self.skills[id] end
 function p:HasQuestForItem()return self.quest end
 function p:GetItemByPos()return item end
 function p:GetCoinage()return self.money end
-local calls=0
-function p:SubmitOwnedAuction()calls=calls+1;if self.fail then error('uncertain') end;return true end
+function p:GetItemCount()return self.linen end
+local calls,claims,receipts=0,0,0
+function p:SubmitOwnedAuction(_,stack)assert(stack==item);calls=calls+1;if self.fail then error('uncertain') end;return true end
 function item:GetEntry()return 2589 end
 function item:GetCount()return self.count end
 function item:GetGUIDLow()return self.guid end
@@ -27,40 +34,70 @@ function item:GetOwnerGUID()return 7 end
 function item:GetBagSlot()return 255 end
 function item:GetSlot()return 23 end
 function item:GetSellPrice()return 13 end
-local auctioneer={GetNPCFlags=function()return 128 end}
+local auctioneer={GetNPCFlags=function()return 128 end,GetGUIDLow=function()return 90 end}
 function p:GetCreaturesInRange()return {auctioneer} end
-local function fresh()assert(loadfile('lua/scripts/04_owned_auction_trial.lua'))();return AI_MMO.owned_auction_trial end
-local T=fresh()
-assert(not T.attempt(p,auctioneer,1,function()error('unobserved')end))
-p.human=true;assert(not T.observe(p,item,3,1));p.human=nil
-p.profession=true;assert(not T.observe(p,item,3,1));p.profession=nil
-p.quest=true;assert(not T.observe(p,item,3,1));p.quest=nil
-assert(not T.observe(p,item,2,1)) -- preexisting merged stack
-assert(T.observe(p,item,3,1))
-item.count=4;assert(not T.attempt(p,auctioneer,2));item.count=3
-assert(T.observe(p,item,3,1));assert(not T.attempt(p,auctioneer,3602))
-assert(T.observe(p,item,3,1));p.money=100;assert(not T.attempt(p,auctioneer,2));p.money=2000
+local now,choice,claimCode,decisionCode,delayed=10,'accept',200,200,nil
+os.time=function()return now end
+AI_MMO.json_get_string=function(raw,key)return type(raw)=='table' and raw[key] end
+AI_MMO.sidecar_post_async=function(path,body,_,callback)
+    if path:match('/decide$') then
+        assert(body.channel=='activity' and body.character_guid==body.player_guid)
+        assert(body.options[1].action=='list_auction')
+        if delayed then delayed.callback=callback;return end
+        callback(decisionCode,{choice=choice,action=choice=='accept' and 'list_auction' or nil})
+    elseif path:match('/claim$') then callback(claimCode,{action='list_auction'})
+    else
+        assert(path:match('/receipt$'));receipts=receipts+1;callback(200,{})
+    end
+end
 local claimed=false
-local function claim(r)assert(r.money==2000 and r.buyout==156);if claimed then return false end;claimed=true;return true end
-assert(T.attempt(p,auctioneer,2,claim));assert(calls==1)
-assert(not T.attempt(p,auctioneer,3,claim))
-T=fresh();assert(T.observe(p,item,3,1));assert(not T.attempt(p,auctioneer,2,claim));assert(calls==1)
-T=fresh();assert(T.observe(p,item,3,1));p.fail=true
-assert(not T.attempt(p,auctioneer,2,function()return true end));assert(calls==2)
-assert(not T.attempt(p,auctioneer,3,function()error('retry')end));assert(calls==2)
-p.fail=nil
-T=fresh();assert(T.observe(p,item,3,10))
-T.poll(11,function()return true end);assert(calls==3,'poll must resolve captured actor and submit once')
-T.poll(12,function()error('retry')end);assert(calls==3)
-T=fresh();assert(T.observe(p,item,3,10));hooks[4](4,p);hooks[3](3,p)
-T.poll(11,function()error('old session')end);assert(calls==3 and next(T.seen)==nil,'relogin invalidates loot evidence')
-T=fresh();assert(T.observe(p,item,3,10));T.poll(3611,function()error('expired')end)
-assert(next(T.seen)==nil and calls==3)
--- Exercise the registered production timer, not just a direct attempt helper.
-enabled=true;T=fresh();os.time=function()return 100 end
-local claims=0
-os.execute=function()claims=claims+1;return false end -- never write real trial markers
-hooks[32](32,p,item,3);assert(type(T.seen[7].actor)=='table')
-timers[#timers]();assert(claims==1 and T.done and calls==3)
-timers[#timers]();assert(claims==1,'failed claim stays consumed in-process')
-print('earned auction one-shot trial tests: PASS')
+local function claim(r)
+    claims=claims+1;assert(r.money==2000 and r.buyout==156)
+    if claimed then return false end
+    claimed=true;return true
+end
+local function fresh()
+    assert(loadfile('lua/scripts/04_owned_auction_trial.lua'))()
+    claimed=false;choice='accept';claimCode=200;decisionCode=200;delayed=nil
+    return AI_MMO.owned_auction_trial
+end
+local T=fresh()
+p.human=true;assert(not T.observe(p,item,3,now));p.human=nil
+for _,skill in ipairs({164,165,171,197,202,333,755,773}) do
+    p.skills={[skill]=80};assert(not T.observe(p,item,3,now))
+end
+p.skills={[129]=79};assert(not T.observe(p,item,3,now))
+p.skills={[129]=80,[182]=50,[186]=100,[393]=90}
+assert(T.observe(p,item,3,now),'gathering and advanced First Aid must not exclude seller')
+p.quest=true;assert(not T.observe(p,item,3,now));p.quest=nil
+assert(not T.observe(p,item,2,now),'merged preexisting stack is not freshly earned')
+assert(not T.attempt(p,auctioneer,now,claim),'attempt requires accepted, claimed decision')
+item.count=4;assert(not T.request(p,auctioneer,now,claim));item.count=3
+T=fresh();T.observe(p,item,3,now);now=3611;assert(not T.request(p,auctioneer,now,claim));now=10
+T=fresh();T.observe(p,item,3,now);p.linen=42;assert(not T.request(p,auctioneer,now,claim));p.linen=43
+p.money=100;assert(not T.request(p,auctioneer,now,claim));p.money=2000
+for _,refusal in ipairs({'decline','clarify','continue'}) do
+    T=fresh();T.observe(p,item,3,now);choice=refusal;T.poll(now,claim)
+    assert(calls==0 and claims==0)
+end
+T=fresh();T.observe(p,item,3,now);decisionCode=503;T.poll(now,claim);assert(calls==0)
+T=fresh();T.observe(p,item,3,now);claimCode=409;T.poll(now,claim);assert(calls==0)
+T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
+local callback=delayed.callback;p.money=1999;callback(200,{choice='accept',action='list_auction'})
+assert(calls==0 and claims==0,'changed funds invalidate approval');p.money=2000
+T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
+callback=delayed.callback;hooks[4](4,p);hooks[3](3,p);callback(200,{choice='accept',action='list_auction'})
+assert(calls==0 and claims==0,'relogin invalidates loot evidence')
+T=fresh();T.observe(p,item,3,now);T.poll(now,claim)
+assert(calls==1 and claims==1 and receipts==1 and T.done)
+T.poll(now,claim);assert(calls==1,'no native retry')
+T=fresh();T.observe(p,item,3,now);claimed=true;T.poll(now,claim);assert(calls==1 and T.done)
+T=fresh();T.observe(p,item,3,now);p.fail=true;T.poll(now,claim);p.fail=nil
+assert(calls==2 and T.done);T.poll(now,claim);assert(calls==2,'ambiguous dispatch never retries')
+T=fresh();choice='decline'
+for i=1,12 do T.observe(p,item,3,now);T.poll(now,claim) end
+assert(T.decisions==8,'bounded inference per runtime trial')
+enabled=true;T=fresh();os.execute=function()return false end
+hooks[32](32,p,item,3);timers[#timers]()
+assert(T.done and calls==2,'production timer uses decision and durable claim')
+print('earned auction consent, surplus, stale/session fences, bounded inference, no replay PASS')

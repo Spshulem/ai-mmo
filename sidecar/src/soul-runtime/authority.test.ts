@@ -3,6 +3,15 @@ import { test, expect } from 'bun:test';
 import { AuthorityRequestSchema, validateChoice, digest, claimable } from './authority.ts';
 
 const options=[{action:'duel' as const,description:'Challenge this player here'}];
+test('auction decisions require an owner-scoped native activity',()=>{
+  const q={decision_id:'00000000-0000-4000-8000-000000000001',character_guid:10,player_guid:10,
+    channel:'activity',message:'Earned-loot opportunity',snapshot:'stack:7|count:3',context:'',
+    options:[{action:'list_auction',description:'List this exact stack at the bound quote'}]};
+  expect(AuthorityRequestSchema.safeParse(q).success).toBe(true);
+  expect(AuthorityRequestSchema.safeParse({...q,player_guid:11}).success).toBe(false);
+  expect(AuthorityRequestSchema.safeParse({...q,channel:'whisper'}).success).toBe(false);
+  expect(AuthorityRequestSchema.safeParse({...q,options}).success).toBe(false);
+});
 test('refusals, clarifications and continuations cannot carry actions',()=>{
   for(const choice of ['decline','clarify','continue']){
     expect(()=>validateChoice({choice,action:'duel',say:'no',reason:'busy'},options)).toThrow();

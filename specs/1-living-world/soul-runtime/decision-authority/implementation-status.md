@@ -8,7 +8,9 @@ native snapshot, expiry, dispatch receipts, and native chat-delivery receipts.
 Only transport-accepted private replies enter pair memory. Inspector returns
 bounded decision metadata, never private message/reply/reason text.
 
-The directed-chat cohort defaults empty. No population promotion is certified.
+The directed-chat cohort defaults empty. Operators may enable a bounded
+experimental chat canary after native build and refusal/replay tests, explicitly
+separate from full gameplay-plan promotion. No population promotion is certified.
 The five offered capabilities are individual invite, join, follow, leave and
 duel attempts, not a promise of dungeon completion. This is not yet a foreground
 plan lease and does not replace native RPG, travel or economic autonomy.
@@ -101,3 +103,19 @@ probe or a larger population. The complete remaining scope is in `tasks.md`.
 Rollback keeps the cohort empty and preserves the additive ledger. Do not
 delete decisions or uncertain receipts, or restore automatic execution for an
 enrolled character as an invisible error fallback.
+
+## Earned-auction decision trial
+
+The single-listing trial now asks the owning soul through the durable authority
+ledger before claiming or dispatching a listing. Its `activity` event is not
+human dialogue and does not enter private chat memory. Approval binds the exact
+freshly looted linen stack, auctioneer, quote, actor scope and funds; the intent
+retains the decision ID. Decline, stale inventory/session/funds, failed inference
+and duplicate claims cannot dispatch. At most eight decisions run per trial
+runtime, with one pending at a time and the existing durable one-shot marker.
+
+Gathering professions no longer exclude sellers. Crafting and linen-stage First
+Aid remain protected, as do quest items, 40 retained linen and the native deposit
+reserve. This is still opportunistic at an existing nearby auctioneer: deliberate
+selling trips, sustained supply, demand-driven buyers and settlement verification
+remain unfinished. A fixed bounded trial quote is not a market-price model.

@@ -1,12 +1,15 @@
 -- One earned-loot listing attempt per realm. Disabled by default. No stock,
 -- travel, money, purchases or automatic retry. Native code owns the transaction.
-local T={done=false,seen={}}
+local T={done=false,seen={},pending=false,decisions=0,sequence=0}
 AI_MMO.owned_auction_trial=T
 local Chat=AI_MMO.chat_runtime
-local professions={129,164,165,171,182,186,197,202,333,393,755,773}
+-- Gathering is not a reason to forbid selling. Protect crafting inputs and
+-- linen-stage First Aid; retain a full two stacks even for eligible gatherers.
+local professions={164,165,171,197,202,333,755,773}
 local function eligible(p)
     if not AI_MMO.is_playerbot_session(p) or not p:IsAlive() or p:IsInCombat() then return false end
     for _,skill in ipairs(professions) do if p:HasSkill(skill) then return false end end
+    if p:HasSkill(129) and p:GetSkillValue(129)<80 then return false end
     return not p:HasQuestForItem(2589)
 end
 function T.observe(p,item,count,now)
@@ -36,7 +39,7 @@ local function claim(r)
     local closed=file:close()
     return written~=nil and closed~=nil
 end
-function T.attempt(p,auctioneer,now,claimOnce)
+local function quote(p,auctioneer,now)
     if T.done or not eligible(p) then return false end
     local r=T.seen[p:GetGUIDLow()]
     if not r or now-r.at>3600 then return false end
@@ -50,17 +53,64 @@ function T.attempt(p,auctioneer,now,claimOnce)
     -- Fixed trial quote only, not a market-clearing price model.
     r.bid=math.max(1,item:GetSellPrice()*r.count*2)
     r.buyout=r.bid*2
-    if r.buyout>10000 or p:GetCoinage()<1100 then return false end
+    if r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<40 then return false end
     if bit32.band(auctioneer:GetNPCFlags(),128)==0 then return false end
     r.money=p:GetCoinage();r.attempt=now
+    return r,table.concat({r.owner,r.item,r.count,r.bag,r.slot,r.at,r.bid,r.buyout,r.money,
+        auctioneer:GetGUIDLow(),Chat.scope(p)},'|'),item
+end
+function T.attempt(p,auctioneer,now,claimOnce)
+    local r,snapshot,item=quote(p,auctioneer,now)
+    if not r or r.approved~=snapshot then return false end
+    r.approved=nil
     T.done=true
     if not (claimOnce or claim)(r) then return false end
     local ok,submitted=pcall(function()return p:SubmitOwnedAuction(auctioneer,item,r.bid,r.buyout)end)
     print('[ai-mmo] owned_auction_trial outcome='..(ok and submitted==true and 'submitted_unconfirmed' or 'rejected_or_indeterminate'))
     return ok and submitted==true
 end
+function T.request(p,auctioneer,now,claimOnce)
+    if T.pending or T.decisions>=8 then return false end
+    local r,snapshot=quote(p,auctioneer,now)
+    if not r or r.decided then return false end
+    r.decided=true;T.decisions=T.decisions+1;T.sequence=T.sequence+1
+    local id=string.format('%08x-%04x-4000-8000-%012x',now,T.sequence,r.owner)
+    local job={};T.pending=job
+    local function current()
+        if T.pending~=job or T.done or Chat.resolve(r.actor)~=p or T.seen[r.owner]~=r then return false end
+        local record,fresh=quote(p,auctioneer,os.time())
+        return record==r and fresh==snapshot
+    end
+    local function finish()if T.pending==job then T.pending=false end end
+    AI_MMO.sidecar_post_async('/soul/authority/decide',{
+        decision_id=id,character_guid=r.owner,player_guid=r.owner,channel='activity',
+        message='A newly looted surplus linen stack is available to list at this nearby auctioneer. Decide whether to sell it.',
+        snapshot=snapshot,context='Source: native loot event. This is not a human chat or a sale receipt. Retain at least 40 linen and native deposit reserve. No confirmed buyer demand is available.',
+        options={{action='list_auction',description=string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
+    },nil,function(code,raw)
+        if not current() then finish();return end
+        if code~=200 or AI_MMO.json_get_string(raw or '', 'choice')~='accept'
+          or AI_MMO.json_get_string(raw or '', 'action')~='list_auction' then
+            print('[ai-mmo] owned_auction_trial decision=declined_or_unavailable');finish();return
+        end
+        AI_MMO.sidecar_post_async('/soul/authority/claim',{
+            decision_id=id,character_guid=r.owner,player_guid=r.owner,snapshot=snapshot,
+        },nil,function(claimCode,body)
+            if not current() or claimCode~=200 or AI_MMO.json_get_string(body or '', 'action')~='list_auction' then finish();return end
+            r.approved=snapshot
+            local ok,result=pcall(T.attempt,p,auctioneer,os.time(),claimOnce)
+            AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+                decision_id=id,character_guid=r.owner,player_guid=r.owner,
+                outcome=ok and (result and 'issued' or 'rejected') or 'unknown',
+            },nil,function()end)
+            finish()
+        end)
+    end)
+    CreateLuaEvent(finish,60000,1)
+    return true
+end
 function T.poll(now,claimOnce)
-    if T.done then return end
+    if T.done or T.pending then return end
     for id,r in pairs(T.seen) do
         local p=now-r.at<=3600 and Chat.resolve(r.actor) or nil
         if not p then T.seen[id]=nil
@@ -69,13 +119,13 @@ function T.poll(now,claimOnce)
                 if not eligible(p) then return end
                 local nearby=p:GetCreaturesInRange(5) or {}
                 for i=1,math.min(#nearby,12) do
-                    T.attempt(p,nearby[i],now,claimOnce)
-                    if T.done then return end
+                    T.request(p,nearby[i],now,claimOnce)
+                    if T.done or T.pending then return end
                 end
             end)
             if not ok then print('[ai-mmo] owned_auction_trial candidate_failed') end
         end
-        if T.done then return end
+        if T.done or T.pending then return end
     end
 end
 if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
