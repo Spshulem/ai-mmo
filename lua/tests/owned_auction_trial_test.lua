@@ -100,4 +100,18 @@ assert(T.decisions==8,'bounded inference per runtime trial')
 enabled=true;T=fresh();os.execute=function()return false end
 hooks[32](32,p,item,3);timers[#timers]()
 assert(T.done and calls==2,'production timer uses decision and durable claim')
+T=fresh();T.observe(p,item,3,now)
+local originalPrint=print
+local reports={}
+print=function(line)reports[#reports+1]=line end
+p.money=100;T.poll(now,claim);p.money=2000
+assert(not T.report(now+299),'audit output is rate limited')
+assert(T.report(now+300))
+assert(#reports==1 and reports[1]:match('reserve_blocked=1'))
+assert(reports[1]:match('observed=1') and reports[1]:match('requested=0'))
+assert(not reports[1]:match('Fixture') and not reports[1]:match('owner='),'aggregate only')
+assert(not T.report(now+300),'same interval is not repeated')
+assert(T.report(now+600) and reports[2]:match('reserve_blocked=0') and reports[2]:match('observed=0'),'interval counters reset')
+assert(calls==2 and not T.done,'reporting does not dispatch or consume the trial')
+print=originalPrint
 print('earned auction consent, surplus, stale/session fences, bounded inference, no replay PASS')

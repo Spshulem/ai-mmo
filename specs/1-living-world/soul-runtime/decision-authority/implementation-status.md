@@ -119,3 +119,10 @@ Aid remain protected, as do quest items, 40 retained linen and the native deposi
 reserve. This is still opportunistic at an existing nearby auctioneer: deliberate
 selling trips, sustained supply, demand-driven buyers and settlement verification
 remain unfinished. A fixed bounded trial quote is not a market-price model.
+
+The enabled trial emits fixed aggregate diagnostic counters at most once every
+five minutes, without extra native reads or model calls. Counts describe checks,
+not unique actors or completed sales; counters reset after each report and
+saturate at one million. Reserve, inventory, proximity and candidate errors are
+visible without actor identifiers, item identifiers or private dialogue. These
+diagnostics do not loosen eligibility, retry a consumed trial or complete T31.

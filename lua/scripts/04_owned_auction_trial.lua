@@ -1,6 +1,22 @@
 -- One earned-loot listing attempt per realm. Disabled by default. No stock,
 -- travel, money, purchases or automatic retry. Native code owns the transaction.
 local T={done=false,seen={},pending=false,decisions=0,sequence=0}
+-- Fixed aggregate counters only: no actor, item, dialogue or exception text.
+local fields={'observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed'}
+local counts={}
+local lastReport=0
+local function count(key)
+    counts[key]=math.min(1000000,(counts[key] or 0)+1)
+end
+function T.report(now)
+    if now-lastReport<300 then return false end
+    local parts={'[ai-mmo] owned_auction_trial_audit window_seconds='..math.max(0,now-lastReport),
+        'done='..(T.done and 1 or 0),'pending='..(T.pending and 1 or 0),'decisions='..T.decisions}
+    for _,key in ipairs(fields) do parts[#parts+1]=key..'='..(counts[key] or 0) end
+    print(table.concat(parts,' '))
+    counts={};lastReport=now
+    return true
+end
 AI_MMO.owned_auction_trial=T
 local Chat=AI_MMO.chat_runtime
 -- Gathering is not a reason to forbid selling. Protect crafting inputs and
@@ -25,6 +41,7 @@ function T.observe(p,item,count,now)
     local actor=Chat.capture(p)
     if not actor then return false end
     T.seen[id]={owner=id,actor=actor,item=item:GetGUIDLow(),count=count,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
+    counts.observed=math.min(1000000,(counts.observed or 0)+1)
     return true
 end
 local function claim(r)
@@ -40,21 +57,22 @@ local function claim(r)
     return written~=nil and closed~=nil
 end
 local function quote(p,auctioneer,now)
-    if T.done or not eligible(p) then return false end
+    if T.done then return false end
+    if not eligible(p) then count('ineligible');return false end
     local r=T.seen[p:GetGUIDLow()]
-    if not r or now-r.at>3600 then return false end
+    if not r or now-r.at>3600 then count('stale');return false end
     -- Evidence belongs to the session that looted the stack, not just its GUID.
     if not Chat.resolve(r.actor) then T.seen[r.owner]=nil;return false end
     local item=p:GetItemByPos(r.bag,r.slot)
     if not item or item:GetGUIDLow()~=r.item or item:GetEntry()~=2589
         or item:GetCount()~=r.count or item:GetOwnerGUID()~=p:GetGUID() then
-        T.seen[r.owner]=nil;return false
+        count('inventory_changed');T.seen[r.owner]=nil;return false
     end
     -- Fixed trial quote only, not a market-clearing price model.
     r.bid=math.max(1,item:GetSellPrice()*r.count*2)
     r.buyout=r.bid*2
-    if r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<40 then return false end
-    if bit32.band(auctioneer:GetNPCFlags(),128)==0 then return false end
+    if r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<40 then count('reserve_blocked');return false end
+    if bit32.band(auctioneer:GetNPCFlags(),128)==0 then count('not_auctioneer');return false end
     r.money=p:GetCoinage();r.attempt=now
     return r,table.concat({r.owner,r.item,r.count,r.bag,r.slot,r.at,r.bid,r.buyout,r.money,
         auctioneer:GetGUIDLow(),Chat.scope(p)},'|'),item
@@ -74,6 +92,7 @@ function T.request(p,auctioneer,now,claimOnce)
     local r,snapshot=quote(p,auctioneer,now)
     if not r or r.decided then return false end
     r.decided=true;T.decisions=T.decisions+1;T.sequence=T.sequence+1
+    count('requested')
     local id=string.format('%08x-%04x-4000-8000-%012x',now,T.sequence,r.owner)
     local job={};T.pending=job
     local function current()
@@ -114,25 +133,27 @@ function T.poll(now,claimOnce)
     if T.done or T.pending then return end
     for id,r in pairs(T.seen) do
         local p=now-r.at<=3600 and Chat.resolve(r.actor) or nil
-        if not p then T.seen[id]=nil
+        if not p then count('stale');T.seen[id]=nil
         else
             local ok=pcall(function()
-                if not eligible(p) then return end
+                if not eligible(p) then count('ineligible');return end
                 local nearby=p:GetCreaturesInRange(5) or {}
+                if #nearby==0 then count('no_nearby_creature') end
                 for i=1,math.min(#nearby,12) do
                     T.request(p,nearby[i],now,claimOnce)
                     if T.done or T.pending then return end
                 end
             end)
-            if not ok then print('[ai-mmo] owned_auction_trial candidate_failed') end
+            if not ok then count('candidate_failed') end
         end
         if T.done or T.pending then return end
     end
 end
 if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
+    lastReport=os.time()
     RegisterPlayerEvent(32,function(_,p,item,count)
         local ok=pcall(T.observe,p,item,count,os.time())
         if not ok then print('[ai-mmo] owned_auction_trial observation_failed') end
     end)
-    CreateLuaEvent(function()T.poll(os.time())end,30000,0)
+    CreateLuaEvent(function()local now=os.time();T.poll(now);T.report(now)end,30000,0)
 end
