@@ -129,6 +129,20 @@ assert(not T.report(now+300),'same interval is not repeated')
 assert(T.report(now+600) and reports[2]:match('reserve_blocked=0') and reports[2]:match('observed=0'),'interval counters reset')
 assert(calls==2 and not T.done,'reporting does not dispatch or consume the trial')
 print=originalPrint
+T=fresh();reports={}
+p.human=true;assert(not T.observe(p,item,3,now));p.human=nil
+local originalEntry=item.GetEntry
+item.GetEntry=function()return 1 end
+assert(not T.observe(p,item,3,now));item.GetEntry=originalEntry
+assert(not T.observe(p,item,2,now))
+assert(T.observe(p,item,3,now))
+print=function(line)reports[#reports+1]=line end
+assert(T.report(now+300))
+assert(reports[1]:match('loot_events=4') and reports[1]:match('loot_ineligible=1'))
+assert(reports[1]:match('loot_other_item=1') and reports[1]:match('loot_stack_rejected=1'))
+assert(reports[1]:match('observed=1') and T.decisions==0 and not T.done)
+assert(T.report(now+600) and reports[2]:match('loot_events=0'),'input counters reset per interval')
+print=originalPrint
 T=fresh();T.observe(p,item,3,now);delayed={};delayedClaim={};T.poll(now,claim)
 callback=delayed.callback
 local newAuctioneer={GetNPCFlags=oldFlags,GetGUIDLow=function()return 90 end}

@@ -2,7 +2,7 @@
 -- travel, money, purchases or automatic retry. Native code owns the transaction.
 local T={done=false,seen={},pending=false,decisions=0,sequence=0}
 -- Fixed aggregate counters only: no actor, item, dialogue or exception text.
-local fields={'observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed'}
+local fields={'loot_events','loot_ineligible','loot_other_item','loot_stack_rejected','loot_capacity','loot_no_session','observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed'}
 local counts={}
 local lastReport=0
 local function count(key)
@@ -28,20 +28,23 @@ local function eligible(p)
     if p:HasSkill(129) and p:GetSkillValue(129)<80 then return false end
     return not p:HasQuestForItem(2589)
 end
-function T.observe(p,item,count,now)
+function T.observe(p,item,quantity,now)
     -- Only a complete newly looted linen stack; never bootstrap from inventory.
-    if T.done or not eligible(p) or item:GetEntry()~=2589 or count~=item:GetCount()
-        or count<1 or count>20 then return false end
+    count('loot_events')
+    if T.done then return false end
+    if not eligible(p) then count('loot_ineligible');return false end
+    if item:GetEntry()~=2589 then count('loot_other_item');return false end
+    if quantity~=item:GetCount() or quantity<1 or quantity>20 then count('loot_stack_rejected');return false end
     local id=p:GetGUIDLow()
     local n=0
     for key,r in pairs(T.seen) do
         if now-r.at>3600 then T.seen[key]=nil else n=n+1 end
     end
-    if n>=400 and not T.seen[id] then return false end
+    if n>=400 and not T.seen[id] then count('loot_capacity');return false end
     local actor=Chat.capture(p)
-    if not actor then return false end
-    T.seen[id]={owner=id,actor=actor,item=item:GetGUIDLow(),count=count,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
-    counts.observed=math.min(1000000,(counts.observed or 0)+1)
+    if not actor then count('loot_no_session');return false end
+    T.seen[id]={owner=id,actor=actor,item=item:GetGUIDLow(),count=quantity,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
+    count('observed')
     return true
 end
 local function claim(r)
