@@ -82,8 +82,14 @@ function A.handle(p,b,message,channel,id,send)
         lines[#lines+1]=tostring(line.speaker)..': '..tostring(line.text)
     end
     if AI_MMO.soul_progress then lines[#lines+1]=AI_MMO.soul_progress.describe(b) end
-    local job={};pending[key]=job
+    local job={stage='deciding'};pending[key]=job
     local function finish()if pending[key]==job then pending[key]=nil end end
+    local function unavailable(reason)
+        if pending[key]~=job then return end
+        local player=Chat.resolve(pRef)
+        if player then player:SendBroadcastMessage(reason) end
+        finish()
+    end
     local function deliver(bot,player,line)
         local ok,result=pcall(send,bot,player,line)
         AI_MMO.sidecar_post_async('/soul/authority/delivery',{
@@ -106,8 +112,10 @@ function A.handle(p,b,message,channel,id,send)
         decision_id=id,character_guid=key,player_guid=p:GetGUIDLow(),channel=channel,
         message=message,snapshot=snapshot,context=table.concat(lines,'\n'):sub(1,4000),options=options,
     },nil,function(code,raw)
+        if pending[key]~=job or job.stage~='deciding' then return end
+        job.stage='decided'
         local player,bot=actors()
-        if not player then finish();return end
+        if not player then unavailable('The situation changed while the soul was thinking; no new action was dispatched. Please try again.');return end
         if code~=200 or not raw then
             player:SendBroadcastMessage('Soul response unavailable; no new action was approved.')
             finish();return
@@ -115,40 +123,50 @@ function A.handle(p,b,message,channel,id,send)
         local choice=AI_MMO.json_get_string(raw,'choice')
         local action=AI_MMO.json_get_string(raw,'action')
         local line=AI_MMO.json_get_string(raw,'say')
-        if not line or line=='' then finish();return end
+        if not line or line=='' then unavailable('The soul returned no usable response; no new action was dispatched.');return end
         if choice~='accept' then deliver(bot,player,line);finish();return end
         local _,fresh=candidates(player,bot)
-        if not action or not fresh[action] then finish();return end
+        if not action or not fresh[action] then unavailable('That action is no longer available; nothing was dispatched.');return end
+        job.stage='claiming'
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
             decision_id=id,character_guid=key,player_guid=pRef.guid,snapshot=snapshot,
         },nil,function(claimCode,claimRaw)
+            if pending[key]~=job or job.stage~='claiming' then return end
+            job.stage='claimed'
             local currentPlayer,currentBot=actors()
             if not currentPlayer or claimCode~=200 or not claimRaw
-              or AI_MMO.json_get_string(claimRaw,'action')~=action then finish();return end
+              or AI_MMO.json_get_string(claimRaw,'action')~=action then unavailable('The action approval expired or could not be claimed; nothing was dispatched.');return end
             local _,current=candidates(currentPlayer,currentBot)
-            if not current[action] then finish();return end
+            if not current[action] then unavailable('That action is no longer available; nothing was dispatched.');return end
             local outcome='rejected'
             -- Claim is one-shot; a callback failure never retries native effects.
             local ok=pcall(function()
-                deliver(currentBot,currentPlayer,line)
                 if action=='duel' then
                     AI_MMO.soul_duel.handle(currentPlayer,currentBot,'duel me here',id,true)
-                    outcome='issued'
+                    -- The duel adapter has its own asynchronous claim and native
+                    -- event receipts. Starting it is not dispatch acceptance.
+                    outcome='unknown'
                 else
                     local plan=current[action];plan.correlation_id=id;plan.soul_decision_id=id
                     local result=AI_MMO.playerbot_group.dispatch(currentPlayer,currentBot,plan)
                     outcome=result and result.status=='dispatched' and 'issued' or 'rejected'
+                    -- Never speak an acceptance before the native permit path
+                    -- accepts the command. Acceptance is still not completion.
+                    if outcome=='issued' then deliver(currentBot,currentPlayer,line) end
                 end
             end)
             AI_MMO.sidecar_post_async('/soul/authority/receipt',{
                 decision_id=id,character_guid=key,player_guid=pRef.guid,outcome=ok and outcome or 'unknown',
             },nil,function()end)
+            if not ok or outcome=='rejected' then
+                unavailable('Native dispatch failed or is uncertain; the action was not confirmed and will not be retried automatically.')
+            end
             finish()
         end)
     end)
-    CreateLuaEvent(function()finish()end,60000,1)
+    CreateLuaEvent(function()unavailable('The soul request timed out; no action is confirmed. It will not be retried automatically.')end,60000,1)
     return true
 end
 local configured=0
 for _ in (os.getenv('AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS') or ''):gmatch('%d+') do configured=configured+1 end
-print('[ai-mmo] soul_authority loaded; configured_chat_canary='..configured..'; gameplay_plan_authority=false')
+print('[ai-mmo] soul_authority loaded; configured_chat_canary='..configured..'; gameplay_plan_authority=false; callback_phases=true; acceptance_after_dispatch=true')

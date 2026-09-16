@@ -33,6 +33,17 @@ already queued players or suppress other native/human queue paths. Proving a
 match and its completion still requires native evidence. A new trial after the
 previous marker was consumed needs explicit operator approval, not marker deletion.
 
+Use `scripts/prepare-pvp-retrial.py --config <worldserver.conf>
+--playerbot-config <playerbots.conf> --logs <persistent-logs> --trial <new-id>`
+to validate a proposed retrial without changing configuration. The tool now
+requires both join switches, only Warsong bracket 4, one Warsong instance, and
+zero other battleground/rated-arena targets. Missing or duplicate settings fail
+closed. Existing evidence, including dangling symlinks, cannot be reused.
+`--apply` changes only the marker setting, after the operator has separately
+checked the live population, faction eligibility, zero queues/instances, backup
+and stopped realm. It does not restart, enable ongoing recruitment, or certify
+a match. Never invoke it automatically in response to an empty match counter.
+
 Before activation record eligible factions/roles, zero existing trial instances,
 and native queue state privately. Afterwards verify admission, instance entry,
 balanced participation, objectives, completion and recovery separately. A marker

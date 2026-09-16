@@ -35,8 +35,10 @@ function item:GetBagSlot()return 255 end
 function item:GetSlot()return 23 end
 function item:GetSellPrice()return 13 end
 local auctioneer={GetNPCFlags=function()return 128 end,GetGUIDLow=function()return 90 end}
-function p:GetCreaturesInRange()return {auctioneer} end
+local nearby={auctioneer}
+function p:GetCreaturesInRange()return nearby end
 local now,choice,claimCode,decisionCode,delayed=10,'accept',200,200,nil
+local delayedClaim=nil
 os.time=function()return now end
 AI_MMO.json_get_string=function(raw,key)return type(raw)=='table' and raw[key] end
 AI_MMO.sidecar_post_async=function(path,body,_,callback)
@@ -45,7 +47,9 @@ AI_MMO.sidecar_post_async=function(path,body,_,callback)
         assert(body.options[1].action=='list_auction')
         if delayed then delayed.callback=callback;return end
         callback(decisionCode,{choice=choice,action=choice=='accept' and 'list_auction' or nil})
-    elseif path:match('/claim$') then callback(claimCode,{action='list_auction'})
+    elseif path:match('/claim$') then
+        if delayedClaim then delayedClaim.callback=callback;return end
+        callback(claimCode,{action='list_auction'})
     else
         assert(path:match('/receipt$'));receipts=receipts+1;callback(200,{})
     end
@@ -58,7 +62,7 @@ local function claim(r)
 end
 local function fresh()
     assert(loadfile('lua/scripts/04_owned_auction_trial.lua'))()
-    claimed=false;choice='accept';claimCode=200;decisionCode=200;delayed=nil
+    claimed=false;choice='accept';claimCode=200;decisionCode=200;delayed=nil;delayedClaim=nil;nearby={auctioneer}
     return AI_MMO.owned_auction_trial
 end
 local T=fresh()
@@ -88,6 +92,17 @@ assert(calls==0 and claims==0,'changed funds invalidate approval');p.money=2000
 T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
 callback=delayed.callback;hooks[4](4,p);hooks[3](3,p);callback(200,{choice='accept',action='list_auction'})
 assert(calls==0 and claims==0,'relogin invalidates loot evidence')
+T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
+callback=delayed.callback
+nearby={}
+local oldFlags=auctioneer.GetNPCFlags
+auctioneer.GetNPCFlags=function()error('stale auctioneer dereference')end
+callback(200,{choice='accept',action='list_auction'})
+assert(calls==0 and claims==0 and not T.pending,'despawn must abort before native access')
+auctioneer.GetNPCFlags=oldFlags
+T=fresh();T.observe(p,item,3,now);delayedClaim={};T.poll(now,claim)
+nearby={};delayedClaim.callback(200,{action='list_auction'})
+assert(calls==0 and claims==0 and not T.pending,'departure during claim must abort')
 T=fresh();T.observe(p,item,3,now);T.poll(now,claim)
 assert(calls==1 and claims==1 and receipts==1 and T.done)
 T.poll(now,claim);assert(calls==1,'no native retry')
@@ -114,4 +129,16 @@ assert(not T.report(now+300),'same interval is not repeated')
 assert(T.report(now+600) and reports[2]:match('reserve_blocked=0') and reports[2]:match('observed=0'),'interval counters reset')
 assert(calls==2 and not T.done,'reporting does not dispatch or consume the trial')
 print=originalPrint
+T=fresh();T.observe(p,item,3,now);delayed={};delayedClaim={};T.poll(now,claim)
+callback=delayed.callback
+local newAuctioneer={GetNPCFlags=oldFlags,GetGUIDLow=function()return 90 end}
+nearby={newAuctioneer}
+auctioneer.GetNPCFlags=function()error('captured auctioneer used instead of fresh lookup')end
+callback(200,{choice='accept',action='list_auction'})
+local nativeBefore=calls
+callback(200,{choice='accept',action='list_auction'})
+delayedClaim.callback(200,{action='list_auction'})
+delayedClaim.callback(200,{action='list_auction'})
+assert(calls==nativeBefore+1,'duplicate callbacks must submit exactly once with fresh auctioneer')
+auctioneer.GetNPCFlags=oldFlags
 print('earned auction consent, surplus, stale/session fences, bounded inference, no replay PASS')

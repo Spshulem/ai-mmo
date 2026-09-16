@@ -94,11 +94,21 @@ function T.request(p,auctioneer,now,claimOnce)
     r.decided=true;T.decisions=T.decisions+1;T.sequence=T.sequence+1
     count('requested')
     local id=string.format('%08x-%04x-4000-8000-%012x',now,T.sequence,r.owner)
-    local job={};T.pending=job
+    local auctioneerGuid=auctioneer:GetGUIDLow()
+    local job={stage='deciding'};T.pending=job
     local function current()
-        if T.pending~=job or T.done or Chat.resolve(r.actor)~=p or T.seen[r.owner]~=r then return false end
-        local record,fresh=quote(p,auctioneer,os.time())
-        return record==r and fresh==snapshot
+        if T.pending~=job or T.done or T.seen[r.owner]~=r then return end
+        local livePlayer=Chat.resolve(r.actor)
+        if not livePlayer then return end
+        -- Never dereference captured Player/Creature userdata after HTTP. The
+        -- auctioneer may despawn or the player may move while inference runs.
+        for _,liveAuctioneer in ipairs(livePlayer:GetCreaturesInRange(5) or {}) do
+            if liveAuctioneer:GetGUIDLow()==auctioneerGuid then
+                local record,fresh=quote(livePlayer,liveAuctioneer,os.time())
+                if record==r and fresh==snapshot then return livePlayer,liveAuctioneer end
+                return
+            end
+        end
     end
     local function finish()if T.pending==job then T.pending=false end end
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
@@ -107,18 +117,24 @@ function T.request(p,auctioneer,now,claimOnce)
         snapshot=snapshot,context='Source: native loot event. This is not a human chat or a sale receipt. Retain at least 40 linen and native deposit reserve. No confirmed buyer demand is available.',
         options={{action='list_auction',description=string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
     },nil,function(code,raw)
+        if T.pending~=job or job.stage~='deciding' then return end
+        job.stage='decided'
         if not current() then finish();return end
         if code~=200 or AI_MMO.json_get_string(raw or '', 'choice')~='accept'
           or AI_MMO.json_get_string(raw or '', 'action')~='list_auction' then
             print('[ai-mmo] owned_auction_trial decision=declined_or_unavailable');finish();return
         end
+        job.stage='claiming'
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
             decision_id=id,character_guid=r.owner,player_guid=r.owner,snapshot=snapshot,
         },nil,function(claimCode,body)
-            if not current() or claimCode~=200 or AI_MMO.json_get_string(body or '', 'action')~='list_auction' then finish();return end
+            if T.pending~=job or job.stage~='claiming' then return end
+            job.stage='claimed'
+            local livePlayer,liveAuctioneer=current()
+            if not livePlayer or claimCode~=200 or AI_MMO.json_get_string(body or '', 'action')~='list_auction' then finish();return end
             r.approved=snapshot
             r.decision_id=id
-            local ok,result=pcall(T.attempt,p,auctioneer,os.time(),claimOnce)
+            local ok,result=pcall(T.attempt,livePlayer,liveAuctioneer,os.time(),claimOnce)
             AI_MMO.sidecar_post_async('/soul/authority/receipt',{
                 decision_id=id,character_guid=r.owner,player_guid=r.owner,
                 outcome=ok and (result and 'issued' or 'rejected') or 'unknown',
@@ -150,6 +166,7 @@ function T.poll(now,claimOnce)
     end
 end
 if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
+    print('[ai-mmo] owned_auction_trial loaded; fresh_callback_actors=true; callback_phases=true; one_shot=true')
     lastReport=os.time()
     RegisterPlayerEvent(32,function(_,p,item,count)
         local ok=pcall(T.observe,p,item,count,os.time())

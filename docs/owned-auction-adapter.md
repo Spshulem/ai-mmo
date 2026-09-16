@@ -12,6 +12,13 @@ result.
 
 Loot evidence captures the actor's current session epoch. The timer re-resolves that reference; logout/relogin and expired observations invalidate it. Tests exercise the registered timer as well as direct submission helpers. The timer fix alone does not enable either trial gate or prove a sale.
 
+Both model and claim callbacks resolve the player session again and look up the
+exact auctioneer among the player's current nearby creatures. They never use
+captured native player or creature objects after HTTP. Departure, despawn,
+inventory/funds changes and expired sessions abort without submission; repeated
+callbacks cannot open another claim. This fixes callback safety, not the missing
+autonomous selling-trip or buyer-demand loop.
+
 `04_owned_auction_trial.lua` is separately gated by `AI_MMO_OWNED_AUCTION_TRIAL=1`. It observes native loot event 32, accepts only a complete newly looted linen stack, excludes characters with material-using professions or active quest needs, and expires observations after one hour. Inventory imported or generated before that event is not eligible. Movement, splitting, merging or losing the recorded stack invalidates it. The bot must naturally reach an auctioneer; this does not yet plan travel or purchases.
 
 Before one native submission, an atomic persistent directory claim records the exact owner, item GUID, count, quote, pre-submit money and timestamps in `logs/ai-mmo-owned-auction-trial.once/intent.json`. Failed receipt writes prohibit submission. Rejection, uncertainty and restarts never automatically rearm the trial. Do not delete this marker. Treat any submitted result as unconfirmed until native inventory, auction, fee and mail evidence reconciles it. The fixed small trial quote is not an economic pricing model.
