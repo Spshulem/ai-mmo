@@ -25,11 +25,11 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     await db.query("INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone) VALUES(1,1,1,'AuthorityFixture',?,'alliance','fixture')",[JSON.stringify({vibe:'cautious'})]);
     // Derive required mapping defaults from native schema; no live character is used.
     await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class) VALUES(1,101,1,1,1)");
-  });
+  },30_000);
   afterAll(async()=>{
     if(db)await db.end();
     if(admin){if(created&&/^ai_mmo_authority_test_[a-f0-9]{32}$/.test(schema))await admin.query(`DROP DATABASE \`${schema}\``);await admin.end();}
-  });
+  },30_000);
   const request=(id=crypto.randomUUID())=>({decision_id:id,character_guid:101,player_guid:202,
     channel:'whisper',message:'Would you invite me?',snapshot:'session1|alive|solo',context:'No current activity verified.',
     options:[{action:'invite',description:'Attempt a party invitation to this player'}]});
@@ -86,5 +86,36 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     await db.query('UPDATE soul_authority_decision SET deadline=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE decision_id=?',[q2.decision_id]);
     expect((await post(good,'/claim',{decision_id:q2.decision_id,character_guid:101,player_guid:202,snapshot:q2.snapshot})).status).toBe(409);
     expect(digest(q2.snapshot)).not.toBe(digest('other session'));
+  });
+  test('economic admission survives route recreation, respects refusal and leaves human messages uncoalesced',async()=>{
+    let calls=0;
+    const decline=(async()=>{calls++;return infer('decline')({} as never);}) as typeof completeStructured;
+    const q={...request(),player_guid:101,channel:'activity',snapshot:'earned-stack:77|session:1',
+      options:[{action:'list_auction',description:'Attempt an earned-stack listing'}],
+      economic_observation:{source:'native_loot_and_inventory',item_id:2589,stack_count:3,
+        retained_count:40,wallet_copper:2000,bag_slots:16,occupied_slots:16,free_slots:0,buyer_demand:'unknown'}};
+    const app=createAuthorityRoute(()=>db,decline);
+    expect((await post(app,'/decide',q)).status).toBe(200);
+    expect((await post(app,'/claim',{decision_id:q.decision_id,character_guid:101,player_guid:101,snapshot:q.snapshot})).status).toBe(409);
+    const restarted=createAuthorityRoute(()=>db,decline);
+    const blocked=await post(restarted,'/decide',{...q,decision_id:crypto.randomUUID()});
+    expect(blocked.status).toBe(409);
+    expect((await blocked.json() as {error:string}).error).toBe('activity_cooldown');
+    await db.query('UPDATE soul_authority_decision SET created_at=TIMESTAMPADD(SECOND,-61,NOW(3)) WHERE decision_id=?',[q.decision_id]);
+    const unchanged=await post(restarted,'/decide',{...q,decision_id:crypto.randomUUID()});
+    expect((await unchanged.json() as {error:string}).error).toBe('activity_already_considered');
+    expect(calls).toBe(1);
+    expect((await post(restarted,'/decide',request())).status).toBe(200);
+    expect(calls).toBe(2);
+    const changed={...q,decision_id:crypto.randomUUID(),economic_observation:{...q.economic_observation,occupied_slots:1,free_slots:15}};
+    expect((await post(restarted,'/decide',changed)).status).toBe(200);
+    expect(calls).toBe(3);
+    const failure={...changed,decision_id:crypto.randomUUID(),snapshot:'new-earned-stack:78'};
+    await db.query("UPDATE soul_authority_decision SET created_at=TIMESTAMPADD(SECOND,-61,NOW(3)) WHERE decision_id=?",[changed.decision_id]);
+    const failing=createAuthorityRoute(()=>db,(async()=>{throw new Error('fixture outage');}) as typeof completeStructured);
+    failing.onError((_e,c)=>c.json({error:'model_unavailable'},503));
+    expect((await post(failing,'/decide',failure)).status).toBe(503);
+    expect((await post(restarted,'/decide',{...failure,decision_id:crypto.randomUUID()})).status).toBe(409);
+    expect(calls,'provider failure must not create retry storms').toBe(3);
   });
 });

@@ -80,6 +80,31 @@ local function quote(p,auctioneer,now)
     return r,table.concat({r.owner,r.item,r.count,r.bag,r.slot,r.at,r.bid,r.buyout,r.money,
         auctioneer:GetGUIDLow(),Chat.scope(p)},'|'),item
 end
+function T.economic_observation(p,r)
+    -- Read only carried bag occupancy, not banks/equipment or invented needs.
+    -- This is measured context for a choice, never an automatic sell trigger.
+    local ok,result=pcall(function()
+        local total,occupied=16,0
+        for slot=23,38 do if p:GetItemByPos(255,slot) then occupied=occupied+1 end end
+        for bag=19,22 do
+            local container=p:GetItemByPos(255,bag)
+            if container then
+                local size=container:GetBagSize()
+                if type(size)~='number' or size%1~=0 or size<0 or size>36 then return end
+                total=total+size
+                for slot=0,size-1 do if p:GetItemByPos(bag,slot) then occupied=occupied+1 end end
+            end
+        end
+        return {source='native_loot_and_inventory',item_id=2589,stack_count=r.count,
+            retained_count=p:GetItemCount(2589)-r.count,wallet_copper=p:GetCoinage(),
+            bag_slots=total,occupied_slots=occupied,free_slots=total-occupied,buyer_demand='unknown'}
+    end)
+    if ok then return result end
+end
+local function bag_snapshot(facts)
+    return table.concat({facts.bag_slots,facts.occupied_slots,facts.free_slots,
+        facts.retained_count,facts.wallet_copper,facts.item_id,facts.stack_count},':')
+end
 function T.attempt(p,auctioneer,now,claimOnce)
     local r,snapshot,item=quote(p,auctioneer,now)
     if not r or r.approved~=snapshot then return false end
@@ -94,6 +119,9 @@ function T.request(p,auctioneer,now,claimOnce)
     if T.pending or T.decisions>=8 then return false end
     local r,snapshot=quote(p,auctioneer,now)
     if not r or r.decided then return false end
+    local observation=T.economic_observation(p,r)
+    if not observation then count('candidate_failed');return false end
+    local bags=bag_snapshot(observation)
     r.decided=true;T.decisions=T.decisions+1;T.sequence=T.sequence+1
     count('requested')
     local id=string.format('%08x-%04x-4000-8000-%012x',now,T.sequence,r.owner)
@@ -108,7 +136,8 @@ function T.request(p,auctioneer,now,claimOnce)
         for _,liveAuctioneer in ipairs(livePlayer:GetCreaturesInRange(5) or {}) do
             if liveAuctioneer:GetGUIDLow()==auctioneerGuid then
                 local record,fresh=quote(livePlayer,liveAuctioneer,os.time())
-                if record==r and fresh==snapshot then return livePlayer,liveAuctioneer end
+                local currentFacts=record==r and T.economic_observation(livePlayer,r) or nil
+                if fresh==snapshot and currentFacts and bag_snapshot(currentFacts)==bags then return livePlayer,liveAuctioneer end
                 return
             end
         end
@@ -116,8 +145,10 @@ function T.request(p,auctioneer,now,claimOnce)
     local function finish()if T.pending==job then T.pending=false end end
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
         decision_id=id,character_guid=r.owner,player_guid=r.owner,channel='activity',
-        message='A newly looted surplus linen stack is available to list at this nearby auctioneer. Decide whether to sell it.',
-        snapshot=snapshot,context='Source: native loot event. This is not a human chat or a sale receipt. Retain at least 40 linen and native deposit reserve. No confirmed buyer demand is available.',
+        message='You observed earned inventory and a nearby auctioneer. Decide whether selling this stack now serves your goal, or keep it and continue your work.',
+        snapshot=snapshot,economic_observation=observation,
+        context=('Source: native loot and inventory. Not human chat or a sale receipt. Retain at least 40 linen and native deposit reserve. Buyer demand is unknown. Current activity: '..
+            (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable; do not invent a current task')):sub(1,4000),
         options={{action='list_auction',description=string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
     },nil,function(code,raw)
         if T.pending~=job or job.stage~='deciding' then return end

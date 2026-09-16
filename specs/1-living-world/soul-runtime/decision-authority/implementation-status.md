@@ -106,6 +106,30 @@ enrolled character as an invisible error fallback.
 
 ## Earned-auction decision trial
 
+### Economic decision awareness and token admission
+
+The trial now supplies measured carried-bag occupancy, retained linen, funds,
+unknown buyer demand and the current native activity description when available.
+Inventory evidence is not an instruction to sell: refusal/continue/clarify have
+no action, including when every bag slot is occupied. All-bag free slots do not
+certify compatibility with a particular item or specialty bag. Native safeguards
+remain necessary; the soul may choose to retain more than their minimum reserve.
+
+Before inference, the authority route serializes per-soul activity admission
+using the existing mapping lock and persisted ledger. It imposes a 60-second
+background cooldown and suppresses the same unchanged opportunity for 15 minutes,
+including after refusal, provider failure or process restart. Material changes
+can invite a fresh decision after the cooldown; they do not choose an action.
+Human messages bypass this background coalescing. Old acceptances are never
+returned as new execution permits. The shared model budget remains in force.
+Inspector exposes the trigger and observed bag counts, not private reasoning.
+
+This is partial T06/T07/T20/T29 work, not a persistent maintenance plan. It still
+starts from earned loot near an auctioneer. Detecting bag pressure while roaming,
+choosing a destination, bounded selling travel, a reusable plan lease, and
+replanning after a dungeon or battleground remain open. No new gameplay authority
+or population promotion is implied by these changes.
+
 The single-listing trial now asks the owning soul through the durable authority
 ledger before claiming or dispatching a listing. Its `activity` event is not
 human dialogue and does not enter private chat memory. Approval binds the exact

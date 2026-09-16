@@ -7,6 +7,7 @@ import { completeStructured } from '../llm.ts';
 import { env } from '../env.ts';
 import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validateChoice, claimable } from './authority.ts';
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
+import {activityAdmission} from './activity-admission.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -31,6 +32,18 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
       if(same[0]) {await conn.rollback();return c.json({error:same[0].request_hash===digest(q)?'decision_already_received':'decision_id_conflict'},409);}
       const [busy]=await conn.execute<RowDataPacket[]>("SELECT decision_id FROM soul_authority_decision WHERE soul_id=? AND state IN ('thinking','ready','claimed') AND deadline>NOW(3) LIMIT 1",[mapping[0].soul_id]);
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
+      if(q.channel==='activity'){
+        // Same per-soul lock as insertion: concurrent callers and process
+        // restarts cannot bypass admission. Failures also back off. No extra
+        // model call for a new UUID describing the same unchanged opportunity.
+        const [recent]=await conn.execute<(RowDataPacket&{request_json:unknown;age_seconds:number})[]>(
+          `SELECT request_json,TIMESTAMPDIFF(SECOND,created_at,NOW(3)) age_seconds
+           FROM soul_authority_decision WHERE soul_id=? AND created_at>TIMESTAMPADD(SECOND,-900,NOW(3))
+           AND JSON_UNQUOTE(JSON_EXTRACT(request_json,'$.channel'))='activity'
+           ORDER BY created_at DESC LIMIT 20`,[mapping[0].soul_id]);
+        const blocked=activityAdmission(q,recent);
+        if(blocked){await conn.rollback();return c.json({error:blocked},409);}
+      }
       const [souls]=await conn.execute<RowDataPacket[]>('SELECT id,name,persona_json FROM soul WHERE id=?',[mapping[0].soul_id]);
       soul=souls[0];
       if(!soul){await conn.rollback();return c.json({error:'missing_soul'},404);}
@@ -45,7 +58,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
       const [goals]=await db.execute<RowDataPacket[]>('SELECT goal_text,goal_source FROM soul_goal WHERE soul_id=? LIMIT 1',[soul!.id]);
       const output=await infer({model:env.MODEL_CHATTER,system:AUTHORITY_PROMPT,
         user:JSON.stringify({persona:decode(soul!.persona_json),goal:goals[0]??null,obligations,
-          memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,options:q.options}),
+          memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,
+          economic_observation:q.economic_observation??null,options:q.options}),
         schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(40000)});
       const choice=validateChoice(output.parsed,q.options);
       const [updated]=await db.execute<ResultSetHeader>("UPDATE soul_authority_decision SET result_json=?,state=?,deadline=TIMESTAMPADD(SECOND,15,NOW(3)) WHERE decision_id=? AND state='thinking' AND deadline>NOW(3)",

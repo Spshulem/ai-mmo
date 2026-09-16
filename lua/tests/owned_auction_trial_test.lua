@@ -22,7 +22,10 @@ function p:IsInCombat()return false end
 function p:HasSkill(id)return self.skills[id]~=nil end
 function p:GetSkillValue(id)return self.skills[id] end
 function p:HasQuestForItem()return self.quest end
-function p:GetItemByPos()return item end
+local fullBags=false
+function p:GetItemByPos(bag,slot)
+    if bag==255 and slot>=23 and slot<=38 and (slot==23 or fullBags) then return item end
+end
 function p:GetCoinage()return self.money end
 function p:GetItemCount()return self.linen end
 local calls,claims,receipts=0,0,0
@@ -45,6 +48,10 @@ AI_MMO.sidecar_post_async=function(path,body,_,callback)
     if path:match('/decide$') then
         assert(body.channel=='activity' and body.character_guid==body.player_guid)
         assert(body.options[1].action=='list_auction')
+        assert(body.economic_observation.bag_slots==16)
+        assert(body.economic_observation.free_slots==(fullBags and 0 or 15))
+        assert(body.economic_observation.retained_count==40)
+        assert(body.economic_observation.buyer_demand=='unknown')
         if delayed then delayed.callback=callback;return end
         callback(decisionCode,{choice=choice,action=choice=='accept' and 'list_auction' or nil})
     elseif path:match('/claim$') then
@@ -84,6 +91,14 @@ for _,refusal in ipairs({'decline','clarify','continue'}) do
     T=fresh();T.observe(p,item,3,now);choice=refusal;T.poll(now,claim)
     assert(calls==0 and claims==0)
 end
+fullBags=true;T=fresh();T.observe(p,item,3,now);choice='decline';T.poll(now,claim)
+assert(calls==0 and claims==0,'a full bag does not override the soul refusing to sell')
+fullBags=false
+T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
+local bagCallback=delayed.callback;fullBags=true
+bagCallback(200,{choice='accept',action='list_auction'})
+assert(calls==0 and claims==0,'changed bag pressure invalidates the earlier choice')
+fullBags=false
 T=fresh();T.observe(p,item,3,now);decisionCode=503;T.poll(now,claim);assert(calls==0)
 T=fresh();T.observe(p,item,3,now);claimCode=409;T.poll(now,claim);assert(calls==0)
 T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)

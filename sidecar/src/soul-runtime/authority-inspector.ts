@@ -5,6 +5,9 @@ export async function inspectAuthority(db:Pick<Pool,'execute'>,soulId:number) {
   const [rows]=await db.execute<RowDataPacket[]>(`SELECT decision_id,state,
     deadline<=NOW(3) expired,created_at,updated_at,
     JSON_UNQUOTE(JSON_EXTRACT(request_json,'$.channel')) channel,
+    JSON_UNQUOTE(JSON_EXTRACT(request_json,'$.economic_observation.source')) decision_trigger,
+    JSON_EXTRACT(request_json,'$.economic_observation.free_slots') observed_free_slots,
+    JSON_EXTRACT(request_json,'$.economic_observation.bag_slots') observed_bag_slots,
     JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.choice')) choice,
     JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action')) action,
     JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) dispatch_outcome,
@@ -14,7 +17,8 @@ export async function inspectAuthority(db:Pick<Pool,'execute'>,soulId:number) {
     JSON_EXTRACT(result_json,'$.tokens_out') tokens_out
     FROM soul_authority_decision WHERE soul_id=? ORDER BY created_at DESC,decision_id DESC LIMIT 30`,[soulId]);
   const keys=['decision_id','state','expired','created_at','updated_at','channel','choice','action',
-    'dispatch_outcome','delivery_outcome','model','tokens_in','tokens_out'];
+    'dispatch_outcome','delivery_outcome','model','tokens_in','tokens_out',
+    'decision_trigger','observed_free_slots','observed_bag_slots'];
   return {coverage:'directed_chat_experimental',native_plan_authority:false,completion_certified:false,
     decisions:rows.map(row=>Object.fromEntries(keys.map(key=>[key,row[key]??null])))};
 }
