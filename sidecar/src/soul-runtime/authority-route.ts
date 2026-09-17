@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
+import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db.ts';
 import { completeStructured } from '../llm.ts';
 import { env } from '../env.ts';
@@ -14,12 +15,19 @@ const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.numbe
 const receiptSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),outcome:z.enum(['issued','rejected','unknown'])}).strict();
 const deliverySchema=receiptSchema.extend({outcome:z.enum(['native_accepted','unknown'])});
-const pvpProgressSchema=claimSchema.extend({source:z.literal('native_bg_snapshot'),
+const pvpProgressSchema=claimSchema.extend({source:z.enum(['native_bg_snapshot','native_pvpstats']),
   phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff)}).strict();
 interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
 function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
+type PvpCompletionVerifier=(db:Pick<PoolConnection,'execute'>,instanceId:number,characterGuid:number)=>Promise<boolean>;
+const verifyPvpCompletion:PvpCompletionVerifier=async(db,instanceId,characterGuid)=>{
+  const [rows]=await db.execute(`SELECT 1 FROM acore_characters.pvpstats_battlegrounds b
+    JOIN acore_characters.pvpstats_players p ON p.battleground_id=b.id
+    WHERE b.id=? AND b.type=2 AND p.character_guid=? LIMIT 1`,[instanceId,characterGuid]);
+  return Array.isArray(rows)&&rows.length===1;
+};
 
-export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
+export function createAuthorityRoute(getDb=pool, infer=completeStructured, completedPvp=verifyPvpCompletion) {
   const app=new Hono();
   app.post('/decide',zValidator('json',AuthorityRequestSchema),async c=>{
     const q=c.req.valid('json'), db=getDb(), conn=await db.getConnection();
@@ -136,6 +144,14 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
         (result.pvp_instance && result.pvp_instance!==q.instance_id) ||
         (q.phase==='completed' && !['entered','completed'].includes(result.pvp_phase)) ||
         (result.pvp_phase==='completed' && q.phase!=='completed')){
+        await conn.rollback();return c.json({recorded:false},409);
+      }
+      // A player can leave the battleground before Lua observes WAIT_LEAVE.
+      // Reconcile only against the exact native match and participant receipt;
+      // absence is unresolved, never inferred completion.
+      if(q.source==='native_pvpstats' &&
+        (q.phase!=='completed'||result.pvp_phase!=='entered'||
+          !await completedPvp(conn,q.instance_id,q.character_guid))){
         await conn.rollback();return c.json({recorded:false},409);
       }
       if(result.pvp_phase===q.phase){

@@ -86,9 +86,27 @@ function P.observe(guid,job)
     end
     if job.outcome=='rejected' then P.active[guid]=nil;return end
     local p=Chat.resolve(job.actor)
-    if not p then return end -- No session substitution; persisted attempt stays unresolved.
-    local progress=p:ReadSoulWarsongProgress(job.snapshot)
-    if not progress or not progress.instance_id or not progress.phase then return end
+    local progress=p and p:ReadSoulWarsongProgress(job.snapshot) or nil
+    if not progress or not progress.instance_id or not progress.phase then
+        -- WAIT_LEAVE can be shorter than the Lua observation interval. Once
+        -- exact native entry is recorded, let the sidecar verify the durable
+        -- native PvP participant receipt. A missing receipt remains unresolved.
+        local now=os.time()
+        if job.entered and job.instanceId and (job.nextReconcile or 0)<=now then
+            job.nextReconcile=now+30;job.reporting=true
+            AI_MMO.sidecar_post_async('/soul/authority/pvp-progress',{
+                decision_id=job.id,character_guid=guid,player_guid=guid,snapshot=job.snapshot,
+                source='native_pvpstats',instance_id=job.instanceId,phase='completed',
+            },nil,function(status)
+                job.reporting=false
+                if P.active[guid]==job and status==200 then
+                    P.active[guid]=nil;P.cooldown[guid]=os.time()+900
+                    print('[ai-mmo] soul_pvp native_match_receipt_observed=1')
+                end
+            end)
+        end
+        return
+    end
     local phase=job.entered and progress.phase or 'entered'
     if phase=='entered' and job.entered then return end
     job.reporting=true
@@ -98,7 +116,7 @@ function P.observe(guid,job)
     },nil,function(status)
         job.reporting=false
         if P.active[guid]~=job or status~=200 then return end
-        if phase=='entered' then job.entered=true
+        if phase=='entered' then job.entered=true;job.instanceId=progress.instance_id
         elseif phase=='completed' then
             P.active[guid]=nil;P.cooldown[guid]=os.time()+900
             print('[ai-mmo] soul_pvp native_match_end_observed=1')

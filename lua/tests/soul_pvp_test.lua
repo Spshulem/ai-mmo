@@ -1,8 +1,9 @@
 local p,timers={guid=9,ready=true,session=1},{}
-local response,delayed,claimResponse='accept',nil,200
+local response,delayed,claimResponse,reconcileResponse='accept',nil,200,409
 local queued,claimed,reported=0,0,0
 local activeProgress=nil
-os.time=function()return 100 end
+local now=100
+os.time=function()return now end
 os.getenv=function()return nil end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
 function p:GetGUIDLow()return self.guid end
@@ -27,13 +28,14 @@ AI_MMO.sidecar_post_async=function(path,body,_,callback)
         reported=reported+1;callback(200,{recorded=true})
     else
         assert(path:match('/pvp%-progress$'))
-        assert(body.source=='native_bg_snapshot' and body.instance_id==17)
-        callback(200,{recorded=true})
+        assert(body.instance_id==17)
+        if body.source=='native_pvpstats' then callback(reconcileResponse,{recorded=reconcileResponse==200})
+        else assert(body.source=='native_bg_snapshot');callback(200,{recorded=true}) end
     end
 end
 local function fresh()
     assert(loadfile('lua/scripts/07_soul_pvp.lua'))()
-    p.ready=true;response='accept';delayed=nil;claimResponse=200;activeProgress=nil
+    p.ready=true;response='accept';delayed=nil;claimResponse=200;reconcileResponse=409;activeProgress=nil;now=100
     return AI_MMO.soul_pvp
 end
 for _,choice in ipairs({'decline','clarify','continue','error'}) do
@@ -55,7 +57,8 @@ assert(queued==1 and reported==1 and P.pending==0,'duplicate response cannot rep
 assert(P.active[9]);assert(not P.request(p,2000),'unresolved queue stays active even after cooldown')
 P.observe(9,P.active[9]);assert(P.active[9],'no match evidence is not a completion')
 activeProgress={phase='entered',instance_id=17};P.observe(9,P.active[9]);assert(P.active[9].entered)
-activeProgress={phase='completed',instance_id=17};P.observe(9,P.active[9]);assert(not P.active[9])
+activeProgress=nil;P.observe(9,P.active[9]);assert(P.active[9],'missing durable match receipt stays unresolved')
+now=131;reconcileResponse=200;P.observe(9,P.active[9]);assert(not P.active[9])
 delayed=nil;assert(P.request(p,2000));assert(queued==2,'new completed cycle needs a fresh model choice')
 P=fresh();delayed={};P.request(p,100);callback=delayed.callback
 timers[#timers]();callback(200,{choice='accept',action='queue_warsong'})
