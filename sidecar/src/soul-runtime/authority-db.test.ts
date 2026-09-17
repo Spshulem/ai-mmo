@@ -133,7 +133,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect((await post(app,'/receipt',{...claim,snapshot:undefined,outcome:'issued'})).status).toBe(200);
     await db.query("UPDATE soul_authority_decision SET created_at=TIMESTAMPADD(SECOND,-901,NOW(3))");
     let verified:unknown[]=[];
-    const restart=createAuthorityRoute(()=>db,choose,async(_conn,instance,guid)=>{verified=[instance,guid];return instance===17&&guid===101;});
+    const restart=createAuthorityRoute(()=>db,choose,async(_conn,instance,guid,enteredAt)=>{verified=[instance,guid,enteredAt];return instance===17&&guid===101&&typeof enteredAt==='string';});
     let blocked=await post(restart,'/decide',{...q,decision_id:crypto.randomUUID()});
     expect((await blocked.json() as any).error).toBe('pvp_previous_attempt_unresolved');
     expect(calls).toBe(1);
@@ -144,7 +144,8 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect((await post(restart,'/pvp-progress',{...progress,instance_id:18})).status).toBe(409);
     expect((await post(restart,'/pvp-progress',{...progress,source:'native_pvpstats',instance_id:18})).status).toBe(409);
     expect((await post(restart,'/pvp-progress',{...progress,source:'native_pvpstats'})).status).toBe(200);
-    expect(verified).toEqual([17,101]);
+    expect(verified.slice(0,2)).toEqual([17,101]);
+    expect(typeof verified[2]).toBe('string');
     expect((await post(restart,'/pvp-progress',progress)).status).toBe(200);
     expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(409);
     expect((await post(restart,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(200);

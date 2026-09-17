@@ -19,11 +19,16 @@ const pvpProgressSchema=claimSchema.extend({source:z.enum(['native_bg_snapshot',
   phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff)}).strict();
 interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
 function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
-type PvpCompletionVerifier=(db:Pick<PoolConnection,'execute'>,instanceId:number,characterGuid:number)=>Promise<boolean>;
-const verifyPvpCompletion:PvpCompletionVerifier=async(db,instanceId,characterGuid)=>{
+type PvpCompletionVerifier=(db:Pick<PoolConnection,'execute'>,instanceId:number,characterGuid:number,enteredAt:string)=>Promise<boolean>;
+const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGuid,enteredAt)=>{
+  // pvpstats_battlegrounds.id is a statistics-row ID, not Battleground::GetInstanceID().
+  // The authority row already binds the runtime instance at entry. While that
+  // attempt remains unresolved the soul cannot queue again, so the same actor's
+  // first durable WSG result after entry is the completion receipt for it.
   const [rows]=await db.execute(`SELECT 1 FROM acore_characters.pvpstats_battlegrounds b
     JOIN acore_characters.pvpstats_players p ON p.battleground_id=b.id
-    WHERE b.id=? AND b.type=2 AND p.character_guid=? LIMIT 1`,[instanceId,characterGuid]);
+    WHERE b.type=2 AND p.character_guid=? AND b.date>=? AND b.date<=TIMESTAMPADD(HOUR,6,?)
+    ORDER BY b.date LIMIT 1`,[characterGuid,enteredAt,enteredAt]);
   return Array.isArray(rows)&&rows.length===1;
 };
 
@@ -147,11 +152,11 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         await conn.rollback();return c.json({recorded:false},409);
       }
       // A player can leave the battleground before Lua observes WAIT_LEAVE.
-      // Reconcile only against the exact native match and participant receipt;
-      // absence is unresolved, never inferred completion.
+      // Reconcile only an exact admitted runtime instance against that actor's
+      // bounded native WSG participant receipt; absence remains unresolved.
       if(q.source==='native_pvpstats' &&
-        (q.phase!=='completed'||result.pvp_phase!=='entered'||
-          !await completedPvp(conn,q.instance_id,q.character_guid))){
+        (q.phase!=='completed'||result.pvp_phase!=='entered'||typeof result.pvp_observed_at!=='string'||
+          !await completedPvp(conn,q.instance_id,q.character_guid,result.pvp_observed_at))){
         await conn.rollback();return c.json({recorded:false},409);
       }
       if(result.pvp_phase===q.phase){
