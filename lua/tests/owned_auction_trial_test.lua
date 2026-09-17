@@ -18,7 +18,7 @@ function p:GetInstanceId()return 0 end
 function p:GetPhaseMask()return 1 end
 function p:GetZoneId()return 12 end
 function p:IsAlive()return true end
-function p:IsInCombat()return false end
+function p:IsInCombat()return self.combat==true end
 function p:HasSkill(id)return self.skills[id]~=nil end
 function p:GetSkillValue(id)return self.skills[id] end
 function p:HasQuestForItem()return self.quest end
@@ -75,12 +75,13 @@ end
 local T=fresh()
 p.human=true;assert(not T.observe(p,item,3,now));p.human=nil
 for _,skill in ipairs({164,165,171,197,202,333,755,773}) do
-    p.skills={[skill]=80};assert(not T.observe(p,item,3,now))
+    p.skills={[skill]=80};assert(T.observe(p,item,3,now))
+    assert(not T.request(p,auctioneer,now,claim),'profession protection is checked at decision time')
 end
-p.skills={[129]=79};assert(not T.observe(p,item,3,now))
+p.skills={[129]=79};assert(T.observe(p,item,3,now));assert(not T.request(p,auctioneer,now,claim))
 p.skills={[129]=80,[182]=50,[186]=100,[393]=90}
 assert(T.observe(p,item,3,now),'gathering and advanced First Aid must not exclude seller')
-p.quest=true;assert(not T.observe(p,item,3,now));p.quest=nil
+p.quest=true;assert(T.observe(p,item,3,now));assert(not T.request(p,auctioneer,now,claim));p.quest=nil
 assert(not T.observe(p,item,2,now),'merged preexisting stack is not freshly earned')
 assert(not T.attempt(p,auctioneer,now,claim),'attempt requires accepted, claimed decision')
 item.count=4;assert(not T.request(p,auctioneer,now,claim));item.count=3
@@ -94,6 +95,17 @@ end
 fullBags=true;T=fresh();T.observe(p,item,3,now);choice='decline';T.poll(now,claim)
 assert(calls==0 and claims==0,'a full bag does not override the soul refusing to sell')
 fullBags=false
+T=fresh();p.combat=true
+assert(T.observe(p,item,3,now),'combat loot must retain earned-stock evidence')
+assert(not T.request(p,auctioneer,now,claim),'observation cannot authorize selling during combat')
+assert(T.decisions==0 and calls==0 and claims==0)
+p.combat=false;choice='decline';T.poll(now,claim)
+assert(T.decisions==1 and calls==0 and claims==0,'the soul can refuse after combat ends')
+T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
+local combatCallback=delayed.callback;p.combat=true
+combatCallback(200,{choice='accept',action='list_auction'})
+assert(calls==0 and claims==0,'combat beginning during inference invalidates execution')
+p.combat=false
 T=fresh();T.observe(p,item,3,now);delayed={};T.poll(now,claim)
 local bagCallback=delayed.callback;fullBags=true
 bagCallback(200,{choice='accept',action='list_auction'})

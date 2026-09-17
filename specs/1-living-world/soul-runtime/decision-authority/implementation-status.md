@@ -108,6 +108,14 @@ enrolled character as an invisible error fallback.
 
 ### Economic decision awareness and token admission
 
+Earned-loot observation is now independent of transaction eligibility. The loot
+callback records complete newly earned linen stacks for native bot sessions even
+in combat or while a profession/quest protects those supplies. At a safe decision
+checkpoint, the existing resource protections are checked again before inference
+and after both asynchronous callbacks. Regression tests cover combat loot,
+post-combat refusal, and combat starting during inference. This repairs lost
+provenance; it does not grant permission to sell protected inventory.
+
 The trial now supplies measured carried-bag occupancy, retained linen, funds,
 unknown buyer demand and the current native activity description when available.
 Inventory evidence is not an instruction to sell: refusal/continue/clarify have

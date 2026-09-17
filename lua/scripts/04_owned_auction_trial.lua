@@ -32,7 +32,11 @@ function T.observe(p,item,quantity,now)
     -- Only a complete newly looted linen stack; never bootstrap from inventory.
     count('loot_events')
     if T.done then return false end
-    if not eligible(p) then count('loot_ineligible');return false end
+    -- Loot is evidence, not permission to transact. Combat, a profession or a
+    -- current quest can prevent selling NOW, but must not erase earned-stock
+    -- provenance before the owning soul can consider it at a safe checkpoint.
+    -- Recheck those constraints in quote(), including after model callbacks.
+    if not AI_MMO.is_playerbot_session(p) then count('loot_ineligible');return false end
     if item:GetEntry()~=2589 then count('loot_other_item');return false end
     if quantity~=item:GetCount() or quantity<1 or quantity>20 then count('loot_stack_rejected');return false end
     local id=p:GetGUIDLow()
