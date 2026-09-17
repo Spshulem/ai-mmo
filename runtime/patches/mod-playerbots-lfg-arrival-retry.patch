@@ -1,0 +1,40 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -10,2 +10,3 @@
+ #include <stack>
+ #include "AiMmoPartyAbsence.h"
++#include "AiMmoLfgArrival.h"
+@@ -650,1 +651,2 @@
+     AiMmoPartyAbsence::Lease partyAbsence;
++    AiMmoLfgArrival::Lease lfgArrival;
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -579,3 +579,26 @@ void PlayerbotAI::UpdateAIGroupMaster()
+     }
++
++    // A formed native LFG group has already accepted its dungeon. If the
++    // core's first teleport was denied while this bot was temporarily busy,
++    // retry the ordinary client request on a strict per-group lease. The core
++    // remains authoritative and can deny every unsafe request.
++    uint32 lfgMap = group && group->isLFGGroup() ?
++        sLFGMgr->GetDungeonMapId(group->GetGUID()) : 0;
++    bool lfgArrivalEligible = group && group->isLFGGroup() && lfgMap &&
++        sRandomPlayerbotMgr.IsRandomBot(bot) && !IsRealPlayer() && !IsAlt() &&
++        !HasRealPlayerMaster() && !bot->InBattleground() &&
++        sLFGMgr->GetState(bot->GetGUID()) == lfg::LFG_STATE_DUNGEON;
++    bool lfgArrived = lfgArrivalEligible && bot->GetMapId() == lfgMap;
++    bool lfgSafe = bot->IsAlive() && !bot->IsInCombat() &&
++        !bot->IsBeingTeleported() && !bot->IsDuringRemoveFromWorld();
++    if (lfgArrival.Update(group ? group->GetGUID().GetCounter() : 0,
++                          absenceNow, lfgArrivalEligible, lfgArrived, lfgSafe))
++    {
++        WorldPacket* packet = new WorldPacket(CMSG_LFG_TELEPORT);
++        *packet << false;
++        bot->GetSession()->QueuePacket(packet);
++        LOG_INFO("playerbots", "AI MMO LFG arrival retry requested bot={} group={} attempt={}",
++                 bot->GetGUID().GetCounter(), group->GetGUID().GetCounter(), lfgArrival.attempts);
++    }
+
+     // A real player can deliberately hand native party leadership to a

@@ -1,0 +1,37 @@
+#pragma once
+
+#include <cstdint>
+
+namespace AiMmoLfgArrival
+{
+// A formed LFG group has already accepted the dungeon. This lease only retries
+// native entrance delivery when an eligible bot remains outside the assigned
+// dungeon; it never chooses content or bypasses the core's teleport checks.
+struct Lease
+{
+    std::uint64_t group = 0;
+    std::uint64_t retryAt = 0;
+    std::uint8_t attempts = 0;
+
+    bool Update(std::uint64_t groupId, std::uint64_t now, bool eligible,
+                bool arrived, bool safeToRequest)
+    {
+        if (!eligible || !groupId || arrived)
+        {
+            *this = {};
+            return false;
+        }
+        if (group != groupId)
+        {
+            group = groupId;
+            retryAt = now;
+            attempts = 0;
+        }
+        if (!safeToRequest || attempts >= 5 || now < retryAt)
+            return false;
+        ++attempts;
+        retryAt = now + 30;
+        return true;
+    }
+};
+}

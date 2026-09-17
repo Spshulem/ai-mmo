@@ -185,6 +185,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyAbsence.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoPartyAbsence.h"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-party-absence.patch" \
   "src/Bot/PlayerbotAI.cpp" 'AI MMO bounded human-party absence'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoLfgArrival.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoLfgArrival.h"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-arrival-retry.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'AI MMO LFG arrival retry requested'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \
   "src/Ai/World/Rpg/NewRpgInfo.h" "std::string commitmentId;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-progress-window.patch" \
