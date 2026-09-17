@@ -44,6 +44,8 @@ jobs:
           /tmp/ai-mmo-party-absence-test
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-arrival.cpp -o /tmp/ai-mmo-lfg-arrival-test
           /tmp/ai-mmo-lfg-arrival-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-role-readiness.cpp -o /tmp/ai-mmo-lfg-role-readiness-test
+          /tmp/ai-mmo-lfg-role-readiness-test
           c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-soul-authority.cpp -o /tmp/ai-mmo-soul-authority-test
           /tmp/ai-mmo-soul-authority-test
           python3 scripts/test-quest-progress-window.py
