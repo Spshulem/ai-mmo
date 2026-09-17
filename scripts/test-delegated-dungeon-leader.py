@@ -11,22 +11,38 @@ start = patch.index("+    // A real player can deliberately hand native party le
 end = patch.index("+    bool IsRandomBot", start)
 policy = "\n".join(line[1:] for line in patch[start:end].splitlines()
                    if line.startswith("+"))
+upgrade = (Path(__file__).resolve().parents[1] /
+           "runtime/patches/mod-playerbots-lfg-tank-anchor.patch").read_text()
+# Compile the installed policy, including the exact upgrade hunks. The include
+# hunk belongs outside the policy block; every other hunk must match once.
+for hunk in upgrade.split("@@")[2::2]:
+    lines = hunk.splitlines()[1:]
+    old = "\n".join(line[1:] for line in lines if line.startswith((" ", "-")))
+    new = "\n".join(line[1:] for line in lines if line.startswith((" ", "+")))
+    if '#include' in old:
+        continue
+    assert old and policy.count(old) == 1, "upgrade drifted from delegated policy"
+    policy = policy.replace(old, new, 1)
 
 source = r'''
 #include <cassert>
 #include <vector>
+#include <cstdlib>
+#include <string>
+#include "AiMmoDungeonFormation.h"
 using uint32 = unsigned;
 constexpr int BOT_STATE_NON_COMBAT = 0;
-struct PlayerbotAI { bool real=false; bool IsRealPlayer(){return real;} };
+struct PlayerbotAI { bool real=false; bool IsRealPlayer(){return real;} bool HasRealPlayerMaster(){return false;} };
 struct Map { bool dungeon=true; bool IsDungeon(){return dungeon;} };
 struct Guid { unsigned id; unsigned GetCounter(){return id;} };
 struct Player {
  unsigned id,map=1,instance=7; PlayerbotAI* ai=nullptr; Map* worldMap=nullptr;
- bool world=true,alive=true,bg=false,random=true;
+ bool world=true,alive=true,bg=false,random=true,tankRole=false;
  bool IsInWorld(){return world;} bool IsAlive(){return alive;}
  bool InBattleground(){return bg;} unsigned GetMapId(){return map;}
  unsigned GetInstanceId(){return instance;} Map* GetMap(){return worldMap;}
  Guid GetGUID(){return {id};}
+ unsigned GetPhaseMask(){return 1;}
 };
 #define GET_PLAYERBOT_AI(p) ((p) ? (p)->ai : nullptr)
 struct GroupReference {
@@ -37,6 +53,7 @@ struct Group {
  Player* leader; GroupReference* first; unsigned count=5; int kind=0;
  bool isRaidGroup(){return kind==1;} bool isBGGroup(){return kind==2;}
  bool isBFGroup(){return kind==3;} unsigned GetMembersCount(){return count;}
+ bool isLFGGroup(){return kind==4;}
  Guid GetLeaderGUID(){return leader->GetGUID();}
  GroupReference* GetFirstMember(){return first;}
 };
@@ -48,6 +65,7 @@ struct Driver {
  int resets=0,follows=0,unfollows=0,ordinary=0;
  void SetMaster(Player* p){master=p;delegatedBotPartyMaster=false;}
  void ResetStrategies(){++resets;}
+ bool IsTank(Player* p){return p->tankRole;}
  void ChangeStrategy(const char* value,int){value[0]=='+'?++follows:++unfollows;}
  void update(){
 ''' + policy + r'''
@@ -72,6 +90,16 @@ int main(){
  assert(follower.master==&human&&follower.ordinary==2);
  tank.worldMap=&dungeon;group.kind=1;follower.update();assert(follower.ordinary==3);
  group.kind=0;human.ai=&botAI;follower.update();assert(follower.ordinary==4);
+ // A bot-only LFG tank anchors the party even when the formal leader is DPS.
+ group.kind=4;group.leader=&dps1;tank.tankRole=true;
+ setenv("AI_MMO_ALLOW_BOT_ONLY_LFG","1",1);
+ Driver botFollower{&heal,nullptr,&group};botFollower.update();
+ assert(botFollower.master==&tank&&botFollower.delegatedBotPartyMaster);
+ Driver botTank{&tank,&dps1,&group};botTank.update();
+ assert(!botTank.master&&botTank.unfollows==1&&botTank.ordinary==0);
+ assert(group.leader==&dps1); // Movement anchor never takes native group ownership.
+ dps2.instance=8;botFollower.update();assert(!botFollower.master);dps2.instance=7;
+ unsetenv("AI_MMO_ALLOW_BOT_ONLY_LFG");botFollower.update();assert(!botFollower.master);
 }
 '''
 
@@ -79,6 +107,7 @@ with tempfile.TemporaryDirectory(prefix="aimmo-delegated-leader-") as directory:
     root = Path(directory)
     (root / "test.cpp").write_text(source)
     subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(Path(__file__).resolve().parents[1] / "runtime/native"),
                     str(root / "test.cpp"), "-o", str(root / "test")], check=True)
     subprocess.run([str(root / "test")], check=True)
 

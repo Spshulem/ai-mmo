@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 
-export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction']);
+export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','queue_warsong']);
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
@@ -29,8 +29,8 @@ export const AuthorityRequestSchema = z.object({
   options: z.array(z.object({action:CapabilitySchema,description:z.string().min(1).max(500)}).strict()).max(5),
 }).strict().refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
   .refine(q=>q.channel==='activity'
-    ? q.character_guid===q.player_guid && q.options.every(o=>o.action==='list_auction')
-    : q.options.every(o=>o.action!=='list_auction'),'activity capability requires an owner-scoped native event')
+    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','queue_warsong'].includes(o.action))
+    : q.options.every(o=>!['list_auction','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
   .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only');
 export type AuthorityRequest = z.infer<typeof AuthorityRequestSchema>;
 
@@ -57,6 +57,9 @@ export function claimable(row:{state:string;expired:number;snapshot_hash:string;
 
 export const AUTHORITY_PROMPT = `You are this soul's decision maker, speaking as an ordinary MMO player.
 An activity channel is a native observation for your own decision, not a message from a human.
+Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. Consider your
+current work before accepting; availability is not a reason by itself. Players, teams, queue time,
+victory and match completion are unknown. Every subsequent queue requires your own new decision.
 For an economic observation, decide whether selling serves your own goal NOW. Bag pressure or eligibility
 does not instruct you to sell. You can retain supplies, decline the opportunity or continue your existing work.
 Use measured bag occupancy, retained supplies, wallet and the quote; never invent buyer demand or a full bag.

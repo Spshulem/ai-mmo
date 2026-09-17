@@ -118,4 +118,33 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect((await post(restarted,'/decide',{...failure,decision_id:crypto.randomUUID()})).status).toBe(409);
     expect(calls,'provider failure must not create retry storms').toBe(3);
   });
+  test('Warsong cycles require independent consent and persisted exact-instance completion',async()=>{
+    let calls=0;
+    const choose=(async()=>{calls++;return {parsed:{choice:'accept',action:'queue_warsong',say:'I will try one match.',reason:'one match fits'},tokensIn:12,tokensOut:8};}) as typeof completeStructured;
+    const q={...request(),player_guid:101,channel:'activity',snapshot:'generation:1|warsong:4',
+      options:[{action:'queue_warsong',description:'Attempt one solo Warsong queue'}]};
+    // The prior admission fixture deliberately leaves a fresh failure. Advance
+    // only fixture history, never a live realm timestamp or authority permit.
+    await db.query("UPDATE soul_authority_decision SET created_at=TIMESTAMPADD(SECOND,-901,NOW(3))");
+    const app=createAuthorityRoute(()=>db,choose);
+    expect((await post(app,'/decide',q)).status).toBe(200);
+    const claim={decision_id:q.decision_id,character_guid:101,player_guid:101,snapshot:q.snapshot};
+    expect((await post(app,'/claim',claim)).status).toBe(200);
+    expect((await post(app,'/receipt',{...claim,snapshot:undefined,outcome:'issued'})).status).toBe(200);
+    await db.query("UPDATE soul_authority_decision SET created_at=TIMESTAMPADD(SECOND,-901,NOW(3))");
+    const restart=createAuthorityRoute(()=>db,choose);
+    let blocked=await post(restart,'/decide',{...q,decision_id:crypto.randomUUID()});
+    expect((await blocked.json() as any).error).toBe('pvp_previous_attempt_unresolved');
+    expect(calls).toBe(1);
+    const progress={...claim,source:'native_bg_snapshot',instance_id:17,phase:'completed'};
+    expect((await post(restart,'/pvp-progress',progress)).status).toBe(409);
+    expect((await post(restart,'/pvp-progress',{...progress,phase:'entered',snapshot:'other-session'})).status).toBe(409);
+    expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(200);
+    expect((await post(restart,'/pvp-progress',{...progress,instance_id:18})).status).toBe(409);
+    expect((await post(restart,'/pvp-progress',progress)).status).toBe(200);
+    expect((await post(restart,'/pvp-progress',progress)).status).toBe(200);
+    expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(409);
+    expect((await post(restart,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(200);
+    expect(calls).toBe(2);
+  });
 });

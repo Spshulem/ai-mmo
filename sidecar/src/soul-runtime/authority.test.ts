@@ -3,6 +3,15 @@ import { test, expect } from 'bun:test';
 import { AuthorityRequestSchema, validateChoice, digest, claimable } from './authority.ts';
 
 const options=[{action:'duel' as const,description:'Challenge this player here'}];
+test('Warsong is an owner-scoped activity choice, never an executable chat command',()=>{
+  const q={decision_id:'00000000-0000-4000-8000-000000000001',character_guid:10,player_guid:10,
+    channel:'activity',message:'One Warsong opportunity',snapshot:'session:1|level:55',context:'',
+    options:[{action:'queue_warsong',description:'Attempt one solo queue'}]};
+  expect(AuthorityRequestSchema.safeParse(q).success).toBe(true);
+  expect(AuthorityRequestSchema.safeParse({...q,channel:'party'}).success).toBe(false);
+  expect(AuthorityRequestSchema.safeParse({...q,player_guid:20}).success).toBe(false);
+  expect(()=>validateChoice({choice:'decline',action:'queue_warsong',say:'no',reason:'busy'},q.options as never)).toThrow();
+});
 test('auction decisions require an owner-scoped native activity',()=>{
   const q={decision_id:'00000000-0000-4000-8000-000000000001',character_guid:10,player_guid:10,
     channel:'activity',message:'Earned-loot opportunity',snapshot:'stack:7|count:3',context:'',

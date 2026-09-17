@@ -56,6 +56,41 @@ from soul consent and lists the uninspected boundaries; it is not live proof.
 
 ## Setup and verification
 
+### Native content execution repairs
+
+Bot-only LFG formation now uses the unique native tank as its movement anchor
+after all five native members are present in the same dungeon map and phase.
+The formal group leader does not change. Human-led parties retain their existing
+delegation path. No anchor is selected for ambiguous tank roles, split parties,
+raids or battlegrounds. This fixes formation execution; native boss/route/loot
+receipts remain the dungeon acceptance criteria.
+
+The Warsong activity adapter requests an independent structured soul choice for
+each solo queue. Enrollment uses `AI_MMO_SOUL_PVP_ALLIANCE_GUIDS` and
+`AI_MMO_SOUL_PVP_HORDE_GUIDS`, each a comma-separated list of at most ten native
+character GUIDs, restricted to level 50–59. Both default empty. Native automatic
+BG commands cannot queue enrolled actors; trusted Lua dispatches the exact
+claimed decision through `QueueSoulWarsong`. The old one-shot trial evidence is
+never removed or reopened. This is a separate explicit activity adapter.
+
+Refusal, model failure, changed session/eligibility and failed claims cannot
+queue. At most two decisions are in flight, with a fifteen-minute local cooldown
+and persisted shared admission/budget checks. Match entry and native
+`STATUS_WAIT_LEAVE` observations persist against the original decision and exact
+instance. An unresolved issued/unknown attempt blocks another queue across
+process restarts. A completed cycle permits another fresh LLM decision, never
+reuse of its prior acceptance. Reloading during a cycle cannot replay the queue;
+if completion was not recorded, its evidence requires reconciliation before that
+actor can be admitted again. No automatic status fabrication clears this gate.
+
+Build the native runtime with `scripts/setup-playerbots-runtime.sh` before
+enrolling a bounded cohort. Run `lua5.2 lua/tests/soul_pvp_test.lua`, the native
+`scripts/test-soul-pvp.cpp` and `scripts/test-dungeon-formation.cpp` regressions,
+and the opt-in authority MySQL lifecycle suite. Verify the actual installed
+binary and observe queue → entry → match end before increasing enrollment.
+Queued packets and unit-test fixtures do not certify live match completion or
+strategic coordination. No full foreground-plan promotion is implied.
+
 1. Apply numbered migrations using `scripts/apply-ai-mmo-migrations.sh` against
    a backed-up install with its existing migration ledger. Migration 039 is
    additive; never baseline an unaudited database to skip checks.

@@ -1,0 +1,16 @@
+diff --git a/src/Ai/Base/Actions/BattleGroundJoinAction.cpp b/src/Ai/Base/Actions/BattleGroundJoinAction.cpp
+--- a/src/Ai/Base/Actions/BattleGroundJoinAction.cpp
++++ b/src/Ai/Base/Actions/BattleGroundJoinAction.cpp
+@@ -6,1 +6,3 @@
++#include "AiMmoSoulPvp.h"
++#include <cstdlib>
+ #include "BattleGroundJoinAction.h"
+@@ -18,3 +20,8 @@
+ bool BGJoinAction::Execute(Event /*event*/)
+ {
++    // Enrolled participants require a fresh soul decision for each queue.
++    // Ordinary commands and automatic refill cannot choose on their behalf.
++    if(AiMmoSoulPvp::Selected(std::getenv("AI_MMO_SOUL_PVP_ALLIANCE_GUIDS"),
++        std::getenv("AI_MMO_SOUL_PVP_HORDE_GUIDS"),bot->GetGUID().GetCounter(),bot->GetTeamId()))
++        return false;
+     uint32 queueType = AI_VALUE(uint32, "bg type");

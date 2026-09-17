@@ -14,6 +14,8 @@ const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.numbe
 const receiptSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),outcome:z.enum(['issued','rejected','unknown'])}).strict();
 const deliverySchema=receiptSchema.extend({outcome:z.enum(['native_accepted','unknown'])});
+const pvpProgressSchema=claimSchema.extend({source:z.literal('native_bg_snapshot'),
+  phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff)}).strict();
 interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
 function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
 
@@ -32,6 +34,16 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
       if(same[0]) {await conn.rollback();return c.json({error:same[0].request_hash===digest(q)?'decision_already_received':'decision_id_conflict'},409);}
       const [busy]=await conn.execute<RowDataPacket[]>("SELECT decision_id FROM soul_authority_decision WHERE soul_id=? AND state IN ('thinking','ready','claimed') AND deadline>NOW(3) LIMIT 1",[mapping[0].soul_id]);
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
+      if(q.options.some(o=>o.action==='queue_warsong')){
+        // An expired/uncertain queue attempt cannot silently become another
+        // ticket. Only native evidence of the prior match ending permits a
+        // subsequent independent choice. This survives Lua/process restart.
+        const [open]=await conn.execute<RowDataPacket[]>(`SELECT decision_id FROM soul_authority_decision
+          WHERE soul_id=? AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='queue_warsong'
+          AND (state='claimed' OR JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) IN ('issued','unknown'))
+          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_phase')),'')<>'completed' LIMIT 1`,[mapping[0].soul_id]);
+        if(open.length){await conn.rollback();return c.json({error:'pvp_previous_attempt_unresolved'},409);}
+      }
       if(q.channel==='activity'){
         // Same per-soul lock as insertion: concurrent callers and process
         // restarts cannot bypass admission. Failures also back off. No extra
@@ -110,6 +122,29 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured) {
           [q.player_guid,row.soul_id,request.message,q.player_guid,row.soul_id,result.say]);
       }
       await conn.commit();return c.json({recorded:true,client_read_certified:false});
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
+  app.post('/pvp-progress',zValidator('json',pvpProgressSchema),async c=>{
+    const q=c.req.valid('json'),conn=await getDb().getConnection();
+    try{
+      await conn.beginTransaction();
+      const [rows]=await conn.execute<DecisionRow[]>('SELECT * FROM soul_authority_decision WHERE decision_id=? FOR UPDATE',[q.decision_id]);
+      const row=rows[0],result=row&&decode(row.result_json);
+      if(!row || row.character_guid!==q.character_guid || row.player_guid!==q.player_guid ||
+        row.snapshot_hash!==digest(q.snapshot) || result?.action!=='queue_warsong' ||
+        !['issued','unknown'].includes(result.dispatch_outcome) ||
+        (result.pvp_instance && result.pvp_instance!==q.instance_id) ||
+        (q.phase==='completed' && !['entered','completed'].includes(result.pvp_phase)) ||
+        (result.pvp_phase==='completed' && q.phase!=='completed')){
+        await conn.rollback();return c.json({recorded:false},409);
+      }
+      if(result.pvp_phase===q.phase){
+        await conn.rollback();return c.json({recorded:true,already_recorded:true});
+      }
+      await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
+        '$.pvp_phase',?,'$.pvp_instance',?,'$.pvp_observed_at',CAST(NOW(3) AS CHAR)) WHERE decision_id=?`,
+        [q.phase,q.instance_id,q.decision_id]);
+      await conn.commit();return c.json({recorded:true,source:q.source,phase:q.phase});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   return app;

@@ -1,0 +1,126 @@
+-- Bounded, independently chosen Warsong participation. No global refill toggle,
+-- generated chat, synthetic opponents, rewards, or deletion of trial evidence.
+local P={pending=0,jobs={},active={},cooldown={},sequence=0,cursor=0}
+AI_MMO.soul_pvp=P
+local Chat=AI_MMO.chat_runtime
+local cohort={}
+local function parse(value,team)
+    if not value or value=='' then return true end
+    local n=0
+    for term in (value..','):gmatch('(.-),') do
+        local id=term:match('^%d+$') and tonumber(term) or nil
+        if not id or id<1 or id>4294967295 or cohort[id]~=nil then return false end
+        n=n+1;if n>10 then return false end
+        cohort[id]=team
+    end
+    return true
+end
+if not parse(os.getenv('AI_MMO_SOUL_PVP_ALLIANCE_GUIDS'),0) or
+    not parse(os.getenv('AI_MMO_SOUL_PVP_HORDE_GUIDS'),1) then cohort={} end
+
+function P.request(p,now)
+    local guid=p:GetGUIDLow()
+    if P.pending>=2 or P.jobs[guid] or P.active[guid] or (P.cooldown[guid] or 0)>now then return false end
+    local snapshot=p:ReadSoulWarsongOpportunity()
+    if not snapshot then return false end
+    local actor=Chat.capture(p);if not actor then return false end
+    P.sequence=P.sequence+1
+    local id=string.format('%08x-%04x-4000-8000-%012x',now,P.sequence%65536,guid)
+    local job={stage='deciding',id=id,actor=actor,snapshot=snapshot}
+    P.jobs[guid]=job;P.pending=P.pending+1;P.cooldown[guid]=now+900
+    local function finish()
+        if P.jobs[guid]==job then P.jobs[guid]=nil;P.pending=P.pending-1 end
+    end
+    local function current()
+        local fresh=Chat.resolve(actor)
+        if P.jobs[guid]==job and fresh and fresh:ReadSoulWarsongOpportunity()==snapshot then return fresh end
+    end
+    local function receipt(outcome)
+        job.outcome=outcome;job.receiptPending=true
+        AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+            decision_id=id,character_guid=guid,player_guid=guid,outcome=outcome,
+        },nil,function(status)if status==200 then job.receiptPending=false end end)
+    end
+    AI_MMO.sidecar_post_async('/soul/authority/decide',{
+        decision_id=id,character_guid=guid,player_guid=guid,channel='activity',snapshot=snapshot,
+        message='A native Warsong queue opportunity is available. Decide whether you want to play one match or continue your current work.',
+        context=('Source: native eligibility, not player demand or an invitation. Queue time, opponents and completion are unknown. Current activity: '..
+            (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable')):sub(1,4000),
+        options={{action='queue_warsong',description='Attempt a solo queue for one Warsong Gulch match in the level 50-59 bracket. Native Playerbots executes queue/entry and combat; this is not consent to subsequent matches.'}},
+    },nil,function(code,body)
+        if P.jobs[guid]~=job or job.stage~='deciding' then return end
+        job.stage='decided'
+        if not current() or code~=200 or AI_MMO.json_get_string(body or '', 'choice')~='accept' or
+            AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then finish();return end
+        job.stage='claiming'
+        AI_MMO.sidecar_post_async('/soul/authority/claim',{
+            decision_id=id,character_guid=guid,player_guid=guid,snapshot=snapshot,
+        },nil,function(status,result)
+            if P.jobs[guid]~=job or job.stage~='claiming' then return end
+            job.stage='claimed'
+            local fresh=current()
+            if status~=200 or AI_MMO.json_get_string(result or '', 'action')~='queue_warsong' then finish();return end
+            if not fresh then P.active[guid]=job;receipt('rejected');finish();return end
+            local ok,issued=pcall(function()return fresh:QueueSoulWarsong(id,snapshot)end)
+            local outcome=not ok and 'unknown' or issued==true and 'issued' or 'rejected'
+            P.active[guid]=job
+            receipt(outcome)
+            print('[ai-mmo] soul_pvp queue_dispatch='..outcome)
+            finish()
+        end)
+    end)
+    CreateLuaEvent(finish,60000,1)
+    return true
+end
+
+function P.observe(guid,job)
+    if job.reporting then return end
+    if job.receiptPending then
+        job.reporting=true
+        AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+            decision_id=job.id,character_guid=guid,player_guid=guid,outcome=job.outcome,
+        },nil,function(status)
+            job.reporting=false;if status==200 then job.receiptPending=false end
+        end)
+        return -- Retry the evidence only, never the native queue operation.
+    end
+    if job.outcome=='rejected' then P.active[guid]=nil;return end
+    local p=Chat.resolve(job.actor)
+    if not p then return end -- No session substitution; persisted attempt stays unresolved.
+    local progress=p:ReadSoulWarsongProgress(job.snapshot)
+    if not progress or not progress.instance_id or not progress.phase then return end
+    local phase=job.entered and progress.phase or 'entered'
+    if phase=='entered' and job.entered then return end
+    job.reporting=true
+    AI_MMO.sidecar_post_async('/soul/authority/pvp-progress',{
+        decision_id=job.id,character_guid=guid,player_guid=guid,snapshot=job.snapshot,
+        source='native_bg_snapshot',instance_id=progress.instance_id,phase=phase,
+    },nil,function(status)
+        job.reporting=false
+        if P.active[guid]~=job or status~=200 then return end
+        if phase=='entered' then job.entered=true
+        elseif phase=='completed' then
+            P.active[guid]=nil;P.cooldown[guid]=os.time()+900
+            print('[ai-mmo] soul_pvp native_match_end_observed=1')
+        end
+    end)
+end
+
+function P.tick(players,now)
+    for guid,job in pairs(P.active) do pcall(P.observe,guid,job) end
+    local total=math.min(#players,Chat.MAX_PLAYERS)
+    if total==0 then return end
+    for _=1,math.min(total,Chat.SCAN_WINDOW) do
+        P.cursor=P.cursor%total+1
+        local p=players[P.cursor]
+        local ok=pcall(function()
+            if cohort[p:GetGUIDLow()]==p:GetTeam() and AI_MMO.is_playerbot_session(p) then P.request(p,now) end
+        end)
+        if not ok then print('[ai-mmo] soul_pvp candidate_unavailable=1') end
+        if P.pending>=2 then break end
+    end
+end
+if next(cohort) then
+    print('[ai-mmo] soul_pvp loaded; independent_queue_choices=true; cohort_cap=20')
+    CreateLuaEvent(function()P.tick(GetPlayersInWorld() or {},os.time())end,15000,0)
+end
