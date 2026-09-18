@@ -15,11 +15,17 @@ int main()
     assert(!ArrivedTogether(false, 33, 92, 33, true, 91));
     assert(!ArrivedTogether(false, 33, 91, 33, false, 0));
     assert(!ArrivedTogether(false, 0, 0, 33, true, 91));
+    using AiMmoLfgArrival::SafeToRequest;
+    assert(SafeToRequest(true, false, false, false, false, false));
+    assert(!SafeToRequest(true, false, false, false, true, false));
+    assert(!SafeToRequest(true, false, false, false, false, true));
+    assert(!SafeToRequest(true, true, false, false, false, false));
 
     AiMmoLfgArrival::Lease lease;
     assert(lease.Update(10, 100, true, false, true));
     assert(!lease.Update(10, 101, true, false, true));
     assert(!lease.Update(10, 130, true, false, false));
+    // A falling bot does not spend its bounded retry; it can request after landing.
     assert(lease.Update(10, 130, true, false, true));
     assert(lease.Update(10, 160, true, false, true));
     assert(lease.Update(10, 190, true, false, true));

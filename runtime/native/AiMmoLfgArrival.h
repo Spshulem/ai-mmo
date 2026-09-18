@@ -18,6 +18,12 @@ inline bool ArrivedTogether(bool selfIsLeader, std::uint32_t botMap, std::uint32
     return selfIsLeader || (leaderReady && botInstance == leaderInstance);
 }
 
+inline bool SafeToRequest(bool alive, bool inCombat, bool beingTeleported,
+                          bool removing, bool falling, bool jumping)
+{
+    return alive && !inCombat && !beingTeleported && !removing && !falling && !jumping;
+}
+
 // A formed LFG group has already accepted the dungeon. This lease only retries
 // native entrance delivery when an eligible bot remains outside the assigned
 // dungeon; it never chooses content or bypasses the core's teleport checks.

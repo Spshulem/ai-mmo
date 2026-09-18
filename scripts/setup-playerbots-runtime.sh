@@ -192,6 +192,8 @@ apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime
   "src/Bot/PlayerbotAI.cpp" 'AI MMO LFG arrival retry requested'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-instance-cohesion.patch" \
   "src/Bot/PlayerbotAI.cpp" 'AiMmoLfgArrival::ArrivedTogether'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-motion-gate.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'AiMmoLfgArrival::SafeToRequest('
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-ownership.patch" \
   "src/Ai/World/Rpg/NewRpgInfo.h" "std::string commitmentId;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-progress-window.patch" \

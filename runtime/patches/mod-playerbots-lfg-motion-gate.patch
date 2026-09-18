@@ -1,0 +1,10 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -600,2 +600,4 @@
+-    bool lfgSafe = bot->IsAlive() && !bot->IsInCombat() &&
+-        !bot->IsBeingTeleported() && !bot->IsDuringRemoveFromWorld();
++    bool lfgSafe = AiMmoLfgArrival::SafeToRequest(
++        bot->IsAlive(), bot->IsInCombat(), bot->IsBeingTeleported(),
++        bot->IsDuringRemoveFromWorld(), bot->IsFalling(),
++        bot->HasUnitState(UNIT_STATE_JUMPING));
