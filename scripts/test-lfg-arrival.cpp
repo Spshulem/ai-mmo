@@ -3,6 +3,19 @@
 
 int main()
 {
+    using AiMmoLfgArrival::ArrivedTogether;
+    using AiMmoLfgArrival::LeaderReady;
+
+    assert(LeaderReady(true, false, false, 0));
+    assert(!LeaderReady(false, true, false, 91));
+    assert(!LeaderReady(false, true, true, 0));
+    assert(LeaderReady(false, true, true, 91));
+    assert(ArrivedTogether(true, 33, 91, 33, true, 91));
+    assert(ArrivedTogether(false, 33, 91, 33, true, 91));
+    assert(!ArrivedTogether(false, 33, 92, 33, true, 91));
+    assert(!ArrivedTogether(false, 33, 91, 33, false, 0));
+    assert(!ArrivedTogether(false, 0, 0, 33, true, 91));
+
     AiMmoLfgArrival::Lease lease;
     assert(lease.Update(10, 100, true, false, true));
     assert(!lease.Update(10, 101, true, false, true));

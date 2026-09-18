@@ -4,6 +4,20 @@
 
 namespace AiMmoLfgArrival
 {
+inline bool LeaderReady(bool selfIsLeader, bool leaderOnline, bool leaderOnDungeonMap,
+                        std::uint32_t leaderInstance)
+{
+    return selfIsLeader || (leaderOnline && leaderOnDungeonMap && leaderInstance != 0);
+}
+
+inline bool ArrivedTogether(bool selfIsLeader, std::uint32_t botMap, std::uint32_t botInstance,
+                            std::uint32_t dungeonMap, bool leaderReady, std::uint32_t leaderInstance)
+{
+    if (!dungeonMap || botMap != dungeonMap || botInstance == 0)
+        return false;
+    return selfIsLeader || (leaderReady && botInstance == leaderInstance);
+}
+
 // A formed LFG group has already accepted the dungeon. This lease only retries
 // native entrance delivery when an eligible bot remains outside the assigned
 // dungeon; it never chooses content or bypasses the core's teleport checks.

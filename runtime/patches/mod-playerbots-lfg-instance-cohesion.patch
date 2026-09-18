@@ -1,0 +1,22 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -587,8 +587,16 @@ void PlayerbotAI::UpdateAIGroupMaster()
+-    bool lfgArrivalEligible = group && group->isLFGGroup() && lfgMap &&
++    bool lfgSelfIsLeader = group && group->GetLeaderGUID() == bot->GetGUID();
++    Player* lfgLeader = group ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
++    uint32 lfgLeaderInstance = lfgLeader ? lfgLeader->GetInstanceId() : 0;
++    bool lfgLeaderReady = AiMmoLfgArrival::LeaderReady(
++        lfgSelfIsLeader, lfgLeader != nullptr,
++        lfgLeader && lfgLeader->GetMapId() == lfgMap, lfgLeaderInstance);
++    bool lfgArrivalEligible = group && group->isLFGGroup() && lfgMap && lfgLeaderReady &&
+         sRandomPlayerbotMgr.IsRandomBot(bot) && !IsRealPlayer() && !IsAlt() &&
+         !HasRealPlayerMaster() && !bot->InBattleground() &&
+         sLFGMgr->GetState(bot->GetGUID()) == lfg::LFG_STATE_DUNGEON;
+-    bool lfgArrived = lfgArrivalEligible && bot->GetMapId() == lfgMap;
++    bool lfgArrived = lfgArrivalEligible && AiMmoLfgArrival::ArrivedTogether(
++        lfgSelfIsLeader, bot->GetMapId(), bot->GetInstanceId(), lfgMap,
++        lfgLeaderReady, lfgLeaderInstance);
+     bool lfgSafe = bot->IsAlive() && !bot->IsInCombat() &&
+         !bot->IsBeingTeleported() && !bot->IsDuringRemoveFromWorld();
+     if (lfgArrival.Update(group ? group->GetGUID().GetCounter() : 0,
