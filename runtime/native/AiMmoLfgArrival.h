@@ -23,6 +23,11 @@ inline bool ArrivedTogether(bool selfIsLeader, std::uint32_t botMap, std::uint32
 // dungeon; it never chooses content or bypasses the core's teleport checks.
 struct Lease
 {
+    // A follower can remain temporarily ineligible while its world state is
+    // settling after the group teleport. Keep retries bounded, but cover a
+    // full ten-minute recovery window rather than abandoning it after 2m30s.
+    static constexpr std::uint8_t MaxAttempts = 20;
+
     std::uint64_t group = 0;
     std::uint64_t retryAt = 0;
     std::uint8_t attempts = 0;
@@ -41,7 +46,7 @@ struct Lease
             retryAt = now;
             attempts = 0;
         }
-        if (!safeToRequest || attempts >= 5 || now < retryAt)
+        if (!safeToRequest || attempts >= MaxAttempts || now < retryAt)
             return false;
         ++attempts;
         retryAt = now + 30;

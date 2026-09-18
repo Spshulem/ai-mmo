@@ -24,7 +24,9 @@ int main()
     assert(lease.Update(10, 160, true, false, true));
     assert(lease.Update(10, 190, true, false, true));
     assert(lease.Update(10, 220, true, false, true));
-    assert(!lease.Update(10, 250, true, false, true));
+    for (std::uint8_t attempt = 6; attempt <= AiMmoLfgArrival::Lease::MaxAttempts; ++attempt)
+        assert(lease.Update(10, 100 + (attempt - 1) * 30, true, false, true));
+    assert(!lease.Update(10, 100 + AiMmoLfgArrival::Lease::MaxAttempts * 30, true, false, true));
     // Arrival, leaving LFG, and changing groups reset the bounded lease.
     assert(!lease.Update(10, 251, true, true, true));
     assert(lease.attempts == 0);
