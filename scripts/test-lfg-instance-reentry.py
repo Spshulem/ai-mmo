@@ -28,6 +28,11 @@ class LfgInstanceReentryTest(unittest.TestCase):
             '+#include "AiMmoDungeonFormation.h"\n #include "AiMmoObjectiveSnapshot.h"',
             tank_patch,
         )
+        self.assertIn(
+            '+    if (fromPlayer == bot && type == CHAT_MSG_WHISPER && !rendezvousTarget',
+            patch,
+        )
+        self.assertIn('     if (HandleSoulChatCommand(type, text, fromPlayer)) return;', patch)
 
 
 if __name__ == "__main__":
