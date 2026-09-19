@@ -17,6 +17,13 @@ class LfgInstanceReentryTest(unittest.TestCase):
         self.assertNotIn("SetDungeon", patch)
         self.assertIn("azerothcore-lfg-instance-reentry.patch", setup)
 
+    def test_clean_runtime_rendezvous_include_follows_objective_snapshot(self):
+        patch = (ROOT / "runtime/patches/mod-playerbots-rendezvous.patch").read_text()
+        self.assertIn(
+            ' #include "AiMmoObjectiveSnapshot.h"\n+#include "AiMmoRendezvousTarget.h"',
+            patch,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
