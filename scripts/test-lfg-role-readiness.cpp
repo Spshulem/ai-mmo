@@ -17,6 +17,7 @@ int main()
     assert(TankSpecForSeed(true, 80, 1, 32, false) == 2);
     assert(TankSpecForSeed(true, 80, 2, 48, false) == 1);
     assert(TankSpecForSeed(true, 80, 11, 64, false) == 1);
+    assert(TankSpecForSeed(true, 80, 1, 36, false) == 2);
     assert(TankSpecForSeed(true, 80, 8, 80, false) == -1);
     assert(TankSpecForSeed(true, 14, 1, 32, false) == -1);
     assert(TankSpecForSeed(false, 80, 1, 32, false) == -1);

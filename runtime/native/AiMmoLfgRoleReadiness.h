@@ -13,7 +13,7 @@ inline bool ShouldInitializeTalents(bool randomBot, std::uint8_t level,
 inline int TankSpecForSeed(bool randomBot, std::uint8_t level, std::uint8_t classId,
                            std::uint32_t guid, bool alreadyTank)
 {
-    if (!randomBot || level < 15 || alreadyTank || guid % 16 != 0)
+    if (!randomBot || level < 15 || alreadyTank || guid % 4 != 0)
         return -1;
 
     switch (classId)
