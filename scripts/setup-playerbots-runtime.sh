@@ -281,6 +281,8 @@ if grep -Fq 'dungeon->TypeID != lfg::LFG_TYPE_RANDOM && dungeon->TypeID != lfg::
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-packet-cap.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "if (list.size() >= 50)"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-lock-aware-selection.patch" \
+  "src/Ai/Base/Actions/LfgActions.cpp" "Match the core's compatibility check before consuming"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoLfgRoleReadiness.h" "$RUNTIME/modules/mod-playerbots/src/Ai/Base/Actions/AiMmoLfgRoleReadiness.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-role-readiness.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "Initialize only untouched random bots"

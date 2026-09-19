@@ -1,0 +1,22 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -107,2 +107,3 @@
+     std::vector<uint32> dungeons = RandomPlayerbotMgr::instance().LfgDungeons[bot->GetTeamId()];
++    LfgLockMap const& lockedDungeons = sLFGMgr->GetLockedDungeons(bot->GetGUID());
+     if (!dungeons.size())
+@@ -117,1 +118,14 @@
+             continue;
++        // Match the core's compatibility check before consuming one of the
++        // client's 50 packet slots. This preserves every native lock reason;
++        // it only prevents an already-known incompatible entry from crowding
++        // an eligible dungeon out of the bounded request.
++        bool nativeLocked = false;
++        for (LfgLockMap::const_iterator lock = lockedDungeons.begin(); lock != lockedDungeons.end(); ++lock)
++            if ((lock->first & 0x00FFFFFF) == dungeon->ID)
++            {
++                nativeLocked = true;
++                break;
++            }
++        if (nativeLocked)
++            continue;
