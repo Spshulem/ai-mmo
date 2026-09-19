@@ -12,4 +12,4 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +        return;
 +    }
 +
-     if (!GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, fromPlayer))
+     if (HandleSoulChatCommand(type, text, fromPlayer)) return;

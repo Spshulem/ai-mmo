@@ -32,7 +32,9 @@ class LfgInstanceReentryTest(unittest.TestCase):
             '+    if (fromPlayer == bot && type == CHAT_MSG_WHISPER && !rendezvousTarget',
             patch,
         )
-        self.assertIn('     if (HandleSoulChatCommand(type, text, fromPlayer)) return;', patch)
+        self.assertIn('     // Only native self-issued reagent travel bypasses human-owner security.', patch)
+        reagent_patch = (ROOT / "runtime/patches/mod-playerbots-reagent-self-command.patch").read_text()
+        self.assertIn('     if (HandleSoulChatCommand(type, text, fromPlayer)) return;', reagent_patch)
 
 
 if __name__ == "__main__":

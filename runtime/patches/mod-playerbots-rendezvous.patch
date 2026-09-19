@@ -34,7 +34,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +        return;
 +    }
 +
-     if (HandleSoulChatCommand(type, text, fromPlayer)) return;
+     // Only native self-issued reagent travel bypasses human-owner security.
 diff --git a/src/Ai/Base/Actions/GoAction.cpp b/src/Ai/Base/Actions/GoAction.cpp
 --- a/src/Ai/Base/Actions/GoAction.cpp
 +++ b/src/Ai/Base/Actions/GoAction.cpp
