@@ -3,7 +3,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
 @@ -6,1 +6,2 @@
 +#include "AiMmoDungeonFormation.h"
- #include "AiMmoRendezvousTarget.h"
+ #include "AiMmoObjectiveSnapshot.h"
 @@ -536,1 +537,9 @@
 +        // Formed bot-only LFG parties execute their native tank role without
 +        // requiring a human anchor or replacing the formal Group leader.

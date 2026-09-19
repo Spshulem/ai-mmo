@@ -23,6 +23,11 @@ class LfgInstanceReentryTest(unittest.TestCase):
             ' #include "AiMmoObjectiveSnapshot.h"\n+#include "AiMmoRendezvousTarget.h"',
             patch,
         )
+        tank_patch = (ROOT / "runtime/patches/mod-playerbots-lfg-tank-anchor.patch").read_text()
+        self.assertIn(
+            '+#include "AiMmoDungeonFormation.h"\n #include "AiMmoObjectiveSnapshot.h"',
+            tank_patch,
+        )
 
 
 if __name__ == "__main__":
