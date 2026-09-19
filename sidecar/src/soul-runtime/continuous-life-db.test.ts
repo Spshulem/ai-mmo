@@ -76,6 +76,10 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect((await store.commit(staleClaim!, { ...decision(next.event_id), motivation: { change: "retain", evidence: [next.event_id] } })).stale).toBe(true);
     const [inbox] = await db.query<any[]>("SELECT state FROM soul_event_inbox WHERE inbox_id=?", [staleClaim!.inbox_id]);
     expect(inbox[0].state).toBe("pending");
+    const retry = await store.claim("fixture", 1);
+    expect(retry?.event.event_id).toBe(next.event_id);
+    expect((await store.commit(retry!, { ...decision(next.event_id),
+      motivation: { change: "retain", evidence: [next.event_id] } })).committed).toBe(true);
   });
 
   test("unchanged refused opportunity is durably suppressed without another claim", async () => {
