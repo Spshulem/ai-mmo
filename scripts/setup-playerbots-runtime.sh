@@ -290,10 +290,13 @@ apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoLfgRoleReadiness.h" "$RUNTIME/modules/mod-playerbots/src/Ai/Base/Actions/AiMmoLfgRoleReadiness.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-role-readiness.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "Initialize only untouched random bots"
-apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-seed.patch" \
-  "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/16 cohort"
-apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-cohort.patch" \
-  "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/4 cohort"
+if ! grep -Fq "stable 1/4 cohort" \
+  "$RUNTIME/modules/mod-playerbots/src/Ai/Base/Actions/LfgActions.cpp"; then
+  apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-seed.patch" \
+    "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/16 cohort"
+  apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-cohort.patch" \
+    "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/4 cohort"
+fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch" \
   "src/Ai/Base/Strategy/LfgStrategy.cpp" "persistent autonomous realm needs enough concurrent participants"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch" \

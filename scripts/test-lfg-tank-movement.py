@@ -15,6 +15,8 @@ class LfgTankMovementTest(unittest.TestCase):
         self.assertNotIn("move random", patch)
         self.assertNotIn("Teleport", patch)
         self.assertIn("mod-playerbots-lfg-tank-movement.patch", setup)
+        self.assertIn('if ! grep -Fq "stable 1/4 cohort"', setup)
+        self.assertLess(setup.index('if ! grep -Fq "stable 1/4 cohort"'), setup.index("mod-playerbots-lfg-tank-seed.patch"))
 
 
 if __name__ == "__main__":
