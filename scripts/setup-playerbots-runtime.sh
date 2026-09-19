@@ -189,7 +189,9 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonFormation.h" "$RUNTIME/
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-anchor.patch" \
   "src/Bot/PlayerbotAI.cpp" 'Player* botOnlyTank = AiMmoDungeonFormation::TankAnchor'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-movement.patch" \
-  "src/Bot/PlayerbotAI.cpp" 'if (delegatedBotOnlyTank) ChangeStrategy("+grind"'
+  "src/Bot/PlayerbotAI.cpp" 'bool delegatedBotOnlyTank = false;'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-masterless-tank-movement.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'delegatedBotOnlyTank && !HasStrategy("grind"'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyAbsence.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoPartyAbsence.h"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-party-absence.patch" \
   "src/Bot/PlayerbotAI.cpp" 'AI MMO bounded human-party absence'

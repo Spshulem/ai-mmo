@@ -11,18 +11,23 @@ start = patch.index("+    // A real player can deliberately hand native party le
 end = patch.index("+    bool IsRandomBot", start)
 policy = "\n".join(line[1:] for line in patch[start:end].splitlines()
                    if line.startswith("+"))
-upgrade = (Path(__file__).resolve().parents[1] /
-           "runtime/patches/mod-playerbots-lfg-tank-anchor.patch").read_text()
-# Compile the installed policy, including the exact upgrade hunks. The include
-# hunk belongs outside the policy block; every other hunk must match once.
-for hunk in upgrade.split("@@")[2::2]:
-    lines = hunk.splitlines()[1:]
-    old = "\n".join(line[1:] for line in lines if line.startswith((" ", "-")))
-    new = "\n".join(line[1:] for line in lines if line.startswith((" ", "+")))
-    if '#include' in old:
-        continue
-    assert old and policy.count(old) == 1, "upgrade drifted from delegated policy"
-    policy = policy.replace(old, new, 1)
+# Compile the installed policy, including the exact ordered upgrade hunks. The
+# include hunk belongs outside the policy block; every other hunk must match.
+for patch_name in (
+    "mod-playerbots-lfg-tank-anchor.patch",
+    "mod-playerbots-lfg-tank-movement.patch",
+    "mod-playerbots-lfg-masterless-tank-movement.patch",
+):
+    upgrade = (Path(__file__).resolve().parents[1] /
+               f"runtime/patches/{patch_name}").read_text()
+    for hunk in upgrade.split("@@")[2::2]:
+        lines = hunk.splitlines()[1:]
+        old = "\n".join(line[1:] for line in lines if line.startswith((" ", "-")))
+        new = "\n".join(line[1:] for line in lines if line.startswith((" ", "+")))
+        if '#include' in old:
+            continue
+        assert old and policy.count(old) == 1, f"{patch_name} drifted from delegated policy"
+        policy = policy.replace(old, new, 1)
 
 source = r'''
 #include <cassert>
@@ -62,11 +67,15 @@ namespace ObjectAccessor { Player* FindPlayer(Guid guid){return located[guid.id]
 struct RandomMgr { bool IsRandomBot(Player* p){return p && p->random;} } sRandomPlayerbotMgr;
 struct Driver {
  Player* bot; Player* master; Group* group; bool delegatedBotPartyMaster=false;
- int resets=0,follows=0,unfollows=0,ordinary=0;
+ int resets=0,follows=0,unfollows=0,grinds=0,ordinary=0; bool grind=false;
  void SetMaster(Player* p){master=p;delegatedBotPartyMaster=false;}
  void ResetStrategies(){++resets;}
  bool IsTank(Player* p){return p->tankRole;}
- void ChangeStrategy(const char* value,int){value[0]=='+'?++follows:++unfollows;}
+ bool HasStrategy(const char* value,int){return std::string(value)=="grind"&&grind;}
+ void ChangeStrategy(const char* value,int){
+  if(std::string(value)=="+grind"){++grinds;grind=true;}
+  else value[0]=='+'?++follows:++unfollows;
+ }
  void update(){
 ''' + policy + r'''
  bool IsRandomBot=false;(void)IsRandomBot;++ordinary;
@@ -96,7 +105,11 @@ int main(){
  Driver botFollower{&heal,nullptr,&group};botFollower.update();
  assert(botFollower.master==&tank&&botFollower.delegatedBotPartyMaster);
  Driver botTank{&tank,&dps1,&group};botTank.update();
- assert(!botTank.master&&botTank.unfollows==1&&botTank.ordinary==0);
+ assert(!botTank.master&&botTank.unfollows==1&&botTank.grinds==1&&botTank.ordinary==0);
+// A selected tank that was already masterless must acquire grind as well.
+Driver masterlessTank{&tank,nullptr,&group};masterlessTank.update();
+assert(!masterlessTank.master&&masterlessTank.unfollows==0&&masterlessTank.grinds==1);
+masterlessTank.update();assert(masterlessTank.grinds==1);
  assert(group.leader==&dps1); // Movement anchor never takes native group ownership.
  dps2.instance=8;botFollower.update();assert(!botFollower.master);dps2.instance=7;
  unsetenv("AI_MMO_ALLOW_BOT_ONLY_LFG");botFollower.update();assert(!botFollower.master);

@@ -1,0 +1,11 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -675,5 +675,6 @@
+                 // anchor actually pulls through the dungeon instead of idling
+                 // while every follower waits behind it.
+-                if (delegatedBotOnlyTank) ChangeStrategy("+grind", BOT_STATE_NON_COMBAT);
+             }
++            if (delegatedBotOnlyTank && !HasStrategy("grind", BOT_STATE_NON_COMBAT))
++                ChangeStrategy("+grind", BOT_STATE_NON_COMBAT);
+             return;
