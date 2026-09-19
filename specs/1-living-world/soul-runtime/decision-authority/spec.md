@@ -4,6 +4,12 @@ Date: 2026-09-13 · Status: scoped, implementation and live acceptance pending.
 
 ## Goal
 
+2026-09-18 scope extension: [Continuous soul lives](continuous-lives/spec.md)
+is part of this specification. It makes motivations, relationships, attention,
+and successive activity choices continuously revisable rather than treating a
+stored objective as a lifelong instruction. Its lifecycle and acceptance gates
+are required in addition to DA01–DA18; this is not a separate competing planner.
+
 Each soul chooses its goals, commitments, and meaningful changes of plan.
 Playerbots executes those choices using native movement, combat, inventory,
 and game mechanics. One approved plan can govern many minutes of gameplay.

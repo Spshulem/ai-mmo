@@ -7,6 +7,14 @@ does not satisfy native enforcement or live acceptance.
 Requirement IDs refer to [spec.md](spec.md); implementation gates to [plan.md](plan.md).
 No task is completed by a plan, a script's existence, or a successful HTTP response.
 
+2026-09-18: the [continuous-lives delivery stages](continuous-lives/plan.md#delivery-stages-and-dependency-mapping)
+extend these tasks with dynamic motivations, relationship revisions, durable
+stimuli, refusal reconsideration and next-activity ownership. C0–C6 map directly
+to T01–T41. Minimal three-tier retrieval and motivational/social feedback move
+into the foundation; completing isolated adapters cannot satisfy the full gates.
+Use [SC-CL1–SC-CL7](continuous-lives/spec.md#success-criteria) alongside the parent
+acceptance criteria. All implementation checkboxes retain their current status.
+
 ## M0 — Inventory (DA02–DA03, DA17–DA18)
 
 - [ ] T01 Audit native RPG/travel/factory/reset/login/maintenance/queue/duel/group paths and every Lua/sidecar dispatch; identify the current decision maker, native preconditions and receipts.

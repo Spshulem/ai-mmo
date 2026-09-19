@@ -96,7 +96,23 @@ function objectivePanel(soul){
   const authorityButton=node("button","","Inspect soul decisions"),authorityOutput=node("pre","muted","No decision sample loaded.");
   authorityButton.type="button";
   authorityButton.addEventListener("click",()=>loadAuthority(soul.id,authorityButton,authorityOutput));
-  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput,meetingButton,meetingOutput,authorityButton,authorityOutput);return panel;
+  const lifeButton=node("button","","Inspect continuous life"),lifeOutput=node("pre","muted","No continuous-life trace loaded.");
+  lifeButton.type="button";
+  lifeButton.addEventListener("click",()=>loadLife(soul.id,lifeButton,lifeOutput));
+  panel.append(button,output,activityButton,activityOutput,professionButton,professionOutput,demandButton,demandOutput,purchaseButton,purchaseOutput,meetingButton,meetingOutput,authorityButton,authorityOutput,lifeButton,lifeOutput);return panel;
+}
+async function loadLife(soulId,button,output){
+  if(!token||button.disabled)return;
+  const requestToken=token,sequence=loadSequence;
+  button.disabled=true;output.textContent="Reading continuous-life trace…";
+  try{
+    const response=await fetch(`/inspector/api/life/${encodeURIComponent(soulId)}`,{headers:{Authorization:`Bearer ${requestToken}`},cache:"no-store"});
+    if(!response.ok)throw new Error(`Continuous-life inspection unavailable (${response.status})`);
+    const data=await response.json();
+    if(token!==requestToken||sequence!==loadSequence)return;
+    output.textContent=JSON.stringify(data,null,2);
+  }catch(error){if(token===requestToken&&sequence===loadSequence)output.textContent=error.message;}
+  finally{button.disabled=false;}
 }
 async function loadAuthority(soulId,button,output){
   if(!token||button.disabled)return;

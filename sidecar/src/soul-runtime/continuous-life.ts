@@ -1,0 +1,190 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+
+const boundedText = z.string().trim().min(1).max(500);
+const evidenceRef = z.string().uuid();
+
+export const SoulLifeEventSchema = z.object({
+  event_id: z.string().uuid(),
+  soul_id: z.number().int().positive(),
+  source: z.object({
+    kind: z.enum(["native", "human", "system", "model"]),
+    identity: z.string().min(1).max(128).regex(/^[\x20-\x7E]+$/),
+    boot_id: z.string().min(1).max(128).regex(/^[\x20-\x7E]+$/),
+  }).strict(),
+  dedupe_key: z.string().min(1).max(191).regex(/^[\x20-\x7E]+$/),
+  kind: z.string().min(1).max(64).regex(/^[a-z0-9_.-]+$/),
+  actor_soul_id: z.number().int().positive().nullable().default(null),
+  actor_generation: z.number().int().nonnegative().nullable().default(null),
+  occurred_at_ms: z.number().int().nonnegative(),
+  observed_at_ms: z.number().int().nonnegative(),
+  audience: z.enum(["self", "private", "group", "public"]),
+  authority: z.enum(["observed", "claimed", "interpreted"]),
+  payload_version: z.number().int().min(1).max(65535),
+  payload: z.record(z.unknown()),
+}).strict()
+  .refine((event) => event.observed_at_ms >= event.occurred_at_ms, "observation predates occurrence")
+  .refine((event) => event.audience !== "self" || event.actor_soul_id === event.soul_id,
+    "self audience must belong to the acting soul")
+  .refine((event) => event.actor_soul_id !== event.soul_id || event.audience !== "private",
+    "self-originated events cannot claim private peer delivery");
+export type SoulLifeEvent = z.infer<typeof SoulLifeEventSchema>;
+
+export const MotivationStateSchema = z.object({
+  aspirations: z.array(z.object({
+    text: boundedText,
+    status: z.enum(["active", "deferred", "satisfied", "abandoned"]),
+    evidence: z.array(evidenceRef).max(20),
+    review_condition: z.string().trim().max(500),
+  }).strict()).max(12),
+  concerns: z.array(boundedText).max(12),
+  preferences: z.array(z.object({
+    subject: z.string().trim().min(1).max(120),
+    stance: z.string().trim().min(1).max(300),
+    confidence: z.number().min(0).max(1),
+    evidence: z.array(evidenceRef).max(20),
+  }).strict()).max(20),
+  uncertainties: z.array(boundedText).max(12),
+  summary: boundedText,
+}).strict();
+export type MotivationState = z.infer<typeof MotivationStateSchema>;
+
+export const RelationshipRevisionSchema = z.object({
+  counterpart_soul_id: z.number().int().positive(),
+  affinity: z.number().min(-1).max(1),
+  trust: z.number().min(-1).max(1),
+  confidence: z.number().min(0).max(1),
+  beliefs: z.array(boundedText).max(12),
+  conflicts: z.array(boundedText).max(8),
+  evidence: z.array(evidenceRef).min(1).max(20),
+}).strict();
+
+export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social"]);
+
+export const ActivityProposalSchema = z.object({
+  activity_id: z.string().uuid(),
+  purpose: boundedText,
+  // Free-form purpose belongs to the soul. The adapter only names a bounded
+  // deterministic executor and never supplies motivation.
+  adapter: LifeAdapterSchema,
+  scope: z.record(z.unknown()),
+  review_after_ms: z.number().int().min(5_000).max(24 * 60 * 60 * 1_000),
+  expires_after_ms: z.number().int().min(10_000).max(7 * 24 * 60 * 60 * 1_000),
+}).strict().refine((activity) => activity.review_after_ms <= activity.expires_after_ms,
+  "activity review must precede expiry");
+
+export const SoulLifeDecisionSchema = z.object({
+  decision_id: z.string().uuid(),
+  disposition: z.enum(["continue", "investigate", "propose", "commit", "renegotiate", "suspend", "cancel", "wait"]),
+  motivation: z.discriminatedUnion("change", [
+    z.object({ change: z.literal("retain"), evidence: z.array(evidenceRef).min(1).max(20) }).strict(),
+    z.object({ change: z.literal("revise"), state: MotivationStateSchema, evidence: z.array(evidenceRef).min(1).max(20) }).strict(),
+  ]),
+  relationships: z.array(RelationshipRevisionSchema).max(8),
+  activity: ActivityProposalSchema.nullable(),
+  speech: z.object({
+    audience: z.enum(["private", "group", "public"]),
+    text: z.string().trim().min(1).max(400),
+    proposal_id: z.string().uuid().nullable(),
+  }).strict().nullable(),
+  attention: z.object({
+    routine_event_kinds: z.array(z.string().min(1).max(64).regex(/^[a-z0-9_.-]+$/)).max(20),
+    review_after_ms: z.number().int().min(5_000).max(24 * 60 * 60 * 1_000),
+  }).strict(),
+  rationale: boundedText,
+  evidence: z.array(evidenceRef).min(1).max(30),
+}).strict().superRefine((decision, ctx) => {
+  if (decision.disposition === "commit" && decision.activity === null) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["activity"], message: "commit requires a bounded activity" });
+  }
+  if (decision.activity !== null && !["commit", "continue", "investigate", "propose"].includes(decision.disposition)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["activity"], message: "this disposition cannot start or continue an activity" });
+  }
+});
+export type SoulLifeDecision = z.infer<typeof SoulLifeDecisionSchema>;
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => [key, canonical(item)]));
+  }
+  return value;
+}
+
+export function lifeDigest(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+}
+
+export interface RefusalSnapshot {
+  opportunityFingerprint: string;
+  motivationVersion: number;
+  evidenceVersion: number;
+  reconsiderAfterMs: number | null;
+}
+
+export function shouldReconsiderRefusal(prior: RefusalSnapshot, current: RefusalSnapshot, nowMs: number): boolean {
+  if (prior.opportunityFingerprint !== current.opportunityFingerprint) return true;
+  if (prior.motivationVersion !== current.motivationVersion) return true;
+  if (prior.evidenceVersion !== current.evidenceVersion) return true;
+  return prior.reconsiderAfterMs !== null && nowMs >= prior.reconsiderAfterMs;
+}
+
+export function validateDecisionForEvent(raw: unknown, event: SoulLifeEvent): SoulLifeDecision {
+  const decision = SoulLifeDecisionSchema.parse(raw);
+  if (!decision.evidence.includes(event.event_id)) throw new Error("trigger_event_not_cited");
+  const permittedRelationshipTargets = new Set<number>();
+  if (event.actor_soul_id !== null) permittedRelationshipTargets.add(event.actor_soul_id);
+  if (event.source.kind === "native" && event.authority === "observed" && Array.isArray(event.payload.participant_soul_ids)) {
+    for (const target of event.payload.participant_soul_ids) if (Number.isInteger(target) && Number(target) > 0) permittedRelationshipTargets.add(Number(target));
+  }
+  for (const relationship of decision.relationships) {
+    if (relationship.counterpart_soul_id === event.soul_id) throw new Error("self_relationship_forbidden");
+    if (!permittedRelationshipTargets.has(relationship.counterpart_soul_id)) throw new Error("relationship_target_not_observed");
+  }
+  return decision;
+}
+
+export function refusalOpportunity(event: SoulLifeEvent): { fingerprint: string; evidenceVersion: number } | null {
+  if (event.source.kind !== "native" || event.authority !== "observed") return null;
+  const fingerprint = event.payload.opportunity_fingerprint;
+  const evidenceVersion = event.payload.evidence_version;
+  if (typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) return null;
+  if (!Number.isInteger(evidenceVersion) || Number(evidenceVersion) < 0) return null;
+  return { fingerprint, evidenceVersion: Number(evidenceVersion) };
+}
+
+/** Admission priority and deadline are server policy, never caller instructions. */
+export function lifeEventAdmission(event: SoulLifeEvent): { priority: number; reviewWithinMs: number } {
+  if (event.source.kind === "human") return { priority: event.audience === "private" ? 250 : 230, reviewWithinMs: 15_000 };
+  if (/(completed|failed|cancelled|invited|joined|left|full|death|wipe)$/.test(event.kind)) {
+    return { priority: 220, reviewWithinMs: 30_000 };
+  }
+  if (event.source.kind === "native") return { priority: 160, reviewWithinMs: 5 * 60_000 };
+  if (event.source.kind === "system") return { priority: 120, reviewWithinMs: 10 * 60_000 };
+  return { priority: 80, reviewWithinMs: 15 * 60_000 };
+}
+
+export function offeredLifeAdapters(event: SoulLifeEvent): string[] {
+  if (event.source.kind !== "native" || event.authority !== "observed") return [];
+  const offered = event.payload.available_adapters;
+  if (!Array.isArray(offered)) return [];
+  const allowed = new Set(LifeAdapterSchema.options);
+  return [...new Set(offered.filter((item): item is string => typeof item === "string" && allowed.has(item as never)))];
+}
+
+export function validateDecisionCapabilities(decision: SoulLifeDecision, event: SoulLifeEvent): void {
+  if (!decision.activity) return;
+  if (!offeredLifeAdapters(event).includes(decision.activity.adapter)) throw new Error("activity_adapter_not_offered");
+}
+
+export const CONTINUOUS_LIFE_PROMPT = `You are the decision-making soul of one MMO player character.
+Interpret the new event in light of this individual's identity, prior motivations, relationships,
+obligations, current activity, eligible memories and real capabilities. You may deliberately continue.
+Do not optimize for population metrics, accept an opportunity because it exists, or invent a reciprocal
+agreement, completed action, world fact, capability, target, price, quest, memory or private knowledge.
+Motivations may be revised only from cited evidence. Relationships are directional. Natural speech is
+not executable authority. A committed activity must use exactly one offered deterministic adapter with
+finite scope, review and expiry. Unsupported ambitions may be investigated or proposed, not fabricated
+as completed actions. The triggering event ID must appear in evidence. Return a concise factual rationale,
+not hidden reasoning. If facts are unavailable, preserve that uncertainty instead of filling it with prose.`;

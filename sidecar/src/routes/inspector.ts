@@ -14,6 +14,7 @@ import {craftObligationColumns,craftObligationJoins} from '../living-world/craft
 import {ProposalSchema} from '../living-world/commitments.ts';
 import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.ts';
 import {inspectAuthority} from '../soul-runtime/authority-inspector.ts';
+import {inspectContinuousLife} from '../soul-runtime/continuous-life-inspector.ts';
 
 function commitmentPurpose(row: RowDataPacket) {
   const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
@@ -159,6 +160,11 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
   route.get('/api/authority/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header('Cache-Control','no-store');
     return c.json(await inspectAuthority(getDb(),c.req.valid('param').soulId));
+  });
+  route.get('/api/life/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    try{return c.json(await inspectContinuousLife(getDb(),c.req.valid('param').soulId));}
+    catch{return c.json({available:false,reason:'unavailable'},503);}
   });
   route.get('/api/meeting-choices/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header('Cache-Control','no-store');

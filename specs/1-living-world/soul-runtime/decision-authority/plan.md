@@ -2,6 +2,11 @@
 
 Status: proposed implementation; no new runtime behavior is delivered by this document.
 
+The [continuous-lives extension](continuous-lives/plan.md) refines this plan's
+motivation, event appraisal, social negotiation and next-activity ownership.
+Its delivery stages integrate the existing T01–T41 backlog; full motivation and
+relationship feedback are foundation work, not a post-rollout embellishment.
+
 ## Current audit and replacements
 
 Paths below are repository-relative; source baseline is the SHA in the spec.

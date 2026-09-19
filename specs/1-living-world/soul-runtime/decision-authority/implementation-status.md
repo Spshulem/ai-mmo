@@ -2,6 +2,22 @@
 
 ## Delivered code, not full authority certification
 
+### Continuous-life foundation
+
+Migration 040 and the internal `/soul/life` route add a durable per-soul event
+inbox, server-owned priority/deadlines, versioned motivation and directional
+relationship revisions, bounded activity lifecycle records, refusal-context
+suppression and stale appraisal rejection. The authenticated Inspector exposes
+redacted event/decision/activity provenance while excluding event payloads,
+private speech and model rationale. Existing `soul_goal` text is only legacy
+input; version zero requires an attributable model self-assessment rather than a
+fabricated migration default.
+
+This foundation does not yet grant a native activity lease. Playerbots remain
+the deterministic executor only after each adapter is wired to the new plan
+version and cancellation fence. A recorded activity is not proof that a quest,
+dungeon, battleground or sale occurred. Full gates remain in `tasks.md`.
+
 The first adapter adds a typed model choice, a durable decision ledger,
 per-soul concurrent-request exclusion, one-shot claims bound to actors and a
 native snapshot, expiry, dispatch receipts, and native chat-delivery receipts.

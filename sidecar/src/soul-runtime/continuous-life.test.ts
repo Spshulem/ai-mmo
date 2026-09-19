@@ -1,0 +1,115 @@
+import "../test-env.ts";
+import { describe, expect, test } from "bun:test";
+import {
+  SoulLifeEventSchema,
+  SoulLifeDecisionSchema,
+  lifeDigest,
+  shouldReconsiderRefusal,
+  validateDecisionForEvent,
+  validateDecisionCapabilities,
+  offeredLifeAdapters,
+  refusalOpportunity,
+  lifeEventAdmission,
+} from "./continuous-life.ts";
+
+const event = SoulLifeEventSchema.parse({
+  event_id: "00000000-0000-4000-8000-000000000001",
+  soul_id: 7,
+  source: { kind: "native", identity: "worldserver", boot_id: "boot-1" },
+  dedupe_key: "quest:44:completed:7",
+  kind: "quest.completed",
+  actor_soul_id: 7,
+  actor_generation: 2,
+  occurred_at_ms: 100,
+  observed_at_ms: 101,
+  audience: "self",
+  authority: "observed",
+  payload_version: 1,
+  payload: { quest_id: 44, available_adapters: ["quest", "not-real"] },
+});
+
+function decision(overrides: Record<string, unknown> = {}) {
+  return {
+    decision_id: "00000000-0000-4000-8000-000000000002",
+    disposition: "commit",
+    motivation: { change: "retain", evidence: [event.event_id] },
+    relationships: [],
+    activity: {
+      activity_id: "00000000-0000-4000-8000-000000000003",
+      purpose: "Try the next nearby quest because I am enjoying this story.",
+      adapter: "quest",
+      scope: { discovery: "nearby_eligible" },
+      review_after_ms: 60_000,
+      expires_after_ms: 900_000,
+    },
+    speech: null,
+    attention: { routine_event_kinds: ["combat.tick"], review_after_ms: 60_000 },
+    rationale: "The completed quest was enjoyable, so I want one nearby continuation.",
+    evidence: [event.event_id],
+    ...overrides,
+  };
+}
+
+describe("continuous soul life contracts", () => {
+  test("events reject temporal and private-self provenance contradictions", () => {
+    expect(SoulLifeEventSchema.safeParse({ ...event, observed_at_ms: 99 }).success).toBe(false);
+    expect(SoulLifeEventSchema.safeParse({ ...event, audience: "private" }).success).toBe(false);
+    expect(SoulLifeEventSchema.safeParse({ ...event, soul_id: 8 }).success).toBe(false);
+    expect(SoulLifeEventSchema.safeParse({ ...event, payload: { claim: "untrusted" }, authority: "claimed" }).success).toBe(true);
+  });
+
+  test("commit requires a finite bounded activity while wait may preserve inactivity", () => {
+    expect(SoulLifeDecisionSchema.safeParse(decision()).success).toBe(true);
+    expect(SoulLifeDecisionSchema.safeParse(decision({ activity: null })).success).toBe(false);
+    expect(SoulLifeDecisionSchema.safeParse(decision({ disposition: "wait", activity: null })).success).toBe(true);
+    expect(SoulLifeDecisionSchema.safeParse(decision({
+      activity: { ...(decision().activity as object), review_after_ms: 901_000, expires_after_ms: 900_000 },
+    })).success).toBe(false);
+  });
+
+  test("the trigger must be cited and relationship revisions stay directional", () => {
+    expect(validateDecisionForEvent(decision(), event).disposition).toBe("commit");
+    expect(() => validateDecisionForEvent(decision({ evidence: ["00000000-0000-4000-8000-000000000099"] }), event)).toThrow("trigger_event_not_cited");
+    expect(() => validateDecisionForEvent(decision({ relationships: [{
+      counterpart_soul_id: 7, affinity: 0, trust: 0, confidence: 0.5,
+      beliefs: ["I saw them finish a quest."], conflicts: [], evidence: [event.event_id],
+    }] }), event)).toThrow("self_relationship_forbidden");
+  });
+
+  test("only server-observed native capabilities can become executable activities", () => {
+    const parsed = validateDecisionForEvent(decision(), event);
+    expect(offeredLifeAdapters(event)).toEqual(["quest"]);
+    expect(() => validateDecisionCapabilities(parsed, event)).not.toThrow();
+    expect(() => validateDecisionCapabilities({ ...parsed, activity: { ...parsed.activity!, adapter: "duel" } }, event))
+      .toThrow("activity_adapter_not_offered");
+    expect(offeredLifeAdapters({ ...event, source: { ...event.source, kind: "human" }, authority: "claimed" })).toEqual([]);
+  });
+
+  test("refusal suppression only trusts versioned native observations", () => {
+    const opportunity = { ...event, payload: { ...event.payload, opportunity_fingerprint: "a".repeat(64), evidence_version: 3 } };
+    expect(refusalOpportunity(opportunity)).toEqual({ fingerprint: "a".repeat(64), evidenceVersion: 3 });
+    expect(refusalOpportunity({ ...opportunity, authority: "claimed" })).toBeNull();
+    expect(refusalOpportunity({ ...opportunity, payload: { ...opportunity.payload, evidence_version: -1 } })).toBeNull();
+  });
+
+  test("priority is server-owned and consequential events have bounded attention", () => {
+    expect(lifeEventAdmission(event)).toEqual({ priority: 220, reviewWithinMs: 30_000 });
+    expect(lifeEventAdmission({ ...event, kind: "combat.tick" })).toEqual({ priority: 160, reviewWithinMs: 300_000 });
+    expect(lifeEventAdmission({ ...event, source: { kind: "human", identity: "player:3", boot_id: "session:1" }, audience: "private", authority: "claimed" }))
+      .toEqual({ priority: 250, reviewWithinMs: 15_000 });
+  });
+
+  test("unchanged refusals do not re-spend attention until a relevant version or review changes", () => {
+    const prior = { opportunityFingerprint: "same", motivationVersion: 4, evidenceVersion: 8, reconsiderAfterMs: 1_000 };
+    expect(shouldReconsiderRefusal(prior, { ...prior }, 999)).toBe(false);
+    expect(shouldReconsiderRefusal(prior, { ...prior }, 1_000)).toBe(true);
+    expect(shouldReconsiderRefusal(prior, { ...prior, motivationVersion: 5 }, 100)).toBe(true);
+    expect(shouldReconsiderRefusal(prior, { ...prior, evidenceVersion: 9 }, 100)).toBe(true);
+    expect(shouldReconsiderRefusal(prior, { ...prior, opportunityFingerprint: "new" }, 100)).toBe(true);
+  });
+
+  test("canonical hashes dedupe property order but not meaning", () => {
+    expect(lifeDigest({ b: { d: 2, c: 1 }, a: 0 })).toBe(lifeDigest({ a: 0, b: { c: 1, d: 2 } }));
+    expect(lifeDigest({ a: 0 })).not.toBe(lifeDigest({ a: 1 }));
+  });
+});

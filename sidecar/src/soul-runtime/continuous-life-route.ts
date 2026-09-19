@@ -1,0 +1,87 @@
+import { Hono } from "hono";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
+import type { Pool } from "mysql2/promise";
+import { pool } from "../db.ts";
+import { completeStructured } from "../llm.ts";
+import { env } from "../env.ts";
+import {
+  CONTINUOUS_LIFE_PROMPT,
+  SoulLifeDecisionSchema,
+  SoulLifeEventSchema,
+  offeredLifeAdapters,
+} from "./continuous-life.ts";
+import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./continuous-life-store.ts";
+
+const appraiseSchema = z.object({
+  worker_id: z.string().min(1).max(96).regex(/^[a-zA-Z0-9_.:-]+$/),
+  soul_id: z.number().int().positive().optional(),
+}).strict();
+
+type Infer = typeof completeStructured;
+
+export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number) {
+  const claim = await store.claim(workerId, soulId);
+  if (!claim) return null;
+  try {
+    const generatedDecisionId = crypto.randomUUID();
+    const generatedActivityId = crypto.randomUUID();
+    const result = await infer({
+      model: env.MODEL_CHATTER,
+      system: CONTINUOUS_LIFE_PROMPT,
+      user: JSON.stringify({
+        decision_id_to_echo: generatedDecisionId,
+        new_activity_id_to_echo: generatedActivityId,
+        event: claim.event,
+        awareness: claim.awareness,
+        offered_adapters: offeredLifeAdapters(claim.event),
+        instruction: "Return one decision. Echo the supplied decision ID. For a new activity echo the supplied activity ID; for continue use the current activity ID.",
+      }),
+      schema: SoulLifeDecisionSchema,
+      schemaName: "continuous_soul_life_decision",
+      maxTokens: 1_600,
+      signal: AbortSignal.timeout(40_000),
+    });
+    const parsed = SoulLifeDecisionSchema.parse(result.parsed);
+    const decision = {
+      ...parsed,
+      decision_id: generatedDecisionId,
+      activity: parsed.activity ? {
+        ...parsed.activity,
+        activity_id: parsed.disposition === "continue"
+          ? String((claim.awareness.current_activity as { activity_id?: unknown } | null)?.activity_id ?? generatedActivityId)
+          : generatedActivityId,
+      } : null,
+    };
+    return await store.commit(claim, decision, {
+      model: env.MODEL_CHATTER,
+      tokens_in: result.tokensIn,
+      tokens_out: result.tokensOut,
+    });
+  } catch (error) {
+    await store.degrade(claim.inbox_id, claim.claim_token,
+      error instanceof Error ? error.message : "appraisal_failed", 60_000);
+    throw error;
+  }
+}
+
+export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer = completeStructured) {
+  const route = new Hono();
+  route.post("/events", zValidator("json", SoulLifeEventSchema), async (c) => {
+    try {
+      const store = new ContinuousLifeStore(getDb());
+      const result = await store.ingest(c.req.valid("json"));
+      return c.json(result, result.duplicate ? 200 : 202);
+    } catch (error) {
+      if (error instanceof LifeEventConflictError) return c.json({ error: error.code }, 409);
+      if (error instanceof LifeClaimError && error.code === "inbox_unavailable") return c.json({ error: "unknown_soul" }, 404);
+      throw error;
+    }
+  });
+  route.post("/appraise", zValidator("json", appraiseSchema), async (c) => {
+    const input = c.req.valid("json");
+    const result = await appraiseNextLifeEvent(new ContinuousLifeStore(getDb()), infer, input.worker_id, input.soul_id);
+    return result ? c.json(result) : c.json({ claimed: false });
+  });
+  return route;
+}
