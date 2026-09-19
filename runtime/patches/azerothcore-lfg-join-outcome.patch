@@ -1,0 +1,14 @@
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -793,2 +793,5 @@
+         {
++            // Aggregate-only receipt: never log a character or account identity.
++            LOG_INFO("lfg", "AI MMO LFG join outcome=denied result={} state={} roles={} dungeon_count={} grouped={}",
++                uint32(joinData.result), uint32(joinData.state), uint32(roles), dungeons.size(), grp != nullptr);
+             LOG_DEBUG("lfg", "LFGMgr::Join: [{}] joining with {} members. result: {}", guid.ToString(), grp ? grp->GetMembersCount() : 1, joinData.result);
+@@ -868,2 +871,4 @@
+             debugNames.append(player->GetName());
+         }
++        LOG_INFO("lfg", "AI MMO LFG join outcome=accepted roles={} dungeon_count={} grouped={}",
++            uint32(roles), dungeons.size(), grp != nullptr);

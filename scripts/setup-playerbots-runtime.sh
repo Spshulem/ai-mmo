@@ -141,6 +141,8 @@ apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-solo-fast-m
   "src/server/game/DungeonFinding/LFGQueue.cpp" "AI MMO solo fast match formed an authoritative five-player proposal"
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-teleport-outcome.patch" \
   "src/server/game/DungeonFinding/LFGMgr.cpp" "AI MMO LFG teleport outcome=denied reason=invalid_dungeon"
+apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-join-outcome.patch" \
+  "src/server/game/DungeonFinding/LFGMgr.cpp" "AI MMO LFG join outcome=denied result={}"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-update-time-thread-safety.patch" \
   "src/server/game/Time/UpdateTime.cpp" "std::recursive_mutex updateTimeMutex;"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-channel-chat.patch" \
