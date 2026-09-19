@@ -288,6 +288,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/Base/Actions/LfgActions.cpp" "Initialize only untouched random bots"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-seed.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/16 cohort"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-cohort.patch" \
+  "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/4 cohort"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch" \
   "src/Ai/Base/Strategy/LfgStrategy.cpp" "persistent autonomous realm needs enough concurrent participants"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch" \
