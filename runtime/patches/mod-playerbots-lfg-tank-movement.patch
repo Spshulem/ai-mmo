@@ -1,0 +1,18 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -621,1 +621,2 @@
+     Player* delegatedLeader = nullptr;
++    bool delegatedBotOnlyTank = false;
+@@ -635,2 +636,3 @@
+             [this](Player* p) { return IsTank(p); });
++        delegatedBotOnlyTank = botOnlyTank != nullptr;
+         Player* candidate = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+@@ -673,2 +675,7 @@
+                 ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
++                // ResetStrategies sees the native LFG leader, not this selected
++                // tank anchor. Restore bounded local hostile acquisition so the
++                // anchor actually pulls through the dungeon instead of idling
++                // while every follower waits behind it.
++                if (delegatedBotOnlyTank) ChangeStrategy("+grind", BOT_STATE_NON_COMBAT);
+             }
