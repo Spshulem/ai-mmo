@@ -19,6 +19,7 @@ class LfgInstanceReentryTest(unittest.TestCase):
 
     def test_clean_runtime_rendezvous_include_follows_objective_snapshot(self):
         patch = (ROOT / "runtime/patches/mod-playerbots-rendezvous.patch").read_text()
+        setup = (ROOT / "scripts/setup-playerbots-runtime.sh").read_text()
         self.assertIn(
             ' #include "AiMmoObjectiveSnapshot.h"\n+#include "AiMmoRendezvousTarget.h"',
             patch,
@@ -35,6 +36,10 @@ class LfgInstanceReentryTest(unittest.TestCase):
         self.assertIn('     // Only native self-issued reagent travel bypasses human-owner security.', patch)
         reagent_patch = (ROOT / "runtime/patches/mod-playerbots-reagent-self-command.patch").read_text()
         self.assertIn('     if (HandleSoulChatCommand(type, text, fromPlayer)) return;', reagent_patch)
+        self.assertIn(
+            'apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-rendezvous.patch"',
+            setup,
+        )
 
 
 if __name__ == "__main__":
