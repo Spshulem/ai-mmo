@@ -1,7 +1,7 @@
 -- Poll soul-approved quest plans and hand one exact quest to Playerbots.
 -- Playerbots owns movement/combat mechanics; it never chooses the objective.
 local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,
-    candidateCursor=0,bootstrapCursor=0,nextPoll=0}
+    candidateCursor=0,bootstrapCursor=0,nextPoll=0,pendingSince=0,pendingFinish=nil}
 AI_MMO.continuous_quest_execution=E
 E.enabled=os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
 if not E.enabled then return end
@@ -109,11 +109,15 @@ end
 
 local function poll()
     local N=AI_MMO.native_sessions
-    if E.pending or not N or not N.ready or type(N.boot_id)~='string'
+    if E.pending then
+        if E.pendingSince>0 and os.time()-E.pendingSince>=15 and E.pendingFinish then E.pendingFinish(0,nil)
+        else return end
+    end
+    if not N or not N.ready or type(N.boot_id)~='string'
         or type(AI_MMO.production_decode)~='function' then return end
-    local boot=N.boot_id;E.pending=true;local finished=false
+    local boot=N.boot_id;E.pending=true;E.pendingSince=os.time();local finished=false
     local function done(status,raw)
-        if finished then return end;finished=true;E.pending=false
+        if finished then return end;finished=true;E.pending=false;E.pendingSince=0;E.pendingFinish=nil
         local decoded,result=pcall(AI_MMO.production_decode,raw)
         if status~=200 or not decoded or type(result)~='table' or result.boot_id~=boot
             or N.boot_id~=boot or type(result.candidates)~='table' or #result.candidates>20
@@ -147,6 +151,7 @@ local function poll()
         end
         if bootstrapCount>0 then E.bootstrapCursor=(E.bootstrapCursor+1)%bootstrapCount end
     end
+    E.pendingFinish=done
     local ok,queued=pcall(AI_MMO.sidecar_request_async,'GET','/soul/life/quest-executions/candidates?boot_id='..boot,nil,nil,done)
     if not ok or not queued then done(0,nil) end
     CreateLuaEvent(function()done(0,nil)end,8000,1)

@@ -2,7 +2,7 @@ local boot='11111111-1111-4111-8111-111111111111'
 local lease='22222222-2222-4222-8222-222222222222'
 local activity='33333333-3333-4333-8333-333333333333'
 local timers,commands,requests,events={},{},{},{}
-local now,candidateMode,currentGeneration,firstCombat=1000,'execute',7,false
+local now,candidateMode,currentGeneration,firstCombat,dropNextGet=1000,'execute',7,false,false
 os.time=function()return now end
 os.getenv=function(key)if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end end
 local player={}
@@ -37,6 +37,7 @@ AI_MMO={
     end,
     sidecar_request_async=function(method,path,body,headers,callback)
         requests[#requests+1]={method=method,path=path,body=body}
+        if method=='GET' and dropNextGet then dropNextGet=false;return true end
         if method=='GET' then callback(200,'candidates') else callback(200,'lease') end
         return true
     end,
@@ -98,4 +99,12 @@ AI_MMO.continuous_quest_execution.attempted[lease]=nil
 timers[1].fn()
 assert(requests[#requests].body.soul_id==43 and requests[#requests].body.character_guid==102,
     'a protected candidate does not starve the next soul-owned plan')
+-- Full-population Lua pressure can starve an accepted HTTP callback and its
+-- ordinary timer. The world-update drive must release that poll and retry.
+players={player};firstCombat=false;candidateMode='bootstrap';dropNextGet=true;now=now+5
+local before=#requests;timers[1].fn()
+assert(AI_MMO.continuous_quest_execution.pending,'the dropped callback leaves one bounded pending poll')
+now=now+16;timers[1].fn()
+assert(not AI_MMO.continuous_quest_execution.pending and #requests>=before+2,
+    'the world-update watchdog releases and retries a starved poll')
 print('continuous soul quest lease dispatch: PASS')
