@@ -1,0 +1,67 @@
+# Typed soul decisions
+
+JEV selects bounded actions from current native opportunities. The soul retains
+its persistent identity, motivations and relationships. The model can always
+request reflection instead of accepting an offered action. Luna continues to
+handle initial self-assessment, new ambitions, motivation/relationship revisions,
+dialogue and uncertain decisions. Candidate availability never implies consent.
+
+## Configuration and rollout
+
+Provide `TYPESAFE_API_KEY` in the server's untracked environment or set
+`TYPESAFE_API_KEY_FILE` to a mounted secret file readable by the sidecar.
+`SOUL_JEV_MODE=off` preserves the existing model path. `shadow` samples native
+decisions using `SOUL_JEV_SAMPLE_PERCENT` (10 by default). Luna remains the
+decision owner and does not see the shadow answer. `hybrid` may select JEV only
+for IDs in `SOUL_JEV_COHORT` (maximum 100 souls). Other souls retain shadow
+sampling. An empty cohort grants no authority. Returning to `off` stops new
+judgments; existing approved activities keep their original expiry.
+
+Use shadow data to evaluate thresholds before promoting a small cohort. A JEV
+candidate is eligible only when both choice confidence and chosen probability
+meet `SOUL_JEV_MIN_CONFIDENCE` (default 0.9, minimum 0.8), and motivation revision
+and reflection probabilities are each at most 0.1. These are conservative
+initial gates, not calibrated claims about game accuracy. Selecting reflection,
+invalid output, oversized state, errors or timeouts routes to the existing Luna
+path. If Luna also fails or the budget is exhausted, existing degradation and
+retry rules apply; failure never supplies action permission.
+
+## Boundaries
+
+The first implemented fast paths are current native solo quest events and
+owner-scoped auction/Warsong opportunities. Quest targets include native titles
+and objective descriptions. JEV selects the exact candidate; code copies its
+scope, assigns IDs and citations, and preserves store validation, native boot
+and generation checks, independent consent, expiry and outcome reconciliation.
+Continuation does not extend a plan's expiry. A refusal does not fabricate
+progress or grant execution. New quest plans have a five-minute maximum scope
+and a one-minute review interval; these limits constrain authority, not desire.
+
+Human whispers, selected say, party messages, and group events use the existing
+generative paths. No template dialogue is emitted for a JEV activity choice.
+Broader group/raid/trade plans need their existing exact agreements and native
+adapters; JEV cannot make those adapters exist or certify their outcomes.
+Playerbots continue to execute pathfinding/combat and report native outcomes.
+
+## Cost, performance and evidence
+
+Pin `jev-1.13.0`, priced at $0.042 per million input tokens; outputs are free.
+Every request reserves capacity in the same `model_budget_daily` ledger used by
+Luna and embeddings. Shadow requests are additional spending. Input size is
+bounded to 24 KB and requests time out after 2.5 seconds with no automatic
+retries. Transport uncertainty retains its reservation; responses lacking usage
+consume the conservative reservation. A model outage cannot silently free
+capacity for unlimited retries. Neither rollout mode raises population or budget.
+
+Authenticated `GET /inspector/api/judgments` exposes 24-hour counts, latency,
+estimated JEV cost, model agreement and eligibility by path/mode/status.
+`judgment.evaluated` activity records correlate to the decision ID and exclude
+state, raw responses, chat, memories, names and credentials. Failed observations
+are best effort and must never replay gameplay. Agreement measures compatibility
+with Luna's choice, not objective correctness. Judgment counts, queue attempts
+and accepted choices do not certify completed quests, dungeons, matches or sales.
+
+Shadow rollout acceptance requires native-event samples, usable latency and cost,
+reviewed disagreement cases, and outage/refusal/restart tests. Hybrid promotion
+also requires native execution and completion receipts attributable to the exact
+JEV decision. Do not infer completion from the comparison dashboard.

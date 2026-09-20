@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { configuredChatModel } from "./model-usage.ts";
 import { configuredDailyModelBudgetUsd } from "./model-budget.ts";
 import { livingWorldConfig } from "./living-world/config.ts";
+import { jevConfig } from "./jev.ts";
 
 // Load the project-root .env (one level up from sidecar/)
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,7 @@ function reasoningEffort(key: string, fallback: ReasoningEffort): ReasoningEffor
 }
 
 export const env = {
+  JEV: jevConfig(),
   LIVING_WORLD: livingWorldConfig(),
   OPENAI_API_KEY: required("OPENAI_API_KEY"),
   SIDECAR_INTERNAL_TOKEN: required("SIDECAR_INTERNAL_TOKEN"),

@@ -14,6 +14,7 @@ export const SUPPORTED_CHAT_MODELS = [
 export type SupportedChatModel = (typeof SUPPORTED_CHAT_MODELS)[number];
 
 const STANDARD_PRICING_USD_PER_MILLION: Record<string, { input: number; output: number }> = {
+  "jev-1.13.0": { input: 0.042, output: 0 },
   "gpt-5.6-luna": { input: 0.20, output: 1.20 },
   "gpt-5.6-terra": { input: 2.00, output: 12.00 },
   "gpt-5.6-sol": { input: 4.00, output: 20.00 },
@@ -53,6 +54,6 @@ export function modelUsageDetail(
     tokens_in: input,
     tokens_out: output,
     estimated_cost_usd: estimatedCost,
-    pricing_version: "openai-standard-2026-08-30",
+    pricing_version: model === "jev-1.13.0" ? "typesafe-2026-09-20" : "openai-standard-2026-08-30",
   };
 }

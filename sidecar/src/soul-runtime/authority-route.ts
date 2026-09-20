@@ -6,9 +6,11 @@ import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db.ts';
 import { completeStructured } from '../llm.ts';
 import { env } from '../env.ts';
-import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validateChoice, claimable } from './authority.ts';
+import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validateChoice, claimable, type Choice } from './authority.ts';
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
+import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
+import { JEV_MODEL, jevConfig } from '../jev.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -76,22 +78,38 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         [q.decision_id,soul.id,q.character_guid,q.player_guid,digest(q),digest(q.snapshot),JSON.stringify(q)]);
       await conn.commit();
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+    let candidate: ReturnType<typeof authorityJudgment>=null;
+    let evaluated: Awaited<ReturnType<typeof judge<Choice>>>=null;
     try {
       // Private pair memory must not be injected into public decisions.
       const [memories]=q.channel==='whisper'?await db.execute<RowDataPacket[]>('SELECT speaker,content FROM memory WHERE soul_id=? AND player_guid=? ORDER BY ts DESC LIMIT 10',[soul!.id,q.player_guid]):[[]];
       const obligations=q.channel==='whisper'?await commitmentMemory(db,soul!.id,q.player_guid):'';
       const [goals]=await db.execute<RowDataPacket[]>('SELECT goal_text,goal_source FROM soul_goal WHERE soul_id=? LIMIT 1',[soul!.id]);
-      const output=await infer({model:env.MODEL_CHATTER,system:AUTHORITY_PROMPT,
-        user:JSON.stringify({persona:decode(soul!.persona_json),goal:goals[0]??null,obligations,
+      const [life]=q.channel==='activity'&&jevConfig().mode!=='off'?await db.execute<RowDataPacket[]>(`SELECT
+        m.state_json motivation,a.purpose_text current_purpose,a.scope_json current_scope,a.state activity_state
+        FROM soul_life_state s
+        LEFT JOIN soul_motivation_revision m ON m.soul_id=s.soul_id AND m.version=s.motivation_version
+        LEFT JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id WHERE s.soul_id=?`,[soul!.id]):[[]];
+      const state={persona:decode(soul!.persona_json),goal:goals[0]??null,obligations,
+          persistent_motivation:life[0]?.motivation?decode(life[0].motivation):null,
+          current_activity:life[0]?{purpose:life[0].current_purpose,scope:decode(life[0].current_scope),state:life[0].activity_state}:null,
           memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,
-          economic_observation:q.economic_observation??null,options:q.options}),
-        schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(40000)});
-      const choice=validateChoice(output.parsed,q.options);
+          economic_observation:q.economic_observation??null,options:q.options};
+      candidate=authorityJudgment(q,Number(soul!.id),state);
+      evaluated=candidate?await judge(candidate):null;
+      const reasoningStart=performance.now();
+      const output=evaluated?.value?{parsed:evaluated.value,tokensIn:evaluated.observation.tokens_in,tokensOut:evaluated.observation.tokens_out}
+        :await infer({model:env.MODEL_CHATTER,system:AUTHORITY_PROMPT,user:JSON.stringify(state),
+        schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(35000)});
+      const reasoningLatency=evaluated?.value?0:Math.round(performance.now()-reasoningStart);
+      const choice=validateChoice(output.parsed,q.options,q.channel==='activity');
       const [updated]=await db.execute<ResultSetHeader>("UPDATE soul_authority_decision SET result_json=?,state=?,deadline=TIMESTAMPADD(SECOND,15,NOW(3)) WHERE decision_id=? AND state='thinking' AND deadline>NOW(3)",
-        [JSON.stringify({...choice,model:env.MODEL_CHATTER,tokens_in:output.tokensIn,tokens_out:output.tokensOut}),choice.action?'ready':'observed',q.decision_id]);
+        [JSON.stringify({...choice,model:evaluated?.value?JEV_MODEL:env.MODEL_CHATTER,tokens_in:output.tokensIn,tokens_out:output.tokensOut}),choice.action?'ready':'observed',q.decision_id]);
+      if(candidate&&evaluated) await recordJudgment(db,candidate,evaluated.observation,choice,updated.affectedRows===1,reasoningLatency);
       if(updated.affectedRows!==1) return c.json({error:'decision_expired'},409);
       return c.json({...choice,decision_id:q.decision_id});
     }catch(e){
+      if(candidate&&evaluated) await recordJudgment(db,candidate,evaluated.observation,null,false,0);
       await db.execute("UPDATE soul_authority_decision SET state='failed' WHERE decision_id=? AND state='thinking'",[q.decision_id]);
       throw e;
     }

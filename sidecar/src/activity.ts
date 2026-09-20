@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "mysql2/promise";
 
 export const SOUL_ACTIVITY_TYPES = [
+  "judgment.evaluated",
   "conversation.player_turn",
   "conversation.soul_reply",
   "conversation.delivery",
@@ -24,7 +25,7 @@ export type SoulActivityType = typeof SOUL_ACTIVITY_TYPES[number];
 
 export interface SoulActivityInput {
   eventType: SoulActivityType;
-  source: "conversation" | "observation" | "program" | "group" | "coordination" | "reflection" | "population" | "public_chat";
+  source: "conversation" | "observation" | "program" | "group" | "coordination" | "reflection" | "population" | "public_chat" | "judgment";
   soulId?: number;
   playerPresent?: boolean;
   correlationId?: string;

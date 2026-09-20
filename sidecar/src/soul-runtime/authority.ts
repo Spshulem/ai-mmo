@@ -5,7 +5,7 @@ export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
-  say: z.string().min(1).max(400),
+  say: z.string().max(400),
   reason: z.string().min(1).max(400),
 }).strict();
 export type Choice = z.infer<typeof ChoiceSchema>;
@@ -42,8 +42,9 @@ function canonical(value: unknown): unknown {
 export function digest(value:unknown):string {
   return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 }
-export function validateChoice(raw:unknown, options:AuthorityRequest['options']):Choice {
+export function validateChoice(raw:unknown, options:AuthorityRequest['options'], allowSilentActivity=false):Choice {
   const value=ChoiceSchema.parse(raw);
+  if(!allowSilentActivity && !value.say.trim()) throw new Error('chat_requires_speech');
   if(value.choice!=='accept' && value.action!==null) throw new Error('non_accepting_action');
   if(value.action!==null && !options.some(o=>o.action===value.action)) throw new Error('unoffered_action');
   if(value.choice==='accept' && value.action===null) throw new Error('accept_requires_action');

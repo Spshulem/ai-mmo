@@ -15,6 +15,7 @@ import {ProposalSchema} from '../living-world/commitments.ts';
 import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.ts';
 import {inspectAuthority} from '../soul-runtime/authority-inspector.ts';
 import {inspectContinuousLife} from '../soul-runtime/continuous-life-inspector.ts';
+import {inspectJudgments} from '../soul-runtime/judgment.ts';
 
 function commitmentPurpose(row: RowDataPacket) {
   const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
@@ -96,6 +97,8 @@ const SAFE_DETAIL_KEYS = new Set([
   "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
   "channel", "zone_id", "tier", "admission_reason", "priority_score",
   "estimated_cost_usd", "pricing_version",
+  "mode", "status", "path", "latency_ms", "reasoning_latency_ms", "confidence", "error_code",
+  "eligible", "agreement", "selected", "committed", "revise_probability", "reflect_probability",
   "speaker_kind", "reader_count", "actor_count", "map_id", "instance_id", "objective",
   "moved", "in_combat",
 ]);
@@ -157,6 +160,7 @@ function asset(path: string, contentType: string) {
 
 export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
+  route.get('/api/judgments', async c => c.json(await inspectJudgments(getDb())));
   route.get('/api/authority/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header('Cache-Control','no-store');
     return c.json(await inspectAuthority(getDb(),c.req.valid('param').soulId));

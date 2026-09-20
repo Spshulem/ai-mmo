@@ -13,6 +13,8 @@ import {
   offeredLifeAdapters,
 } from "./continuous-life.ts";
 import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./continuous-life-store.ts";
+import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
+import { JEV_MODEL } from "../jev.ts";
 
 const appraiseSchema = z.object({
   worker_id: z.string().min(1).max(96).regex(/^[a-zA-Z0-9_.:-]+$/),
@@ -46,10 +48,11 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
-  const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.quest
+  const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.quest,t.LogTitle title,t.LogDescription objectives
     FROM soul_playerbot p
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
     JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status=3
+    JOIN acore_world.quest_template t ON t.ID=q.quest
     WHERE p.soul_id=?
     ORDER BY q.quest LIMIT 20`, [event.source.boot_id, event.soul_id]);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
@@ -59,18 +62,26 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     payload: {
       ...event.payload,
       eligible_target_ids: eligible,
+      eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
+        objectives: String(row.objectives ?? "").slice(0, 800) })),
       available_adapters: eligible.length > 0 ? ["quest"] : [],
     },
   });
 }
 
-export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number) {
+export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number,
+  judgment = judge, record = recordJudgment) {
   const claim = await store.claim(workerId, soulId);
   if (!claim) return null;
+  const generatedDecisionId = crypto.randomUUID();
+  const generatedActivityId = crypto.randomUUID();
+  const candidate = lifeJudgment(claim, generatedDecisionId, generatedActivityId);
+  let evaluated: Awaited<ReturnType<typeof judge<z.infer<typeof SoulLifeDecisionSchema>>>> = null;
   try {
-    const generatedDecisionId = crypto.randomUUID();
-    const generatedActivityId = crypto.randomUUID();
-    const result = await infer({
+    evaluated = candidate ? await judgment(candidate) : null;
+    const reasoningStart = performance.now();
+    const result = evaluated?.value ? { parsed: evaluated.value,
+      tokensIn: evaluated.observation.tokens_in, tokensOut: evaluated.observation.tokens_out } : await infer({
       model: env.MODEL_CHATTER,
       system: CONTINUOUS_LIFE_PROMPT,
       user: JSON.stringify({
@@ -90,8 +101,9 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       schema: SoulLifeDecisionSchema,
       schemaName: "continuous_soul_life_decision",
       maxTokens: 1_600,
-      signal: AbortSignal.timeout(40_000),
+      signal: AbortSignal.timeout(35_000),
     });
+    const reasoningLatency = evaluated?.value ? 0 : Math.round(performance.now() - reasoningStart);
     const parsed = SoulLifeDecisionSchema.parse(result.parsed);
     const decision = {
       ...parsed,
@@ -103,12 +115,15 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
           : generatedActivityId,
       } : null,
     };
-    return await store.commit(claim, decision, {
-      model: env.MODEL_CHATTER,
+    const committed = await store.commit(claim, decision, {
+      model: evaluated?.value ? JEV_MODEL : env.MODEL_CHATTER,
       tokens_in: result.tokensIn,
       tokens_out: result.tokensOut,
     });
+    if (candidate && evaluated) await record(pool(), candidate, evaluated.observation, decision, committed.committed, reasoningLatency);
+    return committed;
   } catch (error) {
+    if (candidate && evaluated) await record(pool(), candidate, evaluated.observation, null, false, 0);
     await store.degrade(claim.inbox_id, claim.claim_token,
       error instanceof Error ? error.message : "appraisal_failed", 60_000);
     throw error;
