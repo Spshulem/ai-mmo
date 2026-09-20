@@ -1,5 +1,6 @@
 import "../test-env.ts";
 import { describe, expect, test } from "bun:test";
+import { zodResponseFormat } from "openai/helpers/zod";
 import {
   SoulLifeEventSchema,
   SoulLifeDecisionSchema,
@@ -40,7 +41,8 @@ function decision(overrides: Record<string, unknown> = {}) {
       activity_id: "00000000-0000-4000-8000-000000000003",
       purpose: "Try the next nearby quest because I am enjoying this story.",
       adapter: "quest",
-      scope: { discovery: "nearby_eligible" },
+      scope: { objective: "Choose one eligible nearby quest.", target_ids: [], participant_soul_ids: [],
+        item_id: null, quantity: null, max_price_copper: null, constraints: ["Do not abandon the active quest."] },
       review_after_ms: 60_000,
       expires_after_ms: 900_000,
     },
@@ -113,6 +115,11 @@ describe("continuous soul life contracts", () => {
   test("canonical hashes dedupe property order but not meaning", () => {
     expect(lifeDigest({ b: { d: 2, c: 1 }, a: 0 })).toBe(lifeDigest({ a: 0, b: { c: 1, d: 2 } }));
     expect(lifeDigest({ a: 0 })).not.toBe(lifeDigest({ a: 1 }));
+  });
+
+  test("the model response schema contains no unconstrained dictionaries", () => {
+    const responseFormat = zodResponseFormat(SoulLifeDecisionSchema, "continuous_soul_life_decision");
+    expect(JSON.stringify(responseFormat)).not.toContain('\"additionalProperties\":{}');
   });
 
   test("the appraisal worker turns one claimed native event into one attributed commit", async () => {
