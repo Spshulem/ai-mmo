@@ -2,8 +2,9 @@ local boot='11111111-1111-4111-8111-111111111111'
 local lease='22222222-2222-4222-8222-222222222222'
 local activity='33333333-3333-4333-8333-333333333333'
 local timers,commands,requests,events={},{},{},{}
-local now,candidateMode=1000,'execute'
+local now,candidateMode,currentGeneration=1000,'execute',7
 os.time=function()return now end
+os.getenv=function(key)if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end end
 local player={}
 function player:GetGUIDLow()return 101 end
 function player:IsInWorld()return true end
@@ -16,14 +17,15 @@ function GetPlayersInWorld()return {player}end
 function CreateLuaEvent(fn,delay,repeats)timers[#timers+1]={fn=fn,delay=delay,repeats=repeats};return #timers end
 
 AI_MMO={
-    native_sessions={ready=true,boot_id=boot,generation=function()return 7 end},
-    chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end},
+    native_sessions={ready=true,boot_id=boot,generation=function()return 99 end},
+    chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end,
+        generation=function()return currentGeneration end},
     cached_playerbot_soul=function()return 42 end,
     is_playerbot_session=function()return true end,
     production_decode=function(raw)
         if raw=='candidates' then
             if candidateMode=='bootstrap' then return {boot_id=boot,candidates={},bootstrap_candidates={{soul_id=42,character_guid=101}}} end
-            return {boot_id=boot,candidates={{soul_id=42,character_guid=101}},bootstrap_candidates={}}
+            return {boot_id=boot,candidates={{soul_id=42,character_guid=101,actor_generation=7}},bootstrap_candidates={}}
         end
         if raw=='lease' then return {lease_id=lease,activity_id=activity,activity_version=1,
             adapter='quest',target_id=9001,expires_at_ms=os.time()*1000+300000} end
@@ -57,15 +59,24 @@ assert(#commands==4 and commands[4]=='nc -new rpg','completion restores soul-own
 assert(not AI_MMO.continuous_quest_execution.decorate_completion(player,9001,{}),'completion consumes the local lease once')
 timers[1].fn()
 assert(#commands==4,'an already-attempted lease never replays native commands')
-candidateMode='bootstrap';now=now+5;timers[1].fn()
-assert(events[1].kind=='quest.snapshot' and events[1].soul==42,'current-boot native state stimulates a soul decision')
+-- A plan observed for a prior login is never claimed. The current body emits
+-- a fresh snapshot so the old plan can be retired and appraised again.
+currentGeneration=8;now=now+5;timers[1].fn()
+assert(#requests==3,'generation mismatch does not claim the stale candidate')
+assert(events[1].kind=='quest.snapshot' and events[1].soul==42,'generation mismatch stimulates a fresh soul decision')
+AI_MMO.continuous_quest_execution.active[101]={lease_id=lease,activity_id=activity,activity_version=1,
+    target_id=9001,expires_at_ms=os.time()*1000+300000,soul_id=42,generation=7}
+assert(not AI_MMO.continuous_quest_execution.decorate_completion(player,9001,{}),'a new body cannot complete an old-body lease')
+AI_MMO.continuous_quest_execution.active[101]=nil
+candidateMode='bootstrap';now=now+601;timers[1].fn()
+assert(events[2].kind=='quest.snapshot' and events[2].soul==42,'current-boot native state stimulates a soul decision')
 -- A fresh lease that never finishes stops Playerbot autonomy and returns a
 -- native failure to the soul inbox for reassessment.
 AI_MMO.continuous_quest_execution.attempted[lease]=nil
 AI_MMO.continuous_quest_execution.active[101]={lease_id=lease,activity_id=activity,activity_version=1,
-    target_id=9001,expires_at_ms=os.time()*1000-1,soul_id=42,generation=7}
+    target_id=9001,expires_at_ms=os.time()*1000-1,soul_id=42,generation=8}
 AI_MMO.continuous_quest_execution.fenced[101]=nil
 timers[1].fn()
-assert(events[2].kind=='quest.execution.failed' and events[2].payload.reason=='lease_expired')
+assert(events[3].kind=='quest.execution.failed' and events[3].payload.reason=='lease_expired')
 assert(commands[#commands]=='nc -new rpg')
 print('continuous soul quest lease dispatch: PASS')

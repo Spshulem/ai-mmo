@@ -15,7 +15,7 @@ test("native race class and name replace only unused synthetic character facts",
 });
 test("zero-model starter stays soul-owned and validates level and profile",()=>{
   for(const level of [1,55,80]) {
-    const p=starterProgram(level,70), plan=translateProgram(p);
+    const p=starterProgram(level,70), plan=translateProgram(p,true);
     expect(plan.non_combat_command).toContain("-new rpg");
     expect(p.pb_strategies.disable).toEqual(["new rpg"]);
     expect(p.objective.target_amount).toBeLessThanOrEqual(80);

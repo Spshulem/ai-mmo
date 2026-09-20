@@ -87,6 +87,12 @@ export interface QuestExecutionLease {
 export interface QuestExecutionCandidate {
   soul_id: number;
   character_guid: number;
+  actor_generation: number;
+}
+
+export interface QuestBootstrapCandidate {
+  soul_id: number;
+  character_guid: number;
 }
 
 function json(value: unknown): unknown {
@@ -146,34 +152,24 @@ export class ContinuousLifeStore {
           AND e.source_identity='worldserver.quest' AND e.source_boot_id<>?`, [bootId]);
     }
     if (swept) {
-      const invalid = `(e.source_boot_id<>? OR n.soul_id IS NULL OR n.boot_id<>?
-        OR n.character_guid<>p.character_guid OR n.generation<>e.actor_generation OR n.online=0
-        OR a.expires_at<=NOW(3) OR (l.state IN ('issued','acknowledged') AND l.expires_at<=NOW(3)))`;
+      const invalid = `(e.source_boot_id<>? OR a.expires_at<=NOW(3)
+        OR (l.state IN ('issued','acknowledged') AND l.expires_at<=NOW(3)))`;
       await connection.execute(`UPDATE soul_life_state s
         JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
-        JOIN soul_playerbot p ON p.soul_id=a.soul_id
-        LEFT JOIN soul_native_actor_session n ON n.soul_id=a.soul_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND ${invalid}`, [bootId, bootId]);
+        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
-        JOIN soul_playerbot p ON p.soul_id=a.soul_id
-        LEFT JOIN soul_native_actor_session n ON n.soul_id=a.soul_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
-        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND ${invalid}`, [bootId, bootId]);
+        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
-        LEFT JOIN soul_native_actor_session n ON n.soul_id=l.soul_id
-        SET l.state=IF(l.boot_id=? AND n.soul_id IS NOT NULL AND n.boot_id=l.boot_id
-          AND n.character_guid=l.character_guid AND n.generation=l.actor_generation AND n.online=1,
-          'expired','indeterminate')
-        WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?
-          OR n.soul_id IS NULL OR n.boot_id<>l.boot_id OR n.character_guid<>l.character_guid
-          OR n.generation<>l.actor_generation OR n.online=0)`, [bootId, bootId]);
+        SET l.state=IF(l.boot_id=?,'expired','indeterminate')
+        WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
     }
     return { bootId, swept };
   }
@@ -223,6 +219,34 @@ export class ContinuousLifeStore {
           event.kind, event.actor_soul_id, event.actor_generation, event.occurred_at_ms, event.observed_at_ms,
           event.audience, event.authority, event.payload_version, payloadHash, JSON.stringify(event.payload),
         ]);
+      }
+      if (!duplicateEvent && event.source.kind === "native" && event.authority === "observed" &&
+          event.kind === "quest.snapshot" && event.actor_soul_id === event.soul_id && event.actor_generation !== null) {
+        // A fresh body generation revokes plans and leases authored for its
+        // predecessor before this observation reaches Luna.
+        await connection.execute(`UPDATE soul_life_state s
+          JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id
+          JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+          JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+          SET s.active_activity_id=NULL,s.state_version=s.state_version+1
+          WHERE s.soul_id=? AND a.adapter='quest' AND a.state IN ('approved','active')
+            AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
+          event.source.boot_id, event.actor_generation]);
+        await connection.execute(`UPDATE soul_activity_execution_lease l
+          JOIN soul_activity_plan a ON a.activity_id=l.activity_id
+          JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+          JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+          SET l.state='indeterminate'
+          WHERE a.soul_id=? AND a.adapter='quest' AND l.state IN ('issued','acknowledged')
+            AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
+          event.source.boot_id, event.actor_generation]);
+        await connection.execute(`UPDATE soul_activity_plan a
+          JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+          JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+          SET a.state=IF(a.state='active','failed','expired')
+          WHERE a.soul_id=? AND a.adapter='quest' AND a.state IN ('approved','active')
+            AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
+          event.source.boot_id, event.actor_generation]);
       }
       if (event.source.kind === "native" && event.authority === "observed" &&
           ["quest.completed", "quest.execution.failed"].includes(event.kind) &&
@@ -274,40 +298,39 @@ export class ContinuousLifeStore {
   }
 
   async listQuestExecutionCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
-    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,p.character_guid
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,p.character_guid,e.actor_generation
       FROM soul_activity_plan a
       JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
       JOIN soul_playerbot p ON p.soul_id=a.soul_id
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-      JOIN soul_native_actor_session n ON n.soul_id=a.soul_id AND n.character_guid=p.character_guid
-        AND n.boot_id=? AND n.generation=e.actor_generation AND n.online=1
+      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter='quest' AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
-      ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId, bootId]);
-    return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid) }))
+      ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
+    return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
+      actor_generation: Number(row.actor_generation) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
-        Number.isInteger(value.character_guid) && value.character_guid > 0);
+        Number.isInteger(value.character_guid) && value.character_guid > 0 &&
+        Number.isInteger(value.actor_generation) && Number(value.actor_generation) >= 0);
   }
 
-  async listQuestBootstrapCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
+  async listQuestBootstrapCandidates(bootId: string): Promise<QuestBootstrapCandidate[]> {
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid
       FROM soul_playerbot p
       JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status=3
+      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-      JOIN soul_native_actor_session n ON n.soul_id=p.soul_id AND n.character_guid=p.character_guid
-        AND n.boot_id=? AND n.online=1
       LEFT JOIN soul_life_event snapshot ON snapshot.source_kind='native'
         AND snapshot.source_identity='worldserver.quest' AND snapshot.source_boot_id=?
         AND snapshot.event_kind='quest.snapshot' AND snapshot.actor_soul_id=p.soul_id
-        AND snapshot.actor_generation=n.generation
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
-        SELECT a.soul_id,e.actor_generation FROM soul_activity_plan a
+        SELECT a.soul_id FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         WHERE a.adapter='quest' AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
-      ) current_plan ON current_plan.soul_id=p.soul_id AND current_plan.actor_generation=n.generation
+      ) current_plan ON current_plan.soul_id=p.soul_id
       WHERE current_plan.soul_id IS NULL
         AND (snapshot.event_id IS NULL OR attention.review_at<=NOW(3))
         AND NOT EXISTS (
@@ -316,9 +339,9 @@ export class ContinuousLifeStore {
           WHERE pending.soul_id=p.soul_id
             AND pending.state IN ('pending','deferred','degraded','claimed','dead_letter')
             AND pe.source_kind='native' AND pe.source_identity='worldserver.quest'
-            AND pe.source_boot_id=? AND pe.actor_generation=n.generation
+            AND pe.source_boot_id=?
         )
-      ORDER BY p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId, bootId]);
+      ORDER BY p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0);

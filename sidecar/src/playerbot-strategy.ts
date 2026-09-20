@@ -28,6 +28,10 @@ export interface PlayerbotStrategyState {
 
 export const PLAYERBOT_AUTONOMOUS_BASELINE = "new rpg";
 
+export function continuousSoulExecutionEnabled(source: NodeJS.ProcessEnv = process.env): boolean {
+  return source.AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED === "1";
+}
+
 export function parsePersistedStrategies(value: string | null | undefined): Set<string> {
   const strategies = new Set<string>();
   for (const raw of (value ?? "").split(",")) {
@@ -54,13 +58,13 @@ export function verifyStrategyPlan(
 // Dependency-free deterministic translation into the verified Playerbot
 // chat-command surface. Keeping this outside the HTTP route makes it testable
 // without database or model credentials.
-export function translateProgram(program: SoulBehaviorProgram): PlayerbotStrategyPlan {
-  const applied: PlayerbotStrategyChange[] = [{
-    scope: "nc",
-    strategy: PLAYERBOT_AUTONOMOUS_BASELINE,
-    enabled: false,
-    source: "baseline",
-  }];
+export function translateProgram(program: SoulBehaviorProgram, soulExecutionEnabled = false): PlayerbotStrategyPlan {
+  const applied: PlayerbotStrategyChange[] = soulExecutionEnabled ? [{
+      scope: "nc",
+      strategy: PLAYERBOT_AUTONOMOUS_BASELINE,
+      enabled: false,
+      source: "baseline",
+    }] : [];
   const ignored: PlayerbotStrategyIgnored[] = [];
 
   for (const enabled of [true, false]) {
@@ -73,7 +77,9 @@ export function translateProgram(program: SoulBehaviorProgram): PlayerbotStrateg
           enabled,
           reason: enabled
             ? "activation requires a bounded soul execution lease"
-            : "already disabled by the soul-owned idle baseline",
+            : soulExecutionEnabled
+              ? "already disabled by the soul-owned idle baseline"
+              : "continuous soul execution is not enabled",
         });
         continue;
       }

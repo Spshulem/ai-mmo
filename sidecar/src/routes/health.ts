@@ -36,6 +36,7 @@ export function createHealthRoute(getDb: typeof pool = pool) {
         database: "ready",
         schema_revision: revision,
         rts_v2_enabled: process.env.RTS_V2_ENABLED === "1",
+        continuous_soul_execution_enabled: process.env.AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED === "1",
         daily_model_budget_usd: Number(process.env.AI_MMO_DAILY_MODEL_BUDGET_USD ?? "0.95"),
         time: new Date().toISOString(),
       });

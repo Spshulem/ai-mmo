@@ -19,6 +19,11 @@ local function lifeBoot()
     return native and native.boot_id or LIFE_BOOT_ID
 end
 local function lifeGeneration(p)
+    local chat=AI_MMO.chat_runtime
+    if chat and chat.generation then
+        local ok,value=pcall(chat.generation,p)
+        if ok and type(value)=='number' and value>=0 then return value end
+    end
     local native=AI_MMO.native_sessions
     if native and native.generation then
         local ok,value=pcall(native.generation,p)

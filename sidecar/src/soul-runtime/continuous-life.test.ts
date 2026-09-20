@@ -235,9 +235,54 @@ describe("continuous soul life contracts", () => {
     expect(await store.listQuestBootstrapCandidates("00000000-0000-4000-8000-000000000010"))
       .toEqual([{ soul_id: 7, character_guid: 101 }]);
     expect(query).toContain("character_queststatus q ON q.guid=p.character_guid AND q.status=3");
-    expect(query).toContain("soul_native_actor_session n");
+    expect(query).toContain("acore_characters.characters c ON c.guid=p.character_guid AND c.online=1");
+    expect(query).not.toContain("soul_native_actor_session");
     expect(query).toContain("snapshot.event_id IS NULL");
     expect(query).toContain("attention.review_at<=NOW(3)");
-    expect(parameters).toEqual(Array(5).fill("00000000-0000-4000-8000-000000000010"));
+    expect(parameters).toEqual(Array(4).fill("00000000-0000-4000-8000-000000000010"));
+  });
+
+  test("quest execution candidates cover mapped online souls and retain their observed generation", async () => {
+    let query = "", parameters: unknown[] = [];
+    const store = new ContinuousLifeStore({ execute: async (sql: string, args: unknown[]) => {
+      query = sql; parameters = args;
+      return [[{ soul_id: 7, character_guid: 101, actor_generation: 4 }], []];
+    } } as never);
+    expect(await store.listQuestExecutionCandidates("00000000-0000-4000-8000-000000000010"))
+      .toEqual([{ soul_id: 7, character_guid: 101, actor_generation: 4 }]);
+    expect(query).toContain("acore_characters.characters c ON c.guid=p.character_guid AND c.online=1");
+    expect(query).not.toContain("soul_native_actor_session");
+    expect(parameters).toEqual(Array(2).fill("00000000-0000-4000-8000-000000000010"));
+  });
+
+  test("a newer observed body generation retires predecessor plans and leases before appraisal", async () => {
+    const statements: Array<{ sql: string; args: unknown[] }> = [];
+    const connection = {
+      beginTransaction: async () => undefined,
+      commit: async () => undefined,
+      rollback: async () => undefined,
+      release: () => undefined,
+      execute: async (sql: string, args: unknown[] = []) => {
+        statements.push({ sql, args });
+        if (sql === "SELECT id FROM soul WHERE id=?") return [[{ id: 7 }], []];
+        if (sql.includes("SELECT * FROM soul_life_state")) return [[{
+          state_version: 1, motivation_version: 1, attention_version: 1, active_activity_id: "old-activity",
+        }], []];
+        if (sql.includes("SELECT * FROM soul_life_event")) return [[], []];
+        if (sql.includes("next_sequence")) return [[{ next_sequence: 2 }], []];
+        return [{ affectedRows: 1 }, []];
+      },
+    };
+    const store = new ContinuousLifeStore({ getConnection: async () => connection } as never);
+    await store.ingest({
+      ...event,
+      kind: "quest.snapshot",
+      source: { kind: "native", identity: "worldserver.quest", boot_id: "boot-2" },
+      actor_generation: 2,
+      payload: { eligible_target_ids: [45], available_adapters: ["quest"] },
+    });
+    const retirement = statements.filter(({ sql }) => sql.includes("e.actor_generation<>?"));
+    expect(retirement).toHaveLength(3);
+    expect(retirement.every(({ args }) => args.at(-1) === 2 && args.at(-2) === "boot-2")).toBe(true);
   });
 });

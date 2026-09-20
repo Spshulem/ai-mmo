@@ -38,6 +38,13 @@ function R.capture(p)
     local guid=p:GetGUIDLow()
     return {guid=guid,name=p:GetName(),epoch=epochs[guid] or 0}
 end
+-- This generation covers every in-world player body, independent of any
+-- bounded evidence cohort. Async soul executors use it to reject work created
+-- for an earlier login of the same character.
+function R.generation(p)
+    if not p then return nil end
+    return epochs[p:GetGUIDLow()] or 0
+end
 function R.resolve(ref)
     if not ref or (epochs[ref.guid] or 0)~=ref.epoch or not GetPlayerByName then return nil end
     local ok,p=pcall(GetPlayerByName,ref.name)

@@ -25,7 +25,7 @@ describe("soul Playerbot strategy contract", () => {
       ...candidate(),
       pb_strategies: { enable: ["quest"], disable: ["new rpg"] },
     });
-    const plan = translateProgram(legacy);
+    const plan = translateProgram(legacy, true);
     expect(plan.non_combat_command).toStartWith("nc -new rpg");
     expect(plan.applied[0]).toMatchObject({
       strategy: PLAYERBOT_AUTONOMOUS_BASELINE,
@@ -47,7 +47,7 @@ describe("soul Playerbot strategy contract", () => {
   });
 
   test("acknowledges only persisted strategy state that matches every change", () => {
-    const plan = translateProgram(SoulBehaviorProgramSchema.parse(candidate()));
+    const plan = translateProgram(SoulBehaviorProgramSchema.parse(candidate()), true);
     const pending = verifyStrategyPlan(plan, {
       nc: parsePersistedStrategies("+chat,+new rpg,+quest,+loot"),
       co: parsePersistedStrategies("+chat"),
@@ -60,5 +60,11 @@ describe("soul Playerbot strategy contract", () => {
       co: parsePersistedStrategies("+chat"),
     });
     expect(applied).toEqual({ acknowledged: true, missing: [] });
+  });
+
+  test("preserves normal Playerbot autonomy unless continuous soul execution is explicit", () => {
+    const plan = translateProgram(SoulBehaviorProgramSchema.parse(candidate()));
+    expect(plan.applied.some((change) => change.strategy === PLAYERBOT_AUTONOMOUS_BASELINE)).toBe(false);
+    expect(plan.non_combat_command).not.toContain("new rpg");
   });
 });
