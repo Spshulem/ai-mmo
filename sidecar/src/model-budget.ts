@@ -33,8 +33,20 @@ export interface ModelBudgetSnapshot {
   day_utc: string;
 }
 
-export function configuredDailyModelBudgetUsd(): number {
-  const value = Number(process.env.AI_MMO_DAILY_MODEL_BUDGET_USD ?? "0.95");
+export function configuredDailyModelBudgetUsd(dayUtc = new Date().toISOString().slice(0, 10)): number {
+  // A dated trial allowance expires without a restart or a scheduled rollback.
+  // Keep the normal daily cap unchanged. Reservations use the database UTC day.
+  const overrideDay = process.env.AI_MMO_MODEL_BUDGET_OVERRIDE_UTC_DAY;
+  const override = process.env.AI_MMO_MODEL_BUDGET_OVERRIDE_USD;
+  if (Boolean(overrideDay) !== Boolean(override) || (overrideDay &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(overrideDay) ||
+       !Number.isFinite(Date.parse(overrideDay)) || new Date(overrideDay).toISOString().slice(0, 10) !== overrideDay))) {
+    throw new Error("model budget override requires a valid UTC day and amount");
+  }
+  if (override && (!Number.isFinite(Number(override)) || Number(override) < 0.01 || Number(override) > 100)) {
+    throw new Error("model budget override must be between 0.01 and 100");
+  }
+  const value = Number(overrideDay === dayUtc ? override : process.env.AI_MMO_DAILY_MODEL_BUDGET_USD ?? "0.95");
   if (!Number.isFinite(value) || value < 0.01 || value > 100) {
     throw new Error("AI_MMO_DAILY_MODEL_BUDGET_USD must be between 0.01 and 100");
   }
@@ -67,7 +79,6 @@ export async function reserveModelBudget(
   estimatedInputTokens: number,
   maximumOutputTokens: number,
 ): Promise<ModelBudgetReservation> {
-  const dailyBudgetUsd = configuredDailyModelBudgetUsd();
   const reservedUsd = estimatedModelCostUsd(model, estimatedInputTokens, maximumOutputTokens);
   if (reservedUsd == null) throw new Error(`model has no configured price: ${model}`);
   const db = pool();
@@ -76,6 +87,7 @@ export async function reserveModelBudget(
   );
   const budgetDay = dayRows[0]?.budget_day;
   if (!budgetDay) throw new Error("failed to resolve model budget UTC day");
+  const dailyBudgetUsd = configuredDailyModelBudgetUsd(budgetDay);
   await db.execute(
     `INSERT INTO model_budget_daily (budget_day, budget_usd)
      VALUES (?, ?)

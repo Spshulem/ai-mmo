@@ -26,6 +26,20 @@ invalid output, oversized state, errors or timeouts routes to the existing Luna
 path. If Luna also fails or the budget is exhausted, existing degradation and
 retry rules apply; failure never supplies action permission.
 
+For an explicitly authorized live trial, set `SOUL_JEV_MODE=hybrid`, enroll up to
+100 soul IDs in `SOUL_JEV_COHORT`, and set `SOUL_JEV_SAMPLE_PERCENT=0` to disable
+shadow calls outside that cohort. Enrolled souls evaluate every eligible event
+with JEV; a qualifying choice skips Luna entirely. Reflection and uncertain
+choices still use Luna. Measure selected and committed decisions separately from
+native execution leases and terminal receipts before expanding the cohort.
+
+Temporary test spending can use `AI_MMO_MODEL_BUDGET_OVERRIDE_UTC_DAY=YYYY-MM-DD`
+with `AI_MMO_MODEL_BUDGET_OVERRIDE_USD`. This changes only that UTC day's total
+cap, not an additional allowance; it automatically reverts to
+`AI_MMO_DAILY_MODEL_BUDGET_USD` on every other day without a restart. Apply a
+configuration change by restarting only the sidecar so a budget-paused worker
+wakes. Do not reset spending, reclaim uncertain reservations, or replay dead letters.
+
 ## Boundaries
 
 The first implemented fast paths are current native solo quest events and
