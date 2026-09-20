@@ -55,7 +55,15 @@ export function parseJevResponse(raw: unknown, candidates: Record<string, string
   return parsed;
 }
 
-export async function evaluateJev(input: JevRequest, dependencies = {
+export interface JevDependencies {
+  fetch(url: string, init: RequestInit): Promise<Response>;
+  reserve: typeof reserveModelBudget;
+  settle: typeof settleModelBudget;
+  release: typeof releaseModelBudget;
+  key(): Promise<string>;
+}
+
+export async function evaluateJev(input: JevRequest, dependencies: JevDependencies = {
   fetch: globalThis.fetch, reserve: reserveModelBudget, settle: settleModelBudget, release: releaseModelBudget,
   key: async () => process.env.TYPESAFE_API_KEY || (process.env.TYPESAFE_API_KEY_FILE
     ? (await readFile(process.env.TYPESAFE_API_KEY_FILE, "utf8")).trim() : ""),

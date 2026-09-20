@@ -30,7 +30,7 @@ describe("budgeted typed judgments", () => {
   });
   function dependencies(fetcher: () => Promise<Response>, deny = false) {
     const operations: string[] = [];
-    const deps = { key: async () => "test-only-placeholder", fetch: fetcher as typeof fetch,
+    const deps = { key: async () => "test-only-placeholder", fetch: fetcher,
       reserve: async (_model: string, input: number) => {
         operations.push("reserve"); expect(input).toBeGreaterThan(4096);
         if (deny) throw new Error("budget exhausted");
