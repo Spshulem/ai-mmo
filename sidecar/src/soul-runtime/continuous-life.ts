@@ -190,6 +190,15 @@ export function offeredLifeAdapters(event: SoulLifeEvent): string[] {
 export function validateDecisionCapabilities(decision: SoulLifeDecision, event: SoulLifeEvent): void {
   if (!decision.activity) return;
   if (!offeredLifeAdapters(event).includes(decision.activity.adapter)) throw new Error("activity_adapter_not_offered");
+  if (decision.activity.adapter === "quest") {
+    const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
+      ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
+      : [];
+    if (decision.activity.scope.target_ids.length === 0) throw new Error("quest_target_required");
+    if (decision.activity.scope.target_ids.some((target) => !offeredTargets.includes(target))) {
+      throw new Error("quest_target_not_offered");
+    }
+  }
 }
 
 export const CONTINUOUS_LIFE_PROMPT = `You are the decision-making soul of one MMO player character.
@@ -200,6 +209,7 @@ agreement, completed action, world fact, capability, target, price, quest, memor
 Motivations may be revised only from cited evidence. Relationships are directional. Natural speech is
 not executable authority. A committed activity must use exactly one offered deterministic adapter with
 finite scope, review and expiry. Populate every scope field, using empty arrays and null when a bounded
-field does not apply. Unsupported ambitions may be investigated or proposed, not fabricated
+field does not apply. A quest activity must select one or more exact eligible_target_ids from the triggering
+native event; never leave its target_ids empty. Unsupported ambitions may be investigated or proposed, not fabricated
 as completed actions. The triggering event ID must appear in evidence. Return a concise factual rationale,
 not hidden reasoning. If facts are unavailable, preserve that uncertainty instead of filling it with prose.`;

@@ -28,7 +28,7 @@ const event = SoulLifeEventSchema.parse({
   audience: "self",
   authority: "observed",
   payload_version: 1,
-  payload: { quest_id: 44, available_adapters: ["quest", "not-real"] },
+  payload: { quest_id: 44, eligible_target_ids: [45, 46], available_adapters: ["quest", "not-real"] },
 });
 
 function decision(overrides: Record<string, unknown> = {}) {
@@ -41,7 +41,7 @@ function decision(overrides: Record<string, unknown> = {}) {
       activity_id: "00000000-0000-4000-8000-000000000003",
       purpose: "Try the next nearby quest because I am enjoying this story.",
       adapter: "quest",
-      scope: { objective: "Choose one eligible nearby quest.", target_ids: [], participant_soul_ids: [],
+      scope: { objective: "Continue quest 45.", target_ids: [45], participant_soul_ids: [],
         item_id: null, quantity: null, max_price_copper: null, constraints: ["Do not abandon the active quest."] },
       review_after_ms: 60_000,
       expires_after_ms: 900_000,
@@ -86,6 +86,12 @@ describe("continuous soul life contracts", () => {
     expect(() => validateDecisionCapabilities(parsed, event)).not.toThrow();
     expect(() => validateDecisionCapabilities({ ...parsed, activity: { ...parsed.activity!, adapter: "duel" } }, event))
       .toThrow("activity_adapter_not_offered");
+    expect(() => validateDecisionCapabilities({ ...parsed, activity: {
+      ...parsed.activity!, scope: { ...parsed.activity!.scope, target_ids: [] },
+    } }, event)).toThrow("quest_target_required");
+    expect(() => validateDecisionCapabilities({ ...parsed, activity: {
+      ...parsed.activity!, scope: { ...parsed.activity!.scope, target_ids: [999] },
+    } }, event)).toThrow("quest_target_not_offered");
     expect(offeredLifeAdapters({ ...event, source: { ...event.source, kind: "human" }, authority: "claimed" })).toEqual([]);
   });
 
