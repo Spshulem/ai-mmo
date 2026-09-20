@@ -17,7 +17,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
  #include <mutex>
 +#include <chrono>
  #include <sstream>
-@@ -4628,1 +4629,27 @@
+@@ -4628,1 +4629,31 @@
 +bool PlayerbotAI::QuestActivityEligible()
 +{
 +    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() ||
@@ -27,6 +27,10 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +    if (!selected || selected->commitmentId.empty() ||
 +        bot->GetQuestStatus(selected->questId) != QUEST_STATUS_INCOMPLETE) return false;
 +    Group* group = bot->GetGroup();
++    // A continuous-soul lease may temporarily activate one otherwise-idle
++    // solo bot. Group commitments retain the exact two-member allowlist.
++    if (!group) return std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED") &&
++        std::string(std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED")) == "1";
 +    if (!group || group->GetMembersCount() != 2 || group->isRaidGroup() || group->isLFGGroup() ||
 +        group->isBGGroup() || group->isBFGroup() ||
 +        sLFGMgr->GetState(group->GetGUID()) != lfg::LFG_STATE_NONE) return false;
@@ -45,7 +49,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +}
 +
  bool PlayerbotAI::AllowActive(ActivityType activityType)
-@@ -4640,2 +4665,13 @@
+@@ -4640,2 +4669,13 @@
      // all bots forced active, no rotation or scaling needed
 +    auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&rpgInfo.data);
 +    uint64_t const now = std::chrono::duration_cast<std::chrono::milliseconds>(

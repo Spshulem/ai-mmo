@@ -215,6 +215,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestActivity.h" "$RUNTIME/mod
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity.patch" \
   "src/Bot/PlayerbotAI.h" "AiMmoQuestActivity::Lease questActivity;"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-atomic.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-solo-quest-activity.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'A continuous-soul lease may temporarily activate one otherwise-idle'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoReagentTravel.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoReagentTravel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvous.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvous.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousTarget.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvousTarget.h"

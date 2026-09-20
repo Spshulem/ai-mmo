@@ -12,6 +12,7 @@ function player:IsInCombat()return firstCombat end
 function player:IsAlive()return true end
 function player:InBattleground()return false end
 function player:GetMap()return {IsDungeon=function()return false end}end
+function player:GetGroup()return nil end
 function player:Whisper(text)commands[#commands+1]=text end
 local players={player}
 function GetPlayersInWorld()return players end
@@ -56,7 +57,7 @@ assert(#requests==2 and requests[1].method=='GET')
 assert(requests[2].path=='/soul/life/quest-executions/claim')
 assert(requests[2].body.soul_id==42 and requests[2].body.character_guid==101 and requests[2].body.actor_generation==7)
 assert(#commands==3 and commands[1]=='nc -new rpg' and commands[2]=='nc +new rpg')
-assert(commands[3]=='rpg do quest 9001 @'..lease)
+assert(commands[3]=='rpg do quest activity '..lease..' 9001 0 '..(os.time()*1000+300000))
 local payload={quest_id=9001}
 assert(AI_MMO.continuous_quest_execution.decorate_completion(player,9001,payload))
 assert(payload.execution_lease_id==lease and payload.activity_id==activity and payload.activity_version==1)
@@ -93,6 +94,7 @@ function second:IsInCombat()return false end
 function second:IsAlive()return true end
 function second:InBattleground()return false end
 function second:GetMap()return {IsDungeon=function()return false end}end
+function second:GetGroup()return nil end
 function second:Whisper(text)commands[#commands+1]=text end
 players={player,second};firstCombat=true;candidateMode='rotate';now=now+5
 AI_MMO.continuous_quest_execution.attempted[lease]=nil

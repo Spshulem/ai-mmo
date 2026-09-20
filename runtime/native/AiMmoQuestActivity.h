@@ -10,7 +10,7 @@ inline std::optional<Request> Parse(std::string const& text)
     std::istringstream in(text);std::string verb,q,g,e,extra;Request r;
     if(!(in>>verb>>r.commitment>>q>>g>>e)||in>>extra||verb!="activity"||!AiMmoQuestControl::Uuid(r.commitment)) return {};
     if(!AiMmoQuestControl::Number(q,r.quest,4294967295ULL)||!r.quest||
-       !AiMmoQuestControl::Number(g,r.group,4294967295ULL)||!r.group||
+       !AiMmoQuestControl::Number(g,r.group,4294967295ULL)||
        !AiMmoQuestControl::Number(e,r.expires,9007199254740991ULL)) return {};
     return r;
 }

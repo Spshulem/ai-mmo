@@ -57,7 +57,8 @@ end
 
 local function claim(player,soul,boot)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
-    if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon() then return false end
+    if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon()
+        or player:GetGroup() then return false end
     local actorGeneration=generation(player);local ref=C.capture(player)
     if not ref then return false end
     local request={soul_id=soul,boot_id=boot,character_guid=player:GetGUIDLow(),actor_generation=actorGeneration}
@@ -78,9 +79,13 @@ local function claim(player,soul,boot)
             activity_version=lease.activity_version,target_id=lease.target_id,expires_at_ms=lease.expires_at_ms,
             soul_id=soul,generation=actorGeneration}
         local sent=pcall(function()
-            if current:IsInCombat() or not current:IsAlive() or current:InBattleground() or current:GetMap():IsDungeon() then error('protected actor') end
+            if current:IsInCombat() or not current:IsAlive() or current:InBattleground()
+                or current:GetMap():IsDungeon() or current:GetGroup() then error('protected actor') end
             current:Whisper('nc +new rpg',0,current)
-            current:Whisper('rpg do quest '..lease.target_id..' @'..lease.lease_id,0,current)
+            -- One native command installs the exact objective and its bounded
+            -- activity lease atomically. Group zero explicitly means solo.
+            current:Whisper('rpg do quest activity '..lease.lease_id..' '..lease.target_id..
+                ' 0 '..lease.expires_at_ms,0,current)
         end)
         -- A post-claim actor change leaves an issued one-shot lease. Keep it
         -- locally until the deadline and reconcile as failed; never replay it.

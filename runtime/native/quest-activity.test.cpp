@@ -5,11 +5,15 @@ int main()
 {
     std::string id="11111111-1111-4111-8111-111111111111";
     auto r=Parse("activity "+id+" 21 5 20000");assert(r);
+    auto solo=Parse("activity "+id+" 21 0 20000");assert(solo&&solo->group==0);
     assert(!Parse("activity "+id+" 0 5 20000"));
     assert(!Parse("activity "+id+" 21 5 20000 extra"));
     assert(Selected("42,43",42)&&Selected("42,43",43));
     for(auto config:{"42","42,42","0,42","42,43,44","042,43"}) assert(!Selected(config,42));
     assert(!Selected(nullptr,42)&&!Selected("42,43",44));
+    Lease soloLease;
+    assert(soloLease.Admit(*solo,10000,true,21,0,id));
+    assert(soloLease.Active(11000,true,21,0,id));
     Lease lease;
     assert(!lease.Admit(*r,10000,false,21,5,id));
     assert(!lease.Admit(*r,10000,true,22,5,id));
