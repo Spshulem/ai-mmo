@@ -60,7 +60,7 @@ DrainLifeQueue=function()
     local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/events',entry.body,nil,function(status)finish(status)end)
     if not ok or not queued then finish(0) end
 end
-local function enqueueLifeEvent(p,soul,kind,dedupe,payload)
+local function enqueueLifeEvent(actor,soul,kind,dedupe,payload)
     local boot=lifeBoot();local event=uuid()
     if not boot or not event or #LIFE_QUEUE>=LIFE_QUEUE_MAX then
         print(string.format('[ai-mmo] continuous_life_event unavailable kind=%s queued=%d',kind,#LIFE_QUEUE));return false
@@ -68,7 +68,7 @@ local function enqueueLifeEvent(p,soul,kind,dedupe,payload)
     local now=os.time()*1000
     LIFE_QUEUE[#LIFE_QUEUE+1]={kind=kind,attempts=0,nextAt=0,body={
         event_id=event,soul_id=soul,source={kind='native',identity='worldserver.quest',boot_id=boot},
-        dedupe_key=dedupe,kind=kind,actor_soul_id=soul,actor_generation=lifeGeneration(p),
+        dedupe_key=dedupe,kind=kind,actor_soul_id=soul,actor_generation=actor.generation,
         occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
         payload=payload,
     }}
@@ -209,18 +209,27 @@ function R.describe(p)
         t.target,s.level,progress,math.max(0,s.rewards-t.base.rewards),state)
 end
 RegisterPlayerEvent(54,function(_,p,questId)
-    local soul=AI_MMO.cached_playerbot_soul(p)
-    if not AI_MMO.is_playerbot_session(p) or not soul then return end
+    if not AI_MMO.is_playerbot_session(p) then return end
     local ok,q=pcall(function()return type(questId)=='number' and questId or questId:GetId()end)
     if ok and type(q)=='number' and q>0 then
-        local id=p:GetGUIDLow();local seen=R.seenQuests[id] or {}
-        for _,prior in ipairs(seen) do if prior==q then return end end
-        seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[id]=seen
-        R.rewards[id]=(R.rewards[id] or 0)+1;emit(p,'quest_completed')
-        enqueueLifeEvent(p,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,lifeGeneration(p)),{
-            quest_id=q,level=p:GetLevel(),xp=p:GetXP(),available_adapters={'quest'},
-            outcome='completed',evidence_source='native_quest_reward',
-        })
+        local actor={guid=p:GetGUIDLow(),generation=lifeGeneration(p),level=p:GetLevel(),xp=p:GetXP()}
+        local function record(soul)
+            if type(soul)~='number' or soul<=0 then return end
+            local seen=R.seenQuests[actor.guid] or {}
+            for _,prior in ipairs(seen) do if prior==q then return end end
+            seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[actor.guid]=seen
+            R.rewards[actor.guid]=(R.rewards[actor.guid] or 0)+1
+            print(string.format('[ai-mmo] soul_task state=quest_completed bot=%d',actor.guid))
+            enqueueLifeEvent(actor,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,actor.generation),{
+                quest_id=q,level=actor.level,xp=actor.xp,available_adapters={'quest'},
+                outcome='completed',evidence_source='native_quest_reward',
+            })
+        end
+        local soul=AI_MMO.cached_playerbot_soul(actor.guid)
+        if soul then record(soul)
+        elseif type(AI_MMO.find_playerbot_soul_async)=='function' then
+            AI_MMO.find_playerbot_soul_async(actor.guid,function(resolved)record(resolved)end)
+        end
     end
 end)
 RegisterPlayerEvent(4,function(_,p) local id=p:GetGUIDLow();R.tasks[id]=nil;R.waiting[id]=nil;R.rewards[id]=nil;R.seenQuests[id]=nil end)

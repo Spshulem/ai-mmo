@@ -1,5 +1,6 @@
 -- Execute from the repository root with Lua 5.2; no server/network needed.
 local handlers,timers,sent={}, {}, {}
+local cachedSoul=42
 local originalOpen=io.open
 local sequence=0
 io.open=function(path,mode)
@@ -14,7 +15,8 @@ AI_MMO={
     chat_runtime={MAX_PLAYERS=3200},
     native_sessions={boot_id='11111111-1111-4111-8111-111111111111',generation=function()return 7 end},
     is_playerbot_session=function()return true end,
-    cached_playerbot_soul=function()return 42 end,
+    cached_playerbot_soul=function()return cachedSoul end,
+    find_playerbot_soul_async=function(guid,callback)assert(guid==101);callback(42);return true end,
     sidecar_post_async=function(path,body,_,callback)
         sent[#sent+1]={path=path,body=body};callback(202,'{}',{});return true
     end,
@@ -42,5 +44,10 @@ assert(#event.payload.available_adapters==1 and event.payload.available_adapters
 assert(event.dedupe_key=='quest:9001:completed:soul:42:generation:7')
 handlers[54](54,player,9001)
 assert(#timers==1 and #sent==1,'duplicate native reward was delivered twice')
+cachedSoul=nil
+handlers[54](54,player,9002)
+assert(#timers==2,'cold mapping dropped a native quest completion')
+timers[2]()
+assert(#sent==2 and sent[2].body.payload.quest_id==9002,'resolved cold mapping did not reach the inbox bridge')
 io.open=originalOpen
 print('Continuous-life native quest event delivery contract PASS')
