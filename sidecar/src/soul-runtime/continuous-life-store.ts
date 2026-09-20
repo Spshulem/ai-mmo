@@ -17,7 +17,8 @@ export class LifeEventConflictError extends Error {
 }
 
 export class LifeClaimError extends Error {
-  constructor(public readonly code: "claim_not_current" | "life_state_stale" | "inbox_unavailable") {
+  constructor(public readonly code: "claim_not_current" | "life_state_stale" | "inbox_unavailable" |
+    "execution_unavailable" | "execution_identity_stale" | "execution_target_stale") {
     super(code);
   }
 }
@@ -65,6 +66,22 @@ export interface LifeClaim {
   expected_motivation_version: number;
   event: SoulLifeEvent;
   awareness: Record<string, unknown>;
+}
+
+export interface QuestExecutionClaim {
+  soul_id: number;
+  boot_id: string;
+  character_guid: number;
+  actor_generation: number;
+}
+
+export interface QuestExecutionLease {
+  lease_id: string;
+  activity_id: string;
+  activity_version: number;
+  adapter: "quest";
+  target_id: number;
+  expires_at_ms: number;
 }
 
 function json(value: unknown): unknown {
@@ -143,6 +160,27 @@ export class ContinuousLifeStore {
           event.audience, event.authority, event.payload_version, payloadHash, JSON.stringify(event.payload),
         ]);
       }
+      if (event.source.kind === "native" && event.authority === "observed" && event.kind === "quest.completed" &&
+          event.actor_soul_id === event.soul_id && event.actor_generation !== null) {
+        const leaseId = typeof event.payload.execution_lease_id === "string" ? event.payload.execution_lease_id : "";
+        const activityId = typeof event.payload.activity_id === "string" ? event.payload.activity_id : "";
+        const questId = Number(event.payload.quest_id);
+        if (leaseId && activityId && Number.isInteger(questId) && questId > 0) {
+          const [settled] = await connection.execute<any>(`UPDATE soul_activity_execution_lease l
+            JOIN soul_playerbot p ON p.soul_id=l.soul_id
+            SET l.state='completed',l.terminal_event_id=?
+            WHERE l.lease_id=? AND l.activity_id=? AND l.soul_id=? AND l.target_id=?
+              AND l.boot_id=? AND l.actor_generation=? AND l.character_guid=p.character_guid
+              AND l.state IN ('issued','acknowledged') AND l.expires_at>NOW(3)`, [event.event_id, leaseId,
+            activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation]);
+          if (settled.affectedRows === 1) {
+            await connection.execute(`UPDATE soul_activity_plan SET state='completed',terminal_event_id=?
+              WHERE activity_id=? AND soul_id=? AND state='active'`, [event.event_id, activityId, event.soul_id]);
+            await connection.execute(`UPDATE soul_life_state SET active_activity_id=NULL
+              WHERE soul_id=? AND active_activity_id=?`, [event.soul_id, activityId]);
+          }
+        }
+      }
       const [sequences] = await connection.execute<Array<RowDataPacket & { next_sequence: number | string }>>(
         "SELECT COALESCE(MAX(sequence_no),0)+1 next_sequence FROM soul_event_inbox WHERE soul_id=?", [event.soul_id],
       );
@@ -163,6 +201,83 @@ export class ContinuousLifeStore {
       ]);
       await connection.commit();
       return { event_id: event.event_id, duplicate: duplicateEvent, inbox_state: inboxState };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally { connection.release(); }
+  }
+
+  async listQuestExecutionCandidates(bootId: string): Promise<number[]> {
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id
+      FROM soul_activity_plan a
+      JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+      JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+      JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
+      WHERE a.adapter='quest' AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
+      ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
+    return rows.map((row) => Number(row.soul_id)).filter((value) => Number.isInteger(value) && value > 0);
+  }
+
+  async claimQuestExecution(input: QuestExecutionClaim): Promise<QuestExecutionLease> {
+    const connection = await this.db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [runtime] = await connection.execute<RowDataPacket[]>(
+        "SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE",
+      );
+      const [plans] = await connection.execute<RowDataPacket[]>(`SELECT a.activity_id,a.version,a.parent_decision_id,
+        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,p.character_guid
+        FROM soul_activity_plan a
+        JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+        JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+        JOIN soul_playerbot p ON p.soul_id=a.soul_id
+        WHERE a.soul_id=? AND a.adapter='quest' AND a.state='approved' AND a.expires_at>NOW(3)
+        ORDER BY a.created_at,a.activity_id LIMIT 1 FOR UPDATE`, [input.soul_id]);
+      const plan = plans[0];
+      if (!plan) throw new LifeClaimError("execution_unavailable");
+      if (!runtime[0] || String(runtime[0].boot_id) !== input.boot_id ||
+          String(plan.source_boot_id) !== input.boot_id || Number(plan.character_guid) !== input.character_guid ||
+          Number(plan.actor_generation) !== input.actor_generation) {
+        throw new LifeClaimError("execution_identity_stale");
+      }
+      const scope = json(plan.scope_json) as { target_ids?: unknown } | null;
+      const targets = Array.isArray(scope?.target_ids) ? scope.target_ids : [];
+      if (targets.length !== 1 || !Number.isInteger(targets[0]) || Number(targets[0]) <= 0) {
+        throw new LifeClaimError("execution_target_stale");
+      }
+      const targetId = Number(targets[0]);
+      const [eligible] = await connection.execute<RowDataPacket[]>(`SELECT 1 FROM acore_characters.character_queststatus
+        WHERE guid=? AND quest=? AND status=3 LIMIT 1 FOR SHARE`, [input.character_guid, targetId]);
+      if (!eligible[0]) throw new LifeClaimError("execution_target_stale");
+      const [existing] = await connection.execute<RowDataPacket[]>(`SELECT lease_id,activity_id,activity_version,adapter,
+        target_id,UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms,state,boot_id,character_guid,actor_generation
+        FROM soul_activity_execution_lease WHERE activity_id=? AND activity_version=? FOR UPDATE`,
+      [plan.activity_id, plan.version]);
+      if (existing[0]) {
+        const lease = existing[0];
+        const same = ["issued", "acknowledged"].includes(String(lease.state)) &&
+          String(lease.boot_id) === input.boot_id && Number(lease.character_guid) === input.character_guid &&
+          Number(lease.actor_generation) === input.actor_generation && Number(lease.target_id) === targetId &&
+          Number(lease.expires_at_ms) > Date.now();
+        if (!same) throw new LifeClaimError("execution_unavailable");
+        await connection.commit();
+        return { lease_id: String(lease.lease_id), activity_id: String(lease.activity_id),
+          activity_version: Number(lease.activity_version), adapter: "quest", target_id: targetId,
+          expires_at_ms: Number(lease.expires_at_ms) };
+      }
+      const leaseId = crypto.randomUUID();
+      await connection.execute(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,
+        decision_id,soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
+        VALUES(?,?,?,?,?,'quest',?,?,?,?, 'issued',LEAST(?,TIMESTAMPADD(MINUTE,5,NOW(3))))`, [leaseId,
+        plan.activity_id, plan.version, plan.parent_decision_id, input.soul_id, targetId, input.boot_id,
+        input.character_guid, input.actor_generation, plan.expires_at]);
+      await connection.execute("UPDATE soul_activity_plan SET state='active' WHERE activity_id=? AND version=? AND state='approved'",
+        [plan.activity_id, plan.version]);
+      const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
+        FROM soul_activity_execution_lease WHERE lease_id=?`, [leaseId]);
+      await connection.commit();
+      return { lease_id: leaseId, activity_id: String(plan.activity_id), activity_version: Number(plan.version),
+        adapter: "quest", target_id: targetId, expires_at_ms: Number(issued[0].expires_at_ms) };
     } catch (error) {
       await connection.rollback();
       throw error;

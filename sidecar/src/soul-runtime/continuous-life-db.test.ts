@@ -37,7 +37,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     dedupe_key: `quest:44:completed:${eventId}`, kind: "quest.completed", actor_soul_id: soulId,
     actor_generation: 1, occurred_at_ms: 100, observed_at_ms: 101, audience: "group" as const,
     authority: "observed" as const, payload_version: 1,
-    payload: { quest_id: 44, available_adapters: ["quest"] },
+    payload: { quest_id: 44, eligible_target_ids: [45], available_adapters: ["quest"] },
   });
   const motivation = (evidence: string) => ({ aspirations: [{ text: "See what happens in the next quest.",
     status: "active" as const, evidence: [evidence], review_condition: "After the next quest outcome." }],
@@ -46,7 +46,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     decision_id: crypto.randomUUID(), disposition,
     motivation: { change: "revise" as const, state: motivation(eventId), evidence: [eventId] }, relationships: [],
     activity: disposition === "commit" ? { activity_id: crypto.randomUUID(), purpose: "Try one eligible nearby quest.",
-      adapter: "quest" as const, scope: { objective: "Choose one eligible nearby quest.", target_ids: [],
+      adapter: "quest" as const, scope: { objective: "Choose one eligible nearby quest.", target_ids: [45],
         participant_soul_ids: [], item_id: null, quantity: null, max_price_copper: null,
         constraints: ["Use native quest eligibility."] }, review_after_ms: 60_000, expires_after_ms: 900_000 } : null,
     speech: null, attention: { routine_event_kinds: ["combat.tick"], review_after_ms: 60_000 },

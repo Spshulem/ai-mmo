@@ -220,10 +220,15 @@ RegisterPlayerEvent(54,function(_,p,questId)
             seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[actor.guid]=seen
             R.rewards[actor.guid]=(R.rewards[actor.guid] or 0)+1
             print(string.format('[ai-mmo] soul_task state=quest_completed bot=%d',actor.guid))
-            enqueueLifeEvent(actor,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,actor.generation),{
+            local payload={
                 quest_id=q,level=actor.level,xp=actor.xp,eligible_target_ids={},available_adapters={},
                 outcome='completed',evidence_source='native_quest_reward',
-            })
+            }
+            local execution=AI_MMO.continuous_quest_execution
+            if execution and type(execution.decorate_completion)=='function' then
+                pcall(execution.decorate_completion,actor.guid,q,payload)
+            end
+            enqueueLifeEvent(actor,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,actor.generation),payload)
         end
         local soul=AI_MMO.cached_playerbot_soul(actor.guid)
         if soul then record(soul)

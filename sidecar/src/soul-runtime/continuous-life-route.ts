@@ -19,6 +19,14 @@ const appraiseSchema = z.object({
   soul_id: z.number().int().positive().optional(),
 }).strict();
 
+const questExecutionClaimSchema = z.object({
+  soul_id: z.number().int().positive(),
+  boot_id: z.string().uuid(),
+  character_guid: z.number().int().positive(),
+  actor_generation: z.number().int().nonnegative(),
+}).strict();
+const questExecutionCandidatesSchema = z.object({ boot_id: z.string().uuid() }).strict();
+
 type Infer = typeof completeStructured;
 
 export interface ContinuousLifeWorker {
@@ -167,6 +175,23 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     const input = c.req.valid("json");
     const result = await appraiseNextLifeEvent(new ContinuousLifeStore(getDb()), infer, input.worker_id, input.soul_id);
     return result ? c.json(result) : c.json({ claimed: false });
+  });
+  route.post("/quest-executions/claim", zValidator("json", questExecutionClaimSchema), async (c) => {
+    try {
+      return c.json(await new ContinuousLifeStore(getDb()).claimQuestExecution(c.req.valid("json")));
+    } catch (error) {
+      if (error instanceof LifeClaimError) {
+        const status = error.code === "execution_unavailable" ? 404 : 409;
+        return c.json({ error: error.code }, status);
+      }
+      throw error;
+    }
+  });
+  route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
+    const bootId = c.req.valid("query").boot_id;
+    return c.json({ boot_id: bootId,
+      candidates: (await new ContinuousLifeStore(getDb()).listQuestExecutionCandidates(bootId))
+        .map((soul_id) => ({ soul_id })) });
   });
   return route;
 }

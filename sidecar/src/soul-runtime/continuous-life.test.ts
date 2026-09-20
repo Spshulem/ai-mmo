@@ -13,7 +13,7 @@ import {
   lifeEventAdmission,
 } from "./continuous-life.ts";
 import { appraiseNextLifeEvent, hydrateNativeQuestTargets } from "./continuous-life-route.ts";
-import type { ContinuousLifeStore } from "./continuous-life-store.ts";
+import { ContinuousLifeStore } from "./continuous-life-store.ts";
 
 const event = SoulLifeEventSchema.parse({
   event_id: "00000000-0000-4000-8000-000000000001",
@@ -88,7 +88,10 @@ describe("continuous soul life contracts", () => {
       .toThrow("activity_adapter_not_offered");
     expect(() => validateDecisionCapabilities({ ...parsed, activity: {
       ...parsed.activity!, scope: { ...parsed.activity!.scope, target_ids: [] },
-    } }, event)).toThrow("quest_target_required");
+    } }, event)).toThrow("quest_requires_exactly_one_target");
+    expect(() => validateDecisionCapabilities({ ...parsed, activity: {
+      ...parsed.activity!, scope: { ...parsed.activity!.scope, target_ids: [45, 46] },
+    } }, event)).toThrow("quest_requires_exactly_one_target");
     expect(() => validateDecisionCapabilities({ ...parsed, activity: {
       ...parsed.activity!, scope: { ...parsed.activity!.scope, target_ids: [999] },
     } }, event)).toThrow("quest_target_not_offered");
@@ -180,5 +183,37 @@ describe("continuous soul life contracts", () => {
     expect((committed as any).value.motivation.change).toBe("revise");
     expect((committed as any).value.decision_id).not.toBe(decision().decision_id);
     expect((committed as any).usage).toEqual({ model: "gpt-5.6-luna", tokens_in: 120, tokens_out: 80 });
+  });
+
+  test("a quest execution lease is issued once from a current single-target plan", async () => {
+    const boot = "00000000-0000-4000-8000-000000000010";
+    const activity = "00000000-0000-4000-8000-000000000011";
+    const decisionId = "00000000-0000-4000-8000-000000000012";
+    const statements: string[] = [];
+    const connection = {
+      beginTransaction: async () => undefined,
+      commit: async () => undefined,
+      rollback: async () => undefined,
+      release: () => undefined,
+      execute: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes("FROM soul_native_runtime")) return [[{ boot_id: boot }], []];
+        if (sql.includes("FROM soul_activity_plan a")) return [[{
+          activity_id: activity, version: 1, parent_decision_id: decisionId,
+          scope_json: { target_ids: [45] }, expires_at: new Date(Date.now() + 600_000),
+          source_boot_id: boot, actor_generation: 9, character_guid: 101,
+        }], []];
+        if (sql.includes("acore_characters.character_queststatus")) return [[{ eligible: 1 }], []];
+        if (sql.includes("FROM soul_activity_execution_lease WHERE activity_id")) return [[], []];
+        if (sql.includes("UNIX_TIMESTAMP(expires_at)")) return [[{ expires_at_ms: Date.now() + 300_000 }], []];
+        return [{ affectedRows: 1 }, []];
+      },
+    };
+    const store = new ContinuousLifeStore({ getConnection: async () => connection } as never);
+    const lease = await store.claimQuestExecution({ soul_id: 7, boot_id: boot, character_guid: 101, actor_generation: 9 });
+    expect(lease).toMatchObject({ activity_id: activity, activity_version: 1, adapter: "quest", target_id: 45 });
+    expect(lease.lease_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(statements.some((sql) => sql.includes("INSERT INTO soul_activity_execution_lease"))).toBe(true);
+    expect(statements.some((sql) => sql.includes("UPDATE soul_activity_plan SET state='active'"))).toBe(true);
   });
 });
