@@ -1,6 +1,7 @@
 -- Poll soul-approved quest plans and hand one exact quest to Playerbots.
 -- Playerbots owns movement/combat mechanics; it never chooses the objective.
-local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,nextPoll=0}
+local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,
+    candidateCursor=0,bootstrapCursor=0,nextPoll=0}
 AI_MMO.continuous_quest_execution=E
 E.enabled=os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
 if not E.enabled then return end
@@ -117,25 +118,34 @@ local function poll()
         if status~=200 or not decoded or type(result)~='table' or result.boot_id~=boot
             or N.boot_id~=boot or type(result.candidates)~='table' or #result.candidates>20
             or type(result.bootstrap_candidates)~='table' or #result.bootstrap_candidates>20 then return end
-        for _,candidate in ipairs(result.candidates) do
+        local candidateCount=#result.candidates
+        for offset=1,candidateCount do
+            local index=(E.candidateCursor+offset-1)%candidateCount+1
+            local candidate=result.candidates[index]
             if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
                 and integer(candidate.character_guid,1,4294967295)
                 and integer(candidate.actor_generation,0,9007199254740991) then
                 local player=resolve(candidate)
                 if player then
-                    if generation(player)==candidate.actor_generation then claim(player,candidate.soul_id,boot)
-                    else snapshot(player,candidate,boot) end
-                    return
+                    local admitted
+                    if generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
+                    else admitted=snapshot(player,candidate,boot) end
+                    if admitted then E.candidateCursor=index;return end
                 end
             end
         end
-        for _,candidate in ipairs(result.bootstrap_candidates) do
+        if candidateCount>0 then E.candidateCursor=(E.candidateCursor+1)%candidateCount end
+        local bootstrapCount=#result.bootstrap_candidates
+        for offset=1,bootstrapCount do
+            local index=(E.bootstrapCursor+offset-1)%bootstrapCount+1
+            local candidate=result.bootstrap_candidates[index]
             if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
                 and integer(candidate.character_guid,1,4294967295) then
                 local player=resolve(candidate)
-                if player and snapshot(player,candidate,boot) then return end
+                if player and snapshot(player,candidate,boot) then E.bootstrapCursor=index;return end
             end
         end
+        if bootstrapCount>0 then E.bootstrapCursor=(E.bootstrapCursor+1)%bootstrapCount end
     end
     local ok,queued=pcall(AI_MMO.sidecar_request_async,'GET','/soul/life/quest-executions/candidates?boot_id='..boot,nil,nil,done)
     if not ok or not queued then done(0,nil) end

@@ -2,29 +2,33 @@ local boot='11111111-1111-4111-8111-111111111111'
 local lease='22222222-2222-4222-8222-222222222222'
 local activity='33333333-3333-4333-8333-333333333333'
 local timers,commands,requests,events={},{},{},{}
-local now,candidateMode,currentGeneration=1000,'execute',7
+local now,candidateMode,currentGeneration,firstCombat=1000,'execute',7,false
 os.time=function()return now end
 os.getenv=function(key)if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end end
 local player={}
 function player:GetGUIDLow()return 101 end
 function player:IsInWorld()return true end
-function player:IsInCombat()return false end
+function player:IsInCombat()return firstCombat end
 function player:IsAlive()return true end
 function player:InBattleground()return false end
 function player:GetMap()return {IsDungeon=function()return false end}end
 function player:Whisper(text)commands[#commands+1]=text end
-function GetPlayersInWorld()return {player}end
+local players={player}
+function GetPlayersInWorld()return players end
 function CreateLuaEvent(fn,delay,repeats)timers[#timers+1]={fn=fn,delay=delay,repeats=repeats};return #timers end
 
 AI_MMO={
     native_sessions={ready=true,boot_id=boot,generation=function()return 99 end},
     chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end,
         generation=function()return currentGeneration end},
-    cached_playerbot_soul=function()return 42 end,
+    cached_playerbot_soul=function(p)return (type(p)=='table' and p:GetGUIDLow() or p)==102 and 43 or 42 end,
     is_playerbot_session=function()return true end,
     production_decode=function(raw)
         if raw=='candidates' then
             if candidateMode=='bootstrap' then return {boot_id=boot,candidates={},bootstrap_candidates={{soul_id=42,character_guid=101}}} end
+            if candidateMode=='rotate' then return {boot_id=boot,candidates={
+                {soul_id=42,character_guid=101,actor_generation=8},
+                {soul_id=43,character_guid=102,actor_generation=8}},bootstrap_candidates={}} end
             return {boot_id=boot,candidates={{soul_id=42,character_guid=101,actor_generation=7}},bootstrap_candidates={}}
         end
         if raw=='lease' then return {lease_id=lease,activity_id=activity,activity_version=1,
@@ -79,4 +83,19 @@ AI_MMO.continuous_quest_execution.fenced[101]=nil
 timers[1].fn()
 assert(events[3].kind=='quest.execution.failed' and events[3].payload.reason=='lease_expired')
 assert(commands[#commands]=='nc -new rpg')
+-- One protected oldest plan cannot monopolize the executor. The rotating
+-- candidate scan admits another independently eligible soul in the same poll.
+local second={}
+function second:GetGUIDLow()return 102 end
+function second:IsInWorld()return true end
+function second:IsInCombat()return false end
+function second:IsAlive()return true end
+function second:InBattleground()return false end
+function second:GetMap()return {IsDungeon=function()return false end}end
+function second:Whisper(text)commands[#commands+1]=text end
+players={player,second};firstCombat=true;candidateMode='rotate';now=now+5
+AI_MMO.continuous_quest_execution.attempted[lease]=nil
+timers[1].fn()
+assert(requests[#requests].body.soul_id==43 and requests[#requests].body.character_guid==102,
+    'a protected candidate does not starve the next soul-owned plan')
 print('continuous soul quest lease dispatch: PASS')
