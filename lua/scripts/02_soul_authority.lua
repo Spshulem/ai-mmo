@@ -5,9 +5,12 @@ AI_MMO.soul_authority={}
 local A=AI_MMO.soul_authority
 local pending={}
 local Chat=AI_MMO.chat_runtime
--- Directed-conversation canary only, NOT a native plan-authority switch.
--- Keep disabled until the independent native command path is fenced.
+-- Public installs retain normal Playerbot autonomy by default. Once the
+-- continuous-soul runtime is explicitly enabled, every mapped soul routes
+-- directed conversation through the same durable, fenced decision path as
+-- the canaries. Candidate discovery still grants no execution authority.
 function A.enabled(bot)
+    if os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1' then return true end
     local wanted=tostring(bot:GetGUIDLow())
     for id in (os.getenv('AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS') or ''):gmatch('%d+') do
         if id==wanted then return true end
@@ -169,4 +172,5 @@ function A.handle(p,b,message,channel,id,send)
 end
 local configured=0
 for _ in (os.getenv('AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS') or ''):gmatch('%d+') do configured=configured+1 end
-print('[ai-mmo] soul_authority loaded; configured_chat_canary='..configured..'; gameplay_plan_authority=false; callback_phases=true; acceptance_after_dispatch=true')
+local scope=os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1' and 'all_mapped_opt_in' or 'canary_only'
+print('[ai-mmo] soul_authority loaded; scope='..scope..'; configured_chat_canary='..configured..'; callback_phases=true; acceptance_after_dispatch=true')

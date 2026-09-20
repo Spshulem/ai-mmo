@@ -1,6 +1,13 @@
 local requests,sent,dispatches,timers={}, {}, {}, {}
 local phase='accept'
 local rejectDispatch,throwDispatch,delayClaim=false,false,false
+local continuousEnabled=false
+local originalGetenv=os.getenv
+os.getenv=function(name)
+ if name=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' then return continuousEnabled and '1' or '0' end
+ if name=='AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS' then return '2' end
+ return originalGetenv(name)
+end
 function RegisterPlayerEvent()end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
 local function actor(id)
@@ -38,6 +45,11 @@ AI_MMO={chat_runtime={scope=function()return '0:1:1:1:1'end,near=function()retur
   else cb(200,{})end
  end}
 dofile('lua/scripts/02_soul_authority.lua')
+assert(AI_MMO.soul_authority.enabled(b),'configured canary lost chat authority')
+assert(not AI_MMO.soul_authority.enabled(actor(3)),'default install enabled every mapped soul')
+continuousEnabled=true
+assert(AI_MMO.soul_authority.enabled(actor(3)),'explicit continuous-soul opt-in did not enable mapped chat authority')
+continuousEnabled=false
 local function send(_,_,s)
  if s=='sure' then assert(#dispatches>0,'acceptance spoken before native dispatch') end
  sent[#sent+1]=s;return true
