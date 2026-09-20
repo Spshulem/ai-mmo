@@ -133,4 +133,27 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(leases[0].state).toBe("indeterminate");
     expect(lives[0].active_activity_id).toBeNull();
   });
+
+  test("budget deferral survives worker restart, fences callbacks and resumes after reset", async () => {
+    const store = new ContinuousLifeStore(db);
+    const observed = { ...event(), source: { ...event().source, boot_id: "boot-2" } };
+    await store.ingest(observed);
+    const first = await store.claim("budget-fixture", 1);
+    expect(first?.event.event_id).toBe(observed.event_id);
+    expect(await store.deferForBudget(first!.inbox_id, "wrong-token")).toBe(false);
+    expect(await store.deferForBudget(first!.inbox_id, first!.claim_token)).toBe(true);
+    expect(await store.deferForBudget(first!.inbox_id, first!.claim_token)).toBe(false);
+    const [rows] = await db.query<any[]>(`SELECT state,attempts,claim_token,
+      TIMESTAMPDIFF(SECOND,NOW(3),not_before) delay_seconds FROM soul_event_inbox WHERE inbox_id=?`, [first!.inbox_id]);
+    expect(rows[0].state).toBe("deferred"); expect(rows[0].attempts).toBe(0);
+    expect(rows[0].claim_token).toBeNull();
+    expect(Number(rows[0].delay_seconds)).toBeGreaterThan(0);
+    expect(Number(rows[0].delay_seconds)).toBeLessThanOrEqual(86401);
+    expect(await new ContinuousLifeStore(db).claim("restart", 1)).toBeNull();
+    // Advance this fixture's admission clock without changing the real realm or budget.
+    await db.query("UPDATE soul_event_inbox SET not_before=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE inbox_id=?", [first!.inbox_id]);
+    const retry = await new ContinuousLifeStore(db).claim("next-day", 1);
+    expect(retry?.event.event_id).toBe(observed.event_id);
+    expect((await store.commit(retry!, decision(observed.event_id))).committed).toBe(true);
+  });
 });

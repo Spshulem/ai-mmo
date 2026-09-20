@@ -12,7 +12,8 @@ import {
   refusalOpportunity,
   lifeEventAdmission,
 } from "./continuous-life.ts";
-import { appraiseNextLifeEvent, hydrateNativeQuestTargets } from "./continuous-life-route.ts";
+import { appraiseNextLifeEvent, hydrateNativeQuestTargets, lifeRetryDelayMs } from "./continuous-life-route.ts";
+import { ModelBudgetExceededError } from "../model-budget.ts";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
 
 const event = SoulLifeEventSchema.parse({
@@ -55,6 +56,30 @@ function decision(overrides: Record<string, unknown> = {}) {
 }
 
 describe("continuous soul life contracts", () => {
+  test("budget exhaustion defers the exact claim without using the failure retry path", async () => {
+    let deferred = 0;
+    const token = crypto.randomUUID();
+    const store = { claim: async () => ({ inbox_id: 42, claim_token: token, event,
+      expected_motivation_version: 0, awareness: { self_assessment_required: true } }),
+      deferForBudget: async (id: number, claimToken: string) => {
+        expect([id, claimToken]).toEqual([42, token]); deferred++; return true;
+      },
+      degrade: async () => { throw new Error("budget must not consume a failure retry"); },
+      commit: async () => { throw new Error("budget cannot grant permission"); },
+    } as unknown as ContinuousLifeStore;
+    const exhausted = new ModelBudgetExceededError(10);
+    await expect(appraiseNextLifeEvent(store, (async () => { throw exhausted; }) as never, "fixture")).rejects.toBe(exhausted);
+    expect(deferred).toBe(1);
+  });
+
+  test("budget wait reaches the next UTC day while model failures retain short backoff", () => {
+    const exhausted = new ModelBudgetExceededError(10);
+    const now = Date.parse("2026-09-20T18:00:00Z");
+    expect(lifeRetryDelayMs(exhausted, 60_000, now)).toBe(6 * 60 * 60 * 1000 + 1000);
+    expect(lifeRetryDelayMs(exhausted, 60_000, Date.parse("2026-09-20T23:59:59.500Z"))).toBe(1500);
+    expect(lifeRetryDelayMs(new Error("model unavailable"), 60_000, now)).toBe(60_000);
+  });
+
   test("events reject temporal and private-self provenance contradictions", () => {
     expect(SoulLifeEventSchema.safeParse({ ...event, observed_at_ms: 99 }).success).toBe(false);
     expect(SoulLifeEventSchema.safeParse({ ...event, audience: "private" }).success).toBe(false);

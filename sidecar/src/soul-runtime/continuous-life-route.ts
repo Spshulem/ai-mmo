@@ -15,6 +15,13 @@ import {
 import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./continuous-life-store.ts";
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
 import { JEV_MODEL } from "../jev.ts";
+import { ModelBudgetExceededError } from "../model-budget.ts";
+
+export function lifeRetryDelayMs(error: unknown, normalDelayMs: number, nowMs = Date.now()): number {
+  if (!(error instanceof ModelBudgetExceededError)) return normalDelayMs;
+  const dayMs = 24 * 60 * 60 * 1000;
+  return dayMs - (nowMs % dayMs) + 1000;
+}
 
 const appraiseSchema = z.object({
   worker_id: z.string().min(1).max(96).regex(/^[a-zA-Z0-9_.:-]+$/),
@@ -124,8 +131,12 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
     return committed;
   } catch (error) {
     if (candidate && evaluated) await record(pool(), candidate, evaluated.observation, null, false, 0);
-    await store.degrade(claim.inbox_id, claim.claim_token,
-      error instanceof Error ? error.message : "appraisal_failed", 60_000);
+    if (error instanceof ModelBudgetExceededError) {
+      await store.deferForBudget(claim.inbox_id, claim.claim_token);
+    } else {
+      await store.degrade(claim.inbox_id, claim.claim_token,
+        error instanceof Error ? error.message : "appraisal_failed", 60_000);
+    }
     throw error;
   }
 }
@@ -160,7 +171,7 @@ export function startContinuousLifeWorker(
       consecutiveFailures = Math.min(consecutiveFailures + 1, 6);
       const code = error instanceof Error ? error.name : "appraisal_failed";
       console.warn(`[continuous-life] appraisal failed code=${code}`);
-      schedule(Math.min(idleMs * (2 ** consecutiveFailures), 60_000));
+      schedule(lifeRetryDelayMs(error, Math.min(idleMs * (2 ** consecutiveFailures), 60_000)));
     }
   };
 

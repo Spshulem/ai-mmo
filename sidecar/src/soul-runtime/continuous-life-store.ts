@@ -426,7 +426,10 @@ export class ContinuousLifeStore {
       await connection.execute(`UPDATE soul_event_inbox SET state='pending',claimed_by=NULL,claim_token=NULL,
         lease_until=NULL WHERE state='claimed' AND lease_until<=NOW(3) ${expiredWhere}`, soulId === undefined ? [] : [soulId]);
       await connection.execute(`UPDATE soul_event_inbox SET state='dead_letter',degradation_code='appraisal_retry_exhausted'
-        WHERE state IN ('pending','deferred','degraded') AND attempts>=5 ${expiredWhere}`, soulId === undefined ? [] : [soulId]);
+        WHERE state IN ('pending','deferred','degraded') AND attempts>=5
+        AND COALESCE(degradation_code,'')<>'daily_model_budget_exhausted'
+        AND COALESCE(degradation_code,'') NOT LIKE 'daily model budget exhausted (%'
+        ${expiredWhere}`, soulId === undefined ? [] : [soulId]);
       const where = soulId === undefined ? "" : "AND i.soul_id=?";
       const values = soulId === undefined ? [] : [soulId];
       const [rows] = await connection.execute<Array<InboxRow & EventRow>>(`SELECT i.*,e.*
@@ -584,6 +587,21 @@ export class ContinuousLifeStore {
       await connection.rollback();
       throw error;
     } finally { connection.release(); }
+  }
+
+  async deferForBudget(inboxId: number, claimToken: string): Promise<boolean> {
+    // Capacity resets at UTC midnight; storage timestamps use the DB session's
+    // clock. Add the UTC interval to NOW rather than assume the session timezone.
+    // Only the exact current claim can refund this attempt. Repeated callbacks
+    // cannot erase genuine failures or revive a completed/dead-letter event.
+    const [result] = await this.db.execute<any>(`UPDATE soul_event_inbox
+      SET state='deferred',degradation_code='daily_model_budget_exhausted',
+        attempts=GREATEST(0,attempts-1),
+        not_before=TIMESTAMPADD(SECOND,
+          GREATEST(1,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),DATE_ADD(UTC_DATE(),INTERVAL 1 DAY)))+1,NOW(3)),
+        claimed_by=NULL,claim_token=NULL,lease_until=NULL
+      WHERE inbox_id=? AND state='claimed' AND claim_token=?`, [inboxId, claimToken]);
+    return result.affectedRows === 1;
   }
 
   async degrade(inboxId: number, claimToken: string, code: string, retryAfterMs: number): Promise<boolean> {

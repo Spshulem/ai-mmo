@@ -52,6 +52,11 @@ bounded to 24 KB and requests time out after 2.5 seconds with no automatic
 retries. Transport uncertainty retains its reservation; responses lacking usage
 consume the conservative reservation. A model outage cannot silently free
 capacity for unlimited retries. Neither rollout mode raises population or budget.
+When the daily budget cannot admit an appraisal, the durable inbox defers that
+event until the next UTC day and refunds the claim's failure-attempt count. The
+background appraisal worker also waits for that reset. Capacity limits do not
+exhaust model-failure retries or create gameplay permission; normal failures
+still use bounded retries, and previously abandoned events are not replayed.
 
 Authenticated `GET /inspector/api/judgments` exposes 24-hour counts, latency,
 estimated JEV cost, model agreement and eligibility by path/mode/status.
