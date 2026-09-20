@@ -75,21 +75,6 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload)
     scheduleLifeDrain(1)
     return true
 end
-local function eligibleQuestIds(guid)
-    guid=tonumber(guid)
-    if not guid or guid<=0 or guid%1~=0 then return {} end
-    local ok,result=pcall(function()
-        local query=CharDBQuery('SELECT quest FROM character_queststatus WHERE guid='..string.format('%.0f',guid)..' AND status=3 ORDER BY quest LIMIT 20')
-        local ids={}
-        if not query then return ids end
-        repeat
-            local quest=query:GetUInt32(0)
-            if type(quest)=='number' and quest>0 then ids[#ids+1]=quest end
-        until not query:NextRow()
-        return ids
-    end)
-    return ok and result or {}
-end
 local function emit(p,state)
     print(string.format('[ai-mmo] soul_task state=%s bot=%d',state,p:GetGUIDLow()))
 end
@@ -235,10 +220,8 @@ RegisterPlayerEvent(54,function(_,p,questId)
             seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[actor.guid]=seen
             R.rewards[actor.guid]=(R.rewards[actor.guid] or 0)+1
             print(string.format('[ai-mmo] soul_task state=quest_completed bot=%d',actor.guid))
-            local eligible=eligibleQuestIds(actor.guid)
             enqueueLifeEvent(actor,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,actor.generation),{
-                quest_id=q,level=actor.level,xp=actor.xp,eligible_target_ids=eligible,
-                available_adapters=#eligible>0 and {'quest'} or {},
+                quest_id=q,level=actor.level,xp=actor.xp,eligible_target_ids={},available_adapters={},
                 outcome='completed',evidence_source='native_quest_reward',
             })
         end

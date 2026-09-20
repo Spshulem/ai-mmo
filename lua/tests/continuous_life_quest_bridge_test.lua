@@ -27,13 +27,6 @@ local player={}
 function player:GetGUIDLow()return 101 end
 function player:GetLevel()return 23 end
 function player:GetXP()return 456 end
-local queryRows={45,46}
-function CharDBQuery(sql)
-    assert(sql=='SELECT quest FROM character_queststatus WHERE guid=101 AND status=3 ORDER BY quest LIMIT 20')
-    local index=1
-    return {GetUInt32=function()return queryRows[index] end,NextRow=function()index=index+1;return index<=#queryRows end}
-end
-
 dofile('lua/scripts/07_soul_progress.lua')
 handlers[54](54,player,9001)
 assert(#timers==1,'quest completion did not schedule durable delivery')
@@ -45,9 +38,8 @@ assert(event.source.kind=='native' and event.source.identity=='worldserver.quest
 assert(event.source.boot_id=='11111111-1111-4111-8111-111111111111')
 assert(event.kind=='quest.completed' and event.authority=='observed' and event.audience=='self')
 assert(event.payload.quest_id==9001 and event.payload.level==23 and event.payload.xp==456)
-assert(#event.payload.eligible_target_ids==2 and event.payload.eligible_target_ids[1]==45 and event.payload.eligible_target_ids[2]==46)
+assert(#event.payload.eligible_target_ids==0 and #event.payload.available_adapters==0)
 assert(event.payload.outcome=='completed' and event.payload.evidence_source=='native_quest_reward')
-assert(#event.payload.available_adapters==1 and event.payload.available_adapters[1]=='quest')
 assert(event.dedupe_key=='quest:9001:completed:soul:42:generation:7')
 handlers[54](54,player,9001)
 assert(#timers==1 and #sent==1,'duplicate native reward was delivered twice')

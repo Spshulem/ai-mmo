@@ -12,7 +12,7 @@ import {
   refusalOpportunity,
   lifeEventAdmission,
 } from "./continuous-life.ts";
-import { appraiseNextLifeEvent } from "./continuous-life-route.ts";
+import { appraiseNextLifeEvent, hydrateNativeQuestTargets } from "./continuous-life-route.ts";
 import type { ContinuousLifeStore } from "./continuous-life-store.ts";
 
 const event = SoulLifeEventSchema.parse({
@@ -93,6 +93,23 @@ describe("continuous soul life contracts", () => {
       ...parsed.activity!, scope: { ...parsed.activity!.scope, target_ids: [999] },
     } }, event)).toThrow("quest_target_not_offered");
     expect(offeredLifeAdapters({ ...event, source: { ...event.source, kind: "human" }, authority: "claimed" })).toEqual([]);
+  });
+
+  test("native quest capabilities are hydrated from the exact mapped body generation", async () => {
+    let query = "", parameters: unknown[] = [];
+    const db = { execute: async (sql: string, args: unknown[]) => {
+      query = sql; parameters = args;
+      return [[{ quest: 46 }, { quest: 45 }, { quest: 46 }], []];
+    } } as never;
+    const hydrated = await hydrateNativeQuestTargets(db, {
+      ...event,
+      source: { kind: "native", identity: "worldserver.quest", boot_id: "boot-1" },
+      payload: { quest_id: 44, eligible_target_ids: [], available_adapters: [] },
+    });
+    expect(query).toContain("s.boot_id=? AND s.generation=?");
+    expect(parameters).toEqual([7, "boot-1", 2]);
+    expect(hydrated.payload.eligible_target_ids).toEqual([46, 45]);
+    expect(hydrated.payload.available_adapters).toEqual(["quest"]);
   });
 
   test("refusal suppression only trusts versioned native observations", () => {

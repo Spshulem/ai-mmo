@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { Pool } from "mysql2/promise";
+import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
@@ -22,6 +23,34 @@ type Infer = typeof completeStructured;
 
 export interface ContinuousLifeWorker {
   stop(): void;
+}
+
+/**
+ * Bind quest capability to the server's current character state at durable
+ * ingestion time. The Lua event identifies the native body generation but is
+ * not allowed to mint executor targets or capabilities itself.
+ */
+export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
+  if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
+      event.kind !== "quest.completed" || event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
+    return event;
+  }
+  const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.quest
+    FROM soul_playerbot p
+    JOIN soul_native_actor_session s ON s.soul_id=p.soul_id AND s.character_guid=p.character_guid
+    JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status=3
+    WHERE p.soul_id=? AND s.online=1 AND s.boot_id=? AND s.generation=?
+    ORDER BY q.quest LIMIT 20`, [event.soul_id, event.source.boot_id, event.actor_generation]);
+  const eligible = [...new Set(rows.map((row) => Number(row.quest))
+    .filter((quest) => Number.isInteger(quest) && quest > 0))];
+  return SoulLifeEventSchema.parse({
+    ...event,
+    payload: {
+      ...event.payload,
+      eligible_target_ids: eligible,
+      available_adapters: eligible.length > 0 ? ["quest"] : [],
+    },
+  });
 }
 
 export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number) {
@@ -121,8 +150,10 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   const route = new Hono();
   route.post("/events", zValidator("json", SoulLifeEventSchema), async (c) => {
     try {
-      const store = new ContinuousLifeStore(getDb());
-      const result = await store.ingest(c.req.valid("json"));
+      const db = getDb();
+      const store = new ContinuousLifeStore(db);
+      const event = await hydrateNativeQuestTargets(db, c.req.valid("json"));
+      const result = await store.ingest(event);
       return c.json(result, result.duplicate ? 200 : 202);
     } catch (error) {
       if (error instanceof LifeEventConflictError) return c.json({ error: error.code }, 409);
