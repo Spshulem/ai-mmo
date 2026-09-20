@@ -37,7 +37,7 @@ local function disable(player,generation)
     local guid=player:GetGUIDLow()
     local prior=E.fenced[guid]
     if E.active[guid] or (prior and prior.generation==generation and os.time()-prior.at<300) then return true end
-    local ok=pcall(function()player:Whisper('nc -new rpg',0,player)end)
+    local ok=pcall(function()player:Whisper('rpg do quest fence',0,player)end)
     if ok then E.fenced[guid]={generation=generation,at=os.time()} end
     return ok
 end
@@ -81,9 +81,10 @@ local function claim(player,soul,boot)
         local sent=pcall(function()
             if current:IsInCombat() or not current:IsAlive() or current:InBattleground()
                 or current:GetMap():IsDungeon() or current:GetGroup() then error('protected actor') end
-            current:Whisper('nc +new rpg',0,current)
-            -- One native command installs the exact objective and its bounded
-            -- activity lease atomically. Group zero explicitly means solo.
+            -- Admission installs the objective, lease and execution strategy
+            -- in one native action. A separate `nc` command resets the engine
+            -- queue and can erase the quest action before it executes.
+            -- Group zero explicitly means solo.
             current:Whisper('rpg do quest activity '..lease.lease_id..' '..lease.target_id..
                 ' 0 '..lease.expires_at_ms,0,current)
         end)

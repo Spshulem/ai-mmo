@@ -218,6 +218,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'One trigger performs both operations on the owning AI thread'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-retire.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Retire only this actor'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-enable.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Enable execution only after exact native admission'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-solo-quest-activity.patch" \
   "src/Bot/PlayerbotAI.cpp" 'A continuous-soul lease may temporarily activate one otherwise-idle'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-load-gate.patch" \
