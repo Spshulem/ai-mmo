@@ -1,0 +1,46 @@
+-- Execute from the repository root with Lua 5.2; no server/network needed.
+local handlers,timers,sent={}, {}, {}
+local originalOpen=io.open
+local sequence=0
+io.open=function(path,mode)
+    if path=='/proc/sys/kernel/random/uuid' then
+        sequence=sequence+1
+        local value=string.format('00000000-0000-4000-8000-%012d',sequence)
+        return {read=function()return value end,close=function()end}
+    end
+    return originalOpen(path,mode)
+end
+AI_MMO={
+    chat_runtime={MAX_PLAYERS=3200},
+    native_sessions={boot_id='11111111-1111-4111-8111-111111111111',generation=function()return 7 end},
+    is_playerbot_session=function()return true end,
+    cached_playerbot_soul=function()return 42 end,
+    sidecar_post_async=function(path,body,_,callback)
+        sent[#sent+1]={path=path,body=body};callback(202,'{}',{});return true
+    end,
+}
+function RegisterPlayerEvent(id,fn)handlers[id]=fn end
+function CreateLuaEvent(fn)timers[#timers+1]=fn;return #timers end
+local player={}
+function player:GetGUIDLow()return 101 end
+function player:GetLevel()return 23 end
+function player:GetXP()return 456 end
+
+dofile('lua/scripts/07_soul_progress.lua')
+handlers[54](54,player,9001)
+assert(#timers==1,'quest completion did not schedule durable delivery')
+timers[1]()
+assert(#sent==1 and sent[1].path=='/soul/life/events')
+local event=sent[1].body
+assert(event.soul_id==42 and event.actor_soul_id==42 and event.actor_generation==7)
+assert(event.source.kind=='native' and event.source.identity=='worldserver.quest')
+assert(event.source.boot_id=='11111111-1111-4111-8111-111111111111')
+assert(event.kind=='quest.completed' and event.authority=='observed' and event.audience=='self')
+assert(event.payload.quest_id==9001 and event.payload.level==23 and event.payload.xp==456)
+assert(event.payload.outcome=='completed' and event.payload.evidence_source=='native_quest_reward')
+assert(#event.payload.available_adapters==1 and event.payload.available_adapters[1]=='quest')
+assert(event.dedupe_key=='quest:9001:completed:soul:42:generation:7')
+handlers[54](54,player,9001)
+assert(#timers==1 and #sent==1,'duplicate native reward was delivered twice')
+io.open=originalOpen
+print('Continuous-life native quest event delivery contract PASS')

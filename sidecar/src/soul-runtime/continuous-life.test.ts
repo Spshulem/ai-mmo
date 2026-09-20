@@ -11,6 +11,8 @@ import {
   refusalOpportunity,
   lifeEventAdmission,
 } from "./continuous-life.ts";
+import { appraiseNextLifeEvent } from "./continuous-life-route.ts";
+import type { ContinuousLifeStore } from "./continuous-life-store.ts";
 
 const event = SoulLifeEventSchema.parse({
   event_id: "00000000-0000-4000-8000-000000000001",
@@ -111,5 +113,41 @@ describe("continuous soul life contracts", () => {
   test("canonical hashes dedupe property order but not meaning", () => {
     expect(lifeDigest({ b: { d: 2, c: 1 }, a: 0 })).toBe(lifeDigest({ a: 0, b: { c: 1, d: 2 } }));
     expect(lifeDigest({ a: 0 })).not.toBe(lifeDigest({ a: 1 }));
+  });
+
+  test("the appraisal worker turns one claimed native event into one attributed commit", async () => {
+    let committed: unknown = null;
+    const store = {
+      claim: async () => ({
+        inbox_id: 9,
+        claim_token: "00000000-0000-4000-8000-000000000009",
+        expected_state_version: 0,
+        expected_motivation_version: 0,
+        event,
+        awareness: { self_assessment_required: true, current_activity: null },
+      }),
+      commit: async (_claim: unknown, value: unknown, usage: unknown) => {
+        committed = { value, usage };
+        return { committed: true, stale: false, state_version: 1 };
+      },
+      degrade: async () => true,
+    } as unknown as ContinuousLifeStore;
+    const infer = (async (request: { user: string }) => {
+      const context = JSON.parse(request.user);
+      expect(context.event.event_id).toBe(event.event_id);
+      expect(context.offered_adapters).toEqual(["quest"]);
+      return { parsed: decision({ motivation: { change: "revise", evidence: [event.event_id], state: {
+        aspirations: [{ text: "Choose the next worthwhile adventure.", status: "active", evidence: [event.event_id],
+          review_condition: "After the next quest outcome." }],
+        concerns: [], preferences: [], uncertainties: [], summary: "I want purposeful quest progress.",
+      } } }), tokensIn: 120, tokensOut: 80 };
+    }) as never;
+
+    expect(await appraiseNextLifeEvent(store, infer, "fixture-worker")).toEqual({
+      committed: true, stale: false, state_version: 1,
+    });
+    expect((committed as any).value.motivation.change).toBe("revise");
+    expect((committed as any).value.decision_id).not.toBe(decision().decision_id);
+    expect((committed as any).usage).toEqual({ model: "gpt-5.6-luna", tokens_in: 120, tokens_out: 80 });
   });
 });

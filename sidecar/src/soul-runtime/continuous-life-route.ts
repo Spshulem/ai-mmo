@@ -20,6 +20,10 @@ const appraiseSchema = z.object({
 
 type Infer = typeof completeStructured;
 
+export interface ContinuousLifeWorker {
+  stop(): void;
+}
+
 export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number) {
   const claim = await store.claim(workerId, soulId);
   if (!claim) return null;
@@ -63,6 +67,48 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       error instanceof Error ? error.message : "appraisal_failed", 60_000);
     throw error;
   }
+}
+
+/**
+ * Drain the durable inbox without making the worldserver wait for model
+ * latency. The claim lease prevents another sidecar process from appraising
+ * the same delivery; failures are put back behind the store's bounded retry.
+ */
+export function startContinuousLifeWorker(
+  getDb: () => Pool = pool,
+  infer: Infer = completeStructured,
+  options: { idleMs?: number; workerId?: string } = {},
+): ContinuousLifeWorker | null {
+  if (process.env.CONTINUOUS_LIFE_WORKER_ENABLED === "0") return null;
+  const idleMs = Math.max(250, options.idleMs ?? 1_000);
+  const workerId = options.workerId ?? `life:${process.pid}`;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let consecutiveFailures = 0;
+
+  const schedule = (delayMs: number) => {
+    if (!stopped) timer = setTimeout(tick, delayMs);
+  };
+  const tick = async () => {
+    try {
+      const result = await appraiseNextLifeEvent(new ContinuousLifeStore(getDb()), infer, workerId);
+      consecutiveFailures = 0;
+      schedule(result ? 25 : idleMs);
+    } catch (error) {
+      consecutiveFailures = Math.min(consecutiveFailures + 1, 6);
+      const code = error instanceof Error ? error.name : "appraisal_failed";
+      console.warn(`[continuous-life] appraisal failed code=${code}`);
+      schedule(Math.min(idleMs * (2 ** consecutiveFailures), 60_000));
+    }
+  };
+
+  schedule(250);
+  return {
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
+  };
 }
 
 export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer = completeStructured) {

@@ -5,6 +5,76 @@ local R={tasks={},rewards={},seenQuests={},nextReplan=0,window=0,replans=0,
 AI_MMO.soul_progress=R
 local STALL=15*60
 local QUEUE_FRESH_SECONDS=180 -- native samplers run every 65–123 seconds
+local LIFE_QUEUE_MAX=512
+local LIFE_RETRY_LIMIT=10
+local LIFE_QUEUE,LIFE_ACTIVE={},false
+local function uuid()
+    local f=io.open('/proc/sys/kernel/random/uuid','r');if not f then return end
+    local value=f:read('*l');f:close()
+    if type(value)=='string' and value:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$') then return value end
+end
+local LIFE_BOOT_ID=uuid()
+local function lifeBoot()
+    local native=AI_MMO.native_sessions
+    return native and native.boot_id or LIFE_BOOT_ID
+end
+local function lifeGeneration(p)
+    local native=AI_MMO.native_sessions
+    if native and native.generation then
+        local ok,value=pcall(native.generation,p)
+        if ok and type(value)=='number' and value>=0 then return value end
+    end
+    return 0
+end
+local DrainLifeQueue
+local function scheduleLifeDrain(delay)
+    if type(CreateLuaEvent)~='function' then return false end
+    local ok,id=pcall(CreateLuaEvent,function()DrainLifeQueue()end,delay,1)
+    return ok and id~=nil
+end
+DrainLifeQueue=function()
+    if LIFE_ACTIVE or #LIFE_QUEUE==0 then return end
+    local entry=LIFE_QUEUE[1]
+    if os.time()<(entry.nextAt or 0) then scheduleLifeDrain(1000);return end
+    LIFE_ACTIVE=true
+    local finished=false
+    local function finish(status)
+        if finished then return end;finished=true;LIFE_ACTIVE=false
+        status=tonumber(status) or 0
+        if status>=200 and status<300 then
+            table.remove(LIFE_QUEUE,1)
+        elseif status>=400 and status<500 and status~=408 and status~=429 then
+            print(string.format('[ai-mmo] continuous_life_event rejected status=%d kind=%s',status,entry.kind))
+            table.remove(LIFE_QUEUE,1)
+        else
+            entry.attempts=entry.attempts+1
+            if entry.attempts>=LIFE_RETRY_LIMIT then
+                print(string.format('[ai-mmo] continuous_life_event exhausted kind=%s attempts=%d',entry.kind,entry.attempts))
+                table.remove(LIFE_QUEUE,1)
+            else
+                entry.nextAt=os.time()+math.min(2^entry.attempts,60)
+            end
+        end
+        if #LIFE_QUEUE>0 then scheduleLifeDrain(100) end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/events',entry.body,nil,function(status)finish(status)end)
+    if not ok or not queued then finish(0) end
+end
+local function enqueueLifeEvent(p,soul,kind,dedupe,payload)
+    local boot=lifeBoot();local event=uuid()
+    if not boot or not event or #LIFE_QUEUE>=LIFE_QUEUE_MAX then
+        print(string.format('[ai-mmo] continuous_life_event unavailable kind=%s queued=%d',kind,#LIFE_QUEUE));return false
+    end
+    local now=os.time()*1000
+    LIFE_QUEUE[#LIFE_QUEUE+1]={kind=kind,attempts=0,nextAt=0,body={
+        event_id=event,soul_id=soul,source={kind='native',identity='worldserver.quest',boot_id=boot},
+        dedupe_key=dedupe,kind=kind,actor_soul_id=soul,actor_generation=lifeGeneration(p),
+        occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
+        payload=payload,
+    }}
+    scheduleLifeDrain(1)
+    return true
+end
 local function emit(p,state)
     print(string.format('[ai-mmo] soul_task state=%s bot=%d',state,p:GetGUIDLow()))
 end
@@ -139,13 +209,18 @@ function R.describe(p)
         t.target,s.level,progress,math.max(0,s.rewards-t.base.rewards),state)
 end
 RegisterPlayerEvent(54,function(_,p,questId)
-    if not AI_MMO.is_playerbot_session(p) or not AI_MMO.cached_playerbot_soul(p) then return end
+    local soul=AI_MMO.cached_playerbot_soul(p)
+    if not AI_MMO.is_playerbot_session(p) or not soul then return end
     local ok,q=pcall(function()return type(questId)=='number' and questId or questId:GetId()end)
     if ok and type(q)=='number' and q>0 then
         local id=p:GetGUIDLow();local seen=R.seenQuests[id] or {}
         for _,prior in ipairs(seen) do if prior==q then return end end
         seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[id]=seen
         R.rewards[id]=(R.rewards[id] or 0)+1;emit(p,'quest_completed')
+        enqueueLifeEvent(p,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,lifeGeneration(p)),{
+            quest_id=q,level=p:GetLevel(),xp=p:GetXP(),available_adapters={'quest'},
+            outcome='completed',evidence_source='native_quest_reward',
+        })
     end
 end)
 RegisterPlayerEvent(4,function(_,p) local id=p:GetGUIDLow();R.tasks[id]=nil;R.waiting[id]=nil;R.rewards[id]=nil;R.seenQuests[id]=nil end)
