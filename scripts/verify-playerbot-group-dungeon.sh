@@ -353,7 +353,7 @@ SELECT JSON_OBJECT(
   'aggregates', JSON_OBJECT(
     'mapped_total', (SELECT COUNT(*) FROM ai_mmo.soul_playerbot),
     'mapped_online', (SELECT COUNT(*) FROM ai_mmo.soul_playerbot sp JOIN acore_characters.characters c ON c.guid=sp.character_guid WHERE c.online=1),
-    'baseline_persisted', (SELECT COUNT(DISTINCT sp.character_guid) FROM ai_mmo.soul_playerbot sp JOIN acore_playerbots.playerbots_db_store ps ON ps.guid=sp.character_guid AND ps.key='nc' WHERE FIND_IN_SET('+new rpg',ps.value)>0),
+    'soul_idle_fenced', (SELECT COUNT(DISTINCT sp.character_guid) FROM ai_mmo.soul_playerbot sp JOIN acore_playerbots.playerbots_db_store ps ON ps.guid=sp.character_guid AND ps.key='nc' WHERE FIND_IN_SET('-new rpg',ps.value)>0),
     'mapped_grouped', (SELECT COUNT(DISTINCT sp.character_guid) FROM ai_mmo.soul_playerbot sp JOIN acore_characters.group_member gm ON gm.memberGuid=sp.character_guid),
     'mixed_human_soul_groups', (
       SELECT COUNT(DISTINCT sm.guid)

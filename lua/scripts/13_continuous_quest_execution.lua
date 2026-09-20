@@ -1,6 +1,6 @@
 -- Poll soul-approved quest plans and hand one exact quest to Playerbots.
 -- Playerbots owns movement/combat mechanics; it never chooses the objective.
-local E={active={},attempted={},pending=false}
+local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,nextPoll=0}
 AI_MMO.continuous_quest_execution=E
 
 local function integer(value,minimum,maximum)
@@ -9,27 +9,46 @@ end
 local function uuid(value)
     return type(value)=='string' and value:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil
 end
-local function resolve(soul)
-    local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
+local function resolve(candidate)
+    local C=AI_MMO.chat_runtime
     for _,player in ipairs(GetPlayersInWorld() or {}) do
-        if AI_MMO.cached_playerbot_soul(player)==soul and C.actor_kind(player)=='playerbot'
+        if player:GetGUIDLow()==candidate.character_guid and C.actor_kind(player)=='playerbot'
             and AI_MMO.is_playerbot_session(player) and player:IsInWorld() then return player end
     end
 end
+local function resolveGuid(guid)
+    for _,player in ipairs(GetPlayersInWorld() or {}) do
+        if player:GetGUIDLow()==guid and player:IsInWorld() then return player end
+    end
+end
 
-function E.decorate_completion(guid,quest,payload)
+local function disable(player,generation)
+    local guid=player:GetGUIDLow()
+    local prior=E.fenced[guid]
+    if E.active[guid] or (prior and prior.generation==generation and os.time()-prior.at<300) then return true end
+    local ok=pcall(function()player:Whisper('nc -new rpg',0,player)end)
+    if ok then E.fenced[guid]={generation=generation,at=os.time()} end
+    return ok
+end
+
+function E.decorate_completion(player,quest,payload)
+    local guid=player:GetGUIDLow()
     local lease=E.active[guid]
     if not lease or lease.target_id~=quest then return false end
     payload.execution_lease_id=lease.lease_id
     payload.activity_id=lease.activity_id
     payload.activity_version=lease.activity_version
     E.active[guid]=nil
+    E.fenced[guid]=nil
+    disable(player,AI_MMO.native_sessions.generation(player))
     return true
 end
 
 local function claim(player,soul,boot)
-    local N=AI_MMO.native_sessions
-    local generation=N.generation(player)
+    local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
+    if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon() then return false end
+    local generation=N.generation(player);local ref=C.capture(player)
+    if not ref then return false end
     local request={soul_id=soul,boot_id=boot,character_guid=player:GetGUIDLow(),actor_generation=generation}
     local finished=false
     local function done(status,raw)
@@ -39,21 +58,41 @@ local function claim(player,soul,boot)
             or not uuid(lease.activity_id) or lease.adapter~='quest'
             or not integer(lease.activity_version,1,9007199254740991)
             or not integer(lease.target_id,1,4294967295) or not integer(lease.expires_at_ms,1,9007199254740991)
-            or N.boot_id~=boot or N.generation(player)~=generation or AI_MMO.cached_playerbot_soul(player)~=soul
             or os.time()*1000>=lease.expires_at_ms or E.attempted[lease.lease_id] then return end
+        local current=C.resolve(ref)
+        if not current or N.boot_id~=boot or N.generation(current)~=generation
+            or current:GetGUIDLow()~=request.character_guid or AI_MMO.cached_playerbot_soul(current)~=soul then return end
         E.attempted[lease.lease_id]=true
-        E.active[player:GetGUIDLow()]={lease_id=lease.lease_id,activity_id=lease.activity_id,
-            activity_version=lease.activity_version,target_id=lease.target_id,expires_at_ms=lease.expires_at_ms}
+        E.active[current:GetGUIDLow()]={lease_id=lease.lease_id,activity_id=lease.activity_id,
+            activity_version=lease.activity_version,target_id=lease.target_id,expires_at_ms=lease.expires_at_ms,
+            soul_id=soul,generation=generation}
         local sent=pcall(function()
-            if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon() then error('protected actor') end
-            player:Whisper('nc +new rpg',0,player)
-            player:Whisper('rpg do quest '..lease.target_id..' @'..lease.lease_id,0,player)
+            if current:IsInCombat() or not current:IsAlive() or current:InBattleground() or current:GetMap():IsDungeon() then error('protected actor') end
+            current:Whisper('nc +new rpg',0,current)
+            current:Whisper('rpg do quest '..lease.target_id..' @'..lease.lease_id,0,current)
         end)
-        if not sent then E.active[player:GetGUIDLow()]=nil end
+        -- A post-claim actor change leaves an issued one-shot lease. Keep it
+        -- locally until the deadline and reconcile as failed; never replay it.
+        if not sent then return end
     end
     local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/quest-executions/claim',request,nil,done)
     if not ok or not queued then done(0,nil) end
     CreateLuaEvent(function()done(0,nil)end,8000,1)
+    return true
+end
+
+local function snapshot(player,candidate,boot)
+    local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
+    if not R or type(R.enqueue_native_event)~='function' then return false end
+    local generation=N.generation(player)
+    local key=boot..':'..candidate.soul_id..':'..generation
+    local prior=E.snapshots[key]
+    if prior and os.time()-prior<600 then return false end
+    local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
+        'quest:snapshot:soul:'..candidate.soul_id..':generation:'..generation,
+        {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log'})
+    if queued then E.snapshots[key]=os.time() end
+    return queued
 end
 
 local function poll()
@@ -65,11 +104,20 @@ local function poll()
         if finished then return end;finished=true;E.pending=false
         local decoded,result=pcall(AI_MMO.production_decode,raw)
         if status~=200 or not decoded or type(result)~='table' or result.boot_id~=boot
-            or N.boot_id~=boot or type(result.candidates)~='table' or #result.candidates>20 then return end
+            or N.boot_id~=boot or type(result.candidates)~='table' or #result.candidates>20
+            or type(result.bootstrap_candidates)~='table' or #result.bootstrap_candidates>20 then return end
         for _,candidate in ipairs(result.candidates) do
-            if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295) then
-                local player=resolve(candidate.soul_id)
+            if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
+                and integer(candidate.character_guid,1,4294967295) then
+                local player=resolve(candidate)
                 if player then claim(player,candidate.soul_id,boot);return end
+            end
+        end
+        for _,candidate in ipairs(result.bootstrap_candidates) do
+            if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
+                and integer(candidate.character_guid,1,4294967295) then
+                local player=resolve(candidate)
+                if player and snapshot(player,candidate,boot) then return end
             end
         end
     end
@@ -78,4 +126,61 @@ local function poll()
     CreateLuaEvent(function()done(0,nil)end,8000,1)
 end
 
-if type(CreateLuaEvent)=='function' then CreateLuaEvent(poll,5000,0) end
+local function fenceBatch()
+    local N=AI_MMO.native_sessions
+    if not N or not N.ready then return end
+    local players=GetPlayersInWorld() or {};if #players==0 then return end
+    for _=1,math.min(10,#players) do
+        E.cursor=E.cursor%#players+1;local player=players[E.cursor]
+        if not E.active[player:GetGUIDLow()] and AI_MMO.chat_runtime.actor_kind(player)=='playerbot'
+            and AI_MMO.is_playerbot_session(player) then
+            local soul=AI_MMO.cached_playerbot_soul(player)
+            if soul then disable(player,N.generation(player))
+            elseif type(AI_MMO.find_playerbot_soul_async)=='function' then
+                local ref=AI_MMO.chat_runtime.capture(player)
+                AI_MMO.find_playerbot_soul_async(player,function(resolved)
+                    local current=AI_MMO.chat_runtime.resolve(ref)
+                    if resolved and current and current:IsInWorld() and not E.active[current:GetGUIDLow()] then
+                        disable(current,N.generation(current))
+                    end
+                end)
+            end
+        end
+    end
+end
+
+local function expireOne()
+    local now=os.time()*1000
+    for guid,lease in pairs(E.active) do
+        if now>=lease.expires_at_ms then
+            E.active[guid]=nil;local player=resolveGuid(guid)
+            if player then
+                E.fenced[guid]=nil;disable(player,AI_MMO.native_sessions.generation(player))
+                local R=AI_MMO.soul_progress
+                if R and type(R.enqueue_native_event)=='function'
+                    and AI_MMO.native_sessions.generation(player)==lease.generation then
+                    R.enqueue_native_event(player,lease.soul_id,'quest.execution.failed',
+                        'quest:execution:'..lease.lease_id..':failed',{
+                            execution_lease_id=lease.lease_id,activity_id=lease.activity_id,
+                            activity_version=lease.activity_version,quest_id=lease.target_id,
+                            outcome='failed',reason='lease_expired',eligible_target_ids={},available_adapters={},
+                            evidence_source='native_execution_deadline'})
+                end
+            end
+            return
+        end
+    end
+end
+
+local function drive()
+    expireOne()
+    fenceBatch()
+    if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll() end
+end
+if type(CreateLuaEvent)=='function' then CreateLuaEvent(drive,1000,0) end
+if type(RegisterServerEvent)=='function' then
+    local nextDrive=0
+    RegisterServerEvent(13,function()
+        local now=os.time();if now>=nextDrive then nextDrive=now+1;pcall(drive) end
+    end)
+end

@@ -379,6 +379,7 @@ ai_mmo_ready() {
   [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '024_population_scale_budget.sql';")" = "1" ] || return 1
   [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '026_soul_duel_commitments.sql';")" = "1" ] || return 1
   [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '041_continuous_soul_execution_leases.sql';")" = "1" ] || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '042_continuous_soul_runtime_indexes.sql';")" = "1" ] || return 1
 }
 
 ensure_ai_mmo() {

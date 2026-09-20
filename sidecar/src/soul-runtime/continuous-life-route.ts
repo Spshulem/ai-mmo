@@ -42,7 +42,8 @@ export interface ContinuousLifeWorker {
  */
 export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
   if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
-      event.kind !== "quest.completed" || event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
+      !["quest.completed", "quest.snapshot", "quest.execution.failed"].includes(event.kind) ||
+      event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
   const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.quest
@@ -130,13 +131,14 @@ export function startContinuousLifeWorker(
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let consecutiveFailures = 0;
+  const store = new ContinuousLifeStore(getDb());
 
   const schedule = (delayMs: number) => {
     if (!stopped) timer = setTimeout(tick, delayMs);
   };
   const tick = async () => {
     try {
-      const result = await appraiseNextLifeEvent(new ContinuousLifeStore(getDb()), infer, workerId);
+      const result = await appraiseNextLifeEvent(store, infer, workerId);
       consecutiveFailures = 0;
       schedule(result ? 25 : idleMs);
     } catch (error) {
@@ -189,9 +191,12 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;
-    return c.json({ boot_id: bootId,
-      candidates: (await new ContinuousLifeStore(getDb()).listQuestExecutionCandidates(bootId))
-        .map((soul_id) => ({ soul_id })) });
+    const store = new ContinuousLifeStore(getDb());
+    const [candidates, bootstrapCandidates] = await Promise.all([
+      store.listQuestExecutionCandidates(bootId),
+      store.listQuestBootstrapCandidates(bootId),
+    ]);
+    return c.json({ boot_id: bootId, candidates, bootstrap_candidates: bootstrapCandidates });
   });
   return route;
 }

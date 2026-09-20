@@ -13,14 +13,24 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     admin = mysql.createPool(config);
     await admin.query(`CREATE DATABASE \`${schema}\``); created = true;
     db = mysql.createPool({ ...config, database: schema });
-    for (const table of ["soul", "soul_goal", "soul_commitment", "soul_commitment_participant"]) {
+    for (const table of ["soul", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
+      "soul_native_runtime", "soul_native_actor_session"]) {
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     }
-    const migration = await Bun.file(new URL("../../../sql/ai_mmo/040_continuous_soul_lives.sql", import.meta.url)).text();
-    await db.query(migration.replace("USE ai_mmo;", `USE \`${schema}\`;`));
+    for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql",
+      "042_continuous_soul_runtime_indexes.sql"]) {
+      const migration = await Bun.file(new URL(`../../../sql/ai_mmo/${name}`, import.meta.url)).text();
+      await db.query(migration.replace("USE ai_mmo;", `USE \`${schema}\`;`));
+    }
     await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
       VALUES(1,1,1,'LifeFixtureOne',?,'alliance','fixture'),(2,2,2,'LifeFixtureTwo',?,'alliance','fixture')`,
     [JSON.stringify({ temperament: "curious" }), JSON.stringify({ temperament: "reserved" })]);
+    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level)
+      VALUES(1,101,1,1,1,20),(2,102,2,1,1,20)`);
+    await db.query("INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,'boot-1',1)");
+    await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,
+      sequence_number,online,observed_ms,payload_hash) VALUES
+      (1,101,'boot-1',1,1,1,1,REPEAT('a',64)),(2,102,'boot-1',1,2,1,1,REPEAT('b',64))`);
     await db.query(`INSERT INTO soul_goal(soul_id,goal_text) VALUES(1,'Legacy questing preference'),(2,'Legacy social preference')`);
   }, 30_000);
   afterAll(async () => {
@@ -33,7 +43,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
 
   const event = (eventId = crypto.randomUUID(), soulId = 1) => ({
     event_id: eventId, soul_id: soulId,
-    source: { kind: "native" as const, identity: "fixture-world", boot_id: "boot-1" },
+    source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
     dedupe_key: `quest:44:completed:${eventId}`, kind: "quest.completed", actor_soul_id: soulId,
     actor_generation: 1, occurred_at_ms: 100, observed_at_ms: 101, audience: "group" as const,
     authority: "observed" as const, payload_version: 1,
@@ -67,6 +77,11 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const [states] = await db.query<any[]>("SELECT state_version,motivation_version,active_activity_id FROM soul_life_state WHERE soul_id=1");
     expect([Number(states[0].state_version), Number(states[0].motivation_version)]).toEqual([1, 1]);
     expect(states[0].active_activity_id).toBeString();
+    const [attention] = await db.query<any[]>("SELECT version,routine_event_kinds FROM soul_attention_schedule WHERE soul_id=1");
+    expect(Number(attention[0].version)).toBe(1);
+    const routineKinds = typeof attention[0].routine_event_kinds === "string"
+      ? JSON.parse(attention[0].routine_event_kinds) : attention[0].routine_event_kinds;
+    expect(routineKinds).toEqual(["combat.tick"]);
 
     expect((await store.ingest({ ...first, soul_id: 2 })).duplicate).toBe(true);
     expect((await store.claim("fixture", 2))?.event.event_id).toBe(first.event_id);
@@ -96,5 +111,26 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect((await store.ingest(repeated)).inbox_state).toBe("considered");
     const [rows] = await db.query<any[]>("SELECT degradation_code FROM soul_event_inbox WHERE event_id=?", [repeated.event_id]);
     expect(rows[0].degradation_code).toBe("unchanged_refusal_suppressed");
+  });
+
+  test("a new native boot retires stale inbox work, plans and execution leases", async () => {
+    const store = new ContinuousLifeStore(db), observed = event();
+    await store.ingest(observed);
+    const claimed = await store.claim("fixture", 1);
+    const planned = decision(observed.event_id);
+    expect((await store.commit(claimed!, planned)).committed).toBe(true);
+    await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
+      soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
+      VALUES(?,?,1,?,1,'quest',45,'boot-1',101,1,'issued',TIMESTAMPADD(MINUTE,5,NOW(3)))`,
+    [crypto.randomUUID(), planned.activity!.activity_id, planned.decision_id]);
+    await db.query("UPDATE soul_activity_plan SET state='active' WHERE activity_id=?", [planned.activity!.activity_id]);
+    await db.query("UPDATE soul_native_runtime SET boot_id='boot-2',started_ms=2 WHERE singleton=1");
+    await store.claim("reconcile", 1);
+    const [plans] = await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id=?", [planned.activity!.activity_id]);
+    const [leases] = await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE activity_id=?", [planned.activity!.activity_id]);
+    const [lives] = await db.query<any[]>("SELECT active_activity_id FROM soul_life_state WHERE soul_id=1");
+    expect(plans[0].state).toBe("failed");
+    expect(leases[0].state).toBe("indeterminate");
+    expect(lives[0].active_activity_id).toBeNull();
   });
 });

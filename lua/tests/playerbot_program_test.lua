@@ -35,7 +35,7 @@ local function actor(id)
     return p
 end
 dofile("lua/scripts/living_world.lua")
-AI_MMO.chat_runtime={attending=function(p)return p.attention end}
+AI_MMO.chat_runtime={MAX_PLAYERS=3200,attending=function(p)return p.attention end}
 dofile("lua/scripts/07_soul_progress.lua")
 dofile("lua/scripts/playerbot_program.lua")
 local bot = actor(1)
@@ -71,12 +71,12 @@ local unresponsive = actor(3)
 AI_MMO.soul_progress.acknowledge(unresponsive,'level_up',0)
 assert(AI_MMO.soul_progress.sample(unresponsive,901))
 assert(AI_MMO.apply_playerbot_program(unresponsive))
-requests[#requests].callback(200, { non_combat_command = "nc +new rpg,-pvp" })
+requests[#requests].callback(200, { non_combat_command = "nc -new rpg,-pvp" })
 for i, delay in ipairs({ 1000, 2000, 4000, 8000, 8000 }) do
     local timer = unresponsive.timers[i]
     assert(timer[2] == delay and timer[3] == 1, "retry backoff is not bounded")
     timer[1](0, delay, 1, unresponsive)
-    requests[#requests].callback(200, { non_combat_state = "chat", combat_state = "chat" })
+    requests[#requests].callback(200, { non_combat_state = "chat,new rpg,pvp", combat_state = "chat" })
 end
 assert(#unresponsive.commands == 5 and #unresponsive.timers == 5, "failed command left an unbounded retry")
 assert(AI_MMO.soul_progress.tasks[3].state=='replan_failed', "unacknowledged plan must remain a failure")

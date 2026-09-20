@@ -541,8 +541,8 @@ export const SoulBehaviorProgramSchema = z.object({
 export type SoulBehaviorProgram = z.infer<typeof SoulBehaviorProgramSchema>;
 
 // Stored programs retain the broad schema so old rows remain readable. New
-// model output may express preferences only: the engine-owned `new rpg`
-// scheduler is an invariant and cannot be enabled or disabled by the LLM.
+// model output may express preferences only. The executor alone activates
+// `new rpg` for a bounded soul-owned lease, so it is unavailable to the model.
 export const SoulBehaviorProgramLLMSchema = z.object({
   objective: z.object({
     kind: ProgramObjectiveKind,
@@ -552,10 +552,10 @@ export const SoulBehaviorProgramLLMSchema = z.object({
   }),
   pb_strategies: z.object({
     enable: z.array(PbStrategyPreference).max(7).describe(
-      "Optional mod-playerbots preferences to turn ON. The engine-owned new rpg baseline is intentionally unavailable.",
+      "Optional mod-playerbots preferences to turn ON. The lease-owned new rpg scheduler is intentionally unavailable.",
     ),
     disable: z.array(PbStrategyPreference).max(7).describe(
-      "Optional mod-playerbots preferences to turn OFF. The engine-owned new rpg baseline is intentionally unavailable.",
+      "Optional mod-playerbots preferences to turn OFF. The lease-owned new rpg scheduler is intentionally unavailable.",
     ),
   }),
   dispositions: z.object({

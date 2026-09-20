@@ -113,6 +113,12 @@ describe("continuous soul life contracts", () => {
     expect(parameters).toEqual(["boot-1", 7]);
     expect(hydrated.payload.eligible_target_ids).toEqual([46, 45]);
     expect(hydrated.payload.available_adapters).toEqual(["quest"]);
+    const snapshot = await hydrateNativeQuestTargets(db, {
+      ...event, kind: "quest.snapshot",
+      source: { kind: "native", identity: "worldserver.quest", boot_id: "boot-1" },
+      payload: { eligible_target_ids: [], available_adapters: [] },
+    });
+    expect(snapshot.payload.eligible_target_ids).toEqual([46, 45]);
   });
 
   test("refusal suppression only trusts versioned native observations", () => {
@@ -195,14 +201,17 @@ describe("continuous soul life contracts", () => {
       commit: async () => undefined,
       rollback: async () => undefined,
       release: () => undefined,
-      execute: async (sql: string) => {
+      execute: async (sql: string, args?: unknown[]) => {
         statements.push(sql);
         if (sql.includes("FROM soul_native_runtime")) return [[{ boot_id: boot }], []];
-        if (sql.includes("FROM soul_activity_plan a")) return [[{
+        if (sql.includes("FROM soul_activity_plan a")) {
+          expect(args).toEqual([7, boot]);
+          return [[{
           activity_id: activity, version: 1, parent_decision_id: decisionId,
           scope_json: { target_ids: [45] }, expires_at: new Date(Date.now() + 600_000),
           source_boot_id: boot, actor_generation: 9, character_guid: 101,
-        }], []];
+          }], []];
+        }
         if (sql.includes("acore_characters.character_queststatus")) return [[{ eligible: 1 }], []];
         if (sql.includes("FROM soul_activity_execution_lease WHERE activity_id")) return [[], []];
         if (sql.includes("UNIX_TIMESTAMP(expires_at)")) return [[{ expires_at_ms: Date.now() + 300_000 }], []];
@@ -215,5 +224,20 @@ describe("continuous soul life contracts", () => {
     expect(lease.lease_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(statements.some((sql) => sql.includes("INSERT INTO soul_activity_execution_lease"))).toBe(true);
     expect(statements.some((sql) => sql.includes("UPDATE soul_activity_plan SET state='active'"))).toBe(true);
+  });
+
+  test("quest bootstrap candidates require current-boot native work and an incomplete quest", async () => {
+    let query = "", parameters: unknown[] = [];
+    const store = new ContinuousLifeStore({ execute: async (sql: string, args: unknown[]) => {
+      query = sql; parameters = args;
+      return [[{ soul_id: 7, character_guid: 101 }], []];
+    } } as never);
+    expect(await store.listQuestBootstrapCandidates("00000000-0000-4000-8000-000000000010"))
+      .toEqual([{ soul_id: 7, character_guid: 101 }]);
+    expect(query).toContain("character_queststatus q ON q.guid=p.character_guid AND q.status=3");
+    expect(query).toContain("soul_native_actor_session n");
+    expect(query).toContain("snapshot.event_id IS NULL");
+    expect(query).toContain("attention.review_at<=NOW(3)");
+    expect(parameters).toEqual(Array(5).fill("00000000-0000-4000-8000-000000000010"));
   });
 });

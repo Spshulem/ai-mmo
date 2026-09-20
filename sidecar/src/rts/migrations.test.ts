@@ -291,7 +291,7 @@ describe("ordered AI MMO migration runner", () => {
 });
 
 describe("production migration schema readiness", () => {
-  test("the checked-in runner is valid shell and migrations are a complete ordered 001-041 stream", () => {
+  test("the checked-in runner is valid shell and migrations are a complete ordered 001-042 stream", () => {
     const syntax = spawnSync("bash", ["-n", MIGRATION_RUNNER], { encoding: "utf8" });
     expect(syntax.status).toBe(0);
     const runner = readFileSync(MIGRATION_RUNNER, "utf8");
@@ -301,9 +301,9 @@ describe("production migration schema readiness", () => {
       .filter((name) => /^\d{3}_.+\.sql$/.test(name))
       .sort();
     expect(names.map((name) => Number(name.slice(0, 3)))).toEqual(
-      Array.from({ length: 41 }, (_, index) => index + 1),
+      Array.from({ length: 42 }, (_, index) => index + 1),
     );
-    expect(basename(names.at(-1)!)).toBe("041_continuous_soul_execution_leases.sql");
+    expect(basename(names.at(-1)!)).toBe("042_continuous_soul_runtime_indexes.sql");
     const initializer = readFileSync(join(REPOSITORY_ROOT, "scripts/initialize-playerbots-db.sh"), "utf8");
     expect(initializer).toContain("apply-ai-mmo-migrations.sh");
     expect(initializer).toContain("024_population_scale_budget.sql");
@@ -313,6 +313,7 @@ describe("production migration schema readiness", () => {
     const health = readFileSync(join(REPOSITORY_ROOT, "sidecar/src/routes/health.ts"), "utf8");
     expect(health).toContain('revision !== "026_soul_duel_commitments.sql"');
     expect(health).toContain('revision !== "041_continuous_soul_execution_leases.sql"');
+    expect(health).toContain('revision !== "042_continuous_soul_runtime_indexes.sql"');
     const budgetSql = readFileSync(join(SQL_DIRECTORY, "024_population_scale_budget.sql"), "utf8");
     expect(budgetSql).toMatch(/CREATE TABLE IF NOT EXISTS model_budget_daily/i);
     expect(budgetSql).toMatch(/budget_day\s+DATE NOT NULL/i);

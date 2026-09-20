@@ -16,7 +16,7 @@ export function starterProgram(level: number, competitiveness: number) {
   if (!Number.isInteger(level) || level<1 || level>80 || !Number.isFinite(competitiveness) || competitiveness<0 || competitiveness>100) throw new Error("invalid starter profile");
   return SoulBehaviorProgramSchema.parse({
     objective:{kind:level<80?"level_up":"explore",target_text:level<80?"Progress through native quests":"Explore and help groups",target_amount:level<80?Math.min(level+5,80):0,deadline_days:0},
-    pb_strategies:{enable:["new rpg","quest","travel","loot","explore"],disable:[]},
+    pb_strategies:{enable:["quest","travel","loot","explore"],disable:["new rpg"]},
     dispositions:{aggression:0.4+competitiveness/500,bravery:0.5},
     reactions:[{trigger:"on_low_hp",action:"flee_if_low_hp"}],
   });

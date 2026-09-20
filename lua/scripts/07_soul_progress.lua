@@ -75,6 +75,12 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload)
     scheduleLifeDrain(1)
     return true
 end
+function R.enqueue_native_event(player,soul,kind,dedupe,payload)
+    if not player or type(soul)~='number' or soul<=0 then return false end
+    local ok,actor=pcall(function()return {guid=player:GetGUIDLow(),generation=lifeGeneration(player)}end)
+    if not ok then return false end
+    return enqueueLifeEvent(actor,soul,kind,dedupe,payload)
+end
 local function emit(p,state)
     print(string.format('[ai-mmo] soul_task state=%s bot=%d',state,p:GetGUIDLow()))
 end
@@ -226,7 +232,7 @@ RegisterPlayerEvent(54,function(_,p,questId)
             }
             local execution=AI_MMO.continuous_quest_execution
             if execution and type(execution.decorate_completion)=='function' then
-                pcall(execution.decorate_completion,actor.guid,q,payload)
+                pcall(execution.decorate_completion,p,q,payload)
             end
             enqueueLifeEvent(actor,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,actor.generation),payload)
         end

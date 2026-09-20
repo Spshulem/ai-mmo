@@ -58,7 +58,7 @@ export function translateProgram(program: SoulBehaviorProgram): PlayerbotStrateg
   const applied: PlayerbotStrategyChange[] = [{
     scope: "nc",
     strategy: PLAYERBOT_AUTONOMOUS_BASELINE,
-    enabled: true,
+    enabled: false,
     source: "baseline",
   }];
   const ignored: PlayerbotStrategyIgnored[] = [];
@@ -72,8 +72,8 @@ export function translateProgram(program: SoulBehaviorProgram): PlayerbotStrateg
           strategy,
           enabled,
           reason: enabled
-            ? "already supplied by the mandatory autonomous baseline"
-            : "mandatory autonomous baseline cannot be disabled",
+            ? "activation requires a bounded soul execution lease"
+            : "already disabled by the soul-owned idle baseline",
         });
         continue;
       }

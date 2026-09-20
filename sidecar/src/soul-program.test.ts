@@ -20,17 +20,16 @@ function candidate() {
 }
 
 describe("soul Playerbot strategy contract", () => {
-  test("always restores autonomous scheduling even for a legacy disable request", () => {
+  test("keeps autonomous scheduling off until a bounded soul lease activates it", () => {
     const legacy = SoulBehaviorProgramSchema.parse({
       ...candidate(),
       pb_strategies: { enable: ["quest"], disable: ["new rpg"] },
     });
     const plan = translateProgram(legacy);
-    expect(plan.non_combat_command).toStartWith("nc +new rpg");
-    expect(plan.non_combat_command).not.toContain("-new rpg");
+    expect(plan.non_combat_command).toStartWith("nc -new rpg");
     expect(plan.applied[0]).toMatchObject({
       strategy: PLAYERBOT_AUTONOMOUS_BASELINE,
-      enabled: true,
+      enabled: false,
       source: "baseline",
     });
     expect(plan.ignored).toContainEqual(expect.objectContaining({
@@ -50,14 +49,14 @@ describe("soul Playerbot strategy contract", () => {
   test("acknowledges only persisted strategy state that matches every change", () => {
     const plan = translateProgram(SoulBehaviorProgramSchema.parse(candidate()));
     const pending = verifyStrategyPlan(plan, {
-      nc: parsePersistedStrategies("+chat,+quest,+loot"),
+      nc: parsePersistedStrategies("+chat,+new rpg,+quest,+loot"),
       co: parsePersistedStrategies("+chat"),
     });
     expect(pending.acknowledged).toBeFalse();
-    expect(pending.missing).toContain("nc +new rpg");
+    expect(pending.missing).toContain("nc -new rpg");
 
     const applied = verifyStrategyPlan(plan, {
-      nc: parsePersistedStrategies("+chat,+new rpg,+quest,+loot"),
+      nc: parsePersistedStrategies("+chat,+quest,+loot"),
       co: parsePersistedStrategies("+chat"),
     });
     expect(applied).toEqual({ acknowledged: true, missing: [] });
