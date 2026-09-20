@@ -6,6 +6,9 @@ services:
       AI_MMO_MEETING_SITE_DISCOVERY_ENABLED: "${AI_MMO_MEETING_SITE_DISCOVERY_ENABLED:-0}"
       AI_MMO_DYNAMIC_MEETINGS_ENABLED: "${AI_MMO_DYNAMIC_MEETINGS_ENABLED:-0}"
       AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED: "${AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED:-0}"
+      # Bounded leases may run at a three-thousand-player baseline while the
+      # current and p95 world ticks remain below this fail-closed ceiling.
+      AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS: "${AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS:-325}"
       # Two comma-separated body GUIDs may retain one-second objective snapshots.
       # Every other body is staggered onto a 30-second diagnostic cadence.
       AI_MMO_OBJECTIVE_PRIORITY_GUIDS: "${AI_MMO_OBJECTIVE_PRIORITY_GUIDS:-}"

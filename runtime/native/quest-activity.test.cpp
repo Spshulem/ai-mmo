@@ -11,6 +11,11 @@ int main()
     assert(Selected("42,43",42)&&Selected("42,43",43));
     for(auto config:{"42","42,42","0,42","42,43,44","042,43"}) assert(!Selected(config,42));
     assert(!Selected(nullptr,42)&&!Selected("42,43",44));
+    assert(LoadLimit(nullptr)==325&&LoadLimit("")==325&&LoadLimit("199")==325);
+    assert(LoadLimit("325")==325&&LoadLimit("500")==500&&LoadLimit("501")==325);
+    assert(LoadReady(228,304,325));
+    assert(!LoadReady(0,304,325)&&!LoadReady(228,0,325));
+    assert(!LoadReady(326,304,325)&&!LoadReady(228,326,325));
     Lease soloLease;
     assert(soloLease.Admit(*solo,10000,true,21,0,id));
     assert(soloLease.Active(11000,true,21,0,id));

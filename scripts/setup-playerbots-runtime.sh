@@ -217,6 +217,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-atomic.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-solo-quest-activity.patch" \
   "src/Bot/PlayerbotAI.cpp" 'A continuous-soul lease may temporarily activate one otherwise-idle'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-load-gate.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoReagentTravel.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoReagentTravel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvous.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvous.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousTarget.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoRendezvousTarget.h"

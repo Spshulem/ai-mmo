@@ -23,6 +23,15 @@ inline bool Selected(char const* config,uint64_t guid)
         AiMmoQuestControl::Number(value.substr(0,comma),a,4294967295ULL)&&a&&
         AiMmoQuestControl::Number(value.substr(comma+1),b,4294967295ULL)&&b&&a!=b&&(guid==a||guid==b);
 }
+inline uint64_t LoadLimit(char const* config)
+{
+    uint64_t value=0;
+    return config && AiMmoQuestControl::Number(config,value,500) && value>=200 ? value : 325;
+}
+inline bool LoadReady(uint64_t last,uint64_t p95,uint64_t limit)
+{
+    return last>0 && p95>0 && last<=limit && p95<=limit;
+}
 class Lease
 {
     std::map<std::string,Request> seen;
