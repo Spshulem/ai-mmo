@@ -95,7 +95,7 @@ describe("continuous soul life contracts", () => {
     expect(offeredLifeAdapters({ ...event, source: { ...event.source, kind: "human" }, authority: "claimed" })).toEqual([]);
   });
 
-  test("native quest capabilities are hydrated from the exact mapped body generation", async () => {
+  test("native quest capabilities are hydrated from the current boot and mapped body", async () => {
     let query = "", parameters: unknown[] = [];
     const db = { execute: async (sql: string, args: unknown[]) => {
       query = sql; parameters = args;
@@ -106,8 +106,8 @@ describe("continuous soul life contracts", () => {
       source: { kind: "native", identity: "worldserver.quest", boot_id: "boot-1" },
       payload: { quest_id: 44, eligible_target_ids: [], available_adapters: [] },
     });
-    expect(query).toContain("s.boot_id=? AND s.generation=?");
-    expect(parameters).toEqual([7, "boot-1", 2]);
+    expect(query).toContain("soul_native_runtime r ON r.singleton=1 AND r.boot_id=?");
+    expect(parameters).toEqual(["boot-1", 7]);
     expect(hydrated.payload.eligible_target_ids).toEqual([46, 45]);
     expect(hydrated.payload.available_adapters).toEqual(["quest"]);
   });

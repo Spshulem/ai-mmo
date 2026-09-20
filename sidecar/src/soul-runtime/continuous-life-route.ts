@@ -26,9 +26,11 @@ export interface ContinuousLifeWorker {
 }
 
 /**
- * Bind quest capability to the server's current character state at durable
- * ingestion time. The Lua event identifies the native body generation but is
- * not allowed to mint executor targets or capabilities itself.
+ * Bind quest capability to the current native boot and durable soul-to-body
+ * mapping at ingestion time. Population admission intentionally does not keep
+ * a session-registry row for every questing body, so actor generation is
+ * revalidated later when an execution lease is acquired. The Lua event is not
+ * allowed to mint executor targets or capabilities itself.
  */
 export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
   if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
@@ -37,10 +39,10 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
   }
   const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.quest
     FROM soul_playerbot p
-    JOIN soul_native_actor_session s ON s.soul_id=p.soul_id AND s.character_guid=p.character_guid
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
     JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status=3
-    WHERE p.soul_id=? AND s.online=1 AND s.boot_id=? AND s.generation=?
-    ORDER BY q.quest LIMIT 20`, [event.soul_id, event.source.boot_id, event.actor_generation]);
+    WHERE p.soul_id=?
+    ORDER BY q.quest LIMIT 20`, [event.source.boot_id, event.soul_id]);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
   return SoulLifeEventSchema.parse({
