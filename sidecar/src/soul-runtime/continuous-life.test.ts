@@ -143,6 +143,7 @@ describe("continuous soul life contracts", () => {
       const context = JSON.parse(request.user);
       expect(context.event.event_id).toBe(event.event_id);
       expect(context.offered_adapters).toEqual(["quest"]);
+      expect(context.instruction).toContain("motivation.change MUST be revise");
       return { parsed: decision({ motivation: { change: "revise", evidence: [event.event_id], state: {
         aspirations: [{ text: "Choose the next worthwhile adventure.", status: "active", evidence: [event.event_id],
           review_condition: "After the next quest outcome." }],

@@ -39,7 +39,13 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
         event: claim.event,
         awareness: claim.awareness,
         offered_adapters: offeredLifeAdapters(claim.event),
-        instruction: "Return one decision. Echo the supplied decision ID. For a new activity echo the supplied activity ID; for continue use the current activity ID.",
+        instruction: [
+          "Return one decision. Echo the supplied decision ID.",
+          "For a new activity echo the supplied activity ID; for continue use the current activity ID.",
+          claim.awareness.self_assessment_required === true
+            ? "No motivation revision exists yet. motivation.change MUST be revise, with a complete evidence-cited self-assessment."
+            : "Retain or revise motivation according to the cited evidence.",
+        ].join(" "),
       }),
       schema: SoulLifeDecisionSchema,
       schemaName: "continuous_soul_life_decision",
