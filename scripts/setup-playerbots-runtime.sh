@@ -214,7 +214,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestActivity.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoQuestActivity.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity.patch" \
   "src/Bot/PlayerbotAI.h" "AiMmoQuestActivity::Lease questActivity;"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-atomic.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-atomic.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'One trigger performs both operations on the owning AI thread'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-solo-quest-activity.patch" \
   "src/Bot/PlayerbotAI.cpp" 'A continuous-soul lease may temporarily activate one otherwise-idle'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-load-gate.patch" \
