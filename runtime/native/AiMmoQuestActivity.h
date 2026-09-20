@@ -38,6 +38,15 @@ class Lease
     std::optional<Request> current;
     uint64_t admitted=0;
 public:
+    // Keep seen receipts: retiring an expired owner must not permit replay.
+    bool RetireExpired(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner)
+    {
+        auto prior=seen.find(owner);
+        if(prior==seen.end() || prior->second.quest!=quest || prior->second.group!=group ||
+            now<prior->second.expires || (current && current->commitment!=owner)) return false;
+        current.reset();
+        return true;
+    }
     bool Admit(Request const& r,uint64_t now,bool eligible,uint64_t quest,uint64_t group,std::string const& owner)
     {
         if(!eligible||r.quest!=quest||r.group!=group||r.commitment!=owner||now>=r.expires||r.expires-now>900000) return false;

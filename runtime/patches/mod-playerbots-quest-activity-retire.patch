@@ -1,0 +1,16 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -54,2 +54,12 @@
+         if (!request || botAI->questControl.Revoked(request->commitment)) return false;
++        uint64_t const retirementTime = std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::system_clock::now().time_since_epoch()).count();
++        // Retire only this actor's exact expired lease; never displace a live owner.
++        if (selected && botAI->questActivity.RetireExpired(retirementTime, selected->questId,
++            bot->GetGroup() ? bot->GetGroup()->GetGUID().GetCounter() : 0, selected->commitmentId))
++        {
++            botAI->rpgInfo.ChangeToIdle();
++            selected = nullptr;
++        }
++
+         // Never displace another commitment. An ordinary unowned native
