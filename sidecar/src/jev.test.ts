@@ -1,6 +1,6 @@
 import "./test-env.ts";
 import { describe, expect, test } from "bun:test";
-import { evaluateJev, JevConfigSchema, JEV_MODEL, parseJevResponse } from "./jev.ts";
+import { evaluateJev, jevBody, JevConfigSchema, JEV_MODEL, parseJevResponse } from "./jev.ts";
 import { modelUsageDetail } from "./model-usage.ts";
 
 const candidates = { wait: "Wait", reflect: "Reconsider" };
@@ -10,6 +10,18 @@ const response = () => ({ model: JEV_MODEL, answers: {
 }, usage: { input_tokens: 900, output_tokens: 50 } });
 
 describe("budgeted typed judgments", () => {
+  test("separates fresh facts, personal preferences and decision-critical uncertainty", () => {
+    const state = { event: { eligible_quests: [{ id: 44, title: "Gather supplies" }] },
+      awareness: { motivation: { concerns: ["Quest titles were unknown"] } } };
+    const body = jevBody({ state, candidates });
+    expect(body.state).toBe(state);
+    expect(body.questions.action.criteria).toBe(candidates);
+    expect(body.questions.action.instructions).toContain("Current observed event facts take precedence");
+    expect(body.questions.action.instructions).toContain("Retain personal preferences");
+    expect(body.questions.revise.criteria.false).toContain("without changing personal values");
+    expect(body.questions.reflect.criteria.true).toContain("unresolved decision-critical facts");
+    expect(body.questions.reflect.criteria.false).toContain("waiting, or declining");
+  });
   test("only a pinned, known candidate distribution is accepted", () => {
     expect(parseJevResponse(response(), candidates).answers.action.choice).toBe("wait");
     const wrong = response(); wrong.answers.action.choice = "grant_gold";
