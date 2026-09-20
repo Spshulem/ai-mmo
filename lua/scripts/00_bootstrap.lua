@@ -174,7 +174,11 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- serial evidence chain. Cohort discovery, fresh demand, meeting planning
     -- and delivery must not be starved behind population/model background work.
     -- The shared cap still preserves two additional slots for directed chat.
+    -- Quest candidate reads and one-shot claims are also native control-plane
+    -- work. Giving them the cooperation reserve prevents ordinary observation
+    -- traffic from starving an already-approved soul activity at realm scale.
     local cooperation = path:match('^/living%-world/native/')
+        or path:match('^/soul/life/quest%-executions/')
         or method == 'GET' and path:match('^/living%-world/souls/%d+/item%-demand/%d+$')
     -- A serial agreement continuation needs capacity alongside its heartbeat.
     -- Ordinary population work leaves both slots free; human replies retain

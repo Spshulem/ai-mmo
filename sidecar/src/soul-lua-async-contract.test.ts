@@ -26,6 +26,9 @@ describe("active soul Lua async contracts", () => {
   });
 
   test("bounds autonomous work and validates async callback targets", async () => {
+    const bootstrap = await Bun.file(new URL("00_bootstrap.lua", luaRoot)).text();
+    expect(bootstrap).toContain("path:match('^/soul/life/quest%-executions/')");
+
     const social = await Bun.file(new URL("bot_social.lua", luaRoot)).text();
     expect(social).toContain("SOCIAL_INFLIGHT");
     expect(social).toContain("find_playerbot_soul_async");
