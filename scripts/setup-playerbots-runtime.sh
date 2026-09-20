@@ -220,6 +220,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Retire only this actor'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-enable.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Enable execution only after exact native admission'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestDispatch.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoQuestDispatch.h"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-control-plane.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'Process bounded soul quest control before gameplay scheduling'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-solo-quest-activity.patch" \
   "src/Bot/PlayerbotAI.cpp" 'A continuous-soul lease may temporarily activate one otherwise-idle'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-load-gate.patch" \
