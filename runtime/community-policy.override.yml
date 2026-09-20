@@ -54,6 +54,9 @@ services:
       LIVING_WORLD_DEMAND_TARGET_COUNT: "${LIVING_WORLD_DEMAND_TARGET_COUNT:-}"
       LIVING_WORLD_DEMAND_OBSERVATION_SECONDS: "${LIVING_WORLD_DEMAND_OBSERVATION_SECONDS:-900}"
       AC_AI_PLAYERBOT_SUMMON_WHEN_GROUP: "0"
+      # Preserve the mapped souls' earned level, gear, location and party state
+      # across the native random-bot maintenance loop.
+      AC_AI_PLAYERBOT_PRESERVE_CHARACTER_PROGRESS: "1"
       # Hot reload erases all native Lua timers and in-memory soul/session state.
       # Apply Lua releases with an explicit operator-controlled restart instead.
       AC_ALE_AUTO_RELOAD: "0"
