@@ -2,6 +2,7 @@ import "../test-env.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore, LifeEventConflictError } from "./continuous-life-store.ts";
+import { readExecutionExperience } from "./execution-experience.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -176,6 +177,18 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const reassess = await new ContinuousLifeStore(db).claim("reassess-exit", 3);
     expect(reassess?.event.event_id).toBe(completed.event_id);
     expect(reassess?.awareness.current_activity).toBeNull();
+    expect((reassess?.awareness.execution_experience as any).attempts[0]).toMatchObject({
+      adapter: "leave_instance", native_outcome: { state: "completed", event_id: completed.event_id },
+      same_session_as_trigger: true, quest_progress: null });
+    const afterRestart = await readExecutionExperience(db, 3, { bootId: "later-boot", generation: 2 });
+    expect(afterRestart.attempts[0]?.same_session_as_trigger).toBe(false);
+    expect(afterRestart.attempts[0]?.native_outcome?.state).toBe("completed");
+    expect((await readExecutionExperience(db, 2)).attempts).toHaveLength(0);
+    // A mismatched actor generation cannot be used as a native receipt even
+    // when the persisted lease says completed.
+    await db.query("UPDATE soul_life_event SET actor_generation=99 WHERE event_id=?", [completed.event_id]);
+    expect((await readExecutionExperience(db, 3)).attempts[0]?.native_outcome).toBeNull();
+    await db.query("UPDATE soul_life_event SET actor_generation=1 WHERE event_id=?", [completed.event_id]);
     await store.commit(reassess!, decision(completed.event_id, "wait"));
   });
 

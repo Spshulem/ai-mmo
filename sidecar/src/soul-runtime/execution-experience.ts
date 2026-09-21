@@ -1,0 +1,71 @@
+import type { Pool, RowDataPacket } from "mysql2/promise";
+
+const LIMIT = 6;
+function parsed(value: unknown): any {
+  try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; }
+}
+function quest(value: unknown, target: number) {
+  const list = parsed(value);
+  return Array.isArray(list) ? list.slice(0, 20).find(q => q && Number(q.id) === target) : null;
+}
+
+/** Compare only matched counters. Absent/changed evidence is unknown, not zero progress. */
+export function questProgressDelta(before: unknown, after: unknown, target: number) {
+  const a = quest(before, target), b = quest(after, target);
+  if (!a || !b || !Array.isArray(a.progress) || !Array.isArray(b.progress) ||
+      a.progress.length > 10 || b.progress.length !== a.progress.length) return null;
+  const stages = ["available_to_accept", "objectives_incomplete", "ready_for_turn_in"];
+  if (!stages.includes(a.stage) || !stages.includes(b.stage)) return null;
+  if ([...a.progress, ...b.progress].some(p => !p || !["item", "creature_or_object"].includes(p.kind) ||
+      !Number.isSafeInteger(p.slot) || p.slot < 1)) return null;
+  const counters = (rows: any[]) => new Map(rows.map(p => [`${p.kind}:${p.slot}`, p]));
+  const ac = counters(a.progress), bc = counters(b.progress);
+  if (ac.size !== a.progress.length || bc.size !== b.progress.length) return null;
+  let delta = 0;
+  for (const [key, previous] of ac) {
+    const current = bc.get(key);
+    if (!current || !Number.isSafeInteger(previous.required) || previous.required < 1 ||
+        current.required !== previous.required || !Number.isSafeInteger(previous.current) ||
+        !Number.isSafeInteger(current.current) || previous.current < 0 || current.current < 0 ||
+        previous.current > previous.required || current.current > current.required) return null;
+    delta += current.current - previous.current;
+  }
+  return { before_stage: a.stage, after_stage: b.stage, objective_credit_delta: delta };
+}
+
+/** Small, factual episodic context; never a retry policy, new authority, or private transcript. */
+export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId: number,
+  trigger?: { bootId: string; generation: number | null }) {
+  const [rows] = await db.execute<RowDataPacket[]>(`SELECT l.lease_id,l.adapter,l.target_id,l.state,
+    l.boot_id,l.actor_generation,UNIX_TIMESTAMP(l.issued_at)*1000 issued_at_ms,
+    e.event_id,e.event_kind,UNIX_TIMESTAMP(e.created_at)*1000 terminal_at_ms,
+    JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.reason')) reason,
+    JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
+    JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests
+    FROM (SELECT * FROM soul_activity_execution_lease WHERE soul_id=?
+      ORDER BY issued_at DESC,lease_id DESC LIMIT 6) l
+    JOIN soul_life_decision d ON d.decision_id=l.decision_id
+    JOIN soul_life_event b ON b.event_id=d.trigger_event_id
+    LEFT JOIN soul_life_event e ON e.event_id=l.terminal_event_id
+      AND e.source_kind='native' AND e.source_identity='worldserver.quest' AND e.authority='observed'
+      AND e.actor_soul_id=l.soul_id AND e.source_boot_id=l.boot_id AND e.actor_generation=l.actor_generation
+      AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.execution_lease_id'))=l.lease_id
+      AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.activity_id'))=l.activity_id
+      AND JSON_EXTRACT(e.payload_json,'$.activity_version')=l.activity_version
+      AND (CASE WHEN l.adapter='quest' THEN JSON_EXTRACT(e.payload_json,'$.quest_id')
+        ELSE JSON_EXTRACT(e.payload_json,'$.origin_instance_id') END)=l.target_id
+    ORDER BY l.issued_at DESC,l.lease_id DESC`, [soulId]);
+  return { source: "persisted_execution_leases_and_native_receipts", window: "latest_6_attempts_not_lifetime",
+    attempts: rows.slice(0, LIMIT).map(row => {
+      const prefix = row.adapter === "quest" ? "quest" : ["return_home", "leave_instance"].includes(row.adapter) ? "recovery" : null;
+      const expectedKind = prefix === "quest" && row.state === "failed" ? "quest.execution.failed" : `${prefix}.${row.state}`;
+      const outcome = prefix && ["completed", "failed"].includes(row.state) && row.event_id && row.event_kind === expectedKind
+        ? row.state as "completed" | "failed" : null;
+      const reason = outcome && typeof row.reason === "string" && /^[a-z0-9_]{1,64}$/.test(row.reason) ? row.reason : null;
+      return { execution_id: row.lease_id, adapter: row.adapter, target_id: Number(row.target_id),
+        lease_state: row.state, issued_at_ms: Number(row.issued_at_ms),
+        same_session_as_trigger: trigger ? row.boot_id === trigger.bootId && Number(row.actor_generation) === trigger.generation : null,
+        native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason } : null,
+        quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null };
+    }) };
+}

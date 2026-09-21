@@ -121,7 +121,8 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       : quest.objectives ?? ""}`.slice(0, 1200),
       value: SoulLifeDecisionSchema.parse(value) };
   }
-  return { soulId: event.soul_id, decisionId, path: "life", state: { event, awareness }, candidates,
+  return { soulId: event.soul_id, decisionId, path: "life", state: { event, awareness,
+    execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. Repeated attempts may be sensible when progress or conditions change." }, candidates,
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
       : value.disposition === "commit" && value.activity?.adapter === "quest" && value.activity.scope.target_ids.length === 1
         ? `quest_${value.activity.scope.target_ids[0]}` : value.disposition === "commit" && value.activity?.adapter === "return_home"

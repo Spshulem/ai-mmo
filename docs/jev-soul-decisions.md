@@ -161,3 +161,15 @@ update loop even if Lua reloads. A matching one-shot doorway receipt followed by
 the expected outdoor map transition is required for completion; movement or an
 unrelated teleport is insufficient. The result returns to the soul inbox and is
 reassessed, never recorded as a successful dungeon run.
+
+Both decision models receive a compact `execution_experience` projection of the
+individual's latest six native execution attempts. Each attempt separates the
+lease state from its correlated native outcome and compares matching quest
+objective counters when both observations exist. Missing observations remain
+unknown; expiry alone is not failure evidence about progress or proof of reward.
+The projection survives process/session restarts, labels historical sessions,
+and is also available through Inspector. It excludes private chat, model prose,
+and full quest descriptions. Models may use this history to retry productive
+work or reconsider repeated non-progress; no target is automatically blacklisted
+and no confidence, scope or consent gate is relaxed. Live retry improvement must
+be measured after deployment, not inferred from the presence of history.

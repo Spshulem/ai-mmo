@@ -53,8 +53,12 @@ describe("soul judgment routing", () => {
   test("current native quest candidates bind one allowed target and retain evidence", () => {
     const c = claim();
     c.awareness.player_profile = { preferred_content: ["pvp", "professions"], competitiveness: 68 };
+    c.awareness.execution_experience = { attempts: [{ adapter: "quest", target_id: 44,
+      native_outcome: { state: "failed", reason: "lease_expired" }, quest_progress: { objective_credit_delta: 0 } }] };
     const proposed = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
     expect((proposed.state as { awareness: unknown }).awareness).toBe(c.awareness);
+    expect(JSON.stringify(proposed.state)).toContain("execution_experience");
+    // History informs the model; code does not blacklist the observed target.
     expect(Object.keys(proposed.candidates)).toEqual(["reflect", "wait", "quest_44"]);
     const action = proposed.candidates.quest_44!.value!;
     expect(() => validateDecisionCapabilities(action, c.event)).not.toThrow();
@@ -113,6 +117,7 @@ describe("soul judgment routing", () => {
   test("worker commits shadow Luna decisions and enrolled JEV decisions through the same store", async () => {
     for (const mode of ["shadow", "hybrid"] as const) {
       const c = claim();
+      c.awareness.execution_experience = { attempts: [{ target_id: 44, lease_state: "expired", native_outcome: null }] };
       let inferred = 0, committed = 0, recorded = 0;
       const store = { claim: async () => c, degrade: async () => true,
         commit: async (_c: unknown, decision: unknown, usage: { model: string }) => {
@@ -121,9 +126,13 @@ describe("soul judgment routing", () => {
           expect(usage.model).toBe(mode === "shadow" ? "gpt-5.6-luna" : JEV_MODEL);
           return { committed: true, stale: false, state_version: 2 };
         } };
-      const infer = async () => { inferred++;
+      const infer = async (request: { user: string }) => { inferred++;
+        expect(JSON.parse(request.user).awareness.execution_experience).toEqual(c.awareness.execution_experience);
         return { parsed: lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.wait!.value, tokensIn: 10, tokensOut: 5 }; };
-      const judgment: typeof judge = (i) => judge(i, async () => output(), { ...config, mode });
+      const judgment: typeof judge = (i) => {
+        expect((i.state as { awareness: unknown }).awareness).toBe(c.awareness);
+        return judge(i, async () => output(), { ...config, mode });
+      };
       const record: typeof recordJudgment = async () => { recorded++; };
       await appraiseNextLifeEvent(store as never, infer as never, "fixture", undefined, judgment, record);
       expect(committed).toBe(1); expect(recorded).toBe(1); expect(inferred).toBe(mode === "shadow" ? 1 : 0);

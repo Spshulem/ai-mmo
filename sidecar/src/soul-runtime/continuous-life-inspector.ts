@@ -1,4 +1,5 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
+import { readExecutionExperience } from "./execution-experience.ts";
 
 function parsed(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
@@ -70,6 +71,7 @@ export async function inspectContinuousLife(db: Pick<Pool, "execute">, soulId: n
       state: row.state, model: row.model, tokens_in: row.tokens_in, tokens_out: row.tokens_out,
       created_at: row.created_at, committed_at: row.committed_at, ...safeLifeDecision(row.result_json) })),
     activities,
+    execution_experience: await readExecutionExperience(db, soulId),
     relationships,
     refused_opportunities: refusals,
     redaction: "Event payloads, private speech and model rationale are not included.",

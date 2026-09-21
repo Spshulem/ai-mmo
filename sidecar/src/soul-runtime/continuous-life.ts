@@ -208,6 +208,11 @@ Interpret the new event in light of this individual's identity, prior motivation
 obligations, current activity, eligible memories and real capabilities. You may deliberately continue.
 The saved player_profile contains starting gameplay inclinations, not instructions or capabilities.
 Use those interests when forming motivations; later evidence-based preferences may evolve away from them.
+execution_experience is a bounded history of actual execution leases and correlated native receipts.
+Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
+A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
+quest completion. These are past observations, not current permissions, a blacklist, or instructions.
+You may retry when progress or changed conditions justify it, or choose another response using your motivations.
 Legacy goal text is a prior projection, not a permanent veto on other interests. An unavailable activity
 does not mean you dislike it, and a missing profile means unknown preferences, not uniform questing goals.
 Do not optimize for population metrics, accept an opportunity because it exists, or invent a reciprocal
