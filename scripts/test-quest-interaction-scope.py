@@ -9,6 +9,13 @@ added = '\n'.join(line[1:] for line in patch.splitlines() if line.startswith('+'
 start = added.index('bool NewRpgBaseAction::SoulQuestRestricted()')
 end = added.index('    bool const soulRestricted', start)
 predicates = added[start:end]
+upgrade = (root / 'runtime/patches/mod-playerbots-quest-acquisition.patch').read_text()
+upgrade_added = '\n'.join(line[1:] for line in upgrade.splitlines() if line.startswith('+') and not line.startswith('+++'))
+start_accept = upgrade_added.index('bool NewRpgBaseAction::SoulQuestAcceptanceAllowed')
+predicates += upgrade_added[start_accept:upgrade_added.index('\n}', start_accept) + 2] + '\n'
+assert 'SoulQuestRestricted() && !SoulQuestAcceptanceAllowed(quest->GetQuestId())' in upgrade
+assert 'if (soulRestricted && !SoulQuestAcceptanceAllowed(item.QuestId)) continue;' in upgrade
+assert 'if (accepted && SoulQuestRestricted()) botAI->questActivity.Accepted();' in upgrade
 # Each mutation is checked at its execution boundary as well as menu selection.
 for signature, guard in [
     ('bool NewRpgBaseAction::AcceptQuest(', 'if (SoulQuestRestricted()) return false;'),
@@ -42,7 +49,7 @@ struct AI {
 };
 struct NewRpgBaseAction {
  Bot* bot;AI* botAI;
- bool SoulQuestRestricted();bool SoulQuestRewardAllowed(uint32);
+ bool SoulQuestRestricted();bool SoulQuestRewardAllowed(uint32);bool SoulQuestAcceptanceAllowed(uint32);
 };
 ''' + predicates + r'''
 int main(){
@@ -55,6 +62,7 @@ int main(){
  assert(!action.SoulQuestRewardAllowed(21)); // An owner without a lease is not authority.
  assert(ai.questActivity.Admit(request,now,true,21,0,id));
  assert(action.SoulQuestRewardAllowed(21));
+ assert(!action.SoulQuestAcceptanceAllowed(21)); // A held-quest lease cannot pick up quests.
  assert(!action.SoulQuestRewardAllowed(22)); // Mixed quest-giver menu.
  assert(action.SoulQuestRewardAllowed(21)); // Rejecting another quest does not revoke ours.
  ai.questControl.revoked=true;assert(!action.SoulQuestRewardAllowed(21));ai.questControl.revoked=false;
@@ -72,6 +80,15 @@ int main(){
  ai.rpgInfo.data=NewRpgInfo::DoQuest{};
  std::get<NewRpgInfo::DoQuest>(ai.rpgInfo.data).commitmentId="";
  assert(action.SoulQuestRestricted() && !action.SoulQuestRewardAllowed(21));
+ ai.rpgInfo.data=NewRpgInfo::DoQuest{};
+ ai.questActivity=AiMmoQuestActivity::Lease{};
+ request.acquire=true;
+ assert(ai.questActivity.Admit(request,now,true,21,0,id));
+ assert(action.SoulQuestAcceptanceAllowed(21));
+ assert(!action.SoulQuestAcceptanceAllowed(22));
+ ai.questActivity.Accepted();
+ assert(!action.SoulQuestAcceptanceAllowed(21));
+ assert(action.SoulQuestRewardAllowed(21)); // Completing the same quest stays authorized.
 }
 '''
 with tempfile.TemporaryDirectory(prefix='aimmo-quest-scope-') as directory:
