@@ -201,6 +201,15 @@ work or reconsider repeated non-progress; no target is automatically blacklisted
 and no confidence, scope or consent gate is relaxed. Live retry improvement must
 be measured after deployment, not inferred from the presence of history.
 
+For an exact quest that was reward-ready both before and after an execution,
+history also compares persisted reward-POI distance lower bounds on the same
+map. This exposes possible travel progress even when objective credit is
+unchanged. Missing distances, changed maps, non-reward stages and uncorrelated
+receipts produce no comparison. A decrease does not prove a navigable path,
+arrival or reward; even a zero distance certifies none of those. Both models
+may use the observation to reconsider their plans through existing authority
+checks. It never extends a lease or automatically retries an activity.
+
 For an approved collection quest, native travel first looks for nearby,
 same-map, phase-compatible gameobject spawns whose direct loot includes an
 unfinished required item. It retains their real altitude instead of projecting

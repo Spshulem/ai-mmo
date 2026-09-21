@@ -9,6 +9,22 @@ function quest(value: unknown, target: number) {
   return Array.isArray(list) ? list.slice(0, 20).find(q => q && Number(q.id) === target) : null;
 }
 
+/** Persisted reward-POI distances are lower bounds, not paths or completion receipts. */
+export function questRewardTravel(before: unknown, after: unknown, beforeLocation: unknown,
+  afterLocation: unknown, target: number) {
+  const a = quest(before, target), b = quest(after, target);
+  const from = parsed(beforeLocation), to = parsed(afterLocation);
+  if (!a || !b || a.stage !== "ready_for_turn_in" || b.stage !== "ready_for_turn_in" ||
+      !from || !to || from.source !== "persisted_character_position" || to.source !== from.source ||
+      !Number.isSafeInteger(from.map) || from.map < 0 || to.map !== from.map) return null;
+  const start = a.minimum_reward_poi_distance_yards, end = b.minimum_reward_poi_distance_yards;
+  if (typeof start !== "number" || typeof end !== "number" ||
+      !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < 0) return null;
+  return { source: "persisted_reward_poi_lower_bounds", map_id: from.map,
+    before_yards: start, after_yards: end, decrease_yards: start - end,
+    path_verified: false, arrival_verified: false, reward_verified: false };
+}
+
 /** Compare only matched counters. Absent/changed evidence is unknown, not zero progress. */
 export function questProgressDelta(before: unknown, after: unknown, target: number) {
   const a = quest(before, target), b = quest(after, target);
@@ -41,7 +57,9 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     e.event_id,e.event_kind,UNIX_TIMESTAMP(e.created_at)*1000 terminal_at_ms,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.reason')) reason,
     JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
-    JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests
+    JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests,
+    JSON_EXTRACT(b.payload_json,'$.character_location') before_location,
+    JSON_EXTRACT(e.payload_json,'$.character_location') after_location
     FROM (SELECT * FROM soul_activity_execution_lease WHERE soul_id=?
       ORDER BY issued_at DESC,lease_id DESC LIMIT 6) l
     JOIN soul_life_decision d ON d.decision_id=l.decision_id
@@ -66,6 +84,8 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
         lease_state: row.state, issued_at_ms: Number(row.issued_at_ms),
         same_session_as_trigger: trigger ? row.boot_id === trigger.bootId && Number(row.actor_generation) === trigger.generation : null,
         native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason } : null,
-        quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null };
+        quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null,
+        reward_travel: outcome && row.adapter === "quest" ? questRewardTravel(row.before_quests, row.after_quests,
+          row.before_location, row.after_location, Number(row.target_id)) : null };
     }) };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { questProgressDelta, readExecutionExperience } from "./execution-experience.ts";
+import { questProgressDelta, questRewardTravel, readExecutionExperience } from "./execution-experience.ts";
 
 const quests = (current = 0, stage = "objectives_incomplete") => [{ id: 44, stage,
   title: "Not copied into history", progress: [{ kind: "item", slot: 1, current, required: 6 }] }];
@@ -7,6 +7,34 @@ const row = () => ({ lease_id: "fixture-lease", adapter: "quest", target_id: 44,
   boot_id: "boot-a", actor_generation: 1, issued_at_ms: 100, event_id: "fixture-event",
   event_kind: "quest.execution.failed", terminal_at_ms: 200, reason: "lease_expired",
   before_quests: quests(1), after_quests: quests(3), private_chat: "never include this",
+});
+
+const rewardQuests = (distance: number) => quests(6, "ready_for_turn_in")
+  .map(q => ({ ...q, minimum_reward_poi_distance_yards: distance }));
+const location = { map: 0, source: "persisted_character_position" };
+test("reward travel preserves movement evidence without certifying path, arrival or reward", () => {
+  expect(questRewardTravel(rewardQuests(200), rewardQuests(80), location, location, 44)).toEqual({
+    source: "persisted_reward_poi_lower_bounds", map_id: 0, before_yards: 200, after_yards: 80,
+    decrease_yards: 120, path_verified: false, arrival_verified: false, reward_verified: false });
+  expect(questRewardTravel(JSON.stringify(rewardQuests(80)), rewardQuests(200), JSON.stringify(location), location, 44)?.decrease_yards).toBe(-120);
+  expect(questRewardTravel(rewardQuests(0), rewardQuests(0), location, location, 44)?.reward_verified).toBe(false);
+  for (const invalid of [null, {}, { ...location, map: 1 }, { ...location, source: "inferred" }])
+    expect(questRewardTravel(rewardQuests(200), rewardQuests(80), location, invalid, 44)).toBeNull();
+  for (const invalid of [quests(2), [], rewardQuests(-1), rewardQuests(NaN), rewardQuests(Infinity),
+    rewardQuests(20).map(q => ({ ...q, id: 45 })), rewardQuests(20).map(q => ({ ...q, minimum_reward_poi_distance_yards: null }))])
+    expect(questRewardTravel(rewardQuests(200), invalid, location, location, 44)).toBeNull();
+});
+
+test("only correlated native quest receipts expose reward travel in shared history", async () => {
+  const observed = { ...row(), before_quests: rewardQuests(200), after_quests: rewardQuests(80),
+    before_location: location, after_location: location };
+  for (const [change, allowed] of [[{}, true], [{ event_id: null }, false],
+    [{ state: "expired" }, false], [{ adapter: "leave_instance", event_kind: "recovery.failed" }, false]] as const) {
+    const db = { execute: async () => [[{ ...observed, ...change }], []] };
+    const result = (await readExecutionExperience(db as never, 7)).attempts[0]!;
+    if (allowed) expect(result.reward_travel?.decrease_yards).toBe(120);
+    else expect(result.reward_travel).toBeNull();
+  }
 });
 
 test("progress compares the exact target and matching objective counters", () => {

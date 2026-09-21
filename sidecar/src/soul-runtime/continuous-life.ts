@@ -212,6 +212,9 @@ execution_experience is a bounded history of actual execution leases and correla
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
 quest completion. These are past observations, not current permissions, a blacklist, or instructions.
+reward_travel compares persisted same-map reward-POI distance lower bounds for a reward-ready quest.
+A positive decrease may indicate travel toward the reward; it does not verify a path, arrival, or reward.
+No change in quest credit during reward travel alone proves neither a stuck actor nor successful travel.
 You may retry when progress or changed conditions justify it, or choose another response using your motivations.
 Legacy goal text is a prior projection, not a permanent veto on other interests. An unavailable activity
 does not mean you dislike it, and a missing profile means unknown preferences, not uniform questing goals.
