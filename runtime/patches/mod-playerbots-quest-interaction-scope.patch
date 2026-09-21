@@ -10,11 +10,11 @@ diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Act
 --- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
 +++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
 @@ -1,1 +1,4 @@
- #include "NewRpgBaseAction.h"
 +#include <chrono>
 +#include <cstdlib>
 +#include "Group.h"
-@@ -280,2 +283,23 @@
+ #include "NewRpgBaseAction.h"
+@@ -280,3 +283,24 @@
 +// One soul lease authorizes one held quest, not an NPC's entire quest menu.
 +bool NewRpgBaseAction::SoulQuestRestricted()
 +{
@@ -38,6 +38,7 @@ diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Act
  bool NewRpgBaseAction::InteractWithNpcOrGameObjectForQuest(ObjectGuid guid)
  {
 +    bool const soulRestricted = SoulQuestRestricted();
+     WorldObject* object = ObjectAccessor::GetWorldObject(*bot, guid);
 @@ -310,3 +336,4 @@
      {
          const QuestMenuItem& item = menu.GetItem(idx);
