@@ -1,0 +1,18 @@
+diff --git a/src/Bot/PlayerbotMgr.cpp b/src/Bot/PlayerbotMgr.cpp
+--- a/src/Bot/PlayerbotMgr.cpp
++++ b/src/Bot/PlayerbotMgr.cpp
+@@ -26,1 +26,2 @@
+ #include "Config.h"
++#include "LFGMgr.h"
+@@ -520,1 +521,3 @@
+-        // only existing ordinary 2-5 member parties whose accounts are all
++        // Persisted LFG acceptance survives an offline leader at login.
++        // Preserve existing ordinary parties and accepted dungeon runs only;
++        // all 2-5 members must still be known native random-bot accounts.
+@@ -524,1 +527,5 @@
+-            && !group->isRaidGroup() && !group->isLFGGroup()
++            && !group->isRaidGroup()
++            && (!group->isLFGGroup() ||
++                (sLFGMgr->GetDungeon(group->GetGUID()) != 0 &&
++                 (sLFGMgr->GetState(group->GetGUID()) == lfg::LFG_STATE_DUNGEON ||
++                  sLFGMgr->GetState(group->GetGUID()) == lfg::LFG_STATE_FINISHED_DUNGEON)))

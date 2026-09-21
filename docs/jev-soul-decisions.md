@@ -55,6 +55,13 @@ wakes. Do not reset spending, reclaim uncertain reservations, or replay dead let
 
 ## Boundaries
 
+Native login preserves an existing all-bot Dungeon Finder party only when
+the core restored an accepted or finished dungeon and all 2-5 persisted members
+belong to known random-bot accounts. An offline leader is not a new refusal.
+This preserves prior membership, not a new model decision: it cannot create a
+group, accept a queue proposal, grant control, or certify a dungeon completion.
+Characters already stranded without a party require separate observed recovery.
+
 The first implemented fast paths are current native solo quest events and
 owner-scoped auction/Warsong opportunities. Quest targets include native titles
 and objective descriptions. JEV selects the exact candidate; code copies its
