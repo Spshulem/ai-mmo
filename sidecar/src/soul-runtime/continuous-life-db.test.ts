@@ -254,4 +254,45 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const [rows] = await db.query<any[]>("SELECT state,degradation_code,attempts FROM soul_event_inbox WHERE event_id=?", [stale.event_id]);
     expect(rows[0]).toMatchObject({ state: "considered", degradation_code: "native_boot_stale", attempts: 0 });
   });
+
+  test("retired snapshots retain scheduling history so unseen souls precede repeat observations", async () => {
+    const boot = crypto.randomUUID();
+    const [[prior]] = await db.query<any[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1");
+    await db.query("CREATE TABLE bootstrap_characters (guid BIGINT UNSIGNED PRIMARY KEY,online TINYINT NOT NULL)");
+    await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [boot]);
+    const store = new ContinuousLifeStore(db);
+    // The production query is exercised against isolated character fixtures;
+    // no realm character or online status is changed by this test.
+    const bootstrap = new ContinuousLifeStore({ execute: (sql: string, args: unknown[]) =>
+      db.execute(sql.replace("acore_characters.characters", "bootstrap_characters"), args) } as never);
+    try {
+      const now = Date.now();
+      for (let i = 1; i <= 22; i++) {
+        const soulId = 1000 + i, guid = 2000 + i;
+        await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+          VALUES(?,?,1,?,'{}','alliance','fixture')`, [soulId, guid, `BootstrapFixture${i}`]);
+        await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level)
+          VALUES(?,?,1,1,1,20)`, [soulId, guid]);
+        await db.query("INSERT INTO bootstrap_characters(guid,online) VALUES(?,1)", [guid]);
+        if (i <= 20) {
+          await store.ingest({ ...event(crypto.randomUUID(), soulId),
+            source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
+            kind: "quest.snapshot", audience: "self", occurred_at_ms: now - 301_000 - i * 1000,
+            observed_at_ms: now - 301_000 - i * 1000 });
+        }
+      }
+      expect(await store.claim("retire-stale-fixtures", 1001)).toBeNull();
+      const page = await bootstrap.listQuestBootstrapCandidates(boot);
+      expect(page).toHaveLength(20);
+      expect(page.slice(0, 3).map(row => row.soul_id)).toEqual([1021, 1022, 1020]);
+      await store.ingest({ ...event(crypto.randomUUID(), 1021),
+        source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
+        kind: "quest.snapshot", audience: "self" });
+      const next = await bootstrap.listQuestBootstrapCandidates(boot);
+      expect(next[0]?.soul_id).toBe(1022);
+      expect(next.some(row => row.soul_id === 1021)).toBe(false);
+    } finally {
+      await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [prior.boot_id]);
+    }
+  });
 });

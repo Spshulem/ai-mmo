@@ -289,6 +289,9 @@ describe("continuous soul life contracts", () => {
     expect(query).not.toContain("soul_native_actor_session");
     expect(query).toContain("snapshot.event_id IS NULL");
     expect(query).toContain("attention.review_at<=NOW(3)");
+    expect(query).toContain("MAX(observed.observed_at_ms)");
+    expect(query).toContain("observed.source_boot_id=r.boot_id");
+    expect(query).toContain("ORDER BY COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20");
     expect(parameters).toEqual(Array(4).fill("00000000-0000-4000-8000-000000000010"));
   });
 

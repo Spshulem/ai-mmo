@@ -348,7 +348,14 @@ export class ContinuousLifeStore {
   }
 
   async listQuestBootstrapCandidates(bootId: string): Promise<QuestBootstrapCandidate[]> {
-    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid
+    // Retirement removes stale decision evidence, not observation history.
+    // Otherwise low-ID actors whose snapshots expire monopolize each page
+    // while the rest of the population never reaches its first appraisal.
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid,
+      (SELECT MAX(observed.observed_at_ms) FROM soul_life_event observed
+       WHERE observed.source_kind='native' AND observed.source_identity='worldserver.quest'
+         AND observed.source_boot_id=r.boot_id AND observed.event_kind='quest.snapshot'
+         AND observed.actor_soul_id=p.soul_id) last_snapshot_ms
       FROM soul_playerbot p
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
@@ -376,7 +383,7 @@ export class ContinuousLifeStore {
             AND pe.source_kind='native' AND pe.source_identity='worldserver.quest'
             AND pe.source_boot_id=?
         )
-      ORDER BY p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId]);
+      ORDER BY COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0);
