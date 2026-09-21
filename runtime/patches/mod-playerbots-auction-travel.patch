@@ -1,0 +1,22 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -19,1 +19,2 @@
++#include "AiMmoAuctionTravel.h"
+ #include "AiMmoInstanceExit.h"
+@@ -621,1 +622,2 @@
++    AiMmoAuctionTravel::Lease auctionTravel;
+     AiMmoInstanceExit::Lease instanceExit;
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -11,1 +11,2 @@
++#include "AiMmoAuctionTravelNative.h"
+ #include "AiMmoInstanceExitNative.h"
+@@ -299,1 +300,2 @@
++    if (AiMmoAuctionTravel::Drive(this)) return;
+     if (AiMmoInstanceExit::Drive(this)) return;
+@@ -4628,2 +4630,3 @@
+ bool PlayerbotAI::QuestActivityEligible()
+ {
++    if (auctionTravel.Active()) return false;

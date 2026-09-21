@@ -16,10 +16,26 @@ Both model and claim callbacks resolve the player session again and look up the
 exact auctioneer among the player's current nearby creatures. They never use
 captured native player or creature objects after HTTP. Departure, despawn,
 inventory/funds changes and expired sessions abort without submission; repeated
-callbacks cannot open another claim. This fixes callback safety, not the missing
-autonomous selling-trip or buyer-demand loop.
+callbacks cannot open another claim. The same decision can explicitly include
+one bounded selling trip as described below. This does not establish buyer
+demand or a sale.
 
-`04_owned_auction_trial.lua` is separately gated by `AI_MMO_OWNED_AUCTION_TRIAL=1`. It observes native loot event 32, accepts only a complete newly looted linen stack, excludes characters with material-using professions or active quest needs, and expires observations after one hour. Inventory imported or generated before that event is not eligible. Movement, splitting, merging or losing the recorded stack invalidates it. The bot must naturally reach an auctioneer; this does not yet plan travel or purchases.
+`04_owned_auction_trial.lua` is separately gated by `AI_MMO_OWNED_AUCTION_TRIAL=1`. It observes native loot event 32, accepts only a complete newly looted linen stack, excludes characters with material-using professions or active quest needs, and expires observations after one hour. Inventory imported or generated before that event is not eligible. Moving, splitting, merging or losing the recorded inventory stack invalidates it.
+
+When no auctioneer is in interaction range, native world data can expose a
+same-map, compatible-phase, non-hostile auctioneer spawn within 1,500 yards.
+The offered `list_auction` choice explicitly includes a maximum five-minute
+trip and the unchanged exact stack and quote. JEV or Luna may refuse; the
+controller does not select the selling goal. After durable decision claim,
+one native trip follows real terrain paths. Combat, changed control, competing
+owned activity, no progress, invalid paths or expiry stop it. A persistent
+per-decision marker prevents replay after restart. Spawn coordinates alone do
+not prove arrival: an exact live interactable NPC must be observed. The adapter
+holds its bounded scope until Lua rechecks the current session, NPC, inventory,
+funds and quote, then invokes the existing native listing path once. Arrival
+does not certify listing or sale. Native trip outcomes enter the soul event
+inbox when the current soul mapping is available. This is not cross-map travel,
+buyer demand, purchasing, or durable restoration of lost earned-stock evidence.
 
 Before one native submission, an atomic persistent directory claim records the exact owner, item GUID, count, quote, pre-submit money and timestamps in `logs/ai-mmo-owned-auction-trial.once/intent.json`. Failed receipt writes prohibit submission. Rejection, uncertainty and restarts never automatically rearm the trial. Do not delete this marker. Treat any submitted result as unconfirmed until native inventory, auction, fee and mail evidence reconciles it. The fixed small trial quote is not an economic pricing model.
 

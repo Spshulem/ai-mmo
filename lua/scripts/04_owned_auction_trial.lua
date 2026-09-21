@@ -1,8 +1,8 @@
--- One earned-loot listing attempt per realm. Disabled by default. No stock,
--- travel, money, purchases or automatic retry. Native code owns the transaction.
+-- One earned-loot listing attempt per realm. A soul may approve a bounded
+-- auctioneer trip with that exact listing. No stock, money or purchases granted.
 local T={done=false,seen={},pending=false,decisions=0,sequence=0}
 -- Fixed aggregate counters only: no actor, item, dialogue or exception text.
-local fields={'loot_events','loot_ineligible','loot_other_item','loot_stack_rejected','loot_capacity','loot_no_session','observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed'}
+local fields={'loot_events','loot_ineligible','loot_other_item','loot_stack_rejected','loot_capacity','loot_no_session','observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed','travel_started','travel_arrived','travel_failed'}
 local counts={}
 local lastReport=0
 local function count(key)
@@ -79,10 +79,19 @@ local function quote(p,auctioneer,now)
     r.bid=math.max(1,item:GetSellPrice()*r.count*2)
     r.buyout=r.bid*2
     if r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<40 then count('reserve_blocked');return false end
-    if bit32.band(auctioneer:GetNPCFlags(),128)==0 then count('not_auctioneer');return false end
+    local route
+    if auctioneer then
+        if bit32.band(auctioneer:GetNPCFlags(),128)==0 then count('not_auctioneer');return false end
+    else
+        if type(p.ReadOwnedAuctioneer)~='function' then return false end
+        route=p:ReadOwnedAuctioneer()
+        if type(route)~='table' or type(route.snapshot)~='string' or #route.snapshot>200
+            or type(route.spawn_id)~='number' or route.spawn_id<1 or route.spawn_id%1~=0
+            or type(route.distance_yards)~='number' or not (route.distance_yards>5 and route.distance_yards<=1500) then return false end
+    end
     r.money=p:GetCoinage();r.attempt=now
     return r,table.concat({r.owner,r.item,r.count,r.bag,r.slot,r.at,r.bid,r.buyout,r.money,
-        auctioneer:GetGUIDLow(),Chat.scope(p)},'|'),item
+        auctioneer and auctioneer:GetGUIDLow() or ('trip:'..route.snapshot),Chat.scope(p)},'|'),item,route
 end
 function T.economic_observation(p,r)
     -- Read only carried bag occupancy, not banks/equipment or invented needs.
@@ -121,7 +130,7 @@ function T.attempt(p,auctioneer,now,claimOnce)
 end
 function T.request(p,auctioneer,now,claimOnce)
     if T.pending or T.decisions>=8 then return false end
-    local r,snapshot=quote(p,auctioneer,now)
+    local r,snapshot,_,route=quote(p,auctioneer,now)
     if not r or r.decided then return false end
     local observation=T.economic_observation(p,r)
     if not observation then count('candidate_failed');return false end
@@ -129,12 +138,19 @@ function T.request(p,auctioneer,now,claimOnce)
     r.decided=true;T.decisions=T.decisions+1;T.sequence=T.sequence+1
     count('requested')
     local id=string.format('%08x-%04x-4000-8000-%012x',now,T.sequence,r.owner)
-    local auctioneerGuid=auctioneer:GetGUIDLow()
+    local auctioneerGuid=auctioneer and auctioneer:GetGUIDLow()
+    local bid,buyout=r.bid,r.buyout
     local job={stage='deciding'};T.pending=job
     local function current()
         if T.pending~=job or T.done or T.seen[r.owner]~=r then return end
         local livePlayer=Chat.resolve(r.actor)
         if not livePlayer then return end
+        if route then
+            local record,fresh=quote(livePlayer,nil,os.time())
+            local currentFacts=record==r and T.economic_observation(livePlayer,r) or nil
+            if fresh==snapshot and currentFacts and bag_snapshot(currentFacts)==bags then return livePlayer end
+            return
+        end
         -- Never dereference captured Player/Creature userdata after HTTP. The
         -- auctioneer may despawn or the player may move while inference runs.
         for _,liveAuctioneer in ipairs(livePlayer:GetCreaturesInRange(5) or {}) do
@@ -146,14 +162,65 @@ function T.request(p,auctioneer,now,claimOnce)
             end
         end
     end
-    local function finish()if T.pending==job then T.pending=false end end
+    local function finish()
+        if T.pending~=job then return end
+        if route then
+            local livePlayer=Chat.resolve(r.actor)
+            if livePlayer and type(livePlayer.EndOwnedAuctionTrip)=='function' then
+                pcall(livePlayer.EndOwnedAuctionTrip,livePlayer,id)
+            end
+        end
+        T.pending=false
+    end
+    local function receipt(outcome)
+        AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+            decision_id=id,character_guid=r.owner,player_guid=r.owner,outcome=outcome,
+        },nil,function()end)
+    end
+    local function travelOutcome(player,phase)
+        local R=AI_MMO.soul_progress
+        local soul=AI_MMO.cached_playerbot_soul and AI_MMO.cached_playerbot_soul(player)
+        if R and R.enqueue_native_event and soul then
+            R.enqueue_native_event(player,soul,'auction.travel.'..phase,'auction:travel:'..id..':'..phase,
+                {decision_id=id,spawn_id=route.spawn_id,available_adapters={},
+                    evidence_source='native_auction_trip',listing_verified=false,sale_verified=false})
+        end
+    end
+    job.drive=function()
+        if T.pending~=job or job.stage~='travelling' then return end
+        local livePlayer=Chat.resolve(r.actor)
+        if not livePlayer then receipt('unknown');finish();return end
+        local ok,progress=pcall(livePlayer.ReadOwnedAuctionTrip,livePlayer,id)
+        if ok and type(progress)=='table' and progress.phase=='walking' and os.time()<job.deadline then return end
+        job.stage='travel_finished'
+        if not ok or type(progress)~='table' or progress.phase~='arrived' or os.time()>=job.deadline then
+            count('travel_failed');travelOutcome(livePlayer,'failed');receipt('rejected');finish();return
+        end
+        count('travel_arrived');travelOutcome(livePlayer,'completed')
+        -- Re-resolve the exact live NPC and earned stack; arrival never grants
+        -- a different item, quote, wallet or inventory-pressure decision.
+        for _,npc in ipairs(livePlayer:GetCreaturesInRange(5) or {}) do
+            if npc:GetGUIDLow()==progress.auctioneer_guid then
+                local record,fresh=quote(livePlayer,npc,os.time())
+                local facts=record==r and T.economic_observation(livePlayer,r) or nil
+                if record==r and facts and bag_snapshot(facts)==bags and r.bid==bid and r.buyout==buyout then
+                    r.approved=fresh;r.decision_id=id
+                    local submitted,result=pcall(T.attempt,livePlayer,npc,os.time(),claimOnce)
+                    receipt(submitted and (result and 'issued' or 'rejected') or 'unknown');finish();return
+                end
+            end
+        end
+        receipt('rejected');finish()
+    end
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
         decision_id=id,character_guid=r.owner,player_guid=r.owner,channel='activity',
-        message='You observed earned inventory and a nearby auctioneer. Decide whether selling this stack now serves your goal, or keep it and continue your work.',
+        message=route and 'You observed earned inventory and a known auctioneer location. Decide whether to attempt a five-minute selling trip for this exact stack and quote, or keep it and continue your work.'
+            or 'You observed earned inventory and a nearby auctioneer. Decide whether selling this stack now serves your goal, or keep it and continue your work.',
         snapshot=snapshot,economic_observation=observation,
         context=('Source: native loot and inventory. Not human chat or a sale receipt. Retain at least 40 linen and native deposit reserve. Buyer demand is unknown. Current activity: '..
             (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable; do not invent a current task')):sub(1,4000),
-        options={{action='list_auction',description=string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
+        options={{action='list_auction',description=(route and string.format('First walk toward the observed auctioneer about %d yards away, for at most five minutes. Route and live NPC availability are unverified. ',math.floor(route.distance_yards)) or '')..
+            string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
     },nil,function(code,raw)
         if T.pending~=job or job.stage~='deciding' then return end
         job.stage='decided'
@@ -170,6 +237,12 @@ function T.request(p,auctioneer,now,claimOnce)
             job.stage='claimed'
             local livePlayer,liveAuctioneer=current()
             if not livePlayer or claimCode~=200 or AI_MMO.json_get_string(body or '', 'action')~='list_auction' then finish();return end
+            if route then
+                local started,result=pcall(livePlayer.StartOwnedAuctionTrip,livePlayer,id,route.snapshot)
+                if not started or result~=true then receipt(started and 'rejected' or 'unknown');finish();return end
+                count('travel_started');job.stage='travelling';job.deadline=os.time()+300
+                return
+            end
             r.approved=snapshot
             r.decision_id=id
             local ok,result=pcall(T.attempt,livePlayer,liveAuctioneer,os.time(),claimOnce)
@@ -180,15 +253,16 @@ function T.request(p,auctioneer,now,claimOnce)
             finish()
         end)
     end)
-    CreateLuaEvent(finish,60000,1)
+    CreateLuaEvent(function()if job.stage~='travelling' then finish() end end,60000,1)
     return true
 end
 function T.poll(now,claimOnce)
+    if T.pending and T.pending.drive then T.pending.drive() end
     if T.done or T.pending then return end
     for id,r in pairs(T.seen) do
         local p=now-r.at<=3600 and Chat.resolve(r.actor) or nil
         if not p then count('stale');T.seen[id]=nil
-        else
+        elseif not r.decided then
             local ok=pcall(function()
                 if not eligible(p) then count('ineligible');return end
                 local nearby=p:GetCreaturesInRange(5) or {}
@@ -197,6 +271,7 @@ function T.poll(now,claimOnce)
                     T.request(p,nearby[i],now,claimOnce)
                     if T.done or T.pending then return end
                 end
+                T.request(p,nil,now,claimOnce)
             end)
             if not ok then count('candidate_failed') end
         end
@@ -210,5 +285,15 @@ if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
         local ok=pcall(T.observe,p,item,count,os.time())
         if not ok then print('[ai-mmo] owned_auction_trial observation_failed') end
     end)
-    CreateLuaEvent(function()local now=os.time();T.poll(now);T.report(now)end,30000,0)
+    -- Native movement must not outlive its Lua completion observer just
+    -- because ordinary timers are starved under a full population.
+    local nextDrive,nextPoll=0,0
+    local function drive()
+        local now=os.time();if now<nextDrive then return end;nextDrive=now+1
+        if T.pending and T.pending.drive then T.pending.drive() end
+        if now>=nextPoll then nextPoll=now+30;T.poll(now) end
+        T.report(now)
+    end
+    CreateLuaEvent(drive,30000,0)
+    if type(RegisterServerEvent)=='function' then RegisterServerEvent(13,function()pcall(drive)end) end
 end

@@ -31,7 +31,7 @@ inline bool SoulRecoveryReady(Player* p)
         std::chrono::system_clock::now().time_since_epoch()).count();
     bool leased = owned && ai->questActivity.Active(now, ai->QuestActivityEligible(),
         owned->questId, p->GetGroup() ? p->GetGroup()->GetGUID().GetCounter() : 0, owned->commitmentId);
-    return !ai->instanceExit.Active() && !ai->HasRealPlayerMaster() && !ai->rendezvousTarget && !ai->reagentTravel.valid && !leased &&
+    return !ai->auctionTravel.Active() && !ai->instanceExit.Active() && !ai->HasRealPlayerMaster() && !ai->rendezvousTarget && !ai->reagentTravel.valid && !leased &&
         p->IsAlive() && !p->IsInCombat() && !p->IsNonMeleeSpellCast(false) && !p->GetGroup() &&
         !p->GetTradeData() && !p->IsInFlight() && !p->IsBeingTeleported() && !p->InBattleground() &&
         !p->InBattlegroundQueue() && p->GetMap() && p->GetMap()->IsDungeon() && p->GetInstanceId() &&

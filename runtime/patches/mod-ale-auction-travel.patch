@@ -1,0 +1,12 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -24,1 +24,2 @@
++#include "AiMmoAuctionTravelLua.h"
+ #include "AiMmoQuestExecutionLua.h"
+@@ -502,1 +503,5 @@
++    { "ReadOwnedAuctioneer", &LuaPlayer::ReadOwnedAuctioneer },
++    { "StartOwnedAuctionTrip", &LuaPlayer::StartOwnedAuctionTrip },
++    { "ReadOwnedAuctionTrip", &LuaPlayer::ReadOwnedAuctionTrip },
++    { "EndOwnedAuctionTrip", &LuaPlayer::EndOwnedAuctionTrip },
+     { "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution },

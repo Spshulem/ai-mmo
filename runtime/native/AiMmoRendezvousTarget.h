@@ -26,7 +26,7 @@ struct AiMmoRendezvousTarget
     {
         auto* p = ai ? ai->GetBot() : nullptr;
         auto const* quest = ai ? std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data) : nullptr;
-        return p && p->IsInWorld() && p->IsAlive() && !p->GetGroup() &&
+        return p && !ai->auctionTravel.Active() && p->IsInWorld() && p->IsAlive() && !p->GetGroup() &&
             !p->InBattleground() && !p->InBattlegroundQueue() && !p->IsBeingTeleported() &&
             !p->IsInFlight() && !p->GetTradeData() &&
             !ai->HasRealPlayerMaster() && WorldPosition(p).isOverworld() &&

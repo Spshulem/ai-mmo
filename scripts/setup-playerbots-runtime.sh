@@ -379,8 +379,15 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-recovery.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestExecutionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoQuestExecutionLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravel.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionTravel.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionTravelNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionTravelLua.h"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-auction-travel.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoAuctionTravel::Drive(this)) return;'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-travel.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "StartOwnedAuctionTrip", &LuaPlayer::StartOwnedAuctionTrip }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-instance-exit.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulExit", &LuaPlayer::ExecuteSoulExit }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch" \

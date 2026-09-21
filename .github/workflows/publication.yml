@@ -44,6 +44,7 @@ jobs:
           /tmp/ai-mmo-party-absence-test
           python3 scripts/test-party-login.py
           python3 scripts/test-instance-exit-native.py
+          python3 scripts/test-auction-travel-native.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-arrival.cpp -o /tmp/ai-mmo-lfg-arrival-test
           /tmp/ai-mmo-lfg-arrival-test
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-role-readiness.cpp -o /tmp/ai-mmo-lfg-role-readiness-test
@@ -101,6 +102,7 @@ jobs:
           lua5.2 lua/tests/soul_authority_test.lua
           lua5.2 lua/tests/soul_native_group_test.lua
           lua5.2 lua/tests/owned_auction_trial_test.lua
+          lua5.2 lua/tests/owned_auction_travel_test.lua
           lua5.2 lua/tests/soul_pvp_test.lua
           lua5.2 lua/tests/continuous_life_quest_bridge_test.lua
           lua5.2 lua/tests/continuous_life_delivery_recovery_test.lua

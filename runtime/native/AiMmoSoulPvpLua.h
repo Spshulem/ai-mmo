@@ -15,7 +15,7 @@ inline bool SoulWarsongReady(Player* p)
     auto* ai=p ? GET_PLAYERBOT_AI(p) : nullptr;
     auto const* quest=ai ? std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data) : nullptr;
     return ai && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster() &&
-        !ai->rendezvousTarget && !ai->reagentTravel.valid && (!quest || quest->commitmentId.empty()) &&
+        !ai->auctionTravel.Active() && !ai->rendezvousTarget && !ai->reagentTravel.valid && (!quest || quest->commitmentId.empty()) &&
         AiMmoSoulPvp::Selected(std::getenv("AI_MMO_SOUL_PVP_ALLIANCE_GUIDS"),
             std::getenv("AI_MMO_SOUL_PVP_HORDE_GUIDS"),p->GetGUID().GetCounter(),p->GetTeamId()) &&
         AiMmoSoulPvp::NativeIdle(p) && p->IsAlive() &&

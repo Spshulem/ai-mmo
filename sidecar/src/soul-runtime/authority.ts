@@ -67,6 +67,8 @@ Use measured bag occupancy, retained supplies, wallet and the quote; never inven
 Bag counts cover all equipped bags, not compatibility of free slots with this particular item.
 The retained-supply floor is a safety constraint, not your desired inventory target. You may want to keep more.
 Unsupported alternatives (vendor, bank, trade, travel) must not be promised as executable actions.
+An exact offered listing may explicitly include one bounded auctioneer trip; that trip is part of
+the offered attempt, not permission to wander, choose new stock, change the quote or invent a sale.
 Choose using your persona, observed activity, obligations and the current message.
 The saved player_profile supplies starting gameplay interests, not permission or a required choice.
 Consider it alongside current motivations, which can evolve with experience. Legacy goal text is not
