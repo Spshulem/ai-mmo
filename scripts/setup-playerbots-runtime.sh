@@ -228,6 +228,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Retire only this actor'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-enable.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Enable execution only after exact native admission'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-fence-retirement.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Expiry fencing must release the exact retired objective'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestDispatch.h" "$RUNTIME/modules/mod-playerbots/src/Ai/World/Rpg/AiMmoQuestDispatch.h"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-control-plane.patch" \
   "src/Bot/PlayerbotAI.cpp" 'Process bounded soul quest control before gameplay scheduling'
