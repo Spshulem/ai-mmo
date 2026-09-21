@@ -174,6 +174,16 @@ work or reconsider repeated non-progress; no target is automatically blacklisted
 and no confidence, scope or consent gate is relaxed. Live retry improvement must
 be measured after deployment, not inferred from the presence of history.
 
+For an approved collection quest, native travel first looks for nearby,
+same-map, phase-compatible gameobject spawns whose direct loot includes an
+unfinished required item. It retains their real altitude instead of projecting
+a 2D quest marker onto a roof or upper floor. The chosen item slot remains part
+of the exact quest scope; existing native pathfinding, object interaction and
+looting must still succeed. A spawn record is a travel hint, not proof that an
+object is currently spawned, accessible or looted. If no matching source is
+known, the existing quest-POI path remains available. This does not implement
+spell/healing, escort or other scripted quest mechanics or certify a reward.
+
 ## Battleground attempt recovery
 
 An issued queue packet is not proof of queue admission or match entry. Old

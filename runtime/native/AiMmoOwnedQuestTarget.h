@@ -34,4 +34,12 @@ inline bool Proactive(bool scoped, bool active, bool needed, bool xp)
 {
     return scoped ? active && needed : xp;
 }
+template<class Quest, class Status, class Loot>
+int CollectionIndex(Quest const& quest, Status const& status, Loot const* loot)
+{
+    for (std::size_t i=0; i<std::size(quest.RequiredItemId); ++i)
+        if (quest.RequiredItemCount[i]>status.ItemCount[i] && DropsItem(loot,quest.RequiredItemId[i]))
+            return int(std::size(quest.RequiredNpcOrGo)+i);
+    return -1;
+}
 }
