@@ -220,6 +220,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" 'Ready for turn-in is not rewarded'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-turnin-admission.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'A new soul-approved lease may finish an unrewarded quest'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-interaction-scope.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp" 'One soul lease authorizes one held quest'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-retire.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Retire only this actor'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-enable.patch" \
