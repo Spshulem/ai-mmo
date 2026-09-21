@@ -6,6 +6,14 @@
 
 namespace AiMmoSoulPvp
 {
+template<class Player> bool NativeIdle(Player* p)
+{
+    // QueueOne reports packet dispatch, not admission. A packet awaiting core
+    // processing makes a no-queue observation insufficient for reconciliation.
+    return p && p->GetSession() && p->GetSession()->IsBot() && p->IsInWorld() &&
+        !p->InBattleground() && !p->InBattlegroundQueue() &&
+        p->GetSession()->GetPacketQueue().empty();
+}
 struct Cohort { std::array<std::uint32_t,10> ids{}; unsigned size=0; bool valid=true; };
 inline Cohort Parse(char const* config)
 {

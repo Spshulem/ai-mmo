@@ -1,7 +1,24 @@
 #include "../runtime/native/AiMmoSoulPvp.h"
 #include <cassert>
+struct Packets { bool pending=false; bool empty() const { return !pending; } };
+struct Session { bool bot=true; Packets packets; bool IsBot() const { return bot; } Packets& GetPacketQueue() { return packets; } };
+struct Player {
+    Session session; bool online=true,queued=false,bg=false,connected=true;
+    Session* GetSession() { return connected ? &session : nullptr; }
+    bool IsInWorld() const { return online; }
+    bool InBattleground() const { return bg; }
+    bool InBattlegroundQueue() const { return queued; }
+};
 int main() {
     using namespace AiMmoSoulPvp;
+    Player p; assert(NativeIdle(&p)); assert(!NativeIdle<Player>(nullptr));
+    p.session.packets.pending=true; assert(!NativeIdle(&p)); p.session.packets.pending=false;
+    p.queued=true; assert(!NativeIdle(&p)); p.queued=false;
+    p.bg=true; assert(!NativeIdle(&p)); p.bg=false;
+    p.online=false; assert(!NativeIdle(&p)); p.online=true;
+    p.session.bot=false; assert(!NativeIdle(&p)); p.session.bot=true;
+    p.connected=false; assert(!NativeIdle(&p)); p.connected=true;
+    assert(NativeIdle(&p));
     assert(Selected("1,2","3,4",1,0));
     assert(Selected("1,2","3,4",4,1));
     assert(!Selected("1,2","3,4",1,1));

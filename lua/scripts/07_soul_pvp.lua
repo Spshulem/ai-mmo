@@ -20,14 +20,17 @@ if not parse(os.getenv('AI_MMO_SOUL_PVP_ALLIANCE_GUIDS'),0) or
 
 function P.request(p,now)
     local guid=p:GetGUIDLow()
-    if P.pending>=2 or P.jobs[guid] or P.active[guid] or (P.cooldown[guid] or 0)>now then return false end
+    if P.pending>=2 or P.jobs[guid] or (P.active[guid] and P.active[guid].reporting) or (P.cooldown[guid] or 0)>now then return false end
+    local native=AI_MMO.native_sessions
+    if not native or not native.ready then return false end
     local snapshot=p:ReadSoulWarsongOpportunity()
     if not snapshot then return false end
     local actor=Chat.capture(p);if not actor then return false end
     P.sequence=P.sequence+1
     local id=string.format('%08x-%04x-4000-8000-%012x',now,P.sequence%65536,guid)
-    local job={stage='deciding',id=id,actor=actor,snapshot=snapshot}
-    P.jobs[guid]=job;P.pending=P.pending+1;P.cooldown[guid]=now+900
+    local job={stage='checking',id=id,actor=actor,snapshot=snapshot}
+    local prior=P.active[guid]
+    P.jobs[guid]=job;P.pending=P.pending+1;P.cooldown[guid]=now+30
     local function finish()
         if P.jobs[guid]==job then P.jobs[guid]=nil;P.pending=P.pending-1 end
     end
@@ -41,6 +44,8 @@ function P.request(p,now)
             decision_id=id,character_guid=guid,player_guid=guid,outcome=outcome,
         },nil,function(status)if status==200 then job.receiptPending=false end end)
     end
+    local function decide()
+    job.stage='deciding';P.cooldown[guid]=os.time()+900
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
         decision_id=id,character_guid=guid,player_guid=guid,channel='activity',snapshot=snapshot,
         message='A native Warsong queue opportunity is available. Decide whether you want to play one match or continue your current work.',
@@ -68,6 +73,22 @@ function P.request(p,now)
             print('[ai-mmo] soul_pvp queue_dispatch='..outcome)
             finish()
         end)
+    end)
+    end
+    -- Reconcile the native absence before asking for another choice. This also
+    -- recovers durable attempts after Lua lost its in-memory active table.
+    -- The native opportunity reader excludes pending session packets as well
+    -- as queued/active matches. Never infer absence from elapsed time alone.
+    AI_MMO.sidecar_post_async('/soul/authority/pvp-idle',{
+        character_guid=guid,boot_id=native.boot_id,observed_ms=os.time()*1000,
+        snapshot=snapshot,source='native_warsong_idle',
+    },nil,function(status)
+        if P.jobs[guid]~=job or job.stage~='checking' then return end
+        job.stage='checked'
+        if status~=200 or not current() or AI_MMO.native_sessions~=native or not native.ready then finish();return end
+        if P.active[guid]~=prior then finish();return end
+        P.active[guid]=nil
+        decide()
     end)
     CreateLuaEvent(finish,60000,1)
     return true

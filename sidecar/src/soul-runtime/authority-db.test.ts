@@ -18,7 +18,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
     db=mysql.createPool({...config,database:schema});
     for(const table of ['soul','soul_player_profile','soul_playerbot','soul_goal','memory','soul_commitment',
-      'soul_commitment_participant','soul_commitment_event','soul_world_event'])
+      'soul_commitment_participant','soul_commitment_event','soul_world_event','soul_native_runtime'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
     await db.query(migration);
@@ -158,5 +158,45 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(409);
     expect((await post(restart,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(200);
     expect(calls).toBe(2);
+  });
+  test('fresh native idle evidence retires old attempts without certifying or replaying them',async()=>{
+    await db.query('DELETE FROM soul_authority_decision'); // Disposable fixture schema only.
+    const boot=crypto.randomUUID();
+    await db.query('INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)',[boot,Date.now()-10000]);
+    let calls=0,history:unknown;
+    const choose=(async(input)=>{calls++;history=JSON.parse(input.user).recent_pvp_attempts;return {
+      parsed:{choice:'accept',action:'queue_warsong',say:'I can try.',reason:'one match fits'},tokensIn:12,tokensOut:8};}) as typeof completeStructured;
+    const app=createAuthorityRoute(()=>db,choose);
+    const snapshot='1:101:0:55:0:0:1:0:0';
+    const q={...request(),player_guid:101,channel:'activity',snapshot,
+      options:[{action:'queue_warsong',description:'Attempt one solo Warsong queue'}]};
+    expect((await post(app,'/decide',q)).status).toBe(200);
+    const claim={decision_id:q.decision_id,character_guid:101,player_guid:101,snapshot};
+    expect((await post(app,'/claim',claim)).status).toBe(200);
+    const proof=()=>({character_guid:101,boot_id:boot,observed_ms:Date.now()-1,snapshot,source:'native_warsong_idle'});
+    expect((await post(app,'/pvp-idle',proof())).status).toBe(409); // Claimed packet may still be in flight.
+    await db.query("UPDATE soul_authority_decision SET created_at=NOW()-INTERVAL 2 HOUR,deadline=NOW()-INTERVAL 1 HOUR");
+    for(const bad of [
+      {...proof(),boot_id:crypto.randomUUID()}, {...proof(),observed_ms:Date.now()-20000},
+      {...proof(),observed_ms:Date.now()+30000}, {...proof(),snapshot:'1:999:0:55:0:0:1:0:0'},
+      {...proof(),snapshot:'1:101:0:55:489:17:1:0:0'}, {...proof(),source:'clock_timeout'},
+    ]) expect((await post(app,'/pvp-idle',bad)).status).toBeGreaterThanOrEqual(400);
+    expect((await post(app,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(409);
+    const restart=createAuthorityRoute(()=>db,choose);
+    const recovered=await post(restart,'/pvp-idle',proof());
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toEqual({reconciled:1,completion_certified:false,fresh_choice_required:true});
+    expect(calls).toBe(1);
+    expect((await (await post(restart,'/pvp-idle',proof())).json() as any).reconciled).toBe(0);
+    const lateReceipt=await post(restart,'/receipt',{decision_id:q.decision_id,character_guid:101,player_guid:101,outcome:'issued'});
+    expect((await lateReceipt.json() as any).recorded).toBe(false);
+    expect((await post(restart,'/pvp-progress',{...claim,source:'native_bg_snapshot',instance_id:17,phase:'entered'})).status).toBe(409);
+    expect((await post(restart,'/claim',claim)).status).toBe(409);
+    const fresh={...q,decision_id:crypto.randomUUID()};
+    expect((await post(restart,'/decide',fresh)).status).toBe(200);
+    expect(calls).toBe(2);
+    expect(history).toEqual([{dispatch_outcome:null,observed_phase:'ended_unverified',end_reason:'native_idle_without_completion'}]);
+    expect((await post(restart,'/claim',{...claim,decision_id:fresh.decision_id})).status).toBe(200);
+    expect((await post(restart,'/pvp-idle',proof())).status).toBe(409); // Old observation cannot clear a new attempt.
   });
 });

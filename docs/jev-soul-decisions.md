@@ -173,3 +173,16 @@ and full quest descriptions. Models may use this history to retry productive
 work or reconsider repeated non-progress; no target is automatically blacklisted
 and no confidence, scope or consent gate is relaxed. Live retry improvement must
 be measured after deployment, not inferred from the presence of history.
+
+## Battleground attempt recovery
+
+An issued queue packet is not proof of queue admission or match entry. Old
+unresolved attempts can end as `ended_unverified` only after the authenticated
+native producer observes a fresh eligible outdoor actor with no battleground,
+no queue and no pending session packets. The sidecar validates the current boot,
+observation age, actor identity and a grace period after the dispatch deadline.
+Time alone never retires an attempt. Reconciliation survives Lua restart, keeps
+the old decision and one-shot native marker, and fences late progress/claim
+callbacks. It does not certify completion, replay a packet or choose another
+match. A subsequent model decision sees the recent attempt outcomes and must
+independently consent through the normal admission, claim and native checks.

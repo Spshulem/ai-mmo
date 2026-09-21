@@ -18,10 +18,10 @@ inline bool SoulWarsongReady(Player* p)
         !ai->rendezvousTarget && !ai->reagentTravel.valid && (!quest || quest->commitmentId.empty()) &&
         AiMmoSoulPvp::Selected(std::getenv("AI_MMO_SOUL_PVP_ALLIANCE_GUIDS"),
             std::getenv("AI_MMO_SOUL_PVP_HORDE_GUIDS"),p->GetGUID().GetCounter(),p->GetTeamId()) &&
-        p->GetSession() && p->GetSession()->IsBot() && p->IsInWorld() && p->IsAlive() &&
+        AiMmoSoulPvp::NativeIdle(p) && p->IsAlive() &&
         !p->IsInCombat() && !p->IsNonMeleeSpellCast(false) && !p->GetGroup() &&
         !p->GetTradeData() && !p->IsInFlight() && !p->IsBeingTeleported() &&
-        !p->InBattleground() && !p->InBattlegroundQueue() && p->GetMap() &&
+        p->GetMap() &&
         !p->GetMap()->IsDungeon() && p->GetLevel()>=50 && p->GetLevel()<=59 &&
         sLFGMgr->GetState(p->GetGUID())==lfg::LFG_STATE_NONE &&
         sWorldUpdateTime.GetLastUpdateTime()<=500 && sWorldUpdateTime.GetPercentile(95)<=1000;

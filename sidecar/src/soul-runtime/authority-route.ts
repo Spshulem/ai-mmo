@@ -12,6 +12,7 @@ import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
 import { JEV_MODEL, jevConfig } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
+import { PvpIdleSchema, reconcilePvpIdle } from './pvp-reconciliation.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -52,12 +53,12 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
       if(q.options.some(o=>o.action==='queue_warsong')){
         // An expired/uncertain queue attempt cannot silently become another
-        // ticket. Only native evidence of the prior match ending permits a
-        // subsequent independent choice. This survives Lua/process restart.
+        // ticket. Native completion or fresh native idle reconciliation is
+        // required before a subsequent choice, including after restart.
         const [open]=await conn.execute<RowDataPacket[]>(`SELECT decision_id FROM soul_authority_decision
           WHERE soul_id=? AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='queue_warsong'
           AND (state='claimed' OR JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) IN ('issued','unknown'))
-          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_phase')),'')<>'completed' LIMIT 1`,[mapping[0].soul_id]);
+          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_phase')),'') NOT IN ('completed','ended_unverified') LIMIT 1`,[mapping[0].soul_id]);
         if(open.length){await conn.rollback();return c.json({error:'pvp_previous_attempt_unresolved'},409);}
       }
       if(q.channel==='activity'){
@@ -91,7 +92,15 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         FROM soul_life_state s
         LEFT JOIN soul_motivation_revision m ON m.soul_id=s.soul_id AND m.version=s.motivation_version
         LEFT JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id WHERE s.soul_id=?`,[soul!.id]):[[]];
+      const [pvpHistory]=q.options.some(o=>o.action==='queue_warsong')?await db.execute<RowDataPacket[]>(`SELECT
+        JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) dispatch_outcome,
+        JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_phase')) observed_phase,
+        JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_end_reason')) end_reason
+        FROM soul_authority_decision WHERE soul_id=? AND decision_id<>?
+        AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='queue_warsong'
+        ORDER BY created_at DESC LIMIT 3`,[soul!.id,q.decision_id]):[[]];
       const state={persona:decode(soul!.persona_json),player_profile:await readDecisionProfile(db,Number(soul!.id)),
+          recent_pvp_attempts:pvpHistory,
           goal:goals[0]??null,obligations,
           persistent_motivation:life[0]?.motivation?decode(life[0].motivation):null,
           current_activity:life[0]?{purpose:life[0].current_purpose,scope:decode(life[0].current_scope),state:life[0].activity_state}:null,
@@ -157,6 +166,15 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       await conn.commit();return c.json({recorded:true,client_read_certified:false});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
+  app.post('/pvp-idle',zValidator('json',PvpIdleSchema),async c=>{
+    const conn=await getDb().getConnection();
+    try{
+      await conn.beginTransaction();
+      const result=await reconcilePvpIdle(conn,c.req.valid('json'));
+      if('error' in result){await conn.rollback();return c.json(result,409);}
+      await conn.commit();return c.json(result);
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
   app.post('/pvp-progress',zValidator('json',pvpProgressSchema),async c=>{
     const q=c.req.valid('json'),conn=await getDb().getConnection();
     try{
@@ -165,7 +183,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const row=rows[0],result=row&&decode(row.result_json);
       if(!row || row.character_guid!==q.character_guid || row.player_guid!==q.player_guid ||
         row.snapshot_hash!==digest(q.snapshot) || result?.action!=='queue_warsong' ||
-        !['issued','unknown'].includes(result.dispatch_outcome) ||
+        !['issued','unknown'].includes(result.dispatch_outcome) || result.pvp_phase==='ended_unverified' ||
         (result.pvp_instance && result.pvp_instance!==q.instance_id) ||
         (q.phase==='completed' && !['entered','completed'].includes(result.pvp_phase)) ||
         (result.pvp_phase==='completed' && q.phase!=='completed')){
