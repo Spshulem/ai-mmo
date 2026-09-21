@@ -126,7 +126,8 @@ Shadow rollout acceptance requires native-event samples, usable latency and cost
 reviewed disagreement cases, and outage/refusal/restart tests. Hybrid promotion
 also requires native execution and completion receipts attributable to the exact
 JEV decision. Do not infer completion from the comparison dashboard.
-# Model-owned instance recovery
+
+## Model-owned instance recovery
 
 Native snapshots expose map, instance, grouping, home bind, both login generations,
 and whether the character's existing hearthstone can currently be used safely.

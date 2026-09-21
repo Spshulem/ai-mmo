@@ -9,6 +9,12 @@
 
 namespace LuaPlayer
 {
+class SoulRecoveryItem : public UseHearthStone
+{
+public:
+    explicit SoulRecoveryItem(PlayerbotAI* ai) : UseHearthStone(ai) {}
+    bool Use(Item* item) { return item && item->GetEntry() == 6948 && UseItemAuto(item); }
+};
 inline bool SoulRecoveryBody(Player* p)
 {
     auto* ai = p ? GET_PLAYERBOT_AI(p) : nullptr;
@@ -71,7 +77,7 @@ inline int ExecuteSoulRecovery(lua_State* L, Player* p)
     if (ai->HasStrategy("new rpg", BOT_STATE_NON_COMBAT)) ai->ChangeStrategy("-new rpg", BOT_STATE_NON_COMBAT);
     // Use the real inventory item and normal use-item opcode. No CastSpell,
     // cooldown reset, LFG teleport, item creation or administrator relocation.
-    bool issued = UseHearthStone(ai).UseItemAuto(p->GetItemByEntry(6948)) && p->FindCurrentSpellBySpellId(8690);
+    bool issued = SoulRecoveryItem(ai).Use(p->GetItemByEntry(6948)) && p->FindCurrentSpellBySpellId(8690);
     if (issued) ai->SetNextCheckDelay(10 * IN_MILLISECONDS);
     ALE::Push(L, issued); return 1; // Dispatch is not arrival evidence.
 }
