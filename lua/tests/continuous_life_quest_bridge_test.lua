@@ -48,5 +48,15 @@ handlers[54](54,player,9002)
 assert(#timers==2,'cold mapping dropped a native quest completion')
 timers[2]()
 assert(#sent==2 and sent[2].body.payload.quest_id==9002,'resolved cold mapping did not reach the inbox bridge')
+AI_MMO.continuous_quest_execution={active={[101]={target_id=9003,soul_id=42,generation=7,
+    lease_id='22222222-2222-4222-8222-222222222222',activity_id='33333333-3333-4333-8333-333333333333',
+    activity_version=1,expires_at_ms=os.time()*1000+10000}}}
+handlers[63](63,player,9004)
+assert(#sent==2 and #timers==2,'another quest cannot borrow the acquisition receipt')
+handlers[63](63,player,9003)
+timers[3]()
+assert(sent[3].body.kind=='quest.accepted' and sent[3].body.payload.quest_id==9003)
+assert(sent[3].body.payload.execution_lease_id=='22222222-2222-4222-8222-222222222222')
+assert(AI_MMO.continuous_quest_execution.active[101],'acceptance is not completion')
 io.open=originalOpen
 print('Continuous-life native quest event delivery contract PASS')

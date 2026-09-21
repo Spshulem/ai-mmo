@@ -1,5 +1,6 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { readDecisionProfile } from "./decision-profile.ts";
+import { acquisitionTarget, nearbyQuestHints } from "./quest-opportunities.ts";
 import {
   SoulLifeEventSchema,
   SoulLifeDecisionSchema,
@@ -77,6 +78,7 @@ export interface QuestExecutionClaim {
 }
 
 export interface QuestExecutionLease {
+  accept_quest: boolean;
   lease_id: string;
   activity_id: string;
   activity_version: number;
@@ -318,7 +320,6 @@ export class ContinuousLifeStore {
   async listQuestBootstrapCandidates(bootId: string): Promise<QuestBootstrapCandidate[]> {
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid
       FROM soul_playerbot p
-      JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status IN (1,3)
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       LEFT JOIN soul_life_event snapshot ON snapshot.source_kind='native'
@@ -356,7 +357,7 @@ export class ContinuousLifeStore {
         "SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE",
       );
       const [plans] = await connection.execute<RowDataPacket[]>(`SELECT a.activity_id,a.version,a.parent_decision_id,
-        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,p.character_guid
+        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,p.character_guid,e.payload_json
         FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
@@ -377,9 +378,14 @@ export class ContinuousLifeStore {
         throw new LifeClaimError("execution_target_stale");
       }
       const targetId = Number(targets[0]);
+      const acceptQuest = acquisitionTarget(json(plan.payload_json), targetId);
       const [eligible] = await connection.execute<RowDataPacket[]>(`SELECT 1 FROM acore_characters.character_queststatus
         WHERE guid=? AND quest=? AND status IN (1,3) LIMIT 1 FOR SHARE`, [input.character_guid, targetId]);
-      if (!eligible[0]) throw new LifeClaimError("execution_target_stale");
+      if (!eligible[0]) {
+        if (!acceptQuest) throw new LifeClaimError("execution_target_stale");
+        const [hint] = await nearbyQuestHints(connection, [{ soul_id: input.soul_id, character_guid: input.character_guid }]);
+        if (!hint.quest_hints.includes(targetId)) throw new LifeClaimError("execution_target_stale");
+      }
       const [existing] = await connection.execute<RowDataPacket[]>(`SELECT lease_id,activity_id,activity_version,adapter,
         target_id,UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms,state,boot_id,character_guid,actor_generation
         FROM soul_activity_execution_lease WHERE activity_id=? AND activity_version=? FOR UPDATE`,
@@ -392,7 +398,7 @@ export class ContinuousLifeStore {
           Number(lease.expires_at_ms) > Date.now();
         if (!same) throw new LifeClaimError("execution_unavailable");
         await connection.commit();
-        return { lease_id: String(lease.lease_id), activity_id: String(lease.activity_id),
+        return { accept_quest: acceptQuest, lease_id: String(lease.lease_id), activity_id: String(lease.activity_id),
           activity_version: Number(lease.activity_version), adapter: "quest", target_id: targetId,
           expires_at_ms: Number(lease.expires_at_ms) };
       }
@@ -407,7 +413,7 @@ export class ContinuousLifeStore {
       const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
         FROM soul_activity_execution_lease WHERE lease_id=?`, [leaseId]);
       await connection.commit();
-      return { lease_id: leaseId, activity_id: String(plan.activity_id), activity_version: Number(plan.version),
+      return { accept_quest: acceptQuest, lease_id: leaseId, activity_id: String(plan.activity_id), activity_version: Number(plan.version),
         adapter: "quest", target_id: targetId, expires_at_ms: Number(issued[0].expires_at_ms) };
     } catch (error) {
       await connection.rollback();

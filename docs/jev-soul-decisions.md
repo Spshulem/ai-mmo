@@ -64,6 +64,18 @@ Continuation does not extend a plan's expiry. A refusal does not fabricate
 progress or grant execution. New quest plans have a five-minute maximum scope
 and a one-minute review interval; these limits constrain authority, not desire.
 
+Quest discovery also includes nearby creature-giver hints for souls with empty
+logs. Hints alone grant nothing: the native observer checks the current giver,
+visibility, prerequisites, reward history and log capacity before a snapshot
+offers `available_to_accept`. JEV or Luna may select that exact quest or decline.
+The claim carries a separate acquisition mode, checked again by Playerbots.
+Only that quest may be accepted, once per lease; retries cannot renew this right.
+Normal quest eligibility, load limits and the five-minute expiry still apply.
+`quest.accepted` records the native pickup with its lease identity. Acceptance
+is not completion; certification requires objective progress, persisted reward
+and reassessment. Item/gameobject quest starters and remote discovery are not
+covered by this nearby creature-giver path.
+
 Human whispers, selected say, party messages, and group events use the existing
 generative paths. No template dialogue is emitted for a JEV activity choice.
 Broader group/raid/trade plans need their existing exact agreements and native

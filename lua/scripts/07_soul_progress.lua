@@ -243,6 +243,18 @@ function R.describe(p)
     return prefix..string.format("My plan is level %d; I'm %d now, with %d XP gained and %d quest completions since this goal.%s",
         t.target,s.level,progress,math.max(0,s.rewards-t.base.rewards),state)
 end
+RegisterPlayerEvent(63,function(_,p,quest)
+    if not AI_MMO.is_playerbot_session(p) then return end
+    local execution=AI_MMO.continuous_quest_execution
+    local lease=execution and execution.active[p:GetGUIDLow()]
+    local ok,q=pcall(function()return type(quest)=='number' and quest or quest:GetId()end)
+    if not ok or not lease or q~=lease.target_id or lease.generation~=lifeGeneration(p)
+        or os.time()*1000>=lease.expires_at_ms then return end
+    R.enqueue_native_event(p,lease.soul_id,'quest.accepted','quest:execution:'..lease.lease_id..':accepted',{
+        quest_id=q,execution_lease_id=lease.lease_id,activity_id=lease.activity_id,
+        activity_version=lease.activity_version,evidence_source='native_quest_accept',
+        eligible_target_ids={},available_adapters={}})
+end)
 RegisterPlayerEvent(54,function(_,p,questId)
     if not AI_MMO.is_playerbot_session(p) then return end
     local ok,q=pcall(function()return type(questId)=='number' and questId or questId:GetId()end)

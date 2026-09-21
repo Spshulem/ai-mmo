@@ -114,7 +114,7 @@ local function claim(player,soul,boot)
             -- in one native action. A separate `nc` command resets the engine
             -- queue and can erase the quest action before it executes.
             -- Group zero explicitly means solo.
-            current:Whisper('rpg do quest activity '..lease.lease_id..' '..lease.target_id..
+            current:Whisper('rpg do quest '..(lease.accept_quest==true and 'acquire ' or 'activity ')..lease.lease_id..' '..lease.target_id..
                 ' 0 '..lease.expires_at_ms,0,current)
         end)
         -- A post-claim actor change leaves an issued one-shot lease. Keep it
@@ -129,6 +129,29 @@ local function claim(player,soul,boot)
     return true
 end
 
+-- Hints are not eligibility. Observe the live native quest giver, log space,
+-- prerequisites and unrewarded status before offering a new quest to a model.
+function E.available_quests(player,hints)
+    local result={}
+    if type(hints)~='table' or #hints>20 or type(GetQuest)~='function' then return result end
+    local ok=pcall(function()
+        local creatures=player:GetCreaturesInRange(80) or {}
+        for _,id in ipairs(hints) do
+            if integer(id,1,4294967295) and player:GetQuestStatus(id)==0 and not player:GetQuestRewardStatus(id) then
+                local quest=GetQuest(id)
+                if quest and player:CanTakeQuest(quest,false) and player:CanAddQuest(quest,false) then
+                    for _,npc in ipairs(creatures) do
+                        if npc:IsAlive() and npc:HasQuest(id) and player:IsWithinLoS(npc) then
+                            result[#result+1]=id;break
+                        end
+                    end
+                end
+            end
+        end
+    end)
+    return ok and result or {}
+end
+
 local function snapshot(player,candidate,boot)
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
@@ -139,7 +162,8 @@ local function snapshot(player,candidate,boot)
     local reviewSlot=math.floor(os.time()/600)
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
         'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..reviewSlot,
-        {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log'})
+        {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',
+            acquire_quest_ids=E.available_quests(player,candidate.quest_hints)})
     if queued then E.snapshots[key]=os.time() end
     return queued
 end

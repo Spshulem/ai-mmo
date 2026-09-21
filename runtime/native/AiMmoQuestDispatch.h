@@ -15,7 +15,7 @@ inline std::optional<std::string> Command(bool self, bool whisper, bool enabled,
 {
     if (!self || !whisper || !enabled || text.size() > 173) return {};
     if (text == "rpg do quest fence") return "fence";
-    if (text.rfind("rpg do quest activity ", 0) != 0) return {};
+    if (text.rfind("rpg do quest activity ", 0) != 0 && text.rfind("rpg do quest acquire ", 0) != 0) return {};
     auto param = text.substr(13);
     return AiMmoQuestActivity::Parse(param) ? std::optional<std::string>(param) : std::nullopt;
 }

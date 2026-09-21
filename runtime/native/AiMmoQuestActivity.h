@@ -3,15 +3,17 @@
 
 namespace AiMmoQuestActivity
 {
-struct Request { std::string commitment; uint64_t quest=0, group=0, expires=0; };
+struct Request { std::string commitment; uint64_t quest=0, group=0, expires=0; bool acquire=false; };
 inline std::optional<Request> Parse(std::string const& text)
 {
     if(text.size()>160) return {};
     std::istringstream in(text);std::string verb,q,g,e,extra;Request r;
-    if(!(in>>verb>>r.commitment>>q>>g>>e)||in>>extra||verb!="activity"||!AiMmoQuestControl::Uuid(r.commitment)) return {};
+    if(!(in>>verb>>r.commitment>>q>>g>>e)||in>>extra||(verb!="activity"&&verb!="acquire")||!AiMmoQuestControl::Uuid(r.commitment)) return {};
     if(!AiMmoQuestControl::Number(q,r.quest,4294967295ULL)||!r.quest||
        !AiMmoQuestControl::Number(g,r.group,4294967295ULL)||
        !AiMmoQuestControl::Number(e,r.expires,9007199254740991ULL)) return {};
+    r.acquire=verb=="acquire";
+    if(r.acquire && r.group) return {};
     return r;
 }
 // Exactly two distinct configured bodies; malformed configuration disables admission.
@@ -37,7 +39,10 @@ class Lease
     std::map<std::string,Request> seen;
     std::optional<Request> current;
     uint64_t admitted=0;
+    bool acceptanceUsed=false;
 public:
+    bool AllowsAcceptance() const {return current && current->acquire && !acceptanceUsed;}
+    void Accepted() {acceptanceUsed=true;}
     // Keep seen receipts: retiring an expired owner must not permit replay.
     bool RetireExpired(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner)
     {
@@ -53,9 +58,9 @@ public:
         auto prior=seen.find(r.commitment);
         // Retries do not renew, replace or resurrect a lease.
         if(prior!=seen.end()) return current && current->commitment==r.commitment &&
-            prior->second.quest==r.quest&&prior->second.group==r.group&&prior->second.expires==r.expires;
+            prior->second.quest==r.quest&&prior->second.group==r.group&&prior->second.expires==r.expires&&prior->second.acquire==r.acquire;
         if(seen.size()>=128 || current) return false;
-        seen.emplace(r.commitment,r);current=r;admitted=now;return true;
+        seen.emplace(r.commitment,r);current=r;admitted=now;acceptanceUsed=false;return true;
     }
     bool Active(uint64_t now,bool eligible,uint64_t quest,uint64_t group,std::string const& owner)
     {

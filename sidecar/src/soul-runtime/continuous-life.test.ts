@@ -276,7 +276,7 @@ describe("continuous soul life contracts", () => {
     expect(statements.some((sql) => sql.includes("UPDATE soul_activity_plan SET state='active'"))).toBe(true);
   });
 
-  test("quest bootstrap candidates include ready-for-turn-in quests but exclude failed and absent quests", async () => {
+  test("quest bootstrap includes bodies with empty logs for native nearby opportunity discovery", async () => {
     let query = "", parameters: unknown[] = [];
     const store = new ContinuousLifeStore({ execute: async (sql: string, args: unknown[]) => {
       query = sql; parameters = args;
@@ -284,7 +284,7 @@ describe("continuous soul life contracts", () => {
     } } as never);
     expect(await store.listQuestBootstrapCandidates("00000000-0000-4000-8000-000000000010"))
       .toEqual([{ soul_id: 7, character_guid: 101 }]);
-    expect(query).toContain("character_queststatus q ON q.guid=p.character_guid AND q.status IN (1,3)");
+    expect(query).not.toContain("JOIN acore_characters.character_queststatus q");
     expect(query).toContain("acore_characters.characters c ON c.guid=p.character_guid AND c.online=1");
     expect(query).not.toContain("soul_native_actor_session");
     expect(query).toContain("snapshot.event_id IS NULL");

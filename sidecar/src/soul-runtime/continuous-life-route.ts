@@ -16,6 +16,7 @@ import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./c
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
 import { JEV_MODEL } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
+import { nearbyQuestHints } from "./quest-opportunities.ts";
 
 export function lifeRetryDelayMs(error: unknown, normalDelayMs: number, nowMs = Date.now()): number {
   if (!(error instanceof ModelBudgetExceededError)) return normalDelayMs;
@@ -55,7 +56,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
-  const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.*,t.LogTitle title,t.LogDescription objectives,
+  const [held] = await db.execute<RowDataPacket[]>(`SELECT q.*,t.LogTitle title,t.LogDescription objectives,
       c.map character_map,c.zone character_zone,t.QuestLevel quest_level,
       (SELECT MIN(SQRT(POW(pnt.X-c.position_x,2)+POW(pnt.Y-c.position_y,2)))
        FROM acore_world.quest_poi poi JOIN acore_world.quest_poi_points pnt
@@ -70,6 +71,24 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     JOIN acore_world.quest_template t ON t.ID=q.quest
     WHERE p.soul_id=?
     ORDER BY q.quest LIMIT 20`, [event.source.boot_id, event.soul_id]);
+  const nativeOffers = event.kind === "quest.snapshot" && Array.isArray(event.payload.acquire_quest_ids)
+    ? [...new Set(event.payload.acquire_quest_ids.filter((id): id is number => Number.isSafeInteger(id) && Number(id) > 0))].slice(0, 20) : [];
+  let offered: RowDataPacket[] = [];
+  if (nativeOffers.length) {
+    // Only the authenticated native producer can report this observation.
+    // Revalidate the current mapping and persisted starter proximity too.
+    const [bodies] = await db.execute<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid
+      FROM soul_playerbot p JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
+      WHERE p.soul_id=?`, [event.source.boot_id, event.soul_id]);
+    if (bodies[0]) {
+      const [hint] = await nearbyQuestHints(db, [{ soul_id: event.soul_id, character_guid: Number(bodies[0].character_guid) }]);
+      const ids = nativeOffers.filter(id => hint.quest_hints.includes(id));
+      if (ids.length) [offered] = await db.execute<RowDataPacket[]>(`SELECT ID quest,0 status,
+        LogTitle title,LogDescription objectives,QuestLevel quest_level FROM acore_world.quest_template
+        WHERE ID IN (${ids.map(() => "?").join(",")}) ORDER BY ID LIMIT 20`, ids);
+    }
+  }
+  const rows = [...offered, ...held].slice(0, 20);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
   return SoulLifeEventSchema.parse({
@@ -77,8 +96,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     payload: {
       ...event.payload,
       eligible_target_ids: eligible,
-      character_location: rows[0]?.character_map != null && rows[0]?.character_zone != null
-        ? { map: Number(rows[0].character_map), zone: Number(rows[0].character_zone),
+      character_location: held[0]?.character_map != null && held[0]?.character_zone != null
+        ? { map: Number(held[0].character_map), zone: Number(held[0].character_zone),
         source: "persisted_character_position" } : null,
       quest_execution_constraints: { lease_window_ms: 300_000, reward_route_same_map_only: true,
         native_path_required: true, recovery_teleport_allowed: false,
@@ -87,8 +106,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         objectives: String(row.objectives ?? "").slice(0, 800),
         quest_level: Number(row.quest_level ?? 0),
         minimum_reward_poi_distance_yards: row.reward_distance == null ? null : Math.round(Number(row.reward_distance)),
-        stage: Number(row.status) === 1 ? "ready_for_turn_in" : "objectives_incomplete",
-        progress_source: "persisted_quest_log",
+        stage: Number(row.status) === 0 ? "available_to_accept" : Number(row.status) === 1 ? "ready_for_turn_in" : "objectives_incomplete",
+        progress_source: Number(row.status) === 0 ? "native_eligibility_observation" : "persisted_quest_log",
         progress: [
           ...Array.from({ length: 4 }, (_, i) => ({ kind: "creature_or_object", slot: i + 1,
             current: Number(row[`mobcount${i + 1}`] ?? 0), required: Number(row[`RequiredNpcOrGoCount${i + 1}`] ?? 0) })),
@@ -247,7 +266,8 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       store.listQuestExecutionCandidates(bootId),
       store.listQuestBootstrapCandidates(bootId),
     ]);
-    return c.json({ boot_id: bootId, candidates, bootstrap_candidates: bootstrapCandidates });
+    return c.json({ boot_id: bootId, candidates,
+      bootstrap_candidates: await nearbyQuestHints(getDb(), bootstrapCandidates) });
   });
   return route;
 }
