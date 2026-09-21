@@ -50,3 +50,38 @@ assert(events[2].native_admission_status=='admitted','fencing cannot rewrite fro
 assert(events[1].reason==events[2].reason)
 drive();assert(#events==2,'accepted receipt is delivered once without command replay')
 print('Quest native admission outcomes and outbox retry PASS')
+
+-- Revocation is a native operation on an exact lease, not another model choice
+-- or a generic reset. A successful receipt never means quest completion.
+local revokedCalls=0
+function p:RevokeOwnedQuestExecution(command)
+    revokedCalls=revokedCalls+1
+    assert(command=='acquire '..id..' 44 0 1200000')
+    return not throws
+end
+AI_MMO.chat_runtime.actor_kind=function()return 'playerbot'end
+AI_MMO.is_playerbot_session=function()return true end
+AI_MMO.chat_runtime.capture=function()return {generation=generation}end
+AI_MMO.chat_runtime.resolve=function(ref)return ref.generation==generation and p or nil end
+AI_MMO.soul_progress.enqueue_native_event=function(_,soul,kind,key,payload)
+    assert(soul==8 and kind=='quest.execution.failed' and key=='quest:execution:'..id..':revoked')
+    assert(payload.reason=='soul_plan_revoked' and payload.native_admission_status=='revoked')
+    events[#events+1]=payload;return queued
+end
+local row={lease_id=id,activity_id=activity,activity_version=3,target_id=44,character_guid=1,
+    soul_id=8,actor_generation=7,expires_at_ms=1200000,accept_quest=true}
+reset('admitted');generation=8
+assert(not E.apply_revocation(row) and revokedCalls==0,'stale body cannot be revoked')
+generation=7;throws=true
+assert(not E.apply_revocation(row) and E.active[1],'failed native stop is not a terminal outcome')
+throws=false;queued=false
+E.active[1].lease_id='33333333-3333-4333-8333-333333333333'
+E.active[1].expires_at_ms=1200000
+assert(E.apply_revocation(row) and E.active[1],'late revocation cannot clear a newer Lua owner')
+local attempts=revokedCalls
+assert(not E.apply_revocation(row) and revokedCalls==attempts,'native stop is not replayed')
+drive();assert(E.revokedOutbox[id] and #events==1,'failed outbox keeps exact native receipt')
+queued=true;drive();assert(not E.revokedOutbox[id] and #events==2 and revokedCalls==attempts)
+assert(events[1].activity_id==activity and events[1].execution_lease_id==id)
+drive();assert(#events==2,'revocation receipt is not a fabricated quest completion or retry')
+print('Exact native quest revocation and terminal evidence retry PASS')

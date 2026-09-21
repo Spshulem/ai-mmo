@@ -287,11 +287,12 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;
     const store = new ContinuousLifeStore(getDb());
-    const [candidates, bootstrapCandidates] = await Promise.all([
+    const [candidates, bootstrapCandidates, revocations] = await Promise.all([
       store.listQuestExecutionCandidates(bootId),
       store.listQuestBootstrapCandidates(bootId),
+      store.listQuestExecutionRevocations(bootId),
     ]);
-    return c.json({ boot_id: bootId, candidates,
+    return c.json({ boot_id: bootId, candidates, revocations,
       bootstrap_candidates: await nearbyQuestHints(getDb(), bootstrapCandidates) });
   });
   return route;

@@ -2,7 +2,7 @@
 -- Playerbots owns movement/combat mechanics; it never chooses the objective.
 local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,
     candidateCursor=0,bootstrapCursor=0,nextPoll=0,pendingSince=0,pendingFinish=nil,
-    hydrating={},stats={}}
+    hydrating={},stats={},revokedSeen={},revokedOutbox={}}
 AI_MMO.continuous_quest_execution=E
 E.enabled=os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
 if not E.enabled then return end
@@ -33,6 +33,40 @@ local function generation(player)
         if ok and type(value)=='number' and value>=0 then return value end
     end
     return N and N.generation and N.generation(player) or 0
+end
+
+local function publishRevocation(receipt)
+    local player=AI_MMO.chat_runtime.resolve(receipt.actor)
+    if not player or generation(player)~=receipt.row.actor_generation then return false end
+    local row=receipt.row
+    local R=AI_MMO.soul_progress
+    if not R or type(R.enqueue_native_event)~='function' then return false end
+    return R.enqueue_native_event(player,row.soul_id,'quest.execution.failed',
+        'quest:execution:'..row.lease_id..':revoked',{
+            execution_lease_id=row.lease_id,activity_id=row.activity_id,activity_version=row.activity_version,
+            quest_id=row.target_id,outcome='failed',reason='soul_plan_revoked',native_admission_status='revoked',
+            eligible_target_ids={},available_adapters={},evidence_source='native_execution_revocation'})
+end
+
+function E.apply_revocation(row)
+    if type(row)~='table' or not uuid(row.lease_id) or not uuid(row.activity_id)
+        or not integer(row.activity_version,1,9007199254740991) or not integer(row.soul_id,1,4294967295)
+        or not integer(row.character_guid,1,4294967295) or not integer(row.actor_generation,0,9007199254740991)
+        or not integer(row.target_id,1,4294967295) or not integer(row.expires_at_ms,1,9007199254740991)
+        or type(row.accept_quest)~='boolean' or E.revokedSeen[row.lease_id] then return false end
+    local player=resolve(row)
+    if not player or generation(player)~=row.actor_generation
+        or type(player.RevokeOwnedQuestExecution)~='function' then return false end
+    local actor=AI_MMO.chat_runtime.capture(player);if not actor then return false end
+    local command=(row.accept_quest and 'acquire ' or 'activity ')..row.lease_id..' '..row.target_id..' 0 '..row.expires_at_ms
+    local ok,revoked=pcall(player.RevokeOwnedQuestExecution,player,command)
+    if not ok or revoked~=true then return false end
+    E.revokedSeen[row.lease_id]=true
+    local active=E.active[row.character_guid]
+    if active and active.lease_id==row.lease_id then E.active[row.character_guid]=nil end
+    E.revokedOutbox[row.lease_id]={actor=actor,row=row}
+    count('native_revoked')
+    return true
 end
 
 local function disable(player,generation)
@@ -184,6 +218,9 @@ local function poll()
         if status~=200 or not decoded or type(result)~='table' or result.boot_id~=boot
             or N.boot_id~=boot or type(result.candidates)~='table' or #result.candidates>20
             or type(result.bootstrap_candidates)~='table' or #result.bootstrap_candidates>20 then return end
+        if type(result.revocations)=='table' and #result.revocations<=20 then
+            for _,row in ipairs(result.revocations) do pcall(E.apply_revocation,row) end
+        end
         local candidateCount=#result.candidates
         for offset=1,candidateCount do
             local index=(E.candidateCursor+offset-1)%candidateCount+1
@@ -292,6 +329,11 @@ local function expireOne()
 end
 
 local function drive()
+    for id,receipt in pairs(E.revokedOutbox) do
+        local ok,queued=pcall(publishRevocation,receipt)
+        if ok and queued then E.revokedOutbox[id]=nil end
+        break -- Bounded evidence retries; the native revocation is not replayed.
+    end
     if AI_MMO.continuous_recovery then AI_MMO.continuous_recovery.drive() end
     expireOne()
     fenceBatch()
@@ -300,7 +342,7 @@ local function drive()
         E.nextReport=os.time()+60
         local fields={}
         for _,key in ipairs({'mapping_lookup','mapping_ready','mapping_mismatch','claim_requested',
-            'claim_failed','claim_invalid','claim_stale','command_sent','command_failed'}) do
+            'claim_failed','claim_invalid','claim_stale','command_sent','command_failed','native_revoked'}) do
             fields[#fields+1]=key..'='..(E.stats[key] or 0)
         end
         print('[ai-mmo] quest_dispatch '..table.concat(fields,' '))

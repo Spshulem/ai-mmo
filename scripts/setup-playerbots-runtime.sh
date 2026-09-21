@@ -388,6 +388,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoAuctionTravel::Drive(this)) return;'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-revocation.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "RevokeOwnedQuestExecution", &LuaPlayer::RevokeOwnedQuestExecution }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-travel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "StartOwnedAuctionTrip", &LuaPlayer::StartOwnedAuctionTrip }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-instance-exit.patch" \

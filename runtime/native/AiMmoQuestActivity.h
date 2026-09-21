@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoQuestControl.h"
+#include <set>
 
 namespace AiMmoQuestActivity
 {
@@ -37,6 +38,7 @@ inline bool LoadReady(uint64_t last,uint64_t p95,uint64_t limit)
 class Lease
 {
     std::map<std::string,Request> seen;
+    std::set<std::string> revoked;
     std::optional<Request> current;
     uint64_t admitted=0;
     bool acceptanceUsed=false;
@@ -49,7 +51,20 @@ public:
         auto prior=seen.find(r.commitment);
         if(prior==seen.end() || prior->second.quest!=r.quest || prior->second.group!=r.group ||
             prior->second.expires!=r.expires || prior->second.acquire!=r.acquire) return "unobserved";
+        if(revoked.count(r.commitment)) return "revoked";
         return current && current->commitment==r.commitment ? "admitted" : "retired";
+    }
+    // Tombstone the exact request even if its admission packet is still queued.
+    // Cancelling an old request must never retire a different current owner.
+    bool Revoke(Request const& r)
+    {
+        auto prior=seen.find(r.commitment);
+        if(prior!=seen.end() && (prior->second.quest!=r.quest || prior->second.group!=r.group ||
+            prior->second.expires!=r.expires || prior->second.acquire!=r.acquire)) return false;
+        if(prior==seen.end() && seen.size()>=128) return false;
+        seen.emplace(r.commitment,r);revoked.insert(r.commitment);
+        if(current && current->commitment==r.commitment) current.reset();
+        return true;
     }
     bool AllowsAcceptance() const {return current && current->acquire && !acceptanceUsed;}
     void Accepted() {acceptanceUsed=true;}
@@ -64,6 +79,7 @@ public:
     }
     bool Admit(Request const& r,uint64_t now,bool eligible,uint64_t quest,uint64_t group,std::string const& owner)
     {
+        if(revoked.count(r.commitment)) return false;
         if(!eligible||r.quest!=quest||r.group!=group||r.commitment!=owner||now>=r.expires||r.expires-now>900000) return false;
         auto prior=seen.find(r.commitment);
         // Retries do not renew, replace or resurrect a lease.

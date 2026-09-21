@@ -347,6 +347,25 @@ export class ContinuousLifeStore {
         Number.isInteger(value.actor_generation) && Number(value.actor_generation) >= 0);
   }
 
+  async listQuestExecutionRevocations(bootId: string) {
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT l.*,e.payload_json,
+        UNIX_TIMESTAMP(l.expires_at)*1000 expires_at_ms
+      FROM soul_activity_execution_lease l
+      JOIN soul_activity_plan a ON a.activity_id=l.activity_id AND a.version=l.activity_version
+      JOIN soul_life_decision d ON d.decision_id=l.decision_id
+      JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+      JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
+      JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
+      WHERE l.boot_id=? AND l.adapter='quest' AND l.state IN ('issued','acknowledged')
+        AND l.expires_at>NOW(3) AND a.state IN ('cancelled','suspended')
+      ORDER BY l.issued_at,l.lease_id LIMIT 20`, [bootId]);
+    return rows.map(row => ({ lease_id: String(row.lease_id), activity_id: String(row.activity_id),
+      activity_version: Number(row.activity_version), soul_id: Number(row.soul_id),
+      character_guid: Number(row.character_guid), actor_generation: Number(row.actor_generation),
+      target_id: Number(row.target_id), expires_at_ms: Number(row.expires_at_ms),
+      accept_quest: acquisitionTarget(json(row.payload_json), Number(row.target_id)) }));
+  }
+
   async listQuestBootstrapCandidates(bootId: string): Promise<QuestBootstrapCandidate[]> {
     // Retirement removes stale decision evidence, not observation history.
     // Otherwise low-ID actors whose snapshots expire monopolize each page

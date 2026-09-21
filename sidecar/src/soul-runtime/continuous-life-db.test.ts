@@ -287,6 +287,29 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(after[0]).toMatchObject({ state: "issued", terminal_event_id: null, expires_at: before[0].expires_at });
     const [plans] = await db.query<any[]>("SELECT activity_id,state FROM soul_activity_plan WHERE soul_id=4");
     expect(plans).toEqual([{ activity_id: activityId, state: "active" }]);
+    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level)
+      VALUES(4,104,4,1,1,20)`);
+    expect((await store.listQuestExecutionRevocations('boot-2')).filter(r => r.soul_id===4)).toEqual([]);
+    const reconsider = { ...observed, event_id: crypto.randomUUID(), dedupe_key: crypto.randomUUID() };
+    await store.ingest(reconsider);
+    const cancellation = { ...continuation, decision_id: crypto.randomUUID(), disposition: 'cancel' as const,
+      evidence: [reconsider.event_id], motivation: { change: 'retain' as const, evidence: [reconsider.event_id] } };
+    await store.commit((await store.claim('cancel-pickup',4))!,cancellation);
+    const revocations=(await new ContinuousLifeStore(db).listQuestExecutionRevocations('boot-2')).filter(r=>r.soul_id===4);
+    expect(revocations).toHaveLength(1);
+    expect(revocations[0]).toMatchObject({lease_id:leaseId,activity_id:activityId,target_id:45,
+      character_guid:104,actor_generation:1,accept_quest:false});
+    expect(await store.listQuestExecutionRevocations('wrong-boot')).toEqual([]);
+    const [unconfirmed]=await db.query<any[]>('SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?',[leaseId]);
+    expect(unconfirmed[0]).toEqual({state:'issued',terminal_event_id:null});
+    const stopped={...accepted,event_id:crypto.randomUUID(),dedupe_key:`revoked:${leaseId}`,kind:'quest.execution.failed',
+      payload:{...accepted.payload,reason:'soul_plan_revoked',native_admission_status:'revoked'}};
+    await store.ingest(stopped);
+    expect((await store.listQuestExecutionRevocations('boot-2')).filter(r=>r.soul_id===4)).toEqual([]);
+    const [settled]=await db.query<any[]>('SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?',[leaseId]);
+    expect(settled[0]).toEqual({state:'failed',terminal_event_id:stopped.event_id});
+    const [cancelled]=await db.query<any[]>('SELECT state FROM soul_activity_plan WHERE activity_id=?',[activityId]);
+    expect(cancelled[0].state).toBe('cancelled');
   });
 
   test("retired snapshots retain scheduling history so unseen souls precede repeat observations", async () => {
