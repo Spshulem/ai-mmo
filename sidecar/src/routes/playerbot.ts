@@ -503,6 +503,8 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
       // result itself brief in the prompt, but leave enough room to reliably
       // produce the one-line answer at medium reasoning effort.
       maxTokens: 300,
+      budgetClass: !req.proactive && req.player_guid != null && req.original_msg.trim().length > 0
+        ? "interactive" : "background",
     });
   } catch (error) {
     if (deliveryId) await db.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id = ?`, [deliveryId]);

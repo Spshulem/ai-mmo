@@ -50,6 +50,7 @@ npcSayRoute.post("/", zValidator("json", NpcSayRequestSchema), async (c) => {
     system,
     user,
     maxTokens: 200,
+    budgetClass: "interactive",
   });
 
   const response: NpcSayResponse = {

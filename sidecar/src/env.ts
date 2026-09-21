@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configuredChatModel } from "./model-usage.ts";
-import { configuredDailyModelBudgetUsd } from "./model-budget.ts";
+import { configuredDailyModelBudgetUsd, configuredInteractiveModelReserveFraction } from "./model-budget.ts";
 import { livingWorldConfig } from "./living-world/config.ts";
 import { jevConfig } from "./jev.ts";
 
@@ -38,5 +38,6 @@ export const env = {
   MODEL_DM: configuredChatModel("OPENAI_MODEL_DM", "gpt-5.6-luna"),
   REASONING_EFFORT: reasoningEffort("OPENAI_REASONING_EFFORT", "medium"),
   DAILY_MODEL_BUDGET_USD: configuredDailyModelBudgetUsd(),
+  INTERACTIVE_MODEL_RESERVE_FRACTION: configuredInteractiveModelReserveFraction(),
   PORT: Number(process.env.SIDECAR_PORT ?? 8787),
 };

@@ -6,6 +6,7 @@ import {inspectAuthority} from './authority-inspector.ts';
 import {digest} from './authority.ts';
 import {ContinuousLifeStore} from './continuous-life-store.ts';
 import type {completeStructured} from '../llm.ts';
+import {ModelBudgetExceededError,reserveModelBudget} from '../model-budget.ts';
 
 // Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
 // All mutations occur in a randomly named test database that this process owns.
@@ -22,7 +23,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       'soul_commitment_participant','soul_commitment_event','soul_world_event','soul_native_runtime',
       'soul_native_actor_session','soul_life_state','soul_life_event','soul_event_inbox',
       'soul_motivation_revision','soul_relationship_revision','soul_activity_plan',
-      'soul_activity_execution_lease','soul_refusal_context','soul_attention_schedule','soul_life_decision'])
+      'soul_activity_execution_lease','soul_refusal_context','soul_attention_schedule','soul_life_decision','model_budget_daily'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
     await db.query(migration);
@@ -44,6 +45,31 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     options:[{action:'invite',description:'Attempt a party invitation to this player'}]});
   const post=(app:ReturnType<typeof createAuthorityRoute>,path:string,body:unknown)=>app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const infer=(choice='accept')=>(async()=>({parsed:{choice,action:choice==='accept'?'invite':null,say:choice==='accept'?'I can try inviting you.':'Not right now.',reason:'current preference'},tokensIn:12,tokensOut:8})) as typeof completeStructured;
+  test('background cannot spend reply reserve and concurrent replies retain the total hard cap',async()=>{
+    const settings={AI_MMO_DAILY_MODEL_BUDGET_USD:'10',AI_MMO_INTERACTIVE_MODEL_RESERVE_FRACTION:'0.1',
+      AI_MMO_MODEL_BUDGET_OVERRIDE_UTC_DAY:undefined,AI_MMO_MODEL_BUDGET_OVERRIDE_USD:undefined};
+    const prior=Object.fromEntries(Object.keys(settings).map(key=>[key,process.env[key]]));
+    try {
+      for(const [key,value] of Object.entries(settings)) {
+        if(value===undefined)delete process.env[key];else process.env[key]=value;
+      }
+      await db.query('INSERT INTO model_budget_daily(budget_day,budget_usd,spent_usd,reserved_usd) VALUES(UTC_DATE(),10,9,0)');
+      await expect(reserveModelBudget('gpt-5.6-luna',0,500000,'background',db)).rejects.toBeInstanceOf(ModelBudgetExceededError);
+      const [[before]]=await db.query<any[]>('SELECT spent_usd,reserved_usd FROM model_budget_daily');
+      expect(Number(before.spent_usd)).toBe(9);expect(Number(before.reserved_usd)).toBe(0);
+      const results=await Promise.allSettled([1,2].map(()=>reserveModelBudget('gpt-5.6-luna',0,500000,'interactive',db)));
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      const rejected=results.find(r=>r.status==='rejected') as PromiseRejectedResult;
+      expect(rejected.reason).toBeInstanceOf(ModelBudgetExceededError);
+      const [[after]]=await db.query<any[]>('SELECT budget_usd,spent_usd,reserved_usd FROM model_budget_daily');
+      expect(Number(after.budget_usd)).toBe(10);expect(Number(after.spent_usd)).toBe(9);
+      expect(Number(after.reserved_usd)).toBe(0.6);
+    } finally {
+      for(const [key,value] of Object.entries(prior)) {
+        if(value===undefined)delete process.env[key];else process.env[key]=value;
+      }
+    }
+  });
   test('serialized inference, single claim, duplicate receipt and private delivery memory',async()=>{
     let release!:()=>void;
     let started!:()=>void;
@@ -261,7 +287,9 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         rationale:'Current native opportunity fits my goal.',evidence:[eventId]});
       let calls=0,seen:any;
       const app=createAuthorityRoute(()=>db,(async(input)=>{
-        calls++;seen=JSON.parse(input.user);return infer('decline')({} as never);
+        calls++;seen=JSON.parse(input.user);
+        expect(input.budgetClass).toBe(seen.channel==='activity'?'background':'interactive');
+        return infer('decline')({} as never);
       }) as typeof completeStructured);
       for(const channel of ['whisper','say','party','raid','battleground','activity']) {
         const q={...request(),character_guid:201,channel,

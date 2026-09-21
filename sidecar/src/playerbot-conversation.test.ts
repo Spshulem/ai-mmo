@@ -74,6 +74,22 @@ function memoryHarness() {
 }
 
 describe("directed Playerbot conversation", () => {
+  test("reactive replies use protected capacity but proactive speech stays background", async () => {
+    for (const proactive of [false, true]) {
+      const harness = memoryHarness();
+      let observed: string | undefined;
+      await buildConversation(harness.db, {
+        soul: { id: 7, name: "Example Scout", persona_json: {} },
+        player_guid: 42, player_name: "Testplayer", player_message: "hello",
+        actionMode: "none", speakerDescriptor: "a player", proactive,
+      }, {
+        embed: async () => { throw new Error("background embedding allowance exhausted"); },
+        complete: async (input) => { observed = input.budgetClass; return { say: "hello" }; },
+        enqueueReflection: async () => undefined,
+      });
+      expect(observed).toBe(proactive ? "background" : "interactive");
+    }
+  });
   test("writes both turns, recalls them on turn two, keeps directed speech private, and reflects", async () => {
     const harness = memoryHarness();
     const prompts: string[] = [];

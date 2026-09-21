@@ -220,6 +220,20 @@ are excluded; the native script alone grants credit after its normal delay.
 Missing abilities or unusable casts grant neither progress nor a replacement
 goal. Other spell and scripted quest mechanics are not implied by this adapter.
 
+## Shared budget and interactive headroom
+
+`AI_MMO_INTERACTIVE_MODEL_RESERVE_FRACTION` defaults to `0.10` (range 0–0.5;
+zero disables protection). Background JEV judgments, life appraisals, proactive
+speech, reflection and embeddings cannot reserve beyond 90% of the same daily
+cap. Reactive conversation and non-activity authority responses may reserve up
+to the full cap. This is response priority, not proof that every sender is human.
+For a $10 cap the admission limits are $9 and $10, not an additional $1 budget.
+Interactive spending counts against both limits; concurrent reservations remain
+atomic. Dated trial overrides apply to both limits and expire automatically.
+No spending or outstanding reservations are reset or reclaimed. Deploying after
+exhaustion does not restore capacity, and replies can still exhaust the full cap.
+Conversation can use recent memory when a background embedding is unavailable.
+
 ## Battleground attempt recovery
 
 An issued queue packet is not proof of queue admission or match entry. Old

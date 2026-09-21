@@ -109,7 +109,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const reasoningStart=performance.now();
       const output=evaluated?.value?{parsed:evaluated.value,tokensIn:evaluated.observation.tokens_in,tokensOut:evaluated.observation.tokens_out}
         :await infer({model:env.MODEL_CHATTER,system:AUTHORITY_PROMPT,user:JSON.stringify(state),
-        schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(35000)});
+        schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(35000),
+        budgetClass:q.channel==='activity'?'background':'interactive'});
       const reasoningLatency=evaluated?.value?0:Math.round(performance.now()-reasoningStart);
       const choice=validateChoice(output.parsed,q.options,q.channel==='activity');
       const [updated]=await db.execute<ResultSetHeader>("UPDATE soul_authority_decision SET result_json=?,state=?,deadline=TIMESTAMPADD(SECOND,15,NOW(3)) WHERE decision_id=? AND state='thinking' AND deadline>NOW(3)",

@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { recordSoulActivity } from "./activity.ts";
 import { modelUsageDetail } from "./model-usage.ts";
 import { PLAYER_CHAT_STYLE } from "./player-chat-style.ts";
+import type { ModelBudgetClass } from "./model-budget.ts";
 
 export interface ConversationSoul {
   id: number;
@@ -80,6 +81,7 @@ export interface ConversationRuntime {
     actionMode: ActionMode;
     system: string;
     user: string;
+    budgetClass?: ModelBudgetClass;
   }): Promise<{
     say: string;
     action?: z.infer<typeof SoulActionSchema>;
@@ -104,6 +106,7 @@ const defaultRuntime: ConversationRuntime = {
         schema: NpcTalkLLMSchema,
         schemaName: "npc_talk",
         maxTokens: 300,
+        budgetClass: input.budgetClass,
       });
       return {
         say: result.parsed.say,
@@ -119,6 +122,7 @@ const defaultRuntime: ConversationRuntime = {
       schema: SayOnlyLLMSchema,
       schemaName: "soul_say",
       maxTokens: 200,
+      budgetClass: input.budgetClass,
     });
     return {
       say: result.parsed.say,
@@ -337,6 +341,7 @@ export async function buildConversation(
     actionMode: opts.actionMode,
     system: systemLines.join("\n"),
     user: userLines.join("\n"),
+    budgetClass: opts.proactive ? "background" : "interactive",
   });
   reply = completion.say.trim().replace(/^["']|["']$/g, "");
   action = completion.action ?? "none";
