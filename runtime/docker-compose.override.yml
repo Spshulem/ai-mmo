@@ -32,7 +32,7 @@ services:
     container_name: ac-pb-worldserver
     # Give the latency-sensitive game loop extra scheduling weight under
     # contention. This is not a CPU reservation or a relaxed load gate.
-    cpu_shares: ${AI_MMO_WORLD_CPU_SHARES:-2048}
+    cpu_shares: ${AI_MMO_WORLD_CPU_SHARES:-8192}
     platform: linux/amd64
     image: !reset null
     build:
