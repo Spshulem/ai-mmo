@@ -1,0 +1,64 @@
+diff --git a/src/Ai/Base/Value/GrindTargetValue.cpp b/src/Ai/Base/Value/GrindTargetValue.cpp
+--- a/src/Ai/Base/Value/GrindTargetValue.cpp
++++ b/src/Ai/Base/Value/GrindTargetValue.cpp
+@@ -8,1 +8,4 @@
+ #include "GrindTargetValue.h"
++#include "AiMmoOwnedQuestTarget.h"
++#include "SharedValueContext.h"
++#include <chrono>
+@@ -77,24 +80,21 @@
+-        // Grey creatures still grant quest credit. Admit only unfinished kill
+-        // objectives belonging to this bot's current, non-revoked commitment.
+-        // This does not bypass the native safety filters below or target players.
+-        bool ownedQuestTarget = false;
+-        auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
+-        if (unit->ToCreature() && owned && !owned->commitmentId.empty() &&
+-            !botAI->questControl.Revoked(owned->commitmentId) &&
+-            bot->GetQuestStatus(owned->questId) == QUEST_STATUS_INCOMPLETE)
+-        {
+-            Quest const* quest = sObjectMgr->GetQuestTemplate(owned->questId);
+-            auto const& statuses = bot->getQuestStatusMap();
+-            auto status = statuses.find(owned->questId);
+-            if (quest && status != statuses.end())
+-                for (int index = 0; index < QUEST_OBJECTIVES_COUNT; ++index)
+-                    if (quest->RequiredNpcOrGo[index] > 0 &&
+-                        uint32(quest->RequiredNpcOrGo[index]) == unit->GetEntry() &&
+-                        quest->RequiredNpcOrGoCount[index] > status->second.CreatureOrGOCount[index])
+-                    {
+-                        ownedQuestTarget = true;
+-                        break;
+-                    }
+-        }
+-        if (!bot->isHonorOrXPTarget(unit) && !ownedQuestTarget)
++        // A soul-owned quest permits only its unfinished kill or collection
++        // targets. The earlier attackers branch still permits self-defense.
++        auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
++        bool const scoped = owned && !owned->commitmentId.empty();
++        bool active = false, ownedQuestTarget = false;
++        if (scoped && unit->ToCreature() && !botAI->questControl.Revoked(owned->commitmentId) &&
++            bot->GetQuestStatus(owned->questId) == QUEST_STATUS_INCOMPLETE)
++        {
++            uint64_t const now = std::chrono::duration_cast<std::chrono::milliseconds>(
++                std::chrono::system_clock::now().time_since_epoch()).count();
++            active = botAI->questActivity.Active(now, botAI->QuestActivityEligible(), owned->questId,
++                group ? group->GetGUID().GetCounter() : 0, owned->commitmentId);
++            auto const* quest = sObjectMgr->GetQuestTemplate(owned->questId);
++            auto const& statuses = bot->getQuestStatusMap();
++            auto const status = statuses.find(owned->questId);
++            if (active && quest && status != statuses.end())
++                ownedQuestTarget = AiMmoOwnedQuestTarget::Needed(*quest, status->second, unit->GetEntry(),
++                    [](uint32 item) { return GAI_VALUE2(std::vector<int32>, "item drop list", item); });
++        }
++        if (!AiMmoOwnedQuestTarget::Proactive(scoped, active, ownedQuestTarget, bot->isHonorOrXPTarget(unit)))
+             continue;
+@@ -147,2 +147,2 @@
+-        if (inactiveGrindStatus && outOfAggro)
++        if (inactiveGrindStatus && outOfAggro && !ownedQuestTarget)
+         {
+diff --git a/src/Ai/Base/Value/LootValues.h b/src/Ai/Base/Value/LootValues.h
+--- a/src/Ai/Base/Value/LootValues.h
++++ b/src/Ai/Base/Value/LootValues.h
+@@ -28,1 +28,2 @@
+-typedef std::unordered_map<uint32, int32> DropMap;
++// An item may drop from many creatures/objects; equal_range must retain all.
++typedef std::unordered_multimap<uint32, int32> DropMap;

@@ -76,6 +76,14 @@ is not completion; certification requires objective progress, persisted reward
 and reassessment. Item/gameobject quest starters and remote discovery are not
 covered by this nearby creature-giver path.
 
+While an attributed quest owns the native executor, proactive grinding may
+select only an unfinished kill objective or a source of an item that quest
+still requires. XP value alone does not authorize another target. The native
+lease, revocation and ordinary target safety checks still apply; the separate
+attacker/self-defense path remains intact. Ready-for-turn-in quests do not grant
+unrelated farming authority. The shared item-drop index retains multiple sources
+per item instead of silently keeping only the first source.
+
 Human whispers, selected say, party messages, and group events use the existing
 generative paths. No template dialogue is emitted for a JEV activity choice.
 Broader group/raid/trade plans need their existing exact agreements and native

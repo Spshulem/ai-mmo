@@ -270,7 +270,11 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-expiry.patch"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-grind-activity.patch" \
   "src/Bot/PlayerbotAI.cpp" "activityType == GRIND_ACTIVITY"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-target.patch"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-target.patch" \
+  "src/Ai/Base/Value/GrindTargetValue.cpp" 'ownedQuestTarget'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoOwnedQuestTarget.h" "$RUNTIME/modules/mod-playerbots/src/Ai/Base/Value/AiMmoOwnedQuestTarget.h"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-grind-scope.patch" \
+  "src/Ai/Base/Value/GrindTargetValue.cpp" 'A soul-owned quest permits only its unfinished kill or collection'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-spawn.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'An attributed kill objective needs a real spawn altitude'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-nonkill.patch" \
