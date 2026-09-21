@@ -130,6 +130,7 @@ function T.attempt(p,auctioneer,now,claimOnce)
 end
 function T.request(p,auctioneer,now,claimOnce)
     if T.pending or T.decisions>=8 then return false end
+    if not auctioneer and type(p.ReadOwnedAuctioneer)~='function' then return false end
     local r,snapshot,_,route=quote(p,auctioneer,now)
     if not r or r.decided then return false end
     local observation=T.economic_observation(p,r)
