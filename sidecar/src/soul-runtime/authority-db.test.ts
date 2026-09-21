@@ -241,4 +241,42 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect((await post(restart,'/claim',{...claim,decision_id:fresh.decision_id})).status).toBe(200);
     expect((await post(restart,'/pvp-idle',proof())).status).toBe(409); // Old observation cannot clear a new attempt.
   });
+  test('all channels share lifecycle context with JEV off while pair memories remain private',async()=>{
+    const priorMode=process.env.SOUL_JEV_MODE;process.env.SOUL_JEV_MODE='off';
+    try {
+      await db.query("INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone) VALUES(2,2,1,'DialogueFixture','{}','alliance','fixture')");
+      await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class) VALUES(2,201,2,1,1)");
+      await db.query("INSERT INTO memory(player_guid,soul_id,speaker,content) VALUES(202,2,'player','private fixture context')");
+      const [[runtime]]=await db.query<any[]>('SELECT boot_id FROM soul_native_runtime WHERE singleton=1');
+      const eventId=crypto.randomUUID(),activityId=crypto.randomUUID(),life=new ContinuousLifeStore(db);
+      await life.ingest({event_id:eventId,soul_id:2,source:{kind:'native',identity:'worldserver.quest',boot_id:runtime.boot_id},
+        dedupe_key:'dialogue:fixture',kind:'quest.snapshot',actor_soul_id:2,actor_generation:1,
+        occurred_at_ms:Date.now(),observed_at_ms:Date.now(),audience:'self',authority:'observed',payload_version:1,
+        payload:{available_adapters:['quest'],eligible_target_ids:[45]}});
+      await life.commit((await life.claim('dialogue-fixture',2))!,{decision_id:crypto.randomUUID(),disposition:'commit',
+        motivation:{change:'revise',state:{aspirations:[],concerns:[],preferences:[],uncertainties:[],summary:'Help friends gather supplies.'},evidence:[eventId]},
+        relationships:[],activity:{activity_id:activityId,purpose:'Collect supplies',adapter:'quest',
+          scope:{objective:'Collect supplies',target_ids:[45],participant_soul_ids:[],item_id:null,quantity:null,max_price_copper:null,constraints:[]},
+          review_after_ms:60000,expires_after_ms:300000},speech:null,attention:{routine_event_kinds:[],review_after_ms:60000},
+        rationale:'Current native opportunity fits my goal.',evidence:[eventId]});
+      let calls=0,seen:any;
+      const app=createAuthorityRoute(()=>db,(async(input)=>{
+        calls++;seen=JSON.parse(input.user);return infer('decline')({} as never);
+      }) as typeof completeStructured);
+      for(const channel of ['whisper','say','party','raid','battleground','activity']) {
+        const q={...request(),character_guid:201,channel,
+          ...(channel==='activity'?{player_guid:201,options:[{action:'list_auction',description:'Consider selling supplies'}]}:{})};
+        expect((await post(app,'/decide',q)).status).toBe(200);
+        expect(seen.persistent_motivation.summary).toBe('Help friends gather supplies.');
+        expect(seen.current_activity).toMatchObject({purpose:'Collect supplies',scope:{target_ids:[45]},state:'approved'});
+        expect(seen.execution_experience.attempts).toEqual([]);
+        expect(seen.memories).toHaveLength(channel==='whisper'?1:0);
+      }
+      expect(calls).toBe(6); // No extra model calls for sharing the same self-state.
+      await db.query('UPDATE soul_activity_plan SET expires_at=NOW()-INTERVAL 1 SECOND WHERE activity_id=?',[activityId]);
+      expect((await post(app,'/decide',{...request(),character_guid:201,player_guid:303})).status).toBe(200);
+      expect(seen.current_activity).toBeNull();expect(seen.memories).toEqual([]);
+      expect(seen.persistent_motivation.summary).toBe('Help friends gather supplies.');
+    } finally { if(priorMode===undefined)delete process.env.SOUL_JEV_MODE;else process.env.SOUL_JEV_MODE=priorMode; }
+  });
 });

@@ -10,8 +10,9 @@ import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validat
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
-import { JEV_MODEL, jevConfig } from '../jev.ts';
+import { JEV_MODEL } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
+import { readDecisionLifeContext } from './decision-life-context.ts';
 import { PvpIdleSchema, reconcilePvpIdle } from './pvp-reconciliation.ts';
 import { ContinuousLifeStore } from './continuous-life-store.ts';
 import { pvpLifeEvent } from './pvp-life.ts';
@@ -89,11 +90,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const [memories]=q.channel==='whisper'?await db.execute<RowDataPacket[]>('SELECT speaker,content FROM memory WHERE soul_id=? AND player_guid=? ORDER BY ts DESC LIMIT 10',[soul!.id,q.player_guid]):[[]];
       const obligations=q.channel==='whisper'?await commitmentMemory(db,soul!.id,q.player_guid):'';
       const [goals]=await db.execute<RowDataPacket[]>('SELECT goal_text,goal_source FROM soul_goal WHERE soul_id=? LIMIT 1',[soul!.id]);
-      const [life]=q.channel==='activity'&&jevConfig().mode!=='off'?await db.execute<RowDataPacket[]>(`SELECT
-        m.state_json motivation,a.purpose_text current_purpose,a.scope_json current_scope,a.state activity_state
-        FROM soul_life_state s
-        LEFT JOIN soul_motivation_revision m ON m.soul_id=s.soul_id AND m.version=s.motivation_version
-        LEFT JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id WHERE s.soul_id=?`,[soul!.id]):[[]];
+      const life=await readDecisionLifeContext(db,Number(soul!.id));
       const [pvpHistory]=q.options.some(o=>o.action==='queue_warsong')?await db.execute<RowDataPacket[]>(`SELECT
         JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) dispatch_outcome,
         JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_phase')) observed_phase,
@@ -104,8 +101,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const state={persona:decode(soul!.persona_json),player_profile:await readDecisionProfile(db,Number(soul!.id)),
           recent_pvp_attempts:pvpHistory,
           goal:goals[0]??null,obligations,
-          persistent_motivation:life[0]?.motivation?decode(life[0].motivation):null,
-          current_activity:life[0]?{purpose:life[0].current_purpose,scope:decode(life[0].current_scope),state:life[0].activity_state}:null,
+          ...life,
           memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,
           economic_observation:q.economic_observation??null,options:q.options};
       candidate=authorityJudgment(q,Number(soul!.id),state);

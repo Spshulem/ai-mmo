@@ -39,6 +39,14 @@ current motivations may evolve, and role preferences never grant capabilities.
 Missing or invalid profiles remain unknown. No profile, motivation, refusal or
 consent is rewritten by supplying this context to the next normal decision.
 
+Whisper, say, party, raid, battleground and activity decisions all read the
+same saved motivation, unexpired approved/active plan and bounded native
+execution history, including when JEV is off. A plan is intent, not evidence
+of successful gameplay. Expired plans are not described as current work.
+This shared self-state does not copy pair transcripts across channels: private
+memory remains limited to whispers with that same player. Reading the state
+does not perform a second model call or create execution authority.
+
 For an explicitly authorized live trial, set `SOUL_JEV_MODE=hybrid`, enroll up to
 100 soul IDs in `SOUL_JEV_COHORT`, and set `SOUL_JEV_SAMPLE_PERCENT=0` to disable
 shadow calls outside that cohort. Enrolled souls evaluate every eligible event
