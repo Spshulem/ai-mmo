@@ -16,7 +16,8 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 @@ -299,1 +300,2 @@
 +    if (AiMmoAuctionTravel::Drive(this)) return;
      if (AiMmoInstanceExit::Drive(this)) return;
-@@ -4628,2 +4630,3 @@
+@@ -4628,3 +4630,4 @@
  bool PlayerbotAI::QuestActivityEligible()
  {
 +    if (auctionTravel.Active()) return false;
+     if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() ||
