@@ -32,4 +32,17 @@ assert(events[2].payload.reason=='arrival_not_observed')
 now=1000;lease.lease_id='00000000-0000-4000-8000-000000000004'
 assert(r.claim(actor,7,'boot'));state.can_return_home=false;state.grouped=true;callback(200,lease)
 r.drive();assert(calls==2 and events[3].kind=='recovery.failed')
-print('Model-owned recovery: one-shot dispatch, observed arrival, timeout and stale state PASS')
+-- Walking recovery needs no item, but a changed map alone cannot prove exit.
+state.grouped=false;state.can_return_home=false;state.exit={trigger_id=9,destination_map_id=0,distance_yards=100}
+actor.ExecuteSoulExit=function(_,id,map,instance,generation,expiry,trigger)
+    assert(trigger==9 and instance==321);calls=calls+1;return true end
+lease={adapter='leave_instance',lease_id='00000000-0000-4000-8000-000000000005',
+    activity_id='00000000-0000-4000-8000-000000000006',activity_version=1,target_id=321,expires_at_ms=1300000}
+assert(r.claim(actor,7,'boot','leave_instance'));callback(200,lease);assert(calls==3)
+state.map_id=0;state.instance_id=0;state.in_dungeon=false;r.drive();assert(#events==3)
+state.exit_receipt={lease_id=lease.lease_id,phase='crossing',trigger_id=9,destination_map_id=0}
+r.drive();assert(#events==3,'trigger dispatch is not completion')
+state.exit_receipt.phase='completed';r.drive()
+assert(events[4].kind=='recovery.completed' and events[4].payload.reason=='native_exit_arrival')
+assert(events[4].payload.recovery_adapter=='leave_instance')
+print('Model-owned recovery: dispatch, hearth/exit arrival, timeout and stale state PASS')

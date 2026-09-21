@@ -149,3 +149,15 @@ arrival produce failure or an indeterminate/expired lease.
 Quest capabilities are withheld while a native snapshot says the actor is grouped
 or inside a dungeon, matching the current solo quest executor's admission rules.
 This does not certify dungeon runs, battlegrounds, or auction transactions.
+
+Characters without a usable hearthstone may instead choose `leave_instance`.
+The observation offers an exact native doorway with a terrain-path segment;
+the model may choose it, wait, or reflect. The scope fixes the source instance
+and trigger ID. Native execution follows path segments for at most five minutes,
+stops on changed control, danger, or stalled movement, and calls the normal area
+trigger handler only inside the real doorway radius. No terrain shortcut or
+direct relocation is permitted. The native lease is enforced in the Playerbot
+update loop even if Lua reloads. A matching one-shot doorway receipt followed by
+the expected outdoor map transition is required for completion; movement or an
+unrelated teleport is insufficient. The result returns to the soul inbox and is
+reassessed, never recorded as a successful dungeon run.

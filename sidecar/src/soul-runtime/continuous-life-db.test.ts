@@ -142,6 +142,43 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(lives[0].active_activity_id).toBeNull();
   });
 
+  test("walking recovery settles only a correlated native arrival and returns to the inbox", async () => {
+    await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+      VALUES(3,3,3,'RecoveryFixture','{}','alliance','fixture')`);
+    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level)
+      VALUES(3,103,3,1,1,20)`);
+    const store = new ContinuousLifeStore(db);
+    const body = { map_id: 189, instance_id: 321, generation: 1, native_generation: 7, home_map_id: 0,
+      in_dungeon: true, grouped: false, can_return_home: false, at_home: false,
+      exit: { trigger_id: 9, destination_map_id: 0, distance_yards: 100 } };
+    const observed = { ...event(crypto.randomUUID(), 3), kind: "quest.snapshot", audience: "self" as const,
+      source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-2" },
+      payload: { recovery: body, available_adapters: ["leave_instance"] } };
+    await store.ingest(observed);
+    const claim = await store.claim("recovery-fixture", 3);
+    const planned = decision(observed.event_id);
+    await store.commit(claim!, { ...planned, activity: { ...planned.activity, adapter: "leave_instance",
+      scope: { objective: "Walk to the observed exit.", target_ids: [321, 9], participant_soul_ids: [],
+        item_id: null, quantity: null, max_price_copper: null, constraints: [] } } });
+    const lease = await store.claimQuestExecution({ soul_id: 3, character_guid: 103, boot_id: "boot-2",
+      actor_generation: 1, recovery: body, recovery_adapter: "leave_instance" });
+    const completed = { ...observed, event_id: crypto.randomUUID(), kind: "recovery.completed", dedupe_key: "exit:completed",
+      payload: { recovery_adapter: "leave_instance", execution_lease_id: lease.lease_id, activity_id: lease.activity_id,
+        activity_version: lease.activity_version, origin_instance_id: 321, recovery: { ...body,
+          map_id: 0, instance_id: 0, in_dungeon: false,
+          exit_receipt: { lease_id: lease.lease_id, phase: "crossing", trigger_id: 9, destination_map_id: 0 } } } };
+    await expect(store.ingest(completed)).rejects.toThrow("recovery_outcome_not_observed");
+    completed.payload.recovery.exit_receipt.phase = "completed";
+    expect((await store.ingest(completed)).inbox_state).toBe("pending");
+    expect((await store.ingest(completed)).duplicate).toBe(true);
+    const [leases] = await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?", [lease.lease_id]);
+    expect(leases[0]).toMatchObject({ state: "completed", terminal_event_id: completed.event_id });
+    const reassess = await new ContinuousLifeStore(db).claim("reassess-exit", 3);
+    expect(reassess?.event.event_id).toBe(completed.event_id);
+    expect(reassess?.awareness.current_activity).toBeNull();
+    await store.commit(reassess!, decision(completed.event_id, "wait"));
+  });
+
   test("budget deferral survives worker restart, fences callbacks and resumes after reset", async () => {
     const store = new ContinuousLifeStore(db);
     const observed = { ...event(), source: { ...event().source, boot_id: "boot-2" } };

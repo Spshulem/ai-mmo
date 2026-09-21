@@ -1,0 +1,19 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -20,1 +20,2 @@
++#include "AiMmoInstanceExit.h"
+ #include "AiMmoQuestActivity.h"
+@@ -622,1 +623,2 @@
+     AiMmoQuestActivity::Lease questActivity;
++    AiMmoInstanceExit::Lease instanceExit;
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -9,1 +9,2 @@
+ #include "PlayerbotAI.h"
++#include "AiMmoInstanceExitNative.h"
+@@ -300,1 +301,3 @@
++    if (AiMmoInstanceExit::Drive(this)) return;
++
+     // Never read the live variant from the remote-command worker thread.

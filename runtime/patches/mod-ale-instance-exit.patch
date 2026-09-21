@@ -1,0 +1,6 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -502,1 +502,2 @@
++    { "ExecuteSoulExit", &LuaPlayer::ExecuteSoulExit },
+     { "ReadSoulRecovery", &LuaPlayer::ReadSoulRecovery },

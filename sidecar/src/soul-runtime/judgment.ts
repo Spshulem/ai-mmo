@@ -92,6 +92,18 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       value: SoulLifeDecisionSchema.parse(value) };
   }
   const quests = Array.isArray(event.payload.eligible_quests) ? event.payload.eligible_quests : [];
+  const exit = recoveryOpportunity(event, "leave_instance");
+  if (exit?.exit && offeredLifeAdapters(event).includes("leave_instance")) {
+    const value = base("commit");
+    value.activity = { activity_id: activityId, adapter: "leave_instance",
+      purpose: "Walk out of this ungrouped dungeon instance, then reconsider what to do.",
+      scope: { objective: "Use the observed dungeon exit via normal pathfinding and doorway entry.",
+        target_ids: [exit.instance_id, exit.exit.trigger_id], participant_soul_ids: [],
+        item_id: null, quantity: null, max_price_copper: null, constraints: ["Only the observed exit; stop on danger, changed control, no progress or expiry."] },
+      review_after_ms: 60_000, expires_after_ms: 300_000 };
+    candidates.leave_instance = { description: `Walk to the observed exit, approximately ${Math.round(exit.exit.distance_yards)} yards away in a straight line. Native pathfinding will follow terrain; the route may fail. Leave the instance, not complete a dungeon. No hearthstone is required. Reconsider plans after arrival.`,
+      value: SoulLifeDecisionSchema.parse(value) };
+  }
   if (offeredLifeAdapters(event).includes("quest")) for (const quest of quests.slice(0, 20)) {
     if (!quest || typeof quest !== "object" || !Number.isInteger(quest.id) || !targets.includes(quest.id) ||
         typeof quest.title !== "string" || !quest.title.trim()) continue;
@@ -113,7 +125,8 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
       : value.disposition === "commit" && value.activity?.adapter === "quest" && value.activity.scope.target_ids.length === 1
         ? `quest_${value.activity.scope.target_ids[0]}` : value.disposition === "commit" && value.activity?.adapter === "return_home"
-          ? "return_home" : value.activity ? null : value.disposition };
+          ? "return_home" : value.disposition === "commit" && value.activity?.adapter === "leave_instance"
+            ? "leave_instance" : value.activity ? null : value.disposition };
 }
 
 export function authorityJudgment(q: AuthorityRequest, soulId: number, state: unknown): JudgmentInput<Choice> | null {

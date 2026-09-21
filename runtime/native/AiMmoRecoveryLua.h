@@ -3,6 +3,7 @@
 #include "Playerbots.h"
 #include "UseItemAction.h"
 #include "UpdateTime.h"
+#include "AiMmoInstanceExitNative.h"
 #include <chrono>
 #include <cmath>
 #include <sys/stat.h>
@@ -30,7 +31,7 @@ inline bool SoulRecoveryReady(Player* p)
         std::chrono::system_clock::now().time_since_epoch()).count();
     bool leased = owned && ai->questActivity.Active(now, ai->QuestActivityEligible(),
         owned->questId, p->GetGroup() ? p->GetGroup()->GetGUID().GetCounter() : 0, owned->commitmentId);
-    return !ai->HasRealPlayerMaster() && !ai->rendezvousTarget && !ai->reagentTravel.valid && !leased &&
+    return !ai->instanceExit.Active() && !ai->HasRealPlayerMaster() && !ai->rendezvousTarget && !ai->reagentTravel.valid && !leased &&
         p->IsAlive() && !p->IsInCombat() && !p->IsNonMeleeSpellCast(false) && !p->GetGroup() &&
         !p->GetTradeData() && !p->IsInFlight() && !p->IsBeingTeleported() && !p->InBattleground() &&
         !p->InBattlegroundQueue() && p->GetMap() && p->GetMap()->IsDungeon() && p->GetInstanceId() &&
@@ -52,7 +53,51 @@ inline int ReadSoulRecovery(lua_State* L, Player* p)
     flag("can_return_home", SoulRecoveryReady(p));
     flag("at_home", p->GetMapId() == p->m_homebindMapId && !p->GetInstanceId() &&
         !p->IsBeingTeleported() && p->GetDistance(p->m_homebindX, p->m_homebindY, p->m_homebindZ) < 20.0f);
+    auto* ai = GET_PLAYERBOT_AI(p);
+    uint32 exit = AiMmoInstanceExit::FindExit(ai);
+    if (exit)
+    {
+        auto const* at = sObjectMgr->GetAreaTrigger(exit);
+        auto const* destination = sObjectMgr->GetAreaTriggerTeleport(exit);
+        lua_newtable(L);
+        number("trigger_id", exit); number("destination_map_id", destination->target_mapId);
+        number("distance_yards", p->GetDistance(at->x, at->y, at->z));
+        lua_setfield(L, -2, "exit");
+    }
+    if (!ai->instanceExit.id.empty())
+    {
+        auto const& receipt = ai->instanceExit;
+        lua_newtable(L);
+        lua_pushstring(L, receipt.id.c_str()); lua_setfield(L, -2, "lease_id");
+        lua_pushstring(L, receipt.phase.c_str()); lua_setfield(L, -2, "phase");
+        number("trigger_id", receipt.trigger); number("destination_map_id", receipt.destination);
+        lua_setfield(L, -2, "exit_receipt");
+    }
     return 1;
+}
+inline int ExecuteSoulExit(lua_State* L, Player* p)
+{
+    auto id = ALE::CHECKVAL<std::string>(L, 2);
+    auto map = ALE::CHECKVAL<uint32>(L, 3), instance = ALE::CHECKVAL<uint32>(L, 4);
+    auto generation = ALE::CHECKVAL<uint64>(L, 5);
+    auto expiry = ALE::CHECKVAL<double>(L, 6);
+    auto trigger = ALE::CHECKVAL<uint32>(L, 7);
+    auto const* enabled = std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED");
+    auto now = AiMmoInstanceExit::Now();
+    auto* ai = SoulRecoveryBody(p) ? GET_PLAYERBOT_AI(p) : nullptr;
+    if (!enabled || std::string(enabled) != "1" || !ai || !AiMmoSoulAuthority::ValidId(id) ||
+        !std::isfinite(expiry) || expiry <= now || expiry - now > 300000 ||
+        p->GetMapId() != map || p->GetInstanceId() != instance || p->soulChatAuthority.Generation() != generation ||
+        !trigger || AiMmoInstanceExit::FindExit(ai) != trigger)
+    { ALE::Push(L, false); return 1; }
+    if (mkdir(("/azerothcore/env/dist/logs/ai-mmo-recovery-" + id + ".once").c_str(), 0700) != 0)
+    { ALE::Push(L, false); return 1; }
+    auto const* portal = sObjectMgr->GetAreaTriggerTeleport(trigger);
+    ai->instanceExit = {id, "walking", map, instance, trigger, portal->target_mapId, generation,
+        static_cast<uint64_t>(expiry), now, 0, p->GetPositionX(), p->GetPositionY(), p->GetPositionZ(), 0};
+    p->StopMoving(); p->GetMotionMaster()->Clear(); ai->rpgInfo.ChangeToIdle();
+    if (ai->HasStrategy("new rpg", BOT_STATE_NON_COMBAT)) ai->ChangeStrategy("-new rpg", BOT_STATE_NON_COMBAT);
+    ALE::Push(L, true); return 1; // UpdateAI owns traversal; this only admits it.
 }
 inline int ExecuteSoulRecovery(lua_State* L, Player* p)
 {

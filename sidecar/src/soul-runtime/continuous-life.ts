@@ -60,7 +60,7 @@ export const RelationshipRevisionSchema = z.object({
   evidence: z.array(evidenceRef).min(1).max(20),
 }).strict();
 
-export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social", "return_home"]);
+export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance"]);
 
 // Structured Outputs rejects unconstrained dictionary schemas. More
 // importantly, a native executor cannot enforce arbitrary model-authored keys.
@@ -191,7 +191,7 @@ export function offeredLifeAdapters(event: SoulLifeEvent): string[] {
 export function validateDecisionCapabilities(decision: SoulLifeDecision, event: SoulLifeEvent): void {
   if (!decision.activity) return;
   if (!offeredLifeAdapters(event).includes(decision.activity.adapter)) throw new Error("activity_adapter_not_offered");
-  if (decision.activity.adapter === "return_home") validateRecoveryScope(decision, event);
+  if (["return_home", "leave_instance"].includes(decision.activity.adapter)) validateRecoveryScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
@@ -219,6 +219,9 @@ field does not apply. A quest activity must select exactly one eligible_target_i
 native event. A return_home activity uses the observed recovery.instance_id as its sole target,
 item_id 6948, quantity 1, no participants and no price. It attempts the character's own hearthstone
 once to leave the observed instance; it does not complete a dungeon or choose the next goal.
+A leave_instance activity walks to the observed native exit: target_ids must be exactly
+[recovery.instance_id, recovery.exit.trigger_id], item_id and quantity null, no participants or price.
+It follows real terrain and uses the normal doorway trigger; arrival outside prompts reassessment.
 Unsupported ambitions may be investigated or proposed, not fabricated
 as completed actions. The triggering event ID must appear in evidence. Return a concise factual rationale,
 not hidden reasoning. If facts are unavailable, preserve that uncertainty instead of filling it with prose.`;

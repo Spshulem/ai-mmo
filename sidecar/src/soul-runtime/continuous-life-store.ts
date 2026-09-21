@@ -77,6 +77,7 @@ export interface QuestExecutionClaim {
   character_guid: number;
   actor_generation: number;
   recovery?: import("zod").z.infer<typeof RecoveryObservationSchema>;
+  recovery_adapter?: "return_home" | "leave_instance";
 }
 
 export interface QuestExecutionLease {
@@ -84,7 +85,7 @@ export interface QuestExecutionLease {
   lease_id: string;
   activity_id: string;
   activity_version: number;
-  adapter: "quest" | "return_home";
+  adapter: "quest" | "return_home" | "leave_instance";
   target_id: number;
   expires_at_ms: number;
 }
@@ -93,7 +94,7 @@ export interface QuestExecutionCandidate {
   soul_id: number;
   character_guid: number;
   actor_generation: number;
-  adapter?: "return_home";
+  adapter?: "return_home" | "leave_instance";
 }
 
 export interface QuestBootstrapCandidate {
@@ -166,13 +167,13 @@ export class ContinuousLifeStore {
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-        WHERE a.adapter IN ('quest','return_home') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
-        WHERE a.adapter IN ('quest','return_home') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
         SET l.state=IF(l.boot_id=?,'expired','indeterminate')
         WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
@@ -235,7 +236,7 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home') AND a.state IN ('approved','active')
+          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_execution_lease l
@@ -243,14 +244,14 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET l.state='indeterminate'
-          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home') AND l.state IN ('issued','acknowledged')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance') AND l.state IN ('issued','acknowledged')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_plan a
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET a.state=IF(a.state='active','failed','expired')
-          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home') AND a.state IN ('approved','active')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
       }
@@ -262,10 +263,14 @@ export class ContinuousLifeStore {
         const recovery = event.kind.startsWith("recovery.");
         const questId = Number(recovery ? event.payload.origin_instance_id : event.payload.quest_id);
         const observation = RecoveryObservationSchema.safeParse(event.payload.recovery);
+        const walking = recovery && event.payload.recovery_adapter === "leave_instance";
         if (recovery && (event.source.identity !== "worldserver.quest" || !observation.success ||
             observation.data.generation !== event.actor_generation ||
-            (event.kind === "recovery.completed" && (!observation.data.at_home || observation.data.in_dungeon ||
-              observation.data.instance_id !== 0 || observation.data.grouped)))) throw new Error("recovery_outcome_not_observed");
+            (event.kind === "recovery.completed" && (observation.data.in_dungeon || observation.data.instance_id !== 0 ||
+              observation.data.grouped || (walking
+                ? observation.data.exit_receipt?.lease_id !== leaseId || observation.data.exit_receipt?.phase !== "completed" ||
+                  observation.data.exit_receipt?.destination_map_id !== observation.data.map_id
+                : !observation.data.at_home))))) throw new Error("recovery_outcome_not_observed");
         if (leaseId && activityId && Number.isInteger(questId) && questId > 0) {
           const terminalState = event.kind.endsWith(".completed") ? "completed" : "failed";
           const [settled] = await connection.execute<any>(`UPDATE soul_activity_execution_lease l
@@ -275,7 +280,7 @@ export class ContinuousLifeStore {
               AND l.boot_id=? AND l.actor_generation=? AND l.character_guid=p.character_guid
               AND l.adapter=? AND l.activity_version=? AND l.state IN ('issued','acknowledged')`, [terminalState, event.event_id, leaseId,
             activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation,
-            recovery ? "return_home" : "quest", Number(event.payload.activity_version)]);
+            recovery ? walking ? "leave_instance" : "return_home" : "quest", Number(event.payload.activity_version)]);
           if (settled.affectedRows === 1) {
             await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
               WHERE activity_id=? AND soul_id=? AND state='active'`, [terminalState, event.event_id, activityId, event.soul_id]);
@@ -318,10 +323,11 @@ export class ContinuousLifeStore {
       JOIN soul_playerbot p ON p.soul_id=a.soul_id
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
-      WHERE a.adapter IN ('quest','return_home') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
+      WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
       ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
-      actor_generation: Number(row.actor_generation), ...(row.adapter === "return_home" ? { adapter: "return_home" as const } : {}) }))
+      actor_generation: Number(row.actor_generation),
+      ...(row.adapter === "return_home" || row.adapter === "leave_instance" ? { adapter: row.adapter as "return_home" | "leave_instance" } : {}) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0 &&
         Number.isInteger(value.actor_generation) && Number(value.actor_generation) >= 0);
@@ -340,7 +346,7 @@ export class ContinuousLifeStore {
         SELECT a.soul_id FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
-        WHERE a.adapter IN ('quest','return_home') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
+        WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
       WHERE current_plan.soul_id IS NULL
@@ -360,7 +366,7 @@ export class ContinuousLifeStore {
   }
 
   async claimQuestExecution(input: QuestExecutionClaim): Promise<QuestExecutionLease> {
-    const adapter = input.recovery ? "return_home" : "quest";
+    const adapter = input.recovery ? input.recovery_adapter ?? "return_home" : "quest";
     const connection = await this.db.getConnection();
     try {
       await connection.beginTransaction();
@@ -385,15 +391,17 @@ export class ContinuousLifeStore {
       }
       const scope = json(plan.scope_json) as { target_ids?: unknown } | null;
       const targets = Array.isArray(scope?.target_ids) ? scope.target_ids : [];
-      if (targets.length !== 1 || !Number.isInteger(targets[0]) || Number(targets[0]) <= 0) {
+      if (targets.length !== (adapter === "leave_instance" ? 2 : 1) || !Number.isInteger(targets[0]) || Number(targets[0]) <= 0) {
         throw new LifeClaimError("execution_target_stale");
       }
       const targetId = Number(targets[0]);
-      const acceptQuest = acquisitionTarget(json(plan.payload_json), targetId);
-      if (adapter === "return_home") {
+      const acceptQuest = adapter === "quest" && acquisitionTarget(json(plan.payload_json), targetId);
+      if (adapter !== "quest") {
         const body = RecoveryObservationSchema.parse(input.recovery);
         const prior = RecoveryObservationSchema.safeParse((json(plan.payload_json) as any)?.recovery);
-        if (!prior.success || !body.can_return_home || !body.in_dungeon || body.grouped ||
+        if (!prior.success || (adapter === "return_home" ? !body.can_return_home : !body.exit ||
+              body.exit.trigger_id !== targets[1] || prior.data.exit?.trigger_id !== body.exit.trigger_id ||
+              prior.data.exit?.destination_map_id !== body.exit.destination_map_id) || !body.in_dungeon || body.grouped ||
             body.instance_id !== targetId || body.generation !== input.actor_generation ||
             prior.data.instance_id !== body.instance_id || prior.data.map_id !== body.map_id ||
             prior.data.home_map_id !== body.home_map_id || prior.data.generation !== body.generation ||

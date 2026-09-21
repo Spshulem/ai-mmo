@@ -194,8 +194,8 @@ local function poll()
                 local player=resolve(candidate)
                 if player then
                     local admitted
-                    if candidate.adapter=='return_home' and AI_MMO.continuous_recovery then
-                        admitted=AI_MMO.continuous_recovery.claim(player,candidate.soul_id,boot)
+                    if (candidate.adapter=='return_home' or candidate.adapter=='leave_instance') and AI_MMO.continuous_recovery then
+                        admitted=AI_MMO.continuous_recovery.claim(player,candidate.soul_id,boot,candidate.adapter)
                     elseif generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
                     else admitted=snapshot(player,candidate,boot) end
                     if admitted then E.candidateCursor=index;return end

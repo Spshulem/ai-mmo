@@ -36,6 +36,7 @@ const questExecutionClaimSchema = z.object({
   character_guid: z.number().int().positive(),
   actor_generation: z.number().int().nonnegative(),
   recovery: RecoveryObservationSchema.optional(),
+  recovery_adapter: z.enum(["return_home", "leave_instance"]).optional(),
 }).strict();
 const questExecutionCandidatesSchema = z.object({ boot_id: z.string().uuid() }).strict();
 
@@ -91,6 +92,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     }
   }
   const recovery = recoveryOpportunity(event);
+  const exit = recoveryOpportunity(event, "leave_instance");
   const observedBody = RecoveryObservationSchema.safeParse(event.payload.recovery);
   // Quest execution currently requires a solo outdoor actor. Do not advertise
   // unexecutable quests as alternatives to a real instance recovery capability.
@@ -122,7 +124,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
             current: Number(row[`itemcount${i + 1}`] ?? 0), required: Number(row[`RequiredItemCount${i + 1}`] ?? 0) })),
         ].filter(counter => counter.required > 0),
       })),
-      available_adapters: recovery ? ["return_home"] : eligible.length > 0 ? ["quest"] : [],
+      available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
+        ...(eligible.length > 0 ? ["quest"] : [])],
     },
   });
 }

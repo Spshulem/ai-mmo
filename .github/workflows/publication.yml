@@ -43,6 +43,7 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-party-absence.cpp -o /tmp/ai-mmo-party-absence-test
           /tmp/ai-mmo-party-absence-test
           python3 scripts/test-party-login.py
+          python3 scripts/test-instance-exit-native.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-arrival.cpp -o /tmp/ai-mmo-lfg-arrival-test
           /tmp/ai-mmo-lfg-arrival-test
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-role-readiness.cpp -o /tmp/ai-mmo-lfg-role-readiness-test

@@ -76,3 +76,18 @@ test("claim rechecks generations, instance and home before a 60 second lease", a
     await expect(store.claimQuestExecution({ ...input, recovery: { ...body, ...patch } })).rejects.toThrow("execution_target_stale");
   expect(inserted).toBe(1);
 });
+
+test("a soul without a hearthstone can choose only the observed walking exit", async () => {
+  const observed = { ...event, payload: { recovery: { ...body, can_return_home: false,
+    exit: { trigger_id: 9, destination_map_id: 0, distance_yards: 150 } }, available_adapters: ["leave_instance"] } };
+  const candidate = lifeJudgment({ ...claim, event: observed }, crypto.randomUUID(), crypto.randomUUID())!;
+  expect(candidate.candidates.return_home).toBeUndefined();
+  const value = candidate.candidates.leave_instance!.value!;
+  expect(value.activity?.scope).toMatchObject({ target_ids: [321, 9], item_id: null, quantity: null });
+  expect(candidate.comparable(value)).toBe("leave_instance");
+  expect(() => validateDecisionCapabilities(value, observed)).not.toThrow();
+  const db = { execute: async () => [[], []] };
+  expect((await hydrateNativeQuestTargets(db as never, observed)).payload.available_adapters).toEqual(["leave_instance"]);
+  value.activity!.scope.target_ids[1] = 10;
+  expect(() => validateDecisionCapabilities(value, observed)).toThrow("recovery_scope_not_observed");
+});
