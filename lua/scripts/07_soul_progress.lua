@@ -8,6 +8,8 @@ local QUEUE_FRESH_SECONDS=180 -- native samplers run every 65–123 seconds
 local LIFE_QUEUE_MAX=512
 local LIFE_RETRY_LIMIT=10
 local LIFE_QUEUE,LIFE_ACTIVE={},false
+local LIFE_ACTIVE_SINCE,LIFE_FINISH=0,nil
+local lifeSent,lifeAccepted,lifeFailed=0,0,0
 local function uuid()
     local f=io.open('/proc/sys/kernel/random/uuid','r');if not f then return end
     local value=f:read('*l');f:close()
@@ -41,17 +43,20 @@ DrainLifeQueue=function()
     if LIFE_ACTIVE or #LIFE_QUEUE==0 then return end
     local entry=LIFE_QUEUE[1]
     if os.time()<(entry.nextAt or 0) then scheduleLifeDrain(1000);return end
-    LIFE_ACTIVE=true
+    LIFE_ACTIVE=true;LIFE_ACTIVE_SINCE=os.time();lifeSent=lifeSent+1
     local finished=false
     local function finish(status)
-        if finished then return end;finished=true;LIFE_ACTIVE=false
+        if finished then return end;finished=true;LIFE_ACTIVE=false;LIFE_ACTIVE_SINCE=0;LIFE_FINISH=nil
         status=tonumber(status) or 0
         if status>=200 and status<300 then
+            lifeAccepted=lifeAccepted+1
             table.remove(LIFE_QUEUE,1)
         elseif status>=400 and status<500 and status~=408 and status~=429 then
+            lifeFailed=lifeFailed+1
             print(string.format('[ai-mmo] continuous_life_event rejected status=%d kind=%s',status,entry.kind))
             table.remove(LIFE_QUEUE,1)
         else
+            lifeFailed=lifeFailed+1
             entry.attempts=entry.attempts+1
             if entry.attempts>=LIFE_RETRY_LIMIT then
                 print(string.format('[ai-mmo] continuous_life_event exhausted kind=%s attempts=%d',entry.kind,entry.attempts))
@@ -62,8 +67,27 @@ DrainLifeQueue=function()
         end
         if #LIFE_QUEUE>0 then scheduleLifeDrain(100) end
     end
+    LIFE_FINISH=finish
     local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/events',entry.body,nil,function(status)finish(status)end)
     if not ok or not queued then finish(0) end
+end
+-- Ordinary Lua timers can be starved under a full realm. Drive the same
+-- bounded FIFO from world updates too; never create another event or replay
+-- gameplay. A lost callback retries the identical event ID and dedupe key.
+local nextLifeDrive,nextLifeReport=0,0
+if type(RegisterServerEvent)=='function' then
+    RegisterServerEvent(13,function()
+        local now=os.time()
+        if now<nextLifeDrive then return end
+        nextLifeDrive=now+1
+        if LIFE_ACTIVE and now-LIFE_ACTIVE_SINCE>=12 and LIFE_FINISH then LIFE_FINISH(0) end
+        DrainLifeQueue()
+        if now>=nextLifeReport then
+            nextLifeReport=now+60
+            print(string.format('[ai-mmo] life_delivery queued=%d active=%d sent=%d accepted=%d failed=%d',
+                #LIFE_QUEUE,LIFE_ACTIVE and 1 or 0,lifeSent,lifeAccepted,lifeFailed))
+        end
+    end)
 end
 local function enqueueLifeEvent(actor,soul,kind,dedupe,payload)
     local boot=lifeBoot();local event=uuid()
