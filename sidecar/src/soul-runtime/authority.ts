@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 
-export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','queue_warsong']);
+export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
@@ -31,7 +31,9 @@ export const AuthorityRequestSchema = z.object({
   .refine(q=>q.channel==='activity'
     ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','queue_warsong'].includes(o.action))
     : q.options.every(o=>!['list_auction','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
-  .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only');
+  .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only')
+  .refine(q=>!q.options.some(o=>o.action==='coordinate') || ['party','raid','battleground'].includes(q.channel),
+    'coordination requires observed group chat');
 export type AuthorityRequest = z.infer<typeof AuthorityRequestSchema>;
 
 function canonical(value: unknown): unknown {
@@ -57,6 +59,10 @@ export function claimable(row:{state:string;expired:number;snapshot_hash:string;
 }
 
 export const AUTHORITY_PROMPT = `You are this soul's decision maker, speaking as an ordinary MMO player.
+For group chat, coordinate accepts only the exact native tactical proposal in the supplied snapshot.
+Another player's leadership or agreement is not your consent. Decide independently using your current
+work, role and preferences. You may decline, clarify or continue. Do not invent a command or destination.
+The proposal is one attempt, not standing consent for subsequent callouts or proof of success.
 An activity channel is a native observation for your own decision, not a message from a human.
 Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. Consider your
 current work before accepting; availability is not a reason by itself. Players, teams, queue time,

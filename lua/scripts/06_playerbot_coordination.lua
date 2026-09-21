@@ -262,7 +262,9 @@ local function reject_tank_lead(bot,speaker,channel,members,readers,text)
     persist(bot,speaker,channel,'tank_lead',nil,'rejected',id,state,nil,readers,1)
     send_group_line(bot,members,channel,text)
 end
-local function transfer_tank_lead(group,members,speaker,channel,readers,bots)
+local function transfer_tank_lead(group,members,speaker,channel,readers,bots,approvedTank)
+    -- Opted-in souls speak through their model, not canned native acknowledgements.
+    local reject_tank_lead=approvedTank and function()end or reject_tank_lead
     local witness=bots[1]
     if channel~='party' then
         reject_tank_lead(witness,speaker,channel,members,readers,'tank lead only works in dungeon party chat')
@@ -313,12 +315,14 @@ local function transfer_tank_lead(group,members,speaker,channel,readers,bots)
         return
     end
     local tank=tanks[1]
+    if approvedTank and tank~=approvedTank then return false end
     local before,id=position(tank),correlation(speaker,tank)
     persist(tank,speaker,channel,'tank_lead','group.SetLeader','issued',id,before,nil,readers,1,nil,nil,guid(tank))
     local changed=pcall(function()group:SetLeader(tank:GetGUID())end)
     local observed=changed and is_leader(group,tank)
     persist(tank,speaker,channel,'tank_lead',changed and 'group.SetLeader' or nil,
         observed and 'completed' or 'rejected',id,before,position(tank),readers,1,nil,nil,guid(tank))
+    if approvedTank then return observed end
     if observed then
         send_group_line(tank,members,channel,'lead transferred to '..tank:GetName()..' - /follow '..tank:GetName())
     else
@@ -336,10 +340,10 @@ local function action_complete(kind,before,after)
     end
     return moved(before,after) or (not before.combat and after.combat) or (after.target and after.target~=before.target)
 end
-local function issue(bot,speaker,channel,intent,readers,actors,reply,members)
+local function issue(bot,speaker,channel,intent,readers,actors,reply,members,decisionId)
     local kind,command=intent.kind,command_for(intent,bot)
     local speakerRef,speakerGuid,speakerBot=Chat.capture(speaker),guid(speaker),is_bot(speaker)
-    local before,id=position(bot),correlation(speaker,bot)
+    local before,id=position(bot),decisionId or correlation(speaker,bot)
     before.leader_distance=distance(bot,speaker)
     if not command then
         persist(bot,speaker,channel,kind,nil,'rejected',id,before,nil,readers,actors,nil,intent.objective)
@@ -365,6 +369,96 @@ local function issue(bot,speaker,channel,intent,readers,actors,reply,members)
     end,POLL_MS,POLLS)
     if reply then send_group_line(bot,members,channel,reply) end
     return true
+end
+
+local CONSENT_PENDING={}
+local function soul_controlled()
+    return os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
+end
+local function consent_snapshot(bot,speaker,channel,intent)
+    local group,members=group_members(bot)
+    local speakerGroup=group_members(speaker)
+    if not live(bot) or not live(speaker) or not group or group~=speakerGroup
+        or not eligible_reader(bot,speaker,channel) then return nil end
+    if bot.IsAlive and not bot:IsAlive() then return nil end
+    local ids={}
+    for _,member in ipairs(members)do ids[#ids+1]=guid(member)end
+    if #ids>MAX_READERS then return nil end
+    table.sort(ids)
+    return table.concat({group_scope(group,channel,speaker),guid(bot),guid(speaker),
+        bot:GetMapId(),bot:GetInstanceId(),tostring(is_leader(group,speaker)),
+        tostring(selected_guid(speaker)),tostring(selected_guid(bot)),role_name(bot),
+        tostring(intent and intent.kind),tostring(intent and intent.objective),
+        tostring(intent and intent.quest_id),tostring(intent and command_for(intent,bot)),
+        intent and intent.quest_id and tostring(bot:GetQuestStatus(intent.quest_id)) or '',
+        table.concat(ids,',')},'|'),group,members
+end
+local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply)
+    local key=guid(bot)
+    if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return end
+    local snapshot=consent_snapshot(bot,speaker,channel,intent)
+    local botRef,speakerRef=Chat.capture(bot),Chat.capture(speaker)
+    if not snapshot or not botRef or not speakerRef then return end
+    local id=correlation(speaker,bot)
+    local job={phase='deciding',expires=os.time()+45};CONSENT_PENDING[key]=job
+    local function finish()if CONSENT_PENDING[key]==job then CONSENT_PENDING[key]=nil end end
+    local function current()
+        if CONSENT_PENDING[key]~=job or os.time()>=job.expires then return end
+        local b,p=Chat.resolve(botRef),Chat.resolve(speakerRef)
+        if not b or not p then return end
+        local fresh,g,m=consent_snapshot(b,p,channel,intent)
+        if fresh~=snapshot then return end
+        return b,p,g,m
+    end
+    local function speak(b,m,line)
+        if not reply then return end
+        send_group_line(b,m,channel,line)
+        AI_MMO.sidecar_post_async('/soul/authority/delivery',{
+            decision_id=id,character_guid=key,player_guid=guid(speaker),outcome='unknown'},nil,function()end)
+    end
+    local executable=intent and (command_for(intent,bot)~=nil or intent.kind=='tank_lead' and is_tank_role(bot))
+    local description=executable and ('Attempt one '..intent.kind..' proposal'
+        ..(intent.objective and ' at '..intent.objective or '')..'. Exact native command: '
+        ..(command_for(intent,bot) or 'transfer leadership to this verified tank')..'. Native eligibility will be rechecked.') or nil
+    AI_MMO.sidecar_post_async('/soul/authority/decide',{
+        decision_id=id,character_guid=key,player_guid=guid(speaker),channel=channel,message=message,
+        snapshot=snapshot,context=('Observed group proposal. Your role: '..role_name(bot)
+            ..'. Speaker is a '..(is_bot(speaker) and 'playerbot' or 'human')
+            ..'. This is not an instruction to accept. '..(AI_MMO.soul_progress and AI_MMO.soul_progress.describe(bot) or '')):sub(1,4000),
+        options=description and {{action='coordinate',description=description}} or {},
+    },nil,function(status,body)
+        if CONSENT_PENDING[key]~=job or job.phase~='deciding' then return end
+        job.phase='decided'
+        local b,p,g,m=current()
+        if not b or status~=200 or not body then finish();return end
+        local choice=AI_MMO.json_get_string(body,'choice')
+        local action=AI_MMO.json_get_string(body,'action')
+        local line=AI_MMO.json_get_string(body,'say')
+        if not line or line=='' then finish();return end
+        if choice~='accept' then speak(b,m,line);finish();return end
+        if not executable or action~='coordinate' then finish();return end
+        job.phase='claiming'
+        AI_MMO.sidecar_post_async('/soul/authority/claim',{
+            decision_id=id,character_guid=key,player_guid=guid(p),snapshot=snapshot,
+        },nil,function(code,claimed)
+            if CONSENT_PENDING[key]~=job or job.phase~='claiming' then return end
+            job.phase='consumed'
+            local liveBot,liveSpeaker,liveGroup,liveMembers=current()
+            if not liveBot or code~=200 or not claimed or AI_MMO.json_get_string(claimed,'action')~='coordinate' then finish();return end
+            local ok,issued=pcall(function()
+                if intent.kind=='tank_lead' then
+                    return transfer_tank_lead(liveGroup,liveMembers,liveSpeaker,channel,readers,{liveBot},liveBot)
+                end
+                return issue(liveBot,liveSpeaker,channel,intent,readers,actors,nil,liveMembers,id)
+            end)
+            AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+                decision_id=id,character_guid=key,player_guid=guid(liveSpeaker),
+                outcome=ok and issued and 'issued' or 'rejected'},nil,function()end)
+            if ok and issued then speak(liveBot,liveMembers,line) end
+            finish()
+        end)
+    end)
+    if type(CreateLuaEvent)=='function' then CreateLuaEvent(finish,45000,1) end
 end
 
 handle=function(_event,speaker,message,chatType,_language,activeGroup)
@@ -407,6 +501,23 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
     table.sort(bots,function(a,b)return guid(a)<guid(b)end)
 
     local kind=intent.kind
+    if soul_controlled() then
+        -- Classification discovers candidates only. Each soul independently
+        -- decides; neither a leader callout nor peer consensus grants consent.
+        if (kind=='follow_leader' or kind=='hold_position' or kind=='attack_leader_target' or kind=='pull_leader_target') and not leader then return end
+        local scope=channel..':'..kind..':'..tostring(guid(speaker))
+        if (LAST_SCOPE[scope]or 0)>os.time() then return end
+        LAST_SCOPE[scope]=os.time()+8
+        for index,bot in ipairs(bots)do
+            local offered=intent
+            if kind=='quest_help' then
+                local allowed=quest_reply(bot,intent.quest_id)
+                offered=allowed and leader and {kind=allowed,quest_id=intent.quest_id} or nil
+            elseif kind=='tank_lead' and not is_tank_role(bot) then offered=nil end
+            seek_consent(bot,speaker,channel,message,offered,#readers,#bots,index==1)
+        end
+        return
+    end
     if kind=='tank_lead' then transfer_tank_lead(group,members,speaker,channel,#readers,bots);return end
     if kind=='quest_link_required' then send_group_line(bots[1],members,channel,'link the quest so i can check my log');return end
     if kind=='dungeon_ready' then
@@ -446,4 +557,4 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
 end
 
 RegisterPlayerEvent(20,handle)
-print('[ai-mmo] 06_playerbot_coordination.lua loaded; grounded party/raid/BG control ready')
+print('[ai-mmo] 06_playerbot_coordination.lua loaded; grounded party/raid/BG control ready; model_consent='..(soul_controlled() and 'enabled' or 'disabled'))

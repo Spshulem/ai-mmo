@@ -3,6 +3,14 @@ import { test, expect } from 'bun:test';
 import { AuthorityRequestSchema, validateChoice, digest, claimable } from './authority.ts';
 
 const options=[{action:'duel' as const,description:'Challenge this player here'}];
+test('tactical consent is group-scoped and cannot accept an unoffered action',()=>{
+  const q={decision_id:'00000000-0000-4000-8000-000000000001',character_guid:10,player_guid:20,
+    channel:'party',message:'go to the node?',snapshot:'native-group-and-target',context:'',
+    options:[{action:'coordinate',description:'One exact observed native tactical proposal'}]};
+  for(const channel of ['party','raid','battleground'])expect(AuthorityRequestSchema.safeParse({...q,channel}).success).toBe(true);
+  for(const channel of ['whisper','say','activity'])expect(AuthorityRequestSchema.safeParse({...q,channel}).success).toBe(false);
+  expect(()=>validateChoice({choice:'accept',action:'coordinate',say:'I can try',reason:'my choice'},[])).toThrow();
+});
 test('Warsong is an owner-scoped activity choice, never an executable chat command',()=>{
   const q={decision_id:'00000000-0000-4000-8000-000000000001',character_guid:10,player_guid:10,
     channel:'activity',message:'One Warsong opportunity',snapshot:'session:1|level:55',context:'',

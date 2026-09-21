@@ -121,4 +121,63 @@ group=make_group({lead,tank,heal,dps1,split},lead)
 hooks[20](20,lead,'make the tank leader',2,0,group)
 assert(group.leader==lead and #receipts==1 and receipts[1].outcome=='rejected',
  'split parties fail closed instead of transferring leadership')
+-- Real-model authority protocol fixtures; no provider calls or gameplay claims.
+local originalGetenv=os.getenv
+os.getenv=function(name)
+ if name=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end
+ return originalGetenv(name)
+end
+local authorityRequests,delayed={},{}
+local mode='independent'
+AI_MMO.sidecar_post_async=function(path,body,_,callback)
+ if path=='/playerbot/coordination-event'then receipts[#receipts+1]=body;callback(200,{});return end
+ authorityRequests[#authorityRequests+1]={path=path,body=body}
+ if path=='/soul/authority/decide'then
+  if mode=='failure'then callback(503,nil);return end
+  if mode=='delay'then delayed[#delayed+1]=callback;return end
+  local accept=body.character_guid%2==0
+  callback(200,{choice=accept and 'accept' or 'decline',action=accept and 'coordinate' or nil,
+   say=accept and 'I can try that node.' or 'I am staying with my current task.'})
+ elseif path=='/soul/authority/claim'then
+  if mode=='stale'then group.leader=b2 end
+  callback(200,{action='coordinate'})
+  callback(200,{action='coordinate'}) -- A duplicate callback must never dispatch twice.
+ else callback(200,{})end
+end
+local function trial(base)
+ commands,receipts,lines,authorityRequests,delayed={},{},{},{},{}
+ human,b1,b2=make(base+1),make(base+2,{bot=true}),make(base+3,{bot=true})
+ group=make_group({human,b1,b2},human)
+ hooks[20](20,human,'go LM',44,0,group)
+end
+trial(100)
+assert(#commands==1 and commands[1].bot==102,'each soul must independently accept before native action')
+assert(#lines==3 and lines[1].text=='I can try that node.','only model speech, not canned acknowledgement')
+local decisions,claims=0,0
+for _,request in ipairs(authorityRequests)do
+ if request.path=='/soul/authority/decide'then
+  decisions=decisions+1
+  assert(request.body.message=='go LM' and request.body.options[1].action=='coordinate')
+ elseif request.path=='/soul/authority/claim'then claims=claims+1 end
+end
+assert(decisions==2 and claims==1,'one soul acceptance cannot authorize its peer')
+assert(receipts[1].correlation_id==authorityRequests[1].body.decision_id,'native evidence must correlate to the model decision')
+mode='failure';trial(200)
+assert(#commands==0 and #lines==0,'provider failure cannot fall back to deterministic commands or canned speech')
+mode='stale';trial(300)
+assert(#commands==0,'leadership changed during claim must revoke the pending proposal')
+mode='delay';trial(400)
+assert(#commands==0 and #lines==0,'no command or reply may precede model response')
+b1.group=nil
+delayed[1](200,{choice='accept',action='coordinate',say='I can try.'})
+assert(#commands==0,'departed soul cannot act on an old group message')
+mode='independent';commands,receipts,lines,authorityRequests={},{},{},{}
+lead=make(601,{dungeon=true,instance=7,battleground=false})
+tank=make(602,{bot=true,class=1,tree=2,dungeon=true,instance=7,battleground=false})
+heal=make(603,{bot=true,class=5,dungeon=true,instance=7,battleground=false})
+group=make_group({lead,tank,heal},lead)
+hooks[20](20,lead,'tank lead please',2,0,group)
+assert(group.leader==tank,'tank consent still permits the existing native leadership transfer')
+assert(#lines==3 and lines[1].text=='I can try that node.','opted-in tank response must come from its model fixture, not a canned line')
+os.getenv=originalGetenv
 print('playerbot coordination tests: PASS')

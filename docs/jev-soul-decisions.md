@@ -229,6 +229,25 @@ are excluded; the native script alone grants credit after its normal delay.
 Missing abilities or unusable casts grant neither progress nor a replacement
 goal. Other spell and scripted quest mechanics are not implied by this adapter.
 
+## Group tactical consent
+
+When continuous soul execution is enabled, recognized party, raid and
+battleground callouts are candidate proposals, not direct Playerbots commands.
+Each selected soul asks the existing authority model independently and must
+receive and claim an exact `coordinate` approval before one native attempt.
+The snapshot binds participants, leadership, map/instance, target selection,
+quest eligibility where relevant and the closed native proposal. Changed state,
+refusal, model failure, expiry or duplicate callbacks cannot dispatch it. The
+model cannot supply arbitrary commands or coordinates. Tank leadership transfer
+also requires the selected tank's consent and the existing native party checks.
+
+Only one designated soul's model response is emitted to avoid a reply chorus;
+other participants still decide separately. Speech is not completion evidence.
+JEV's bounded activity routing is unchanged; conversational consent uses Luna.
+The legacy phrase-driven path remains available only when continuous soul
+execution is not enabled. This does not certify a dungeon or battleground win,
+implement general free-form tactical planning, or feed chat into the life inbox.
+
 ## Shared budget and interactive headroom
 
 `AI_MMO_INTERACTIVE_MODEL_RESERVE_FRACTION` defaults to `0.10` (range 0–0.5;
