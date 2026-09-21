@@ -51,7 +51,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     event_id: eventId, soul_id: soulId,
     source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
     dedupe_key: `quest:44:completed:${eventId}`, kind: "quest.completed", actor_soul_id: soulId,
-    actor_generation: 1, occurred_at_ms: 100, observed_at_ms: 101, audience: "group" as const,
+    actor_generation: 1, occurred_at_ms: Date.now(), observed_at_ms: Date.now(), audience: "group" as const,
     authority: "observed" as const, payload_version: 1,
     payload: { quest_id: 44, eligible_target_ids: [45], available_adapters: ["quest"] },
   });
@@ -213,5 +213,45 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const retry = await new ContinuousLifeStore(db).claim("next-day", 1);
     expect(retry?.event.event_id).toBe(observed.event_id);
     expect((await store.commit(retry!, decision(observed.event_id))).committed).toBe(true);
+  });
+
+  test("budget-delayed snapshots require fresh native observation without dropping outcomes or human input", async () => {
+    const store = new ContinuousLifeStore(db);
+    const old = Date.now() - 301_000;
+    const stale = { ...event(), kind: "quest.snapshot", audience: "self" as const,
+      source: { ...event().source, boot_id: "boot-2" }, occurred_at_ms: old, observed_at_ms: old };
+    await store.ingest(stale);
+    // Exercise the persisted budget state without spending or resetting money.
+    await db.query(`UPDATE soul_event_inbox SET state='deferred',degradation_code='daily_model_budget_exhausted',
+      not_before=TIMESTAMPADD(DAY,1,NOW(3)) WHERE event_id=?`, [stale.event_id]);
+    expect(await store.claim("stale-snapshot", 1)).toBeNull();
+    const [retired] = await db.query<any[]>("SELECT state,degradation_code,attempts FROM soul_event_inbox WHERE event_id=?", [stale.event_id]);
+    expect(retired[0]).toMatchObject({ state: "considered", degradation_code: "native_snapshot_stale", attempts: 0 });
+    const [retained] = await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id=?", [stale.event_id]);
+    expect(Number(retained[0].n)).toBe(1);
+    const fresh = { ...stale, event_id: crypto.randomUUID(), dedupe_key: `snapshot:${crypto.randomUUID()}`,
+      occurred_at_ms: Date.now(), observed_at_ms: Date.now() };
+    await store.ingest(fresh);
+    const freshClaim = await new ContinuousLifeStore(db).claim("fresh-snapshot", 1);
+    expect(freshClaim?.event.event_id).toBe(fresh.event_id);
+    await store.commit(freshClaim!, decision(fresh.event_id, "wait"));
+    for (const kind of ["quest.completed", "human.message"]) {
+      const preserved = { ...stale, event_id: crypto.randomUUID(), dedupe_key: `retained:${crypto.randomUUID()}`, kind,
+        source: { ...stale.source, kind: kind === "human.message" ? "human" as const : "native" as const } };
+      await store.ingest(preserved);
+      const claim = await new ContinuousLifeStore(db).claim("durable-evidence", 1);
+      expect(claim?.event.event_id).toBe(preserved.event_id);
+      await store.commit(claim!, decision(preserved.event_id, "wait"));
+    }
+  });
+
+  test("a deferred old-boot snapshot cannot be appraised after budget reset", async () => {
+    const store = new ContinuousLifeStore(db);
+    const stale = { ...event(), kind: "quest.snapshot", audience: "self" as const };
+    await store.ingest(stale);
+    await db.query("UPDATE soul_event_inbox SET state='deferred' WHERE event_id=?", [stale.event_id]);
+    expect(await store.claim("old-boot-deferred", 1)).toBeNull();
+    const [rows] = await db.query<any[]>("SELECT state,degradation_code,attempts FROM soul_event_inbox WHERE event_id=?", [stale.event_id]);
+    expect(rows[0]).toMatchObject({ state: "considered", degradation_code: "native_boot_stale", attempts: 0 });
   });
 });

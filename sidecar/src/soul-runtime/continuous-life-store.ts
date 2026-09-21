@@ -156,10 +156,21 @@ export class ContinuousLifeStore {
         JOIN soul_life_event e ON e.event_id=i.event_id
         SET i.state='considered',i.degradation_code='native_boot_stale',i.claimed_by=NULL,
           i.claim_token=NULL,i.lease_until=NULL
-        WHERE i.state IN ('pending','degraded','claimed') AND e.source_kind='native'
+        WHERE i.state IN ('pending','deferred','degraded','claimed') AND e.source_kind='native'
           AND e.source_identity='worldserver.quest' AND e.source_boot_id<>?`, [bootId]);
     }
     if (swept) {
+      // A queued observation is not a durable permission. In particular, a
+      // budget pause must not spend tomorrow's allowance planning from today's
+      // position, quest log or exit. Keep the event for audit and let the native
+      // bootstrap take a fresh snapshot; never expire human input or outcomes.
+      await connection.execute(`UPDATE soul_event_inbox i
+        JOIN soul_life_event e ON e.event_id=i.event_id
+        SET i.state='considered',i.degradation_code='native_snapshot_stale',
+          i.claimed_by=NULL,i.claim_token=NULL,i.lease_until=NULL
+        WHERE i.state IN ('pending','deferred','degraded') AND e.source_kind='native'
+          AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
+          AND e.source_boot_id=? AND e.observed_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
       const invalid = `(e.source_boot_id<>? OR a.expires_at<=NOW(3)
         OR (l.state IN ('issued','acknowledged') AND l.expires_at<=NOW(3)))`;
       await connection.execute(`UPDATE soul_life_state s
@@ -342,6 +353,9 @@ export class ContinuousLifeStore {
       LEFT JOIN soul_life_event snapshot ON snapshot.source_kind='native'
         AND snapshot.source_identity='worldserver.quest' AND snapshot.source_boot_id=?
         AND snapshot.event_kind='quest.snapshot' AND snapshot.actor_soul_id=p.soul_id
+        AND NOT EXISTS (SELECT 1 FROM soul_event_inbox retired
+          WHERE retired.event_id=snapshot.event_id AND retired.soul_id=p.soul_id
+            AND retired.state='considered' AND retired.degradation_code='native_snapshot_stale')
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
         SELECT a.soul_id FROM soul_activity_plan a
