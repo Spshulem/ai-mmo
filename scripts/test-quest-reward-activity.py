@@ -9,6 +9,9 @@ lines = [line[1:] for line in patch.splitlines() if line.startswith((' ', '+')) 
 start = next(i for i, line in enumerate(lines) if 'bool const eligible' in line)
 end = next(i for i in range(start, len(lines)) if 'QuestActivityEligible();' in lines[i])
 predicate = '\n'.join(lines[start:end + 1])
+admission_patch = (root / 'runtime/patches/mod-playerbots-quest-turnin-admission.patch').read_text()
+admission_lines = [line[1:] for line in admission_patch.splitlines() if line.startswith('+') and not line.startswith('+++')]
+admission = '\n'.join(admission_lines)
 source = r'''
 #include "AiMmoQuestActivity.h"
 #include <cassert>
@@ -21,6 +24,12 @@ bool QuestActivityEligible(){return actorEligible;}
 bool eligible(Bot* bot,Owned* owned){
 ''' + predicate + r'''
 return eligible;
+}
+bool admitStatus(Bot* bot, bool quest) {
+ struct {int quest=10;} requestValue;
+ auto* request=&requestValue;
+''' + admission + r'''
+ return true;
 }
 int main(){
  Bot bot;Owned owned;AiMmoQuestActivity::Lease lease;
@@ -36,6 +45,11 @@ int main(){
  questControl.revoked=false;actorEligible=false;assert(!eligible(&bot,&owned));
  actorEligible=true;assert(!eligible(&bot,nullptr));
  owned.commitmentId="";assert(!eligible(&bot,&owned));
+ for(int status : {0,1,3,5,6}) {
+   bot.status=status;
+   assert(admitStatus(&bot,true)==(status==1||status==3));
+   assert(!admitStatus(&bot,false));
+ }
 }
 '''
 with tempfile.TemporaryDirectory(prefix='aimmo-reward-lease-') as directory:

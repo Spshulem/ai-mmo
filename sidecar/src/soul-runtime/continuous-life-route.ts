@@ -55,10 +55,12 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
-  const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.quest,t.LogTitle title,t.LogDescription objectives
+  const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.*,t.LogTitle title,t.LogDescription objectives,
+      t.RequiredNpcOrGoCount1,t.RequiredNpcOrGoCount2,t.RequiredNpcOrGoCount3,t.RequiredNpcOrGoCount4,
+      t.RequiredItemCount1,t.RequiredItemCount2,t.RequiredItemCount3,t.RequiredItemCount4,t.RequiredItemCount5,t.RequiredItemCount6
     FROM soul_playerbot p
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-    JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status=3
+    JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status IN (1,3)
     JOIN acore_world.quest_template t ON t.ID=q.quest
     WHERE p.soul_id=?
     ORDER BY q.quest LIMIT 20`, [event.source.boot_id, event.soul_id]);
@@ -70,7 +72,16 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       ...event.payload,
       eligible_target_ids: eligible,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
-        objectives: String(row.objectives ?? "").slice(0, 800) })),
+        objectives: String(row.objectives ?? "").slice(0, 800),
+        stage: Number(row.status) === 1 ? "ready_for_turn_in" : "objectives_incomplete",
+        progress_source: "persisted_quest_log",
+        progress: [
+          ...Array.from({ length: 4 }, (_, i) => ({ kind: "creature_or_object", slot: i + 1,
+            current: Number(row[`mobcount${i + 1}`] ?? 0), required: Number(row[`RequiredNpcOrGoCount${i + 1}`] ?? 0) })),
+          ...Array.from({ length: 6 }, (_, i) => ({ kind: "item", slot: i + 1,
+            current: Number(row[`itemcount${i + 1}`] ?? 0), required: Number(row[`RequiredItemCount${i + 1}`] ?? 0) })),
+        ].filter(counter => counter.required > 0),
+      })),
       available_adapters: eligible.length > 0 ? ["quest"] : [],
     },
   });

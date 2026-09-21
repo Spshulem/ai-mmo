@@ -59,6 +59,17 @@ describe("soul judgment routing", () => {
     expect(action.activity!.expires_after_ms).toBe(300_000);
     expect(action.speech).toBeNull();
   });
+  test("JEV can choose a reward-stage quest without extending authority or inventing a reward", () => {
+    const c = claim();
+    (c.event.payload.eligible_quests as Record<string, unknown>[])[0]!.stage = "ready_for_turn_in";
+    const candidate = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.quest_44!;
+    expect(candidate.description).toContain("reward has not been observed");
+    expect(candidate.value!.activity!.purpose).toBe("Turn in A native quest");
+    expect(candidate.value!.activity!.expires_after_ms).toBe(300_000);
+    expect(candidate.value!.activity!.scope.target_ids).toEqual([44]);
+    expect(candidate.value!.speech).toBeNull();
+    expect(() => validateDecisionCapabilities(candidate.value!, c.event)).not.toThrow();
+  });
   test("initial self-assessment, humans and shared events retain generative decisions", () => {
     for (const change of ["initial", "human", "group"]) {
       const c = claim();

@@ -83,11 +83,14 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
     if (!quest || typeof quest !== "object" || !Number.isInteger(quest.id) || !targets.includes(quest.id) ||
         typeof quest.title !== "string" || !quest.title.trim()) continue;
     const value = base("commit");
-    value.activity = { activity_id: activityId, adapter: "quest", purpose: `Attempt ${quest.title}`.slice(0, 500),
-      scope: { objective: `Attempt ${quest.title}`.slice(0, 500), target_ids: [quest.id], participant_soul_ids: [],
+    const purpose = `${quest.stage === "ready_for_turn_in" ? "Turn in" : "Attempt"} ${quest.title}`.slice(0, 500);
+    value.activity = { activity_id: activityId, adapter: "quest", purpose,
+      scope: { objective: purpose, target_ids: [quest.id], participant_soul_ids: [],
         item_id: null, quantity: null, max_price_copper: null, constraints: ["Only this currently held quest; native eligibility and safety apply."] },
       review_after_ms: 60_000, expires_after_ms: 300_000 };
-    candidates[`quest_${quest.id}`] = { description: `Attempt the currently held quest: ${quest.title}. ${quest.objectives ?? ""}`.slice(0, 1200),
+    candidates[`quest_${quest.id}`] = { description: `${purpose}. ${quest.stage === "ready_for_turn_in"
+      ? "Objectives are complete in the persisted quest log; travel to the giver and collect the reward. The reward has not been observed."
+      : quest.objectives ?? ""}`.slice(0, 1200),
       value: SoulLifeDecisionSchema.parse(value) };
   }
   return { soulId: event.soul_id, decisionId, path: "life", state: { event, awareness }, candidates,

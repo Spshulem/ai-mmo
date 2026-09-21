@@ -317,7 +317,7 @@ export class ContinuousLifeStore {
   async listQuestBootstrapCandidates(bootId: string): Promise<QuestBootstrapCandidate[]> {
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid
       FROM soul_playerbot p
-      JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status=3
+      JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status IN (1,3)
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       LEFT JOIN soul_life_event snapshot ON snapshot.source_kind='native'
@@ -377,7 +377,7 @@ export class ContinuousLifeStore {
       }
       const targetId = Number(targets[0]);
       const [eligible] = await connection.execute<RowDataPacket[]>(`SELECT 1 FROM acore_characters.character_queststatus
-        WHERE guid=? AND quest=? AND status=3 LIMIT 1 FOR SHARE`, [input.character_guid, targetId]);
+        WHERE guid=? AND quest=? AND status IN (1,3) LIMIT 1 FOR SHARE`, [input.character_guid, targetId]);
       if (!eligible[0]) throw new LifeClaimError("execution_target_stale");
       const [existing] = await connection.execute<RowDataPacket[]>(`SELECT lease_id,activity_id,activity_version,adapter,
         target_id,UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms,state,boot_id,character_guid,actor_generation
