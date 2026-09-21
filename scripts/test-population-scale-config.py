@@ -30,6 +30,7 @@ assert "account count must be 1..300" in native_cohort
 assert "LIVING_EMBODIED_TARGET=" in example
 assert "AIMMO_PLAYER_LIMIT=3200" in example
 assert 'AC_PLAYER_LIMIT: "${AIMMO_PLAYER_LIMIT:-3200}"' in compose
+assert 'cpu_shares: ${AI_MMO_WORLD_CPU_SHARES:-2048}' in compose
 assert "R.MAX_PLAYERS = 3200" in chat_runtime
 assert "R.SCAN_WINDOW = 1200" in chat_runtime
 assert not any("math.min(#players,1200)" in source for source in population_scripts)

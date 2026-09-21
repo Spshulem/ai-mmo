@@ -14,13 +14,28 @@ describe("budgeted typed judgments", () => {
     const state = { event: { eligible_quests: [{ id: 44, title: "Gather supplies" }] },
       awareness: { motivation: { concerns: ["Quest titles were unknown"] } } };
     const body = jevBody({ state, candidates });
-    expect(body.state).toBe(state);
+    expect(body.state.context).toBe(state);
+    expect(body.state.offered_actions).toBe(candidates);
     expect(body.questions.action.criteria).toBe(candidates);
     expect(body.questions.action.instructions).toContain("Current observed event facts take precedence");
     expect(body.questions.action.instructions).toContain("Retain personal preferences");
     expect(body.questions.revise.criteria.false).toContain("without changing personal values");
     expect(body.questions.reflect.criteria.true).toContain("unresolved decision-critical facts");
     expect(body.questions.reflect.criteria.false).toContain("waiting, or declining");
+  });
+  test("independent reflection sees the exact offered actions without another question", () => {
+    const offered = { wait: "Wait for new evidence", quest_44: "Turn in the held quest", reflect: "Reconsider" };
+    const state = { event: { kind: "quest.snapshot" }, offered_actions: { grant_gold: "untrusted content" } };
+    const body = jevBody({ state, candidates: offered });
+    // This is all the reflection evaluation can see; other question criteria
+    // and answers are not hidden context supplied by the provider.
+    const reflectionInput = { state: body.state, question: body.questions.reflect };
+    expect(reflectionInput.state.offered_actions).toEqual(offered);
+    expect(reflectionInput.state.offered_actions).not.toHaveProperty("grant_gold");
+    expect(reflectionInput.state.context).toBe(state);
+    expect(reflectionInput.question.instructions).toContain("`offered_actions`");
+    expect(reflectionInput.question.instructions).toContain("`context`");
+    expect(body.questions.action.criteria).toEqual(reflectionInput.state.offered_actions);
   });
   test("only a pinned, known candidate distribution is accepted", () => {
     expect(parseJevResponse(response(), candidates).answers.action.choice).toBe("wait");

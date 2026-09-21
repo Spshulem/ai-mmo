@@ -1,5 +1,12 @@
 # Native population scaling
 
+The worldserver defaults to CPU scheduling weight 2048, configurable with
+`AI_MMO_WORLD_CPU_SHARES` (1024 is Docker's ordinary weight). This gives the
+latency-sensitive game loop a larger share when its host is busy; it reserves
+no cores and does not change native load gates. Compare world tick latency,
+host contention and lease-attributed gameplay outcomes after changing it.
+More scheduling weight cannot compensate for an undersized host indefinitely.
+
 AI MMO keeps native Playerbots authoritative for character creation, levels,
 talents, equipment, professions and world placement. Scaling never rewrites an
 established character. The sidecar only prepares zero-model synthetic

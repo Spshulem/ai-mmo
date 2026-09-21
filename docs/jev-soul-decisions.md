@@ -26,6 +26,11 @@ invalid output, oversized state, errors or timeouts routes to the existing Luna
 path. If Luna also fails or the budget is exhausted, existing degradation and
 retry rules apply; failure never supplies action permission.
 
+All questions receive the observed `context` and exact `offered_actions` in
+shared state. Questions run independently: reflection must not depend on seeing
+another question's action criteria or answer. This supplies the evidence needed
+to assess candidate coverage without changing confidence or consent gates.
+
 For an explicitly authorized live trial, set `SOUL_JEV_MODE=hybrid`, enroll up to
 100 soul IDs in `SOUL_JEV_COHORT`, and set `SOUL_JEV_SAMPLE_PERCENT=0` to disable
 shadow calls outside that cohort. Enrolled souls evaluate every eligible event
