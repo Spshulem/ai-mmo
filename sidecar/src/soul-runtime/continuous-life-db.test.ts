@@ -263,7 +263,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const store = new ContinuousLifeStore(db);
     // The production query is exercised against isolated character fixtures;
     // no realm character or online status is changed by this test.
-    const bootstrap = new ContinuousLifeStore({ execute: (sql: string, args: unknown[]) =>
+    const bootstrap = new ContinuousLifeStore({ execute: (sql: string, args: string[]) =>
       db.execute(sql.replace("acore_characters.characters", "bootstrap_characters"), args) } as never);
     try {
       const now = Date.now();
