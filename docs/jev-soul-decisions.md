@@ -182,7 +182,16 @@ of the exact quest scope; existing native pathfinding, object interaction and
 looting must still succeed. A spawn record is a travel hint, not proof that an
 object is currently spawned, accessible or looted. If no matching source is
 known, the existing quest-POI path remains available. This does not implement
-spell/healing, escort or other scripted quest mechanics or certify a reward.
+general spell/healing, escort or other scripted quest mechanics or certify a reward.
+
+The survivor-rescue adapter handles the native `Rescue the Survivors!` quest
+under an exact active quest lease. It finds an injured, friendly, same-phase
+survivor and uses an active, known helpful spell with the Gift of the Naaru
+family flag consumed by the realm's survivor script. Normal spell checks retain
+cooldown, range, line-of-sight and resource requirements. Already-rescuing NPCs
+are excluded; the native script alone grants credit after its normal delay.
+Missing abilities or unusable casts grant neither progress nor a replacement
+goal. Other spell and scripted quest mechanics are not implied by this adapter.
 
 ## Battleground attempt recovery
 
