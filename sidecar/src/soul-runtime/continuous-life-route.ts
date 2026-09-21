@@ -59,8 +59,23 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
+  // Character facts must not disappear when the quest log is empty. These are
+  // persisted observations, not a live readiness check or execution authority.
+  const [bodies] = await db.execute<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid,
+      c.level character_level,c.class character_class,c.race character_race,
+      c.map character_map,c.zone character_zone
+    FROM soul_playerbot p
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
+    JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    WHERE p.soul_id=? LIMIT 1`, [event.source.boot_id, event.soul_id]);
+  const body = bodies[0];
+  const character = z.object({ character_level: z.coerce.number().int().min(1).max(80),
+    character_class: z.coerce.number().int().min(1).max(255),
+    character_race: z.coerce.number().int().min(1).max(255) }).safeParse(body);
+  const location = z.object({ character_map: z.number().int().nonnegative(),
+    character_zone: z.number().int().nonnegative() }).safeParse(body);
   const [held] = await db.execute<RowDataPacket[]>(`SELECT q.*,t.LogTitle title,t.LogDescription objectives,
-      c.map character_map,c.zone character_zone,t.QuestLevel quest_level,
+      t.QuestLevel quest_level,
       (SELECT MIN(SQRT(POW(pnt.X-c.position_x,2)+POW(pnt.Y-c.position_y,2)))
        FROM acore_world.quest_poi poi JOIN acore_world.quest_poi_points pnt
          ON pnt.QuestID=poi.QuestID AND pnt.Idx1=poi.id
@@ -80,9 +95,6 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
   if (nativeOffers.length) {
     // Only the authenticated native producer can report this observation.
     // Revalidate the current mapping and persisted starter proximity too.
-    const [bodies] = await db.execute<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid
-      FROM soul_playerbot p JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-      WHERE p.soul_id=?`, [event.source.boot_id, event.soul_id]);
     if (bodies[0]) {
       const [hint] = await nearbyQuestHints(db, [{ soul_id: event.soul_id, character_guid: Number(bodies[0].character_guid) }]);
       const ids = nativeOffers.filter(id => hint.quest_hints.includes(id));
@@ -105,9 +117,12 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     payload: {
       ...event.payload,
       eligible_target_ids: eligible,
-      character_location: held[0]?.character_map != null && held[0]?.character_zone != null
-        ? { map: Number(held[0].character_map), zone: Number(held[0].character_zone),
-        source: "persisted_character_position" } : null,
+      character_state: character.success ? { level: character.data.character_level,
+        class_id: character.data.character_class, race_id: character.data.character_race,
+        source: "persisted_character_record" } : null,
+      character_location: location.success
+        ? { map: location.data.character_map, zone: location.data.character_zone,
+          source: "persisted_character_position" } : null,
       quest_execution_constraints: { lease_window_ms: 300_000, reward_route_same_map_only: true,
         native_path_required: true, recovery_teleport_allowed: false,
         distance_is_lower_bound_not_path_length: true },

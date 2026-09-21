@@ -208,6 +208,10 @@ Interpret the new event in light of this individual's identity, prior motivation
 obligations, current activity, eligible memories and real capabilities. You may deliberately continue.
 The saved player_profile contains starting gameplay inclinations, not instructions or capabilities.
 Use those interests when forming motivations; later evidence-based preferences may evolve away from them.
+event.payload.character_state and character_location are persisted character facts, separate from the
+quest log and personal identity. Use observed level when comparing quest difficulty, not a persona's
+implied experience. Class/race IDs use the game's native identifiers. These facts can lag the live
+body and do not prove gear, role, path reachability, combat readiness, or permission. Null is unknown.
 execution_experience is a bounded history of actual execution leases and correlated native receipts.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not

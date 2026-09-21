@@ -148,6 +148,8 @@ describe("continuous soul life contracts", () => {
 
   test("hydration exposes persisted quest stage and partial counters without claiming a reward", async () => {
     const db = { execute: async (sql: string) => {
+      if (sql.includes("SELECT p.soul_id")) return [[{ character_level: 55, character_class: 1,
+        character_race: 2, character_map: 1, character_zone: 15 }], []];
       expect(sql).toContain("q.status IN (1,3)");
       return [[{ quest: 45, status: 1, title: "Return the supplies", objectives: "Collect supplies",
         itemcount1: 6, RequiredItemCount1: 6, character_map: 1, character_zone: 15, quest_level: 55, reward_distance: 10674.2 },
@@ -164,6 +166,7 @@ describe("continuous soul life contracts", () => {
         progress_source: "persisted_quest_log", progress: [{ kind: "creature_or_object", slot: 2, current: 2, required: 8 }] },
     ]);
     expect(hydrated.payload.character_location).toEqual({ map: 1, zone: 15, source: "persisted_character_position" });
+    expect(hydrated.payload.character_state).toEqual({ level: 55, class_id: 1, race_id: 2, source: "persisted_character_record" });
     expect(hydrated.payload.quest_execution_constraints).toMatchObject({ lease_window_ms: 300_000,
       native_path_required: true, recovery_teleport_allowed: false, distance_is_lower_bound_not_path_length: true });
   });
@@ -177,7 +180,7 @@ describe("continuous soul life contracts", () => {
       queries.push(sql);
       return [[{ quest: 45, status: 3, title: "Collect supplies", RequiredItemCount1: 6, itemcount1: 0 }], []];
     } } as never, accepted);
-    expect(queries).toHaveLength(1);
+    expect(queries).toHaveLength(2);
     expect(held.kind).toBe("quest.accepted");
     expect(held.payload.available_adapters).toEqual(["quest"]);
     expect(held.payload.eligible_target_ids).toEqual([45]);
@@ -187,6 +190,33 @@ describe("continuous soul life contracts", () => {
     expect(unsaved.payload.eligible_target_ids).toEqual([]);
     expect(unsaved.payload.available_adapters).toEqual([]);
     expect(unsaved.kind).toBe("quest.accepted");
+  });
+
+  test("an empty quest log retains mapped character facts without minting activities", async () => {
+    const snapshot = { ...event, kind: "quest.snapshot",
+      source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
+      payload: { character_state: { level: 80 }, character_location: { map: 999, zone: 999 } } };
+    let online = true;
+    const db = { execute: async (sql: string, params: unknown[]) => {
+      if (sql.includes("SELECT p.soul_id")) {
+        expect(sql).toContain("r.boot_id=?");
+        expect(sql).toContain("c.guid=p.character_guid AND c.online=1");
+        expect(params).toEqual(["boot-1", 7]);
+        return [online ? [{ character_level: 14, character_class: 5, character_race: 5,
+          character_map: 0, character_zone: 85 }] : [], []];
+      }
+      return [[], []];
+    } } as never;
+    const observed = await hydrateNativeQuestTargets(db, snapshot);
+    expect(observed.payload.character_state).toEqual({ level: 14, class_id: 5, race_id: 5,
+      source: "persisted_character_record" });
+    expect(observed.payload.character_location).toEqual({ map: 0, zone: 85, source: "persisted_character_position" });
+    expect(observed.payload.eligible_target_ids).toEqual([]);
+    expect(observed.payload.available_adapters).toEqual([]);
+    online = false;
+    const unavailable = await hydrateNativeQuestTargets(db, snapshot);
+    expect(unavailable.payload.character_state).toBeNull();
+    expect(unavailable.payload.character_location).toBeNull();
   });
 
   test("refusal suppression only trusts versioned native observations", () => {

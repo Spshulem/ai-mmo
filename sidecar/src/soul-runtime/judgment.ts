@@ -122,6 +122,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       value: SoulLifeDecisionSchema.parse(value) };
   }
   return { soulId: event.soul_id, decisionId, path: "life", state: { event, awareness,
+    character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown.",
     execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change." }, candidates,
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
       : value.disposition === "commit" && value.activity?.adapter === "quest" && value.activity.scope.target_ids.length === 1
