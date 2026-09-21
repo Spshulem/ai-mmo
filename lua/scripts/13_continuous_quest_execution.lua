@@ -1,10 +1,12 @@
 -- Poll soul-approved quest plans and hand one exact quest to Playerbots.
 -- Playerbots owns movement/combat mechanics; it never chooses the objective.
 local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,
-    candidateCursor=0,bootstrapCursor=0,nextPoll=0,pendingSince=0,pendingFinish=nil}
+    candidateCursor=0,bootstrapCursor=0,nextPoll=0,pendingSince=0,pendingFinish=nil,
+    hydrating={},stats={}}
 AI_MMO.continuous_quest_execution=E
 E.enabled=os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
 if not E.enabled then return end
+local function count(key) E.stats[key]=(E.stats[key] or 0)+1 end
 
 local function integer(value,minimum,maximum)
     return type(value)=='number' and value%1==0 and value>=minimum and value<=maximum
@@ -61,19 +63,46 @@ local function claim(player,soul,boot)
         or player:GetGroup() then return false end
     local actorGeneration=generation(player);local ref=C.capture(player)
     if not ref then return false end
+    -- A durable candidate does not populate this process's identity cache.
+    -- Hydrate before consuming a one-shot lease, especially after restart.
+    local mapped=AI_MMO.cached_playerbot_soul(player)
+    if mapped~=soul then
+        if mapped~=nil then count('mapping_mismatch');return false end
+        local pending=E.hydrating[ref.guid]
+        if pending and os.time()-pending.started<15 then return false end
+        if type(AI_MMO.find_playerbot_soul_async)~='function' then return false end
+        local lookup={started=os.time()};E.hydrating[ref.guid]=lookup;count('mapping_lookup')
+        local function finish(resolved)
+            if E.hydrating[ref.guid]~=lookup then return end
+            E.hydrating[ref.guid]=nil
+            local current=C.resolve(ref)
+            if resolved==soul and current and N.boot_id==boot and generation(current)==actorGeneration
+                and AI_MMO.cached_playerbot_soul(current)==soul then
+                count('mapping_ready');claim(current,soul,boot)
+            end
+        end
+        local ok,queued=pcall(AI_MMO.find_playerbot_soul_async,player,finish)
+        if not ok or not queued then finish(nil) end
+        CreateLuaEvent(function()finish(nil)end,8000,1)
+        return ok and queued or false
+    end
     local request={soul_id=soul,boot_id=boot,character_guid=player:GetGUIDLow(),actor_generation=actorGeneration}
     local finished=false
     local function done(status,raw)
         if finished then return end;finished=true
         local decoded,lease=pcall(AI_MMO.production_decode,raw)
-        if status~=200 or not decoded or type(lease)~='table' or not uuid(lease.lease_id)
+        if status~=200 then count('claim_failed');return end
+        if not decoded or type(lease)~='table' or not uuid(lease.lease_id)
             or not uuid(lease.activity_id) or lease.adapter~='quest'
             or not integer(lease.activity_version,1,9007199254740991)
             or not integer(lease.target_id,1,4294967295) or not integer(lease.expires_at_ms,1,9007199254740991)
-            or os.time()*1000>=lease.expires_at_ms or E.attempted[lease.lease_id] then return end
+            or os.time()*1000>=lease.expires_at_ms then count('claim_invalid');return end
+        if E.attempted[lease.lease_id] then return end
         local current=C.resolve(ref)
         if not current or N.boot_id~=boot or generation(current)~=actorGeneration
-            or current:GetGUIDLow()~=request.character_guid or AI_MMO.cached_playerbot_soul(current)~=soul then return end
+            or current:GetGUIDLow()~=request.character_guid or AI_MMO.cached_playerbot_soul(current)~=soul then
+            count('claim_stale');return
+        end
         E.attempted[lease.lease_id]=true
         E.active[current:GetGUIDLow()]={lease_id=lease.lease_id,activity_id=lease.activity_id,
             activity_version=lease.activity_version,target_id=lease.target_id,expires_at_ms=lease.expires_at_ms,
@@ -90,8 +119,10 @@ local function claim(player,soul,boot)
         end)
         -- A post-claim actor change leaves an issued one-shot lease. Keep it
         -- locally until the deadline and reconcile as failed; never replay it.
+        count(sent and 'command_sent' or 'command_failed')
         if not sent then return end
     end
+    count('claim_requested')
     local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/quest-executions/claim',request,nil,done)
     if not ok or not queued then done(0,nil) end
     CreateLuaEvent(function()done(0,nil)end,8000,1)
@@ -219,6 +250,15 @@ local function drive()
     expireOne()
     fenceBatch()
     if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll() end
+    if os.time()>=(E.nextReport or 0) then
+        E.nextReport=os.time()+60
+        local fields={}
+        for _,key in ipairs({'mapping_lookup','mapping_ready','mapping_mismatch','claim_requested',
+            'claim_failed','claim_invalid','claim_stale','command_sent','command_failed'}) do
+            fields[#fields+1]=key..'='..(E.stats[key] or 0)
+        end
+        print('[ai-mmo] quest_dispatch '..table.concat(fields,' '))
+    end
 end
 if type(CreateLuaEvent)=='function' then CreateLuaEvent(drive,1000,0) end
 if type(RegisterServerEvent)=='function' then

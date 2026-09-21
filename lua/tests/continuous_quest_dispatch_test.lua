@@ -5,6 +5,7 @@ os.getenv=function(k) if k=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' then retu
 local now=1000
 os.time=function()return now end
 local timers,commands={},{}
+local mapping,lookups,claims=nil,{},0
 local player={}
 function player:GetGUIDLow()return 101 end
 function player:IsInWorld()return true end
@@ -21,25 +22,35 @@ local lease='00000000-0000-4000-8000-000000000002'
 AI_MMO={
   native_sessions={ready=true,boot_id=boot},
   chat_runtime={actor_kind=function()return 'playerbot' end,generation=function()return 7 end,
-    capture=function(p)return p end,resolve=function(p)return p end},
-  is_playerbot_session=function()return true end,cached_playerbot_soul=function()return 42 end,
-  production_decode=function(v)return v end,
+    capture=function()return {guid=101} end,resolve=function()return player end},
+  is_playerbot_session=function()return true end,cached_playerbot_soul=function()return mapping end,
+  find_playerbot_soul_async=function(_,done)lookups[#lookups+1]=done;return true end,
   sidecar_request_async=function(_,_,_,_,done)
-    done(200,{boot_id=boot,candidates={{soul_id=42,character_guid=101,actor_generation=7}},bootstrap_candidates={}})
+    done(200,'{"boot_id":"'..boot..'","candidates":[{"soul_id":42,"character_guid":101,"actor_generation":7}],"bootstrap_candidates":[]}')
     return true
   end,
   sidecar_post_async=function(path,_,_,done)
     assert(path=='/soul/life/quest-executions/claim')
-    done(200,{lease_id=lease,activity_id=boot,activity_version=1,adapter='quest',target_id=348,expires_at_ms=1300000})
+    claims=claims+1
+    done(200,'{"lease_id":"'..lease..'","activity_id":"'..boot..'","activity_version":1,"adapter":"quest","target_id":348,"expires_at_ms":1300000}')
     return true
   end,
 }
+dofile('lua/scripts/25_production_json.lua')
 dofile('lua/scripts/13_continuous_quest_execution.lua')
 timers[1]()
+assert(claims==0 and #commands==0,'cold identity cache must hydrate before consuming a durable lease')
+mapping=42
+for _,done in ipairs(lookups)do done(mapping)end
+assert(claims==1,'the hydrated actor may claim once')
+for _,done in ipairs(lookups)do done(mapping)end
+assert(claims==1,'duplicate lookup callbacks cannot replay the claim')
 assert(#commands==2 and commands[1]=='rpg do quest fence','fence must share the native quest trigger')
 assert(commands[2]=='rpg do quest activity '..lease..' 348 0 1300000','quest must be the sole admission command')
 now=1006;timers[1]()
 assert(#commands==2,'an already attempted lease was dispatched again')
+local previous=claims;mapping=99;now=1012;timers[1]()
+assert(claims==previous,'a mismatched identity must not consume a lease')
 for _,command in ipairs(commands) do assert(not command:match('^nc '),'strategy reset can erase pending admission') end
 os.getenv,os.time=oldEnv,oldTime
 print('Atomic quest dispatch and one-shot delivery PASS')
