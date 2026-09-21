@@ -13,7 +13,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     admin = mysql.createPool(config);
     await admin.query(`CREATE DATABASE \`${schema}\``); created = true;
     db = mysql.createPool({ ...config, database: schema });
-    for (const table of ["soul", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
+    for (const table of ["soul", "soul_player_profile", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
       "soul_native_runtime", "soul_native_actor_session"]) {
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     }
@@ -32,6 +32,11 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       sequence_number,online,observed_ms,payload_hash) VALUES
       (1,101,'boot-1',1,1,1,1,REPEAT('a',64)),(2,102,'boot-1',1,2,1,1,REPEAT('b',64))`);
     await db.query(`INSERT INTO soul_goal(soul_id,goal_text) VALUES(1,'Legacy questing preference'),(2,'Legacy social preference')`);
+    await db.query(`INSERT INTO soul_player_profile(soul_id,fictional_region,timezone_name,age_band,
+      fictional_occupation,life_context,play_schedule_json,preferred_content_json,preferred_roles_json,
+      skill_level,chat_style,chat_cadence,rp_intensity,social_openness,helpfulness,competitiveness,generator_version,generation_seed)
+      VALUES(1,'fixture','Etc/UTC','25_34','fixture','fixture','[]','["professions","pvp"]','["tank"]',
+      'experienced','fixture','quiet',0,40,50,68,'living-player-v1','fixture')`);
   }, 30_000);
   afterAll(async () => {
     if (db) await db.end();
@@ -73,6 +78,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       .rejects.toBeInstanceOf(LifeEventConflictError);
     const claim = await store.claim("fixture", 1);
     expect(claim?.event.event_id).toBe(first.event_id);
+    expect(claim?.awareness.player_profile).toMatchObject({ preferred_content: ["professions", "pvp"], competitiveness: 68 });
     expect((await store.commit(claim!, decision(first.event_id))).committed).toBe(true);
     const [states] = await db.query<any[]>("SELECT state_version,motivation_version,active_activity_id FROM soul_life_state WHERE soul_id=1");
     expect([Number(states[0].state_version), Number(states[0].motivation_version)]).toEqual([1, 1]);
@@ -84,7 +90,9 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(routineKinds).toEqual(["combat.tick"]);
 
     expect((await store.ingest({ ...first, soul_id: 2 })).duplicate).toBe(true);
-    expect((await store.claim("fixture", 2))?.event.event_id).toBe(first.event_id);
+    const noProfileClaim = await store.claim("fixture", 2);
+    expect(noProfileClaim?.event.event_id).toBe(first.event_id);
+    expect(noProfileClaim?.awareness.player_profile).toBeNull();
 
     const next = event();
     await store.ingest(next);

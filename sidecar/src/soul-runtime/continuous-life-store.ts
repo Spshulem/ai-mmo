@@ -1,4 +1,5 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
+import { readDecisionProfile } from "./decision-profile.ts";
 import {
   SoulLifeEventSchema,
   SoulLifeDecisionSchema,
@@ -453,6 +454,7 @@ export class ContinuousLifeStore {
         WHERE soul_id=? AND version=?`, [row.soul_id, life.motivation_version]);
       const [identity] = await connection.execute<RowDataPacket[]>(`SELECT s.name,s.persona_json,g.goal_text legacy_goal,
         g.intent_text legacy_intent FROM soul s LEFT JOIN soul_goal g ON g.soul_id=s.id WHERE s.id=?`, [row.soul_id]);
+      const playerProfile = await readDecisionProfile(connection, Number(row.soul_id));
       const [activity] = life.active_activity_id ? await connection.execute<RowDataPacket[]>(
         "SELECT activity_id,purpose_text,adapter,scope_json,state,review_at,expires_at FROM soul_activity_plan WHERE activity_id=?",
         [life.active_activity_id],
@@ -472,6 +474,7 @@ export class ContinuousLifeStore {
         event: storedEvent(row, Number(row.soul_id)),
         awareness: {
           identity: identity[0] ? { name: identity[0].name, persona: json(identity[0].persona_json) } : null,
+          player_profile: playerProfile,
           motivation: motivation[0] ? json(motivation[0].state_json) : null,
           self_assessment_required: Number(life.motivation_version) === 0,
           current_activity: activity[0] ? { ...activity[0], scope_json: json(activity[0].scope_json) } : null,

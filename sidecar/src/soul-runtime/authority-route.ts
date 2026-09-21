@@ -11,6 +11,7 @@ import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
 import { JEV_MODEL, jevConfig } from '../jev.ts';
+import { readDecisionProfile } from './decision-profile.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -90,7 +91,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         FROM soul_life_state s
         LEFT JOIN soul_motivation_revision m ON m.soul_id=s.soul_id AND m.version=s.motivation_version
         LEFT JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id WHERE s.soul_id=?`,[soul!.id]):[[]];
-      const state={persona:decode(soul!.persona_json),goal:goals[0]??null,obligations,
+      const state={persona:decode(soul!.persona_json),player_profile:await readDecisionProfile(db,Number(soul!.id)),
+          goal:goals[0]??null,obligations,
           persistent_motivation:life[0]?.motivation?decode(life[0].motivation):null,
           current_activity:life[0]?{purpose:life[0].current_purpose,scope:decode(life[0].current_scope),state:life[0].activity_state}:null,
           memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,

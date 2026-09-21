@@ -51,7 +51,10 @@ describe("soul judgment routing", () => {
     expect((await judge(input, async () => { throw new Error("private provider detail"); }, config))!.observation.status).toBe("error");
   });
   test("current native quest candidates bind one allowed target and retain evidence", () => {
-    const c = claim(), proposed = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    const c = claim();
+    c.awareness.player_profile = { preferred_content: ["pvp", "professions"], competitiveness: 68 };
+    const proposed = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    expect((proposed.state as { awareness: unknown }).awareness).toBe(c.awareness);
     expect(Object.keys(proposed.candidates)).toEqual(["reflect", "wait", "quest_44"]);
     const action = proposed.candidates.quest_44!.value!;
     expect(() => validateDecisionCapabilities(action, c.event)).not.toThrow();

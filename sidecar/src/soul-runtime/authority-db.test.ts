@@ -17,7 +17,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     admin=mysql.createPool(config);
     await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
     db=mysql.createPool({...config,database:schema});
-    for(const table of ['soul','soul_playerbot','soul_goal','memory','soul_commitment',
+    for(const table of ['soul','soul_player_profile','soul_playerbot','soul_goal','memory','soul_commitment',
       'soul_commitment_participant','soul_commitment_event','soul_world_event'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
@@ -25,6 +25,11 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     await db.query("INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone) VALUES(1,1,1,'AuthorityFixture',?,'alliance','fixture')",[JSON.stringify({vibe:'cautious'})]);
     // Derive required mapping defaults from native schema; no live character is used.
     await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class) VALUES(1,101,1,1,1)");
+    await db.query(`INSERT INTO soul_player_profile(soul_id,fictional_region,timezone_name,age_band,
+      fictional_occupation,life_context,play_schedule_json,preferred_content_json,preferred_roles_json,
+      skill_level,chat_style,chat_cadence,rp_intensity,social_openness,helpfulness,competitiveness,generator_version,generation_seed)
+      VALUES(1,'fixture','Etc/UTC','25_34','fixture','fixture','[]','["professions","pvp"]','["tank"]',
+      'experienced','fixture','quiet',0,40,50,68,'living-player-v1','fixture')`);
   },30_000);
   afterAll(async()=>{
     if(db)await db.end();
@@ -40,7 +45,10 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     let started!:()=>void;
     const entered=new Promise<void>(resolve=>started=resolve);
     const barrier=new Promise<void>(resolve=>release=resolve);
-    const app=createAuthorityRoute(()=>db,(async()=>{started();await barrier;return infer()({} as never);}) as typeof completeStructured);
+    const app=createAuthorityRoute(()=>db,(async(input)=>{
+      expect(JSON.parse(input.user).player_profile).toMatchObject({preferred_content:['professions','pvp'],competitiveness:68});
+      started();await barrier;return infer()({} as never);
+    }) as typeof completeStructured);
     const q=request(),first=post(app,'/decide',q);
     await entered;
     const competing=await post(app,'/decide',{...request(),player_guid:303});

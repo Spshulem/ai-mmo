@@ -31,6 +31,14 @@ shared state. Questions run independently: reflection must not depend on seeing
 another question's action criteria or answer. This supplies the evidence needed
 to assess candidate coverage without changing confidence or consent gates.
 
+Continuous appraisals and activity/chat decisions also read saved gameplay
+preferences from `soul_player_profile`: content interests, preferred roles,
+skill, sociability, helpfulness and competitiveness. Both model paths receive
+the same context. These are starting inclinations, not action assignments;
+current motivations may evolve, and role preferences never grant capabilities.
+Missing or invalid profiles remain unknown. No profile, motivation, refusal or
+consent is rewritten by supplying this context to the next normal decision.
+
 For an explicitly authorized live trial, set `SOUL_JEV_MODE=hybrid`, enroll up to
 100 soul IDs in `SOUL_JEV_COHORT`, and set `SOUL_JEV_SAMPLE_PERCENT=0` to disable
 shadow calls outside that cohort. Enrolled souls evaluate every eligible event
