@@ -13,6 +13,8 @@ import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
 import { JEV_MODEL, jevConfig } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
 import { PvpIdleSchema, reconcilePvpIdle } from './pvp-reconciliation.ts';
+import { ContinuousLifeStore } from './continuous-life-store.ts';
+import { pvpLifeEvent } from './pvp-life.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -167,16 +169,19 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   app.post('/pvp-idle',zValidator('json',PvpIdleSchema),async c=>{
-    const conn=await getDb().getConnection();
+    const db=getDb(),conn=await db.getConnection();
     try{
       await conn.beginTransaction();
-      const result=await reconcilePvpIdle(conn,c.req.valid('json'));
+      const result=await reconcilePvpIdle(conn,c.req.valid('json'),async(soulId,decisionId)=>{
+        await new ContinuousLifeStore(db).ingest(pvpLifeEvent({soulId,decisionId,
+          phase:'ended_unverified',source:'native_warsong_idle',instanceId:null}),conn);
+      });
       if('error' in result){await conn.rollback();return c.json(result,409);}
       await conn.commit();return c.json(result);
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   app.post('/pvp-progress',zValidator('json',pvpProgressSchema),async c=>{
-    const q=c.req.valid('json'),conn=await getDb().getConnection();
+    const q=c.req.valid('json'),db=getDb(),conn=await db.getConnection();
     try{
       await conn.beginTransaction();
       const [rows]=await conn.execute<DecisionRow[]>('SELECT * FROM soul_authority_decision WHERE decision_id=? FOR UPDATE',[q.decision_id]);
@@ -203,6 +208,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
         '$.pvp_phase',?,'$.pvp_instance',?,'$.pvp_observed_at',CAST(NOW(3) AS CHAR)) WHERE decision_id=?`,
         [q.phase,q.instance_id,q.decision_id]);
+      await new ContinuousLifeStore(db).ingest(pvpLifeEvent({soulId:Number(row.soul_id),
+        decisionId:q.decision_id,phase:q.phase,source:q.source,instanceId:q.instance_id}),conn);
       await conn.commit();return c.json({recorded:true,source:q.source,phase:q.phase});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });

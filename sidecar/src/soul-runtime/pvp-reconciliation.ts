@@ -11,7 +11,8 @@ export const PvpIdleSchema = z.object({
   source: z.literal('native_warsong_idle'),
 }).strict().refine(q => Number(q.snapshot.split(':')[1]) === q.character_guid);
 
-export async function reconcilePvpIdle(conn: PoolConnection, q: z.infer<typeof PvpIdleSchema>) {
+export async function reconcilePvpIdle(conn: PoolConnection, q: z.infer<typeof PvpIdleSchema>,
+  onRetired: (soulId: number, decisionId: string) => Promise<void>) {
   const [runtime] = await conn.execute<RowDataPacket[]>(
     'SELECT boot_id,started_ms,UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_native_runtime WHERE singleton=1 FOR SHARE');
   const r = runtime[0];
@@ -38,6 +39,7 @@ export async function reconcilePvpIdle(conn: PoolConnection, q: z.infer<typeof P
       '$.pvp_phase','ended_unverified','$.pvp_end_reason','native_idle_without_completion',
       '$.pvp_idle_boot',?,'$.pvp_idle_observed_ms',?,'$.pvp_idle_snapshot',?) WHERE decision_id=?`,
       [q.boot_id, q.observed_ms, q.snapshot, row.decision_id]);
+    await onRetired(Number(mapping[0].soul_id), String(row.decision_id));
   }
   return { reconciled: rows.length, completion_certified: false, fresh_choice_required: true } as const;
 }

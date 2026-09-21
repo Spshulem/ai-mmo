@@ -4,6 +4,7 @@ import mysql,{type Pool} from 'mysql2/promise';
 import {createAuthorityRoute} from './authority-route.ts';
 import {inspectAuthority} from './authority-inspector.ts';
 import {digest} from './authority.ts';
+import {ContinuousLifeStore} from './continuous-life-store.ts';
 import type {completeStructured} from '../llm.ts';
 
 // Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
@@ -18,7 +19,10 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
     db=mysql.createPool({...config,database:schema});
     for(const table of ['soul','soul_player_profile','soul_playerbot','soul_goal','memory','soul_commitment',
-      'soul_commitment_participant','soul_commitment_event','soul_world_event','soul_native_runtime'])
+      'soul_commitment_participant','soul_commitment_event','soul_world_event','soul_native_runtime',
+      'soul_native_actor_session','soul_life_state','soul_life_event','soul_event_inbox',
+      'soul_motivation_revision','soul_relationship_revision','soul_activity_plan',
+      'soul_activity_execution_lease','soul_refusal_context','soul_attention_schedule','soul_life_decision'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
     await db.query(migration);
@@ -148,6 +152,19 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     const progress={...claim,source:'native_bg_snapshot',instance_id:17,phase:'completed'};
     expect((await post(restart,'/pvp-progress',progress)).status).toBe(409);
     expect((await post(restart,'/pvp-progress',{...progress,phase:'entered',snapshot:'other-session'})).status).toBe(409);
+    // Inject a real transaction failure in this disposable schema. The phase
+    // cannot advance unless the outcome also reaches the durable soul inbox.
+    restart.onError((_error,c)=>c.json({error:'fixture_storage_failure'},503));
+    await db.query(`CREATE TRIGGER reject_pvp_inbox BEFORE INSERT ON soul_event_inbox
+      FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture inbox unavailable'`);
+    try {
+      expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(503);
+      const [phase]=await db.query<any[]>("SELECT JSON_EXTRACT(result_json,'$.pvp_phase') phase FROM soul_authority_decision WHERE decision_id=?",[q.decision_id]);
+      expect(phase[0].phase).toBeNull();
+      const [events]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE source_boot_id=?",[q.decision_id]);
+      expect(Number(events[0].n)).toBe(0);
+    } finally { await db.query('DROP TRIGGER reject_pvp_inbox'); }
+    expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(200);
     expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(200);
     expect((await post(restart,'/pvp-progress',{...progress,instance_id:18})).status).toBe(409);
     expect((await post(restart,'/pvp-progress',{...progress,source:'native_pvpstats',instance_id:18})).status).toBe(409);
@@ -155,6 +172,24 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect(verified.slice(0,2)).toEqual([17,101]);
     expect(typeof verified[2]).toBe('string');
     expect((await post(restart,'/pvp-progress',progress)).status).toBe(200);
+    const [events]=await db.query<any[]>(`SELECT e.event_kind,e.source_kind,i.state FROM soul_life_event e
+      JOIN soul_event_inbox i ON i.event_id=e.event_id WHERE e.source_boot_id=? ORDER BY i.sequence_no`,[q.decision_id]);
+    expect(events).toEqual([
+      {event_kind:'pvp.entered',source_kind:'system',state:'pending'},
+      {event_kind:'pvp.completed',source_kind:'system',state:'pending'},
+    ]);
+    const life=new ContinuousLifeStore(db),reassessment=await life.claim('pvp-reassessment',1);
+    expect(reassessment?.event.kind).toBe('pvp.completed');
+    expect(reassessment?.event.payload).toMatchObject({authority_decision_id:q.decision_id,
+      available_adapters:[],fresh_choice_required:true,persisted_match_receipt_verified:true});
+    // A scripted model fixture validates reassessment persistence only, not
+    // live gameplay or permission to queue another match.
+    const eventId=reassessment!.event.event_id;
+    expect((await life.commit(reassessment!,{decision_id:crypto.randomUUID(),disposition:'wait',
+      motivation:{change:'revise',state:{aspirations:[],concerns:[],preferences:[],uncertainties:[],
+        summary:'Consider the observed match outcome before choosing again.'},evidence:[eventId]},
+      relationships:[],activity:null,speech:null,attention:{routine_event_kinds:[],review_after_ms:60000},
+      rationale:'The match receipt is new evidence, not consent for another queue.',evidence:[eventId]})).committed).toBe(true);
     expect((await post(restart,'/pvp-progress',{...progress,phase:'entered'})).status).toBe(409);
     expect((await post(restart,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(200);
     expect(calls).toBe(2);
@@ -188,6 +223,13 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect(await recovered.json()).toEqual({reconciled:1,completion_certified:false,fresh_choice_required:true});
     expect(calls).toBe(1);
     expect((await (await post(restart,'/pvp-idle',proof())).json() as any).reconciled).toBe(0);
+    const [ended]=await db.query<any[]>(`SELECT e.event_kind,e.payload_json,i.state FROM soul_life_event e
+      JOIN soul_event_inbox i ON i.event_id=e.event_id WHERE e.source_boot_id=?`,[q.decision_id]);
+    expect(ended).toHaveLength(1);
+    const payload=typeof ended[0].payload_json==='string'?JSON.parse(ended[0].payload_json):ended[0].payload_json;
+    expect(ended[0].event_kind).toBe('pvp.attempt.failed');expect(ended[0].state).toBe('pending');
+    expect(payload).toMatchObject({native_match_end_observed:false,persisted_match_receipt_verified:false,
+      reason:'native_idle_without_completion',available_adapters:[]});
     const lateReceipt=await post(restart,'/receipt',{decision_id:q.decision_id,character_guid:101,player_guid:101,outcome:'issued'});
     expect((await lateReceipt.json() as any).recorded).toBe(false);
     expect((await post(restart,'/pvp-progress',{...claim,source:'native_bg_snapshot',instance_id:17,phase:'entered'})).status).toBe(409);

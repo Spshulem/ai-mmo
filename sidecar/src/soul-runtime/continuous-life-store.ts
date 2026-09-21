@@ -198,7 +198,9 @@ export class ContinuousLifeStore {
     if (result.swept) this.nextExecutionSweepMs = Date.now() + 10_000;
   }
 
-  async ingest(raw: unknown): Promise<{ event_id: string; duplicate: boolean; inbox_state: string }> {
+  // With an existing transaction, the caller owns begin/commit/rollback/release.
+  // This lets verified adapter outcomes and their inbox delivery commit atomically.
+  async ingest(raw: unknown, transaction?: PoolConnection): Promise<{ event_id: string; duplicate: boolean; inbox_state: string }> {
     const event = SoulLifeEventSchema.parse(raw);
     // Recipient is intentionally excluded: one observed event can be delivered
     // to several independently deciding souls without becoming several facts.
@@ -209,9 +211,9 @@ export class ContinuousLifeStore {
       audience: event.audience, authority: event.authority, payload_version: event.payload_version,
       payload: event.payload,
     });
-    const connection = await this.db.getConnection();
+    const connection = transaction ?? await this.db.getConnection();
     try {
-      await connection.beginTransaction();
+      if (!transaction) await connection.beginTransaction();
       const [souls] = await connection.execute<RowDataPacket[]>("SELECT id FROM soul WHERE id=?", [event.soul_id]);
       if (!souls[0]) throw new LifeClaimError("inbox_unavailable");
       const life = await ensureLifeState(connection, event.soul_id);
@@ -227,7 +229,7 @@ export class ContinuousLifeStore {
           "SELECT state FROM soul_event_inbox WHERE soul_id=? AND event_id=?", [event.soul_id, event.event_id],
         );
         if (deliveries[0]) {
-          await connection.commit();
+          if (!transaction) await connection.commit();
           return { event_id: event.event_id, duplicate: true, inbox_state: String(deliveries[0].state) };
         }
       } else {
@@ -319,12 +321,12 @@ export class ContinuousLifeStore {
         event.soul_id, event.event_id, Number(sequences[0]?.next_sequence ?? 1), admission.priority,
         inboxState, admission.reviewWithinMs * 1_000, Number(life.state_version), Number(life.motivation_version), degradationCode,
       ]);
-      await connection.commit();
+      if (!transaction) await connection.commit();
       return { event_id: event.event_id, duplicate: duplicateEvent, inbox_state: inboxState };
     } catch (error) {
-      await connection.rollback();
+      if (!transaction) await connection.rollback();
       throw error;
-    } finally { connection.release(); }
+    } finally { if (!transaction) connection.release(); }
   }
 
   async listQuestExecutionCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
