@@ -83,6 +83,13 @@ is not completion; certification requires objective progress, persisted reward
 and reassessment. Item/gameobject quest starters and remote discovery are not
 covered by this nearby creature-giver path.
 
+Pickup receipts receive the same current-boot, mapped-body quest-log hydration
+as progress snapshots. Both models can assess the accepted quest with its known
+stage and counters. If persistence has not caught up, the pickup alone does not
+invent a held quest or authorize another acquisition. JEV may continue an
+existing activity without changing its scope, lease or expiry; a duplicate
+pickup cannot become a terminal receipt or a second execution.
+
 While an attributed quest owns the native executor, proactive grinding may
 select only an unfinished kill objective or a source of an item that quest
 still requires. XP value alone does not authorize another target. The native

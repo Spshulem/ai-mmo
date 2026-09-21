@@ -168,6 +168,27 @@ describe("continuous soul life contracts", () => {
       native_path_required: true, recovery_teleport_allowed: false, distance_is_lower_bound_not_path_length: true });
   });
 
+  test("quest pickup receives persisted context without fabricating a held quest before persistence", async () => {
+    const accepted = { ...event, kind: "quest.accepted",
+      source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
+      payload: { quest_id: 45, eligible_target_ids: [], available_adapters: [], acquire_quest_ids: [999] } };
+    const queries: string[] = [];
+    const held = await hydrateNativeQuestTargets({ execute: async (sql: string) => {
+      queries.push(sql);
+      return [[{ quest: 45, status: 3, title: "Collect supplies", RequiredItemCount1: 6, itemcount1: 0 }], []];
+    } } as never, accepted);
+    expect(queries).toHaveLength(1);
+    expect(held.kind).toBe("quest.accepted");
+    expect(held.payload.available_adapters).toEqual(["quest"]);
+    expect(held.payload.eligible_target_ids).toEqual([45]);
+    expect(held.payload.eligible_quests).toMatchObject([{ id: 45, stage: "objectives_incomplete",
+      progress_source: "persisted_quest_log", progress: [{ current: 0, required: 6 }] }]);
+    const unsaved = await hydrateNativeQuestTargets({ execute: async () => [[], []] } as never, accepted);
+    expect(unsaved.payload.eligible_target_ids).toEqual([]);
+    expect(unsaved.payload.available_adapters).toEqual([]);
+    expect(unsaved.kind).toBe("quest.accepted");
+  });
+
   test("refusal suppression only trusts versioned native observations", () => {
     const opportunity = { ...event, payload: { ...event.payload, opportunity_fingerprint: "a".repeat(64), evidence_version: 3 } };
     expect(refusalOpportunity(opportunity)).toEqual({ fingerprint: "a".repeat(64), evidenceVersion: 3 });

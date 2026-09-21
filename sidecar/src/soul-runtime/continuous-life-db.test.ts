@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore, LifeEventConflictError } from "./continuous-life-store.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
+import { lifeJudgment } from "./judgment.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -253,6 +254,39 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(await store.claim("old-boot-deferred", 1)).toBeNull();
     const [rows] = await db.query<any[]>("SELECT state,degradation_code,attempts FROM soul_event_inbox WHERE event_id=?", [stale.event_id]);
     expect(rows[0]).toMatchObject({ state: "considered", degradation_code: "native_boot_stale", attempts: 0 });
+  });
+
+  test("quest pickup reassessment preserves the exact active lease and cannot certify completion", async () => {
+    await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+      VALUES(4,4,4,'PickupFixture','{}','alliance','fixture')`);
+    const store = new ContinuousLifeStore(db);
+    const observed = { ...event(crypto.randomUUID(), 4), kind: "quest.snapshot", audience: "self" as const,
+      source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-2" } };
+    await store.ingest(observed);
+    const planned = decision(observed.event_id);
+    await store.commit((await store.claim("pickup-fixture", 4))!, planned);
+    const leaseId = crypto.randomUUID(), activityId = planned.activity!.activity_id;
+    await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
+      soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
+      VALUES(?,?,1,?,4,'quest',45,'boot-2',104,1,'issued',TIMESTAMPADD(MINUTE,5,NOW(3)))`,
+    [leaseId, activityId, planned.decision_id]);
+    await db.query("UPDATE soul_activity_plan SET state='active' WHERE activity_id=?", [activityId]);
+    const [before] = await db.query<any[]>("SELECT expires_at FROM soul_activity_execution_lease WHERE lease_id=?", [leaseId]);
+    const accepted = { ...observed, event_id: crypto.randomUUID(), dedupe_key: `accepted:${leaseId}`,
+      kind: "quest.accepted", payload: { quest_id: 45, execution_lease_id: leaseId,
+        activity_id: activityId, activity_version: 1, eligible_target_ids: [45], available_adapters: ["quest"],
+        eligible_quests: [{ id: 45, title: "Newly accepted quest", stage: "objectives_incomplete" }] } };
+    await store.ingest(accepted);
+    expect((await store.ingest(accepted)).duplicate).toBe(true);
+    const claim = (await new ContinuousLifeStore(db).claim("pickup-reassessment", 4))!;
+    expect(claim.awareness.current_activity).toMatchObject({ activity_id: activityId, state: "active" });
+    const continuation = lifeJudgment(claim, crypto.randomUUID(), crypto.randomUUID())!.candidates.continue!.value!;
+    expect(continuation.activity).toBeNull();
+    expect((await store.commit(claim, continuation, { model: "jev-1.13.0" })).committed).toBe(true);
+    const [after] = await db.query<any[]>("SELECT state,expires_at,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?", [leaseId]);
+    expect(after[0]).toMatchObject({ state: "issued", terminal_event_id: null, expires_at: before[0].expires_at });
+    const [plans] = await db.query<any[]>("SELECT activity_id,state FROM soul_activity_plan WHERE soul_id=4");
+    expect(plans).toEqual([{ activity_id: activityId, state: "active" }]);
   });
 
   test("retired snapshots retain scheduling history so unseen souls precede repeat observations", async () => {

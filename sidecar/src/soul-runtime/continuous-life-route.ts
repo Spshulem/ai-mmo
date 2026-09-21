@@ -55,7 +55,7 @@ export interface ContinuousLifeWorker {
  */
 export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
   if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
-      !["quest.completed", "quest.snapshot", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind) ||
+      !["quest.accepted", "quest.completed", "quest.snapshot", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind) ||
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }

@@ -66,7 +66,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
   if (claim.expected_motivation_version === 0 || !awareness.motivation || awareness.self_assessment_required === true ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" || event.authority !== "observed" ||
       event.actor_soul_id !== event.soul_id || event.audience !== "self" ||
-      !["quest.snapshot", "quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind)) return null;
+      !["quest.snapshot", "quest.accepted", "quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind)) return null;
   const base = (disposition: SoulLifeDecision["disposition"]): SoulLifeDecision => ({ decision_id: decisionId, disposition,
     motivation: { change: "retain", evidence: [event.event_id] }, relationships: [], activity: null, speech: null,
     attention: { routine_event_kinds: [], review_after_ms: 60_000 },

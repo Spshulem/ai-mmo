@@ -93,6 +93,26 @@ describe("soul judgment routing", () => {
     expect(result.candidates.continue!.value!.activity).toBeNull();
     expect(result.candidates.cancel!.value!.disposition).toBe("cancel");
   });
+
+  test("native quest pickup can be assessed by JEV without renewing acceptance or completing the plan", () => {
+    const c = claim();
+    c.event.kind = "quest.accepted";
+    c.awareness.current_activity = { activity_id: crypto.randomUUID() };
+    (c.event.payload.eligible_quests as Record<string, unknown>[])[0]!.stage = "objectives_incomplete";
+    const result = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    expect(result).not.toBeNull();
+    expect(result.candidates.continue!.value).toMatchObject({ disposition: "continue", activity: null });
+    expect(result.candidates.wait).toBeUndefined();
+    expect(result.candidates.quest_44!.value!.activity!.purpose).toBe("Attempt A native quest");
+    expect(result.candidates.quest_44!.value!.activity!.scope.constraints[0]).toContain("currently held quest");
+    expect(result.candidates.quest_44!.value!.activity!.expires_after_ms).toBe(300_000);
+    c.event.payload.available_adapters = [];
+    const unsaved = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    expect(unsaved.candidates.quest_44).toBeUndefined();
+    expect(unsaved.candidates.continue!.value!.activity).toBeNull();
+    c.event.source.kind = "human";
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
+  });
   test("activity consent has no canned chat; human messages require speech", () => {
     const q: AuthorityRequest = { decision_id: crypto.randomUUID(), character_guid: 1, player_guid: 1,
       channel: "activity", message: "A queue opportunity", context: "", snapshot: "fresh",
