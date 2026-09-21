@@ -289,6 +289,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned collection objectives route to a real item-source spawn"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-survivor-rescue.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Soul-owned survivor rescue uses the native healing mechanic"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-finisher-route.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned reward routes prefer exact native finisher spawns"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-reagent-purchase.patch" \
   "src/LuaEngine/methods/PlayerMethods.h" 'int CraftReagentPurchase(' \

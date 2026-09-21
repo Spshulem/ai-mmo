@@ -64,6 +64,7 @@ jobs:
           python3 scripts/test-quest-reward-activity.py
           python3 scripts/test-quest-interaction-scope.py
           python3 scripts/test-owned-quest-reward-route.py
+          python3 scripts/test-owned-quest-finisher-route.py
           python3 scripts/test-quest-fence-retirement.py
           python3 scripts/test-quest-grind-activity.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-quest-lease-retirement.cpp -o /tmp/ai-mmo-quest-lease-retirement-test
