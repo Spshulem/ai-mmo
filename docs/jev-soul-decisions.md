@@ -101,6 +101,18 @@ Playerbots continue to execute pathfinding/combat and report native outcomes.
 
 ## Cost, performance and evidence
 
+Quest deadline feedback distinguishes a matching native admission that later
+retired (`native_lease_retired`) from one never observed in the current body's
+native ledger (`native_admission_unobserved`). The latter is not proof of an
+explicit rejection: dispatch loss or admission refusal can both produce it.
+The read checks the exact lease, quest, group, expiry, acquisition mode and login
+generation. It does not renew authority, replay commands or claim quest progress.
+If that native reader is unavailable, the reason remains `lease_expired` with
+unknown admission. The existing outcome inbox and execution history carry these
+reasons to both models for reassessment. Outbox backpressure retains the frozen
+terminal receipt for retry, without repeating gameplay or rewriting the reason
+after the executor is fenced.
+
 Pin `jev-1.13.0`, priced at $0.042 per million input tokens; outputs are free.
 Every request reserves capacity in the same `model_budget_daily` ledger used by
 Luna and embeddings. Shadow requests are additional spending. Input size is

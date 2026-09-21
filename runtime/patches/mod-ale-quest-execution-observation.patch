@@ -1,0 +1,9 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -24,1 +24,2 @@
++#include "AiMmoQuestExecutionLua.h"
+ #include "AiMmoRecoveryLua.h"
+@@ -502,1 +503,2 @@
++    { "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution },
+     { "ReadSoulRecovery", &LuaPlayer::ReadSoulRecovery },

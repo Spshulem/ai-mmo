@@ -51,6 +51,8 @@ jobs:
           c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-soul-authority.cpp -o /tmp/ai-mmo-soul-authority-test
           /tmp/ai-mmo-soul-authority-test
           python3 scripts/test-quest-progress-window.py
+          c++ -std=c++17 -Wall -Wextra -Werror runtime/native/quest-activity.test.cpp -o /tmp/ai-mmo-quest-admission-test
+          /tmp/ai-mmo-quest-admission-test
           python3 scripts/test-owned-quest-target.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-owned-quest-grind-scope.cpp -o /tmp/ai-mmo-owned-grind-scope-test
           /tmp/ai-mmo-owned-grind-scope-test
@@ -104,6 +106,7 @@ jobs:
           lua5.2 lua/tests/continuous_life_delivery_recovery_test.lua
           lua5.2 lua/tests/heartbeat_transport_test.lua
           lua5.2 lua/tests/continuous_quest_dispatch_test.lua
+          lua5.2 lua/tests/continuous_quest_outcome_test.lua
           lua5.2 lua/tests/material_trade_trial_test.lua
           lua5.2 lua/tests/production_json_test.lua
           lua5.2 lua/tests/craft_production_test.lua

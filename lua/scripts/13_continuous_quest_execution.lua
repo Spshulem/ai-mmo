@@ -106,7 +106,7 @@ local function claim(player,soul,boot)
         E.attempted[lease.lease_id]=true
         E.active[current:GetGUIDLow()]={lease_id=lease.lease_id,activity_id=lease.activity_id,
             activity_version=lease.activity_version,target_id=lease.target_id,expires_at_ms=lease.expires_at_ms,
-            soul_id=soul,generation=actorGeneration}
+            soul_id=soul,generation=actorGeneration,accept_quest=lease.accept_quest==true}
         local sent=pcall(function()
             if current:IsInCombat() or not current:IsAlive() or current:InBattleground()
                 or current:GetMap():IsDungeon() or current:GetGroup() then error('protected actor') end
@@ -256,16 +256,34 @@ local function expireOne()
         if now>=lease.expires_at_ms then
             E.active[guid]=nil;local player=resolveGuid(guid)
             if player then
+                -- Read before fencing, which can retire native admission. A
+                -- sent self-whisper alone never proves that Playerbots took it.
+                local admission='unknown'
+                if generation(player)==lease.generation and type(player.ReadOwnedQuestExecution)=='function' then
+                    local ok,status=pcall(player.ReadOwnedQuestExecution,player,
+                        (lease.accept_quest and 'acquire ' or 'activity ')..lease.lease_id..' '..lease.target_id..
+                        ' 0 '..lease.expires_at_ms)
+                    if ok and (status=='admitted' or status=='retired' or status=='unobserved') then admission=status end
+                end
+                -- Freeze evidence across outbox retries; fencing must not
+                -- change the recorded reason on the next attempt.
+                lease.admission_status=lease.admission_status or admission
+                local reason=lease.admission_status=='unobserved' and 'native_admission_unobserved'
+                    or lease.admission_status=='retired' and 'native_lease_retired' or 'lease_expired'
                 E.fenced[guid]=nil;disable(player,generation(player))
                 local R=AI_MMO.soul_progress
                 if R and type(R.enqueue_native_event)=='function'
                     and generation(player)==lease.generation then
-                    R.enqueue_native_event(player,lease.soul_id,'quest.execution.failed',
+                    local ok,queued=pcall(R.enqueue_native_event,player,lease.soul_id,'quest.execution.failed',
                         'quest:execution:'..lease.lease_id..':failed',{
                             execution_lease_id=lease.lease_id,activity_id=lease.activity_id,
                             activity_version=lease.activity_version,quest_id=lease.target_id,
-                            outcome='failed',reason='lease_expired',eligible_target_ids={},available_adapters={},
+                            outcome='failed',reason=reason,native_admission_status=lease.admission_status,
+                            eligible_target_ids={},available_adapters={},
                             evidence_source='native_execution_deadline'})
+                    if not ok or not queued then E.active[guid]=lease end
+                elseif generation(player)==lease.generation then
+                    E.active[guid]=lease
                 end
             end
             return

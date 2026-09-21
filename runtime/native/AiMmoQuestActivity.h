@@ -41,6 +41,16 @@ class Lease
     uint64_t admitted=0;
     bool acceptanceUsed=false;
 public:
+    // Read-only evidence of exact native admission, not progress or completion.
+    // Unknown includes rejected, undispatched and lost-session requests; do not
+    // pretend to know which occurred. Seen receipts survive ordinary AI resets.
+    char const* Observe(Request const& r) const
+    {
+        auto prior=seen.find(r.commitment);
+        if(prior==seen.end() || prior->second.quest!=r.quest || prior->second.group!=r.group ||
+            prior->second.expires!=r.expires || prior->second.acquire!=r.acquire) return "unobserved";
+        return current && current->commitment==r.commitment ? "admitted" : "retired";
+    }
     bool AllowsAcceptance() const {return current && current->acquire && !acceptanceUsed;}
     void Accepted() {acceptanceUsed=true;}
     // Keep seen receipts: retiring an expired owner must not permit replay.

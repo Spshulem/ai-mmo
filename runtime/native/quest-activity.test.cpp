@@ -20,16 +20,28 @@ int main()
     assert(soloLease.Admit(*solo,10000,true,21,0,id));
     assert(soloLease.Active(11000,true,21,0,id));
     Lease lease;
+    assert(std::string(lease.Observe(*r))=="unobserved");
     assert(!lease.Admit(*r,10000,false,21,5,id));
     assert(!lease.Admit(*r,10000,true,22,5,id));
     assert(!lease.Admit(*r,10000,true,21,6,id));
     assert(!lease.Admit(*r,20000,true,21,5,id));
     auto far=*r;far.expires=910001;assert(!lease.Admit(far,10000,true,21,5,id));
     assert(lease.Admit(*r,10000,true,21,5,id));
+    assert(std::string(lease.Observe(*r))=="admitted");
+    for(int field=0;field<5;++field) {
+        auto other=*r;
+        if(field==0) other.quest++;
+        if(field==1) other.group++;
+        if(field==2) other.expires++;
+        if(field==3) other.acquire=true;
+        if(field==4) other.commitment="22222222-2222-4222-8222-222222222222";
+        assert(std::string(lease.Observe(other))=="unobserved");
+    }
     assert(lease.Active(11000,true,21,5,id));
     assert(lease.Admit(*r,11000,true,21,5,id));
     auto changed=*r;changed.expires++;assert(!lease.Admit(changed,11000,true,21,5,id));
     assert(!lease.Active(20000,true,21,5,id));
+    assert(std::string(lease.Observe(*r))=="retired");
     assert(!lease.Admit(*r,11000,true,21,5,id));
     for(int mode=0;mode<5;++mode){
         Lease fault;assert(fault.Admit(*r,10000,true,21,5,id));
