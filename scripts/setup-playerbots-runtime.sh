@@ -222,6 +222,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'A new soul-approved lease may finish an unrewarded quest'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-interaction-scope.patch" \
   "src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp" 'One soul lease authorizes one held quest'
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-reward-route.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp" 'An exact leased reward objective may travel farther on this map'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-retire.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'Retire only this actor'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-activity-enable.patch" \

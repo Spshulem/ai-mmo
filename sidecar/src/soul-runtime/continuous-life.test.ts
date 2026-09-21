@@ -150,17 +150,22 @@ describe("continuous soul life contracts", () => {
     const db = { execute: async (sql: string) => {
       expect(sql).toContain("q.status IN (1,3)");
       return [[{ quest: 45, status: 1, title: "Return the supplies", objectives: "Collect supplies",
-        itemcount1: 6, RequiredItemCount1: 6 },
-        { quest: 46, status: 3, title: "Thin the herd", mobcount2: 2, RequiredNpcOrGoCount2: 8 }], []];
+        itemcount1: 6, RequiredItemCount1: 6, character_map: 1, character_zone: 15, quest_level: 55, reward_distance: 10674.2 },
+        { quest: 46, status: 3, title: "Thin the herd", mobcount2: 2, RequiredNpcOrGoCount2: 8, quest_level: 12 }], []];
     } } as never;
     const hydrated = await hydrateNativeQuestTargets(db, { ...event, kind: "quest.snapshot",
       source: { kind: "native", identity: "worldserver.quest", boot_id: "boot-1" } });
     expect(hydrated.payload.eligible_quests).toEqual([
       { id: 45, title: "Return the supplies", objectives: "Collect supplies", stage: "ready_for_turn_in",
+        quest_level: 55, minimum_reward_poi_distance_yards: 10674,
         progress_source: "persisted_quest_log", progress: [{ kind: "item", slot: 1, current: 6, required: 6 }] },
       { id: 46, title: "Thin the herd", objectives: "", stage: "objectives_incomplete",
+        quest_level: 12, minimum_reward_poi_distance_yards: null,
         progress_source: "persisted_quest_log", progress: [{ kind: "creature_or_object", slot: 2, current: 2, required: 8 }] },
     ]);
+    expect(hydrated.payload.character_location).toEqual({ map: 1, zone: 15, source: "persisted_character_position" });
+    expect(hydrated.payload.quest_execution_constraints).toMatchObject({ lease_window_ms: 300_000,
+      native_path_required: true, recovery_teleport_allowed: false, distance_is_lower_bound_not_path_length: true });
   });
 
   test("refusal suppression only trusts versioned native observations", () => {

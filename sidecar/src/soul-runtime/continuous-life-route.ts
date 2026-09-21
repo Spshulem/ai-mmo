@@ -56,11 +56,17 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     return event;
   }
   const [rows] = await db.execute<RowDataPacket[]>(`SELECT q.*,t.LogTitle title,t.LogDescription objectives,
+      c.map character_map,c.zone character_zone,t.QuestLevel quest_level,
+      (SELECT MIN(SQRT(POW(pnt.X-c.position_x,2)+POW(pnt.Y-c.position_y,2)))
+       FROM acore_world.quest_poi poi JOIN acore_world.quest_poi_points pnt
+         ON pnt.QuestID=poi.QuestID AND pnt.Idx1=poi.id
+       WHERE poi.QuestID=q.quest AND poi.ObjectiveIndex=-1 AND poi.MapID=c.map) reward_distance,
       t.RequiredNpcOrGoCount1,t.RequiredNpcOrGoCount2,t.RequiredNpcOrGoCount3,t.RequiredNpcOrGoCount4,
       t.RequiredItemCount1,t.RequiredItemCount2,t.RequiredItemCount3,t.RequiredItemCount4,t.RequiredItemCount5,t.RequiredItemCount6
     FROM soul_playerbot p
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
     JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status IN (1,3)
+    JOIN acore_characters.characters c ON c.guid=q.guid AND c.online=1
     JOIN acore_world.quest_template t ON t.ID=q.quest
     WHERE p.soul_id=?
     ORDER BY q.quest LIMIT 20`, [event.source.boot_id, event.soul_id]);
@@ -71,8 +77,16 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     payload: {
       ...event.payload,
       eligible_target_ids: eligible,
+      character_location: rows[0]?.character_map != null && rows[0]?.character_zone != null
+        ? { map: Number(rows[0].character_map), zone: Number(rows[0].character_zone),
+        source: "persisted_character_position" } : null,
+      quest_execution_constraints: { lease_window_ms: 300_000, reward_route_same_map_only: true,
+        native_path_required: true, recovery_teleport_allowed: false,
+        distance_is_lower_bound_not_path_length: true },
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
         objectives: String(row.objectives ?? "").slice(0, 800),
+        quest_level: Number(row.quest_level ?? 0),
+        minimum_reward_poi_distance_yards: row.reward_distance == null ? null : Math.round(Number(row.reward_distance)),
         stage: Number(row.status) === 1 ? "ready_for_turn_in" : "objectives_incomplete",
         progress_source: "persisted_quest_log",
         progress: [
