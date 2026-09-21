@@ -171,6 +171,14 @@ assert(#commands==0 and #lines==0,'no command or reply may precede model respons
 b1.group=nil
 delayed[1](200,{choice='accept',action='coordinate',say='I can try.'})
 assert(#commands==0,'departed soul cannot act on an old group message')
+mode='delay';commands,receipts,lines,authorityRequests,delayed={},{},{},{},{}
+human,b1,b2=make(501),make(502,{bot=true,quest=6}),make(503,{bot=true,quest=3})
+group=make_group({human,b1,b2},human)
+hooks[20](20,human,'help with |Hquest:123:1|h[Test]|h','2'+0,0,group)
+assert(#authorityRequests[1].body.options==0 and authorityRequests[1].body.context:find('log status: 6'),
+ 'rewarded quest must be visible to the model without an executable help proposal')
+assert(authorityRequests[2].body.options[1].action=='coordinate' and authorityRequests[2].body.context:find('log status: 3'),
+ 'incomplete quest can offer bounded following with factual log context')
 mode='independent';commands,receipts,lines,authorityRequests={},{},{},{}
 lead=make(601,{dungeon=true,instance=7,battleground=false})
 tank=make(602,{bot=true,class=1,tree=2,dungeon=true,instance=7,battleground=false})

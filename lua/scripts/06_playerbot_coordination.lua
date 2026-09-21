@@ -393,10 +393,11 @@ local function consent_snapshot(bot,speaker,channel,intent)
         intent and intent.quest_id and tostring(bot:GetQuestStatus(intent.quest_id)) or '',
         table.concat(ids,',')},'|'),group,members
 end
-local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply)
+local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply,observedIntent)
     local key=guid(bot)
     if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return end
-    local snapshot=consent_snapshot(bot,speaker,channel,intent)
+    local evidenceIntent=intent or observedIntent
+    local snapshot=consent_snapshot(bot,speaker,channel,evidenceIntent)
     local botRef,speakerRef=Chat.capture(bot),Chat.capture(speaker)
     if not snapshot or not botRef or not speakerRef then return end
     local id=correlation(speaker,bot)
@@ -406,7 +407,7 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
         if CONSENT_PENDING[key]~=job or os.time()>=job.expires then return end
         local b,p=Chat.resolve(botRef),Chat.resolve(speakerRef)
         if not b or not p then return end
-        local fresh,g,m=consent_snapshot(b,p,channel,intent)
+        local fresh,g,m=consent_snapshot(b,p,channel,evidenceIntent)
         if fresh~=snapshot then return end
         return b,p,g,m
     end
@@ -423,7 +424,10 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
         decision_id=id,character_guid=key,player_guid=guid(speaker),channel=channel,message=message,
         snapshot=snapshot,context=('Observed group proposal. Your role: '..role_name(bot)
-            ..'. Speaker is a '..(is_bot(speaker) and 'playerbot' or 'human')
+            ..'. Speaker is a '..(is_playerbot(speaker) and 'playerbot' or 'human')
+            ..(observedIntent and observedIntent.quest_id and ('. Native quest '..observedIntent.quest_id
+                ..' log status: '..tostring(bot:GetQuestStatus(observedIntent.quest_id))
+                ..' (0 absent, 1 ready for reward, 3 incomplete, 5 failed, 6 rewarded).') or '')
             ..'. This is not an instruction to accept. '..(AI_MMO.soul_progress and AI_MMO.soul_progress.describe(bot) or '')):sub(1,4000),
         options=description and {{action='coordinate',description=description}} or {},
     },nil,function(status,body)
@@ -514,7 +518,7 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
                 local allowed=quest_reply(bot,intent.quest_id)
                 offered=allowed and leader and {kind=allowed,quest_id=intent.quest_id} or nil
             elseif kind=='tank_lead' and not is_tank_role(bot) then offered=nil end
-            seek_consent(bot,speaker,channel,message,offered,#readers,#bots,index==1)
+            seek_consent(bot,speaker,channel,message,offered,#readers,#bots,index==1,intent)
         end
         return
     end
