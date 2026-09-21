@@ -29,6 +29,15 @@ callbacks[9](200,'{}',{});callbacks[9](200,'{}',{})
 assert(AI_MMO.HTTP_INFLIGHT==7,'duplicate callbacks do not release another slot')
 for _,callback in ipairs(callbacks)do callback(200,'{}',{})end
 assert(AI_MMO.HTTP_INFLIGHT==0)
+-- A busy planner pool cannot make the world deaf to its own stimuli/outcomes.
+for _=1,4 do assert(post('/soul/program'))end
+assert(post('/soul/life/events'),'native soul events must have reserved capacity')
+assert(post('/soul/life/quest-executions/claim'),'native execution shares the existing reserve')
+assert(not post('/soul/life/events'),'native events cannot consume human chat slots')
+for _=1,2 do assert(post('/playerbot/chat',{player_guid=1}))end
+assert(AI_MMO.HTTP_INFLIGHT==8,'event priority must not widen total concurrency')
+for _,callback in ipairs(callbacks)do callback(200,'{}',{})end
+assert(AI_MMO.HTTP_INFLIGHT==0)
 enabled=false
 for _=1,6 do assert(post('/soul/program'))end
 assert(not post('/soul/program'),'disabled native evidence preserves original limit')

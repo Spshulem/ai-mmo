@@ -179,6 +179,9 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- traffic from starving an already-approved soul activity at realm scale.
     local cooperation = path:match('^/living%-world/native/')
         or path:match('^/soul/life/quest%-executions/')
+        -- Stimuli and terminal outcomes must reach the durable inbox even
+        -- while background models are busy. Keep the same total/chat caps.
+        or method == 'POST' and path == '/soul/life/events'
         or method == 'GET' and path:match('^/living%-world/souls/%d+/item%-demand/%d+$')
     -- A serial agreement continuation needs capacity alongside its heartbeat.
     -- Ordinary population work leaves both slots free; human replies retain
