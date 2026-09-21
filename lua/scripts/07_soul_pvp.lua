@@ -18,6 +18,18 @@ end
 if not parse(os.getenv('AI_MMO_SOUL_PVP_ALLIANCE_GUIDS'),0) or
     not parse(os.getenv('AI_MMO_SOUL_PVP_HORDE_GUIDS'),1) then cohort={} end
 
+-- Evidence calls can be retried, but a delayed callback must not settle a
+-- replacement call or revive an expired decision. Never retry queue packets.
+local function report(guid,job,path,payload,success)
+    local token={deadline=os.time()+60}
+    job.reporting=token
+    AI_MMO.sidecar_post_async(path,payload,nil,function(status)
+        if P.active[guid]~=job or job.reporting~=token then return end
+        job.reporting=nil
+        if os.time()<token.deadline and status==200 then success() end
+    end)
+end
+
 function P.request(p,now)
     local guid=p:GetGUIDLow()
     if P.pending>=2 or P.jobs[guid] or (P.active[guid] and P.active[guid].reporting) or (P.cooldown[guid] or 0)>now then return false end
@@ -28,21 +40,26 @@ function P.request(p,now)
     local actor=Chat.capture(p);if not actor then return false end
     P.sequence=P.sequence+1
     local id=string.format('%08x-%04x-4000-8000-%012x',now,P.sequence%65536,guid)
-    local job={stage='checking',id=id,actor=actor,snapshot=snapshot}
+    local job={stage='checking',id=id,actor=actor,snapshot=snapshot,deadline=now+60}
     local prior=P.active[guid]
     P.jobs[guid]=job;P.pending=P.pending+1;P.cooldown[guid]=now+30
     local function finish()
         if P.jobs[guid]==job then P.jobs[guid]=nil;P.pending=P.pending-1 end
     end
+    job.finish=finish
+    local function live()
+        if os.time()>=job.deadline then finish();return false end
+        return P.jobs[guid]==job
+    end
     local function current()
         local fresh=Chat.resolve(actor)
-        if P.jobs[guid]==job and fresh and fresh:ReadSoulWarsongOpportunity()==snapshot then return fresh end
+        if live() and fresh and fresh:ReadSoulWarsongOpportunity()==snapshot then return fresh end
     end
     local function receipt(outcome)
         job.outcome=outcome;job.receiptPending=true
-        AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+        report(guid,job,'/soul/authority/receipt',{
             decision_id=id,character_guid=guid,player_guid=guid,outcome=outcome,
-        },nil,function(status)if status==200 then job.receiptPending=false end end)
+        },function()job.receiptPending=false end)
     end
     local function decide()
     job.stage='deciding';P.cooldown[guid]=os.time()+900
@@ -53,7 +70,7 @@ function P.request(p,now)
             (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable')):sub(1,4000),
         options={{action='queue_warsong',description='Attempt a solo queue for one Warsong Gulch match in the level 50-59 bracket. Native Playerbots executes queue/entry and combat; this is not consent to subsequent matches.'}},
     },nil,function(code,body)
-        if P.jobs[guid]~=job or job.stage~='deciding' then return end
+        if not live() or job.stage~='deciding' then return end
         job.stage='decided'
         if not current() or code~=200 or AI_MMO.json_get_string(body or '', 'choice')~='accept' or
             AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then finish();return end
@@ -61,7 +78,7 @@ function P.request(p,now)
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
             decision_id=id,character_guid=guid,player_guid=guid,snapshot=snapshot,
         },nil,function(status,result)
-            if P.jobs[guid]~=job or job.stage~='claiming' then return end
+            if not live() or job.stage~='claiming' then return end
             job.stage='claimed'
             local fresh=current()
             if status~=200 or AI_MMO.json_get_string(result or '', 'action')~='queue_warsong' then finish();return end
@@ -83,7 +100,7 @@ function P.request(p,now)
         character_guid=guid,boot_id=native.boot_id,observed_ms=os.time()*1000,
         snapshot=snapshot,source='native_warsong_idle',
     },nil,function(status)
-        if P.jobs[guid]~=job or job.stage~='checking' then return end
+        if not live() or job.stage~='checking' then return end
         job.stage='checked'
         if status~=200 or not current() or AI_MMO.native_sessions~=native or not native.ready then finish();return end
         if P.active[guid]~=prior then finish();return end
@@ -95,14 +112,14 @@ function P.request(p,now)
 end
 
 function P.observe(guid,job)
-    if job.reporting then return end
+    if job.reporting then
+        if os.time()<job.reporting.deadline then return end
+        job.reporting=nil
+    end
     if job.receiptPending then
-        job.reporting=true
-        AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+        report(guid,job,'/soul/authority/receipt',{
             decision_id=job.id,character_guid=guid,player_guid=guid,outcome=job.outcome,
-        },nil,function(status)
-            job.reporting=false;if status==200 then job.receiptPending=false end
-        end)
+        },function()job.receiptPending=false end)
         return -- Retry the evidence only, never the native queue operation.
     end
     if job.outcome=='rejected' then P.active[guid]=nil;return end
@@ -114,29 +131,23 @@ function P.observe(guid,job)
         -- native PvP participant receipt. A missing receipt remains unresolved.
         local now=os.time()
         if job.entered and job.instanceId and (job.nextReconcile or 0)<=now then
-            job.nextReconcile=now+30;job.reporting=true
-            AI_MMO.sidecar_post_async('/soul/authority/pvp-progress',{
+            job.nextReconcile=now+30
+            report(guid,job,'/soul/authority/pvp-progress',{
                 decision_id=job.id,character_guid=guid,player_guid=guid,snapshot=job.snapshot,
                 source='native_pvpstats',instance_id=job.instanceId,phase='completed',
-            },nil,function(status)
-                job.reporting=false
-                if P.active[guid]==job and status==200 then
-                    P.active[guid]=nil;P.cooldown[guid]=os.time()+900
-                    print('[ai-mmo] soul_pvp native_match_receipt_observed=1')
-                end
+            },function()
+                P.active[guid]=nil;P.cooldown[guid]=os.time()+900
+                print('[ai-mmo] soul_pvp native_match_receipt_observed=1')
             end)
         end
         return
     end
     local phase=job.entered and progress.phase or 'entered'
     if phase=='entered' and job.entered then return end
-    job.reporting=true
-    AI_MMO.sidecar_post_async('/soul/authority/pvp-progress',{
+    report(guid,job,'/soul/authority/pvp-progress',{
         decision_id=job.id,character_guid=guid,player_guid=guid,snapshot=job.snapshot,
         source='native_bg_snapshot',instance_id=progress.instance_id,phase=phase,
-    },nil,function(status)
-        job.reporting=false
-        if P.active[guid]~=job or status~=200 then return end
+    },function()
         if phase=='entered' then job.entered=true;job.instanceId=progress.instance_id
         elseif phase=='completed' then
             P.active[guid]=nil;P.cooldown[guid]=os.time()+900
@@ -146,6 +157,9 @@ function P.observe(guid,job)
 end
 
 function P.tick(players,now)
+    for _,job in pairs(P.jobs) do
+        if now>=job.deadline then job.finish() end
+    end
     for guid,job in pairs(P.active) do pcall(P.observe,guid,job) end
     local total=math.min(#players,Chat.MAX_PLAYERS)
     if total==0 then return end
@@ -160,6 +174,14 @@ function P.tick(players,now)
     end
 end
 if next(cohort) then
-    print('[ai-mmo] soul_pvp loaded; independent_queue_choices=true; cohort_cap=20')
-    CreateLuaEvent(function()P.tick(GetPlayersInWorld() or {},os.time())end,15000,0)
+    local nextPoll=0
+    local function drive()
+        local now=os.time()
+        if now<nextPoll then return end
+        nextPoll=now+15
+        P.tick(GetPlayersInWorld() or {},now)
+    end
+    print('[ai-mmo] soul_pvp loaded; independent_queue_choices=true; cohort_cap=20; world_update_recovery=true')
+    CreateLuaEvent(drive,15000,0)
+    RegisterServerEvent(13,drive)
 end
