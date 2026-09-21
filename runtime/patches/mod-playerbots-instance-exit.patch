@@ -1,19 +1,27 @@
 diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
 --- a/src/Bot/PlayerbotAI.h
 +++ b/src/Bot/PlayerbotAI.h
-@@ -20,1 +20,2 @@
+@@ -19,3 +19,4 @@
+ #include "NewRpgInfo.h"
 +#include "AiMmoInstanceExit.h"
  #include "AiMmoQuestActivity.h"
-@@ -622,1 +623,2 @@
+ #include "AiMmoReagentTravel.h"
+@@ -621,3 +622,4 @@
+     AiMmoQuestControl::Ledger questControl; // survives ordinary RPG resets
      AiMmoQuestActivity::Lease questActivity;
 +    AiMmoInstanceExit::Lease instanceExit;
+     AiMmoReagentTravel::Lease reagentTravel;
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -9,1 +9,2 @@
- #include "PlayerbotAI.h"
+@@ -11,3 +11,4 @@
+ #include <cmath>
 +#include "AiMmoInstanceExitNative.h"
-@@ -300,1 +301,3 @@
+ #include <mutex>
+ #include <chrono>
+@@ -299,3 +300,5 @@
+     // Never read the live variant from the remote-command worker thread.
 +    if (AiMmoInstanceExit::Drive(this)) return;
 +
-     // Never read the live variant from the remote-command worker thread.
+     bool captureObjective = false;
+     {

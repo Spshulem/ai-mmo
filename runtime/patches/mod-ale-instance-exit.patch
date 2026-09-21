@@ -1,6 +1,8 @@
 diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
 --- a/src/LuaEngine/LuaFunctions.cpp
 +++ b/src/LuaEngine/LuaFunctions.cpp
-@@ -502,1 +502,2 @@
+@@ -502,3 +502,4 @@
+     { "GetArenaPoints", &LuaPlayer::GetArenaPoints },
 +    { "ExecuteSoulExit", &LuaPlayer::ExecuteSoulExit },
      { "ReadSoulRecovery", &LuaPlayer::ReadSoulRecovery },
+     { "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery },
