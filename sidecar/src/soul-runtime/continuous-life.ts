@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { validateRecoveryScope } from "./recovery.ts";
 
 const boundedText = z.string().trim().min(1).max(500);
 const evidenceRef = z.string().uuid();
@@ -59,7 +60,7 @@ export const RelationshipRevisionSchema = z.object({
   evidence: z.array(evidenceRef).min(1).max(20),
 }).strict();
 
-export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social"]);
+export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social", "return_home"]);
 
 // Structured Outputs rejects unconstrained dictionary schemas. More
 // importantly, a native executor cannot enforce arbitrary model-authored keys.
@@ -190,6 +191,7 @@ export function offeredLifeAdapters(event: SoulLifeEvent): string[] {
 export function validateDecisionCapabilities(decision: SoulLifeDecision, event: SoulLifeEvent): void {
   if (!decision.activity) return;
   if (!offeredLifeAdapters(event).includes(decision.activity.adapter)) throw new Error("activity_adapter_not_offered");
+  if (decision.activity.adapter === "return_home") validateRecoveryScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
@@ -214,6 +216,9 @@ Motivations may be revised only from cited evidence. Relationships are direction
 not executable authority. A committed activity must use exactly one offered deterministic adapter with
 finite scope, review and expiry. Populate every scope field, using empty arrays and null when a bounded
 field does not apply. A quest activity must select exactly one eligible_target_id from the triggering
-native event. Unsupported ambitions may be investigated or proposed, not fabricated
+native event. A return_home activity uses the observed recovery.instance_id as its sole target,
+item_id 6948, quantity 1, no participants and no price. It attempts the character's own hearthstone
+once to leave the observed instance; it does not complete a dungeon or choose the next goal.
+Unsupported ambitions may be investigated or proposed, not fabricated
 as completed actions. The triggering event ID must appear in evidence. Return a concise factual rationale,
 not hidden reasoning. If facts are unavailable, preserve that uncertainty instead of filling it with prose.`;

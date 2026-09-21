@@ -126,3 +126,25 @@ Shadow rollout acceptance requires native-event samples, usable latency and cost
 reviewed disagreement cases, and outage/refusal/restart tests. Hybrid promotion
 also requires native execution and completion receipts attributable to the exact
 JEV decision. Do not infer completion from the comparison dashboard.
+# Model-owned instance recovery
+
+Native snapshots expose map, instance, grouping, home bind, both login generations,
+and whether the character's existing hearthstone can currently be used safely.
+An ungrouped instance occupant may be offered `return_home`. JEV uses the existing
+hybrid cohort and confidence gates; Luna handles initial motivation and escalation.
+Wait and reflection remain possible. Observation does not choose a goal.
+
+The approved scope contains one exact instance and one use of item 6948. A durable
+lease lasts at most 60 seconds. Before execution the native adapter rechecks the
+body, location, grouping, human control, competing activity, cooldown and load.
+It persists consumption before using the real item through the normal opcode;
+neither a reload nor an uncertain response authorizes replay. No administrator
+teleport, item creation, cooldown reset, forced consent or fabricated completion
+is involved. Arrival at the home bind produces `recovery.completed`, which returns
+to the durable inbox for reassessment. Dispatch alone is not arrival, and recovery
+is never counted as a dungeon completion. Native state changes or an unobserved
+arrival produce failure or an indeterminate/expired lease.
+
+Quest capabilities are withheld while a native snapshot says the actor is grouped
+or inside a dungeon, matching the current solo quest executor's admission rules.
+This does not certify dungeon runs, battlegrounds, or auction transactions.

@@ -160,9 +160,10 @@ local function snapshot(player,candidate,boot)
     local prior=E.snapshots[key]
     if prior and os.time()-prior<600 then return false end
     local reviewSlot=math.floor(os.time()/600)
+    local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(player) or nil
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
         'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..reviewSlot,
-        {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',
+        {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
             acquire_quest_ids=E.available_quests(player,candidate.quest_hints)})
     if queued then E.snapshots[key]=os.time() end
     return queued
@@ -193,7 +194,9 @@ local function poll()
                 local player=resolve(candidate)
                 if player then
                     local admitted
-                    if generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
+                    if candidate.adapter=='return_home' and AI_MMO.continuous_recovery then
+                        admitted=AI_MMO.continuous_recovery.claim(player,candidate.soul_id,boot)
+                    elseif generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
                     else admitted=snapshot(player,candidate,boot) end
                     if admitted then E.candidateCursor=index;return end
                 end
@@ -271,6 +274,7 @@ local function expireOne()
 end
 
 local function drive()
+    if AI_MMO.continuous_recovery then AI_MMO.continuous_recovery.drive() end
     expireOne()
     fenceBatch()
     if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll() end

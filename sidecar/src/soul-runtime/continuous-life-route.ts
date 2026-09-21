@@ -17,6 +17,7 @@ import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
 import { JEV_MODEL } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints } from "./quest-opportunities.ts";
+import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 
 export function lifeRetryDelayMs(error: unknown, normalDelayMs: number, nowMs = Date.now()): number {
   if (!(error instanceof ModelBudgetExceededError)) return normalDelayMs;
@@ -34,6 +35,7 @@ const questExecutionClaimSchema = z.object({
   boot_id: z.string().uuid(),
   character_guid: z.number().int().positive(),
   actor_generation: z.number().int().nonnegative(),
+  recovery: RecoveryObservationSchema.optional(),
 }).strict();
 const questExecutionCandidatesSchema = z.object({ boot_id: z.string().uuid() }).strict();
 
@@ -52,7 +54,7 @@ export interface ContinuousLifeWorker {
  */
 export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
   if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
-      !["quest.completed", "quest.snapshot", "quest.execution.failed"].includes(event.kind) ||
+      !["quest.completed", "quest.snapshot", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind) ||
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
@@ -88,7 +90,12 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         WHERE ID IN (${ids.map(() => "?").join(",")}) ORDER BY ID LIMIT 20`, ids);
     }
   }
-  const rows = [...offered, ...held].slice(0, 20);
+  const recovery = recoveryOpportunity(event);
+  const observedBody = RecoveryObservationSchema.safeParse(event.payload.recovery);
+  // Quest execution currently requires a solo outdoor actor. Do not advertise
+  // unexecutable quests as alternatives to a real instance recovery capability.
+  const rows = observedBody.success && (observedBody.data.in_dungeon || observedBody.data.grouped)
+    ? [] : [...offered, ...held].slice(0, 20);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
   return SoulLifeEventSchema.parse({
@@ -115,7 +122,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
             current: Number(row[`itemcount${i + 1}`] ?? 0), required: Number(row[`RequiredItemCount${i + 1}`] ?? 0) })),
         ].filter(counter => counter.required > 0),
       })),
-      available_adapters: eligible.length > 0 ? ["quest"] : [],
+      available_adapters: recovery ? ["return_home"] : eligible.length > 0 ? ["quest"] : [],
     },
   });
 }

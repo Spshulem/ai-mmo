@@ -252,7 +252,7 @@ describe("continuous soul life contracts", () => {
         statements.push(sql);
         if (sql.includes("FROM soul_native_runtime")) return [[{ boot_id: boot }], []];
         if (sql.includes("FROM soul_activity_plan a")) {
-          expect(args).toEqual([7, boot]);
+          expect(args).toEqual([7, "quest", boot]);
           return [[{
           activity_id: activity, version: 1, parent_decision_id: decisionId,
           scope_json: { target_ids: [45] }, expires_at: new Date(Date.now() + 600_000),

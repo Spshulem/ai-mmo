@@ -1,6 +1,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { readDecisionProfile } from "./decision-profile.ts";
 import { acquisitionTarget, nearbyQuestHints } from "./quest-opportunities.ts";
+import { RecoveryObservationSchema } from "./recovery.ts";
 import {
   SoulLifeEventSchema,
   SoulLifeDecisionSchema,
@@ -75,6 +76,7 @@ export interface QuestExecutionClaim {
   boot_id: string;
   character_guid: number;
   actor_generation: number;
+  recovery?: import("zod").z.infer<typeof RecoveryObservationSchema>;
 }
 
 export interface QuestExecutionLease {
@@ -82,7 +84,7 @@ export interface QuestExecutionLease {
   lease_id: string;
   activity_id: string;
   activity_version: number;
-  adapter: "quest";
+  adapter: "quest" | "return_home";
   target_id: number;
   expires_at_ms: number;
 }
@@ -91,6 +93,7 @@ export interface QuestExecutionCandidate {
   soul_id: number;
   character_guid: number;
   actor_generation: number;
+  adapter?: "return_home";
 }
 
 export interface QuestBootstrapCandidate {
@@ -163,13 +166,13 @@ export class ContinuousLifeStore {
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
-        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
         SET l.state=IF(l.boot_id=?,'expired','indeterminate')
         WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
@@ -232,7 +235,7 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-          WHERE s.soul_id=? AND a.adapter='quest' AND a.state IN ('approved','active')
+          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_execution_lease l
@@ -240,32 +243,39 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET l.state='indeterminate'
-          WHERE a.soul_id=? AND a.adapter='quest' AND l.state IN ('issued','acknowledged')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home') AND l.state IN ('issued','acknowledged')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_plan a
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET a.state=IF(a.state='active','failed','expired')
-          WHERE a.soul_id=? AND a.adapter='quest' AND a.state IN ('approved','active')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
       }
       if (event.source.kind === "native" && event.authority === "observed" &&
-          ["quest.completed", "quest.execution.failed"].includes(event.kind) &&
+          ["quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind) &&
           event.actor_soul_id === event.soul_id && event.actor_generation !== null) {
         const leaseId = typeof event.payload.execution_lease_id === "string" ? event.payload.execution_lease_id : "";
         const activityId = typeof event.payload.activity_id === "string" ? event.payload.activity_id : "";
-        const questId = Number(event.payload.quest_id);
+        const recovery = event.kind.startsWith("recovery.");
+        const questId = Number(recovery ? event.payload.origin_instance_id : event.payload.quest_id);
+        const observation = RecoveryObservationSchema.safeParse(event.payload.recovery);
+        if (recovery && (event.source.identity !== "worldserver.quest" || !observation.success ||
+            observation.data.generation !== event.actor_generation ||
+            (event.kind === "recovery.completed" && (!observation.data.at_home || observation.data.in_dungeon ||
+              observation.data.instance_id !== 0 || observation.data.grouped)))) throw new Error("recovery_outcome_not_observed");
         if (leaseId && activityId && Number.isInteger(questId) && questId > 0) {
-          const terminalState = event.kind === "quest.completed" ? "completed" : "failed";
+          const terminalState = event.kind.endsWith(".completed") ? "completed" : "failed";
           const [settled] = await connection.execute<any>(`UPDATE soul_activity_execution_lease l
             JOIN soul_playerbot p ON p.soul_id=l.soul_id
             SET l.state=?,l.terminal_event_id=?
             WHERE l.lease_id=? AND l.activity_id=? AND l.soul_id=? AND l.target_id=?
               AND l.boot_id=? AND l.actor_generation=? AND l.character_guid=p.character_guid
-              AND l.state IN ('issued','acknowledged')`, [terminalState, event.event_id, leaseId,
-            activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation]);
+              AND l.adapter=? AND l.activity_version=? AND l.state IN ('issued','acknowledged')`, [terminalState, event.event_id, leaseId,
+            activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation,
+            recovery ? "return_home" : "quest", Number(event.payload.activity_version)]);
           if (settled.affectedRows === 1) {
             await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
               WHERE activity_id=? AND soul_id=? AND state='active'`, [terminalState, event.event_id, activityId, event.soul_id]);
@@ -301,17 +311,17 @@ export class ContinuousLifeStore {
   }
 
   async listQuestExecutionCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
-    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,p.character_guid,e.actor_generation
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,p.character_guid,e.actor_generation
       FROM soul_activity_plan a
       JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
       JOIN soul_playerbot p ON p.soul_id=a.soul_id
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
-      WHERE a.adapter='quest' AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
+      WHERE a.adapter IN ('quest','return_home') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
       ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
-      actor_generation: Number(row.actor_generation) }))
+      actor_generation: Number(row.actor_generation), ...(row.adapter === "return_home" ? { adapter: "return_home" as const } : {}) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0 &&
         Number.isInteger(value.actor_generation) && Number(value.actor_generation) >= 0);
@@ -330,7 +340,7 @@ export class ContinuousLifeStore {
         SELECT a.soul_id FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
-        WHERE a.adapter='quest' AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
+        WHERE a.adapter IN ('quest','return_home') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
       WHERE current_plan.soul_id IS NULL
@@ -350,6 +360,7 @@ export class ContinuousLifeStore {
   }
 
   async claimQuestExecution(input: QuestExecutionClaim): Promise<QuestExecutionLease> {
+    const adapter = input.recovery ? "return_home" : "quest";
     const connection = await this.db.getConnection();
     try {
       await connection.beginTransaction();
@@ -362,9 +373,9 @@ export class ContinuousLifeStore {
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         JOIN soul_playerbot p ON p.soul_id=a.soul_id
-        WHERE a.soul_id=? AND a.adapter='quest' AND a.state='approved' AND a.expires_at>NOW(3)
+        WHERE a.soul_id=? AND a.adapter=? AND a.state='approved' AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
-        ORDER BY a.created_at,a.activity_id LIMIT 1 FOR UPDATE`, [input.soul_id, input.boot_id]);
+        ORDER BY a.created_at,a.activity_id LIMIT 1 FOR UPDATE`, [input.soul_id, adapter, input.boot_id]);
       const plan = plans[0];
       if (!plan) throw new LifeClaimError("execution_unavailable");
       if (!runtime[0] || String(runtime[0].boot_id) !== input.boot_id ||
@@ -379,12 +390,23 @@ export class ContinuousLifeStore {
       }
       const targetId = Number(targets[0]);
       const acceptQuest = acquisitionTarget(json(plan.payload_json), targetId);
+      if (adapter === "return_home") {
+        const body = RecoveryObservationSchema.parse(input.recovery);
+        const prior = RecoveryObservationSchema.safeParse((json(plan.payload_json) as any)?.recovery);
+        if (!prior.success || !body.can_return_home || !body.in_dungeon || body.grouped ||
+            body.instance_id !== targetId || body.generation !== input.actor_generation ||
+            prior.data.instance_id !== body.instance_id || prior.data.map_id !== body.map_id ||
+            prior.data.home_map_id !== body.home_map_id || prior.data.generation !== body.generation ||
+            prior.data.native_generation !== body.native_generation)
+          throw new LifeClaimError("execution_target_stale");
+      } else {
       const [eligible] = await connection.execute<RowDataPacket[]>(`SELECT 1 FROM acore_characters.character_queststatus
         WHERE guid=? AND quest=? AND status IN (1,3) LIMIT 1 FOR SHARE`, [input.character_guid, targetId]);
       if (!eligible[0]) {
         if (!acceptQuest) throw new LifeClaimError("execution_target_stale");
         const [hint] = await nearbyQuestHints(connection, [{ soul_id: input.soul_id, character_guid: input.character_guid }]);
         if (!hint.quest_hints.includes(targetId)) throw new LifeClaimError("execution_target_stale");
+      }
       }
       const [existing] = await connection.execute<RowDataPacket[]>(`SELECT lease_id,activity_id,activity_version,adapter,
         target_id,UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms,state,boot_id,character_guid,actor_generation
@@ -399,22 +421,22 @@ export class ContinuousLifeStore {
         if (!same) throw new LifeClaimError("execution_unavailable");
         await connection.commit();
         return { accept_quest: acceptQuest, lease_id: String(lease.lease_id), activity_id: String(lease.activity_id),
-          activity_version: Number(lease.activity_version), adapter: "quest", target_id: targetId,
+          activity_version: Number(lease.activity_version), adapter, target_id: targetId,
           expires_at_ms: Number(lease.expires_at_ms) };
       }
       const leaseId = crypto.randomUUID();
       await connection.execute(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,
         decision_id,soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
-        VALUES(?,?,?,?,?,'quest',?,?,?,?, 'issued',LEAST(?,TIMESTAMPADD(MINUTE,5,NOW(3))))`, [leaseId,
-        plan.activity_id, plan.version, plan.parent_decision_id, input.soul_id, targetId, input.boot_id,
-        input.character_guid, input.actor_generation, plan.expires_at]);
+        VALUES(?,?,?,?,?,?,?,?,?,?, 'issued',LEAST(?,TIMESTAMPADD(SECOND,?,NOW(3))))`, [leaseId,
+        plan.activity_id, plan.version, plan.parent_decision_id, input.soul_id, adapter, targetId, input.boot_id,
+        input.character_guid, input.actor_generation, plan.expires_at, adapter === "return_home" ? 60 : 300]);
       await connection.execute("UPDATE soul_activity_plan SET state='active' WHERE activity_id=? AND version=? AND state='approved'",
         [plan.activity_id, plan.version]);
       const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
         FROM soul_activity_execution_lease WHERE lease_id=?`, [leaseId]);
       await connection.commit();
       return { accept_quest: acceptQuest, lease_id: leaseId, activity_id: String(plan.activity_id), activity_version: Number(plan.version),
-        adapter: "quest", target_id: targetId, expires_at_ms: Number(issued[0].expires_at_ms) };
+        adapter, target_id: targetId, expires_at_ms: Number(issued[0].expires_at_ms) };
     } catch (error) {
       await connection.rollback();
       throw error;

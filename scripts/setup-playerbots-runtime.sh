@@ -367,6 +367,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-pvp.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "QueueSoulWarsong", &LuaPlayer::QueueSoulWarsong }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMeetingSite.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMeetingSite.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRecoveryLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRecoveryLua.h"
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-recovery.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous-readiness.patch"

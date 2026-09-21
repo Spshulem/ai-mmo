@@ -6,6 +6,7 @@ import { modelUsageDetail } from "../model-usage.ts";
 import { SoulLifeDecisionSchema, offeredLifeAdapters, type SoulLifeDecision } from "./continuous-life.ts";
 import type { LifeClaim } from "./continuous-life-store.ts";
 import type { AuthorityRequest, Choice } from "./authority.ts";
+import { recoveryOpportunity } from "./recovery.ts";
 
 export interface JudgmentInput<T> {
   soulId: number; decisionId: string; path: "life" | "authority";
@@ -65,7 +66,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
   if (claim.expected_motivation_version === 0 || !awareness.motivation || awareness.self_assessment_required === true ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" || event.authority !== "observed" ||
       event.actor_soul_id !== event.soul_id || event.audience !== "self" ||
-      !["quest.snapshot", "quest.completed", "quest.execution.failed"].includes(event.kind)) return null;
+      !["quest.snapshot", "quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind)) return null;
   const base = (disposition: SoulLifeDecision["disposition"]): SoulLifeDecision => ({ decision_id: decisionId, disposition,
     motivation: { change: "retain", evidence: [event.event_id] }, relationships: [], activity: null, speech: null,
     attention: { routine_event_kinds: [], review_after_ms: 60_000 },
@@ -78,6 +79,18 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
     candidates.cancel = { description: "Stop the current activity now and reconsider when new evidence arrives.", value: base("cancel") };
   } else candidates.wait = { description: "Decline the offered activities for now; retain motivations and wait for new evidence.", value: base("wait") };
   const targets = Array.isArray(event.payload.eligible_target_ids) ? event.payload.eligible_target_ids : [];
+  const recovery = recoveryOpportunity(event);
+  if (recovery && offeredLifeAdapters(event).includes("return_home")) {
+    const value = base("commit");
+    value.activity = { activity_id: activityId, adapter: "return_home",
+      purpose: "Return to my home bind using my hearthstone, then reconsider my plans.",
+      scope: { objective: "Leave this ungrouped instance using my own hearthstone once.",
+        target_ids: [recovery.instance_id], participant_soul_ids: [], item_id: 6948, quantity: 1,
+        max_price_copper: null, constraints: ["Recheck native safety, item readiness and exact instance before use."] },
+      review_after_ms: 30_000, expires_after_ms: 60_000 };
+    candidates.return_home = { description: "Use your ready hearthstone to return to your home bind. You are alone without a group in this dungeon instance. This leaves the instance, not completes it; decide what to do next after arrival. You may instead wait or reflect.",
+      value: SoulLifeDecisionSchema.parse(value) };
+  }
   const quests = Array.isArray(event.payload.eligible_quests) ? event.payload.eligible_quests : [];
   if (offeredLifeAdapters(event).includes("quest")) for (const quest of quests.slice(0, 20)) {
     if (!quest || typeof quest !== "object" || !Number.isInteger(quest.id) || !targets.includes(quest.id) ||
@@ -99,7 +112,8 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
   return { soulId: event.soul_id, decisionId, path: "life", state: { event, awareness }, candidates,
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
       : value.disposition === "commit" && value.activity?.adapter === "quest" && value.activity.scope.target_ids.length === 1
-        ? `quest_${value.activity.scope.target_ids[0]}` : value.activity ? null : value.disposition };
+        ? `quest_${value.activity.scope.target_ids[0]}` : value.disposition === "commit" && value.activity?.adapter === "return_home"
+          ? "return_home" : value.activity ? null : value.disposition };
 }
 
 export function authorityJudgment(q: AuthorityRequest, soulId: number, state: unknown): JudgmentInput<Choice> | null {
