@@ -52,6 +52,7 @@ jobs:
           python3 scripts/test-owned-quest-target.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-owned-quest-grind-scope.cpp -o /tmp/ai-mmo-owned-grind-scope-test
           /tmp/ai-mmo-owned-grind-scope-test
+          python3 scripts/test-owned-quest-loot-safety.py
           python3 scripts/test-owned-quest-spawn.py
           python3 scripts/test-quest-reward-activity.py
           python3 scripts/test-quest-interaction-scope.py

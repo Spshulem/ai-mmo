@@ -16,9 +16,18 @@ bool Needed(Quest const& quest, Status const& status, uint32_t entry, Sources&& 
     for (std::size_t i=0; i<std::size(quest.RequiredItemId); ++i)
     {
         if (!quest.RequiredItemId[i] || quest.RequiredItemCount[i]<=status.ItemCount[i]) continue;
-        auto const drops=sources(quest.RequiredItemId[i]);
-        if (std::find(drops.begin(),drops.end(),int32_t(entry))!=drops.end()) return true;
+        if (sources(quest.RequiredItemId[i],entry)) return true;
     }
+    return false;
+}
+// Inspect the candidate's immutable native loot template directly. The legacy
+// global-value accessor owns temporary contexts and cannot safely be used here.
+template<class Loot>
+bool DropsItem(Loot const* loot, uint32_t item)
+{
+    if (!loot || !item) return false;
+    for (auto const* drop : loot->Entries)
+        if (drop && !drop->reference && drop->itemid==item) return true;
     return false;
 }
 inline bool Proactive(bool scoped, bool active, bool needed, bool xp)

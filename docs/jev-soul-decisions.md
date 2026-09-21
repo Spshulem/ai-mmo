@@ -81,8 +81,10 @@ select only an unfinished kill objective or a source of an item that quest
 still requires. XP value alone does not authorize another target. The native
 lease, revocation and ordinary target safety checks still apply; the separate
 attacker/self-defense path remains intact. Ready-for-turn-in quests do not grant
-unrelated farming authority. The shared item-drop index retains multiple sources
-per item instead of silently keeping only the first source.
+unrelated farming authority. Collection matching reads each candidate's native
+loot template directly, without allocating or destroying shared AI contexts or
+building a per-soul global drop index. Multiple creatures can qualify for the
+same required item. This path currently covers direct, non-reference loot entries.
 
 Human whispers, selected say, party messages, and group events use the existing
 generative paths. No template dialogue is emitted for a JEV activity choice.

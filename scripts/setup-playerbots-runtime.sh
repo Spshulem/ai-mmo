@@ -275,6 +275,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoOwnedQuestTarget.h" "$RUNTIME/modules/mod-playerbots/src/Ai/Base/Value/AiMmoOwnedQuestTarget.h"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-grind-scope.patch" \
   "src/Ai/Base/Value/GrindTargetValue.cpp" 'A soul-owned quest permits only its unfinished kill or collection'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-loot-safety.patch" \
+  "src/Ai/Base/Value/GrindTargetValue.cpp" 'Direct native loot inspection never owns a shared AI context'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-spawn.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" 'An attributed kill objective needs a real spawn altitude'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-nonkill.patch" \
