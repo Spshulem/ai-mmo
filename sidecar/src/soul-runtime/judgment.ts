@@ -127,7 +127,9 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
   const compactQuests = quests.slice(0, 20).filter(quest => quest && typeof quest === "object").map(quest => ({
     id: quest.id, stage: quest.stage, quest_level: quest.quest_level,
     minimum_reward_poi_distance_yards: quest.minimum_reward_poi_distance_yards,
-    progress: Array.isArray(quest.progress) ? quest.progress.slice(0, 10).map(counter => ({
+    progress: Array.isArray(quest.progress) ? quest.progress.slice(0, 10).map((counter: {
+      kind: unknown; slot: unknown; current: unknown; required: unknown;
+    }) => ({
       kind: counter.kind, slot: counter.slot, current: counter.current, required: counter.required,
     })) : [],
   }));
