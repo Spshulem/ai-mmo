@@ -1,7 +1,7 @@
 import "../test-env.ts";
 import { describe, expect, test } from "bun:test";
 import { authorityJudgment, lifeJudgment, judge, recordJudgment, type JudgmentInput } from "./judgment.ts";
-import { JEV_MODEL, type JevResponse } from "../jev.ts";
+import { JEV_MODEL, jevBody, type JevResponse } from "../jev.ts";
 import { validateChoice, type AuthorityRequest } from "./authority.ts";
 import { validateDecisionCapabilities, validateDecisionForEvent } from "./continuous-life.ts";
 import type { LifeClaim } from "./continuous-life-store.ts";
@@ -65,6 +65,28 @@ describe("soul judgment routing", () => {
     expect(() => validateDecisionForEvent(action, c.event)).not.toThrow();
     expect(action.activity!.expires_after_ms).toBe(300_000);
     expect(action.speech).toBeNull();
+  });
+  test("twenty observed quest options fit a bounded JEV request without losing progress facts", () => {
+    const c = claim();
+    const quests = Array.from({ length: 20 }, (_, i) => ({ id: i + 1,
+      title: `Quest ${i + 1}`, objectives: "Collect nearby supplies. ".repeat(40),
+      stage: "objectives_incomplete", quest_level: 35,
+      progress: [{ kind: "item", slot: 1, current: i, required: 20 }],
+    }));
+    c.event.payload.eligible_quests = quests;
+    c.event.payload.eligible_target_ids = quests.map(q => q.id);
+    c.awareness.identity = { persona: "A deliberate explorer. ".repeat(70) };
+    const judgment = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    const body = jevBody({ state: judgment.state,
+      candidates: Object.fromEntries(Object.entries(judgment.candidates).map(([key, value]) => [key, value.description])) });
+    const bytes = new TextEncoder().encode(JSON.stringify(body)).byteLength;
+    expect(bytes).toBeLessThanOrEqual(24_000);
+    expect(Object.keys(judgment.candidates)).toHaveLength(22);
+    const compact = (judgment.state as { event: { payload: { eligible_quests: typeof quests } } })
+      .event.payload.eligible_quests;
+    expect(compact[19]).toMatchObject({ id: 20, quest_level: 35,
+      progress: [{ kind: "item", current: 19, required: 20 }] });
+    expect(JSON.stringify(compact)).not.toContain("Collect nearby supplies");
   });
   test("JEV can choose a reward-stage quest without extending authority or inventing a reward", () => {
     const c = claim();

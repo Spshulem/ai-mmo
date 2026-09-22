@@ -118,10 +118,21 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       review_after_ms: 60_000, expires_after_ms: 300_000 };
     candidates[`quest_${quest.id}`] = { description: `${purpose}. ${quest.stage === "ready_for_turn_in"
       ? "Objectives are complete in the persisted quest log; travel to the giver and collect the reward. The reward has not been observed."
-      : quest.objectives ?? ""}`.slice(0, 1200),
+      : quest.objectives ?? ""}`.slice(0, 320),
       value: SoulLifeDecisionSchema.parse(value) };
   }
-  return { soulId: event.soul_id, decisionId, path: "life", state: { event, awareness,
+  // Quest titles and objective text are already in offered actions. Repeating
+  // all 20 full native quest records can exceed Jev's bounded request size.
+  // Keep observed stage, difficulty and progress available to every question.
+  const compactQuests = quests.slice(0, 20).filter(quest => quest && typeof quest === "object").map(quest => ({
+    id: quest.id, stage: quest.stage, quest_level: quest.quest_level,
+    minimum_reward_poi_distance_yards: quest.minimum_reward_poi_distance_yards,
+    progress: Array.isArray(quest.progress) ? quest.progress.slice(0, 10).map(counter => ({
+      kind: counter.kind, slot: counter.slot, current: counter.current, required: counter.required,
+    })) : [],
+  }));
+  return { soulId: event.soul_id, decisionId, path: "life", state: {
+    event: { ...event, payload: { ...event.payload, eligible_quests: compactQuests } }, awareness,
     character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown.",
     execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change." }, candidates,
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
