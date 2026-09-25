@@ -1,6 +1,6 @@
 import "../test-env.ts";
 import { describe, expect, test } from "bun:test";
-import { authorityJudgment, lifeJudgment, judge, recordJudgment, type JudgmentInput } from "./judgment.ts";
+import { authorityJudgment, inspectJudgmentOutcomes, lifeJudgment, judge, recordJudgment, type JudgmentInput } from "./judgment.ts";
 import { JEV_MODEL, jevBody, type JevResponse } from "../jev.ts";
 import { validateChoice, type AuthorityRequest } from "./authority.ts";
 import { validateDecisionCapabilities, validateDecisionForEvent } from "./continuous-life.ts";
@@ -15,7 +15,8 @@ const output = (): JevResponse => ({ model: JEV_MODEL, latencyMs: 100, usage: { 
   revise: { type: "noul", noul: 0.01 }, reflect: { type: "noul", noul: 0.01 },
 } });
 const claim = (): LifeClaim => ({ inbox_id: 1, claim_token: crypto.randomUUID(), expected_state_version: 1,
-  expected_motivation_version: 1, awareness: { motivation: { summary: "Explore" }, current_activity: null },
+  expected_motivation_version: 1, awareness: { motivation: { summary: "Explore" },
+    current_activity: { activity_id: crypto.randomUUID(), state: "active", expires_at: new Date(Date.now() + 60_000).toISOString() } },
   event: { event_id: crypto.randomUUID(), soul_id: 7, source: { kind: "native", identity: "worldserver.quest", boot_id: "boot" },
     kind: "quest.snapshot", dedupe_key: "fixture", actor_soul_id: 7, actor_generation: 1, authority: "observed", audience: "self",
     occurred_at_ms: Date.now(), observed_at_ms: Date.now(), payload_version: 1,
@@ -50,21 +51,23 @@ describe("soul judgment routing", () => {
     }
     expect((await judge(input, async () => { throw new Error("private provider detail"); }, config))!.observation.status).toBe("error");
   });
-  test("current native quest candidates bind one allowed target and retain evidence", () => {
+  test("native life judgment retains context but offers only existing-plan choices", () => {
     const c = claim();
     c.awareness.player_profile = { preferred_content: ["pvp", "professions"], competitiveness: 68 };
     c.awareness.execution_experience = { attempts: [{ adapter: "quest", target_id: 44,
       native_outcome: { state: "failed", reason: "lease_expired" }, quest_progress: { objective_credit_delta: 0 } }] };
     const proposed = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
-    expect((proposed.state as { awareness: unknown }).awareness).toBe(c.awareness);
+    expect((proposed.state as { awareness: { motivation: unknown } }).awareness.motivation).toEqual(c.awareness.motivation);
     expect(JSON.stringify(proposed.state)).toContain("execution_experience");
     // History informs the model; code does not blacklist the observed target.
-    expect(Object.keys(proposed.candidates)).toEqual(["reflect", "wait", "quest_44"]);
-    const action = proposed.candidates.quest_44!.value!;
-    expect(() => validateDecisionCapabilities(action, c.event)).not.toThrow();
-    expect(() => validateDecisionForEvent(action, c.event)).not.toThrow();
-    expect(action.activity!.expires_after_ms).toBe(300_000);
-    expect(action.speech).toBeNull();
+    expect(Object.keys(proposed.candidates)).toEqual(["continue", "cancel", "reflect"]);
+    for (const name of ["continue", "cancel"]) {
+      const action = proposed.candidates[name]!.value!;
+      expect(() => validateDecisionCapabilities(action, c.event)).not.toThrow();
+      expect(() => validateDecisionForEvent(action, c.event)).not.toThrow();
+      expect(action.activity).toBeNull();
+      expect(action.speech).toBeNull();
+    }
   });
   test("twenty observed quest options fit a bounded JEV request without losing progress facts", () => {
     const c = claim();
@@ -81,53 +84,52 @@ describe("soul judgment routing", () => {
       candidates: Object.fromEntries(Object.entries(judgment.candidates).map(([key, value]) => [key, value.description])) });
     const bytes = new TextEncoder().encode(JSON.stringify(body)).byteLength;
     expect(bytes).toBeLessThanOrEqual(24_000);
-    expect(Object.keys(judgment.candidates)).toHaveLength(22);
+    expect(Object.keys(judgment.candidates)).toEqual(["continue", "cancel", "reflect"]);
     const compact = (judgment.state as { event: { payload: { eligible_quests: typeof quests } } })
       .event.payload.eligible_quests;
     expect(compact[19]).toMatchObject({ id: 20, quest_level: 35,
       progress: [{ kind: "item", current: 19, required: 20 }] });
     expect(JSON.stringify(compact)).not.toContain("Collect nearby supplies");
   });
-  test("JEV can choose a reward-stage quest without extending authority or inventing a reward", () => {
+  test("new quests and recovery plans require Luna even when JEV sees their native facts", () => {
     const c = claim();
     (c.event.payload.eligible_quests as Record<string, unknown>[])[0]!.stage = "ready_for_turn_in";
-    const candidate = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.quest_44!;
-    expect(candidate.description).toContain("reward has not been observed");
-    expect(candidate.value!.activity!.purpose).toBe("Turn in A native quest");
-    expect(candidate.value!.activity!.expires_after_ms).toBe(300_000);
-    expect(candidate.value!.activity!.scope.target_ids).toEqual([44]);
-    expect(candidate.value!.speech).toBeNull();
-    expect(() => validateDecisionCapabilities(candidate.value!, c.event)).not.toThrow();
+    const judgment = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    expect(judgment.candidates.quest_44).toBeUndefined();
+    expect(judgment.candidates.return_home).toBeUndefined();
+    expect(judgment.comparable({ ...judgment.candidates.continue!.value!, disposition: "commit" })).toBe("reflect");
+    c.awareness.current_activity = null;
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
   });
   test("initial self-assessment, humans and shared events retain generative decisions", () => {
-    for (const change of ["initial", "human", "group"]) {
+    for (const change of ["initial", "human", "group", "terminal"]) {
       const c = claim();
       if (change === "initial") c.expected_motivation_version = 0;
       if (change === "human") c.event.source.kind = "human";
       if (change === "group") c.event.audience = "group";
+      if (change === "terminal") c.event.kind = "quest.execution.failed";
       expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
     }
   });
   test("continuation cannot extend scope or expiry and wait does not conceal an active plan", () => {
-    const c = claim(); c.awareness.current_activity = { activity_id: crypto.randomUUID() };
+    const c = claim();
     const result = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
     expect(result.candidates.wait).toBeUndefined();
     expect(result.candidates.continue!.value!.activity).toBeNull();
     expect(result.candidates.cancel!.value!.disposition).toBe("cancel");
+    c.awareness.current_activity = { activity_id: crypto.randomUUID(), state: "expired", expires_at: new Date(Date.now() - 1000).toISOString() };
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
   });
 
   test("native quest pickup can be assessed by JEV without renewing acceptance or completing the plan", () => {
     const c = claim();
     c.event.kind = "quest.accepted";
-    c.awareness.current_activity = { activity_id: crypto.randomUUID() };
     (c.event.payload.eligible_quests as Record<string, unknown>[])[0]!.stage = "objectives_incomplete";
     const result = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
     expect(result).not.toBeNull();
     expect(result.candidates.continue!.value).toMatchObject({ disposition: "continue", activity: null });
     expect(result.candidates.wait).toBeUndefined();
-    expect(result.candidates.quest_44!.value!.activity!.purpose).toBe("Attempt A native quest");
-    expect(result.candidates.quest_44!.value!.activity!.scope.constraints[0]).toContain("currently held quest");
-    expect(result.candidates.quest_44!.value!.activity!.expires_after_ms).toBe(300_000);
+    expect(result.candidates.quest_44).toBeUndefined();
     c.event.payload.available_adapters = [];
     const unsaved = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
     expect(unsaved.candidates.quest_44).toBeUndefined();
@@ -155,6 +157,26 @@ describe("soul judgment routing", () => {
     expect(JSON.stringify(values)).not.toContain("private conversation");
     const detail = JSON.parse(String(values[7]));
     expect(detail.agreement).toBe(true); expect(detail.selected).toBe(false);
+    expect(detail.candidate_count).toBe(2);
+    expect(detail.selected_probability).toBe(0.98);
+    expect(detail.fallback_reason).toBeNull();
+  });
+  test("outcome report joins only verified native receipts and labels its comparison", async () => {
+    let query = "", params: unknown[] = [];
+    const db = { execute: async (sql: string, values: unknown[]) => {
+      query = sql; params = values;
+      return [[{ cohort: "jev_cohort", event_kind: "quest.snapshot", model: JEV_MODEL,
+        souls: 2, committed_decisions: 3, native_leases: 1, native_completions: 1,
+        native_failures: 0, unresolved_leases: 0, tokens_in: 1000, tokens_out: 20 }], []];
+    } };
+    const result = await inspectJudgmentOutcomes(db as never, config);
+    expect(params).toEqual([7]);
+    expect(query).toContain("n.event_id IS NOT NULL");
+    expect(query).toContain("e.source_kind='native'");
+    expect(result.groups[0]).toMatchObject({ cohort: "jev_cohort", native_completions: 1,
+      committed_decisions: 3 });
+    expect(result.observational_only).toBe(true);
+    expect(result.gameplay_certified).toBe(false);
   });
   test("worker commits shadow Luna decisions and enrolled JEV decisions through the same store", async () => {
     for (const mode of ["shadow", "hybrid"] as const) {
@@ -170,10 +192,15 @@ describe("soul judgment routing", () => {
         } };
       const infer = async (request: { user: string }) => { inferred++;
         expect(JSON.parse(request.user).awareness.execution_experience).toEqual(c.awareness.execution_experience);
-        return { parsed: lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.wait!.value, tokensIn: 10, tokensOut: 5 }; };
+        return { parsed: lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.continue!.value, tokensIn: 10, tokensOut: 5 }; };
       const judgment: typeof judge = (i) => {
-        expect((i.state as { awareness: unknown }).awareness).toBe(c.awareness);
-        return judge(i, async () => output(), { ...config, mode });
+        expect((i.state as { awareness: { motivation: unknown } }).awareness.motivation).toEqual(c.awareness.motivation);
+        return judge(i, async () => {
+          const answer = output();
+          answer.answers.action.choice = "continue";
+          answer.answers.action.probabilities = { continue: 0.98, cancel: 0.01, reflect: 0.01 };
+          return answer;
+        }, { ...config, mode });
       };
       const record: typeof recordJudgment = async () => { recorded++; };
       await appraiseNextLifeEvent(store as never, infer as never, "fixture", undefined, judgment, record);

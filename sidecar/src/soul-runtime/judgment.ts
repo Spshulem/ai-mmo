@@ -3,10 +3,9 @@ import type { Pool, RowDataPacket } from "mysql2/promise";
 import { evaluateJev, JEV_MODEL, jevConfig } from "../jev.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
-import { SoulLifeDecisionSchema, offeredLifeAdapters, type SoulLifeDecision } from "./continuous-life.ts";
+import { type SoulLifeDecision } from "./continuous-life.ts";
 import type { LifeClaim } from "./continuous-life-store.ts";
 import type { AuthorityRequest, Choice } from "./authority.ts";
-import { recoveryOpportunity } from "./recovery.ts";
 
 export interface JudgmentInput<T> {
   soulId: number; decisionId: string; path: "life" | "authority";
@@ -15,6 +14,7 @@ export interface JudgmentInput<T> {
 }
 export interface JudgmentObservation {
   mode: string; status: string; model: string; latency_ms: number;
+  candidate_count: number; selected_probability: number | null; fallback_reason: string | null;
   confidence: number | null; choice: string | null; revise_probability: number | null;
   reflect_probability: number | null; tokens_in: number; tokens_out: number;
   eligible: boolean; agreement: boolean | null; selected: boolean;
@@ -26,7 +26,8 @@ export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, con
   const bucket = createHash("sha256").update(input.decisionId).digest().readUInt32BE(0) % 100;
   if (config.mode === "off" || (!enrolled && bucket >= config.samplePercent)) return null;
   const observation: JudgmentObservation = { mode: enrolled ? "hybrid" : "shadow", status: "error",
-    model: JEV_MODEL, latency_ms: 0, confidence: null, choice: null, revise_probability: null,
+    model: JEV_MODEL, latency_ms: 0, candidate_count: Object.keys(input.candidates).length,
+    selected_probability: null, fallback_reason: null, confidence: null, choice: null, revise_probability: null,
     reflect_probability: null, tokens_in: 0, tokens_out: 0, eligible: false, agreement: null, selected: false, error_code: null };
   const started = performance.now();
   try {
@@ -37,9 +38,14 @@ export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, con
     const eligible = value != null && a.confidence >= config.minimumConfidence &&
       (a.probabilities[a.choice] ?? 0) >= config.minimumConfidence &&
       result.answers.revise.noul <= 0.1 && result.answers.reflect.noul <= 0.1;
+    const fallbackReason = value == null ? "needs_luna" : a.confidence < config.minimumConfidence ||
+      (a.probabilities[a.choice] ?? 0) < config.minimumConfidence ? "choice_uncertain" :
+      result.answers.revise.noul > 0.1 ? "motivation_revision" :
+      result.answers.reflect.noul > 0.1 ? "reflection_needed" : null;
     Object.assign(observation, { status: eligible ? "eligible" : "escalated", confidence: a.confidence,
       choice: a.choice, revise_probability: result.answers.revise.noul,
-      reflect_probability: result.answers.reflect.noul, tokens_in: result.usage.input_tokens,
+      reflect_probability: result.answers.reflect.noul, selected_probability: a.probabilities[a.choice] ?? null,
+      fallback_reason: fallbackReason, tokens_in: result.usage.input_tokens,
       tokens_out: result.usage.output_tokens, eligible, selected: enrolled && eligible });
     return { observation, value: enrolled && eligible ? value! : null };
   } catch (error) {
@@ -48,6 +54,7 @@ export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, con
     observation.error_code = error && typeof error === "object" && "code" in error && error.code === "daily_model_budget_exhausted"
       ? "budget_exhausted" : /^jev_(key_unavailable|state_too_large|transport_failed|http_[0-9]{3}|invalid_distribution)$/.test(message)
         ? message : "invalid_or_failed_judgment";
+    observation.fallback_reason = observation.error_code;
     return { observation, value: null };
   } finally { observation.latency_ms = Math.round(performance.now() - started); }
 }
@@ -61,69 +68,26 @@ export async function recordJudgment<T>(db: Pick<Pool, "execute">, input: Judgme
       path: input.path, committed, reasoning_latency_ms: reasoningLatencyMs } });
 }
 
-export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: string): JudgmentInput<SoulLifeDecision> | null {
+export function lifeJudgment(claim: LifeClaim, decisionId: string, _activityId: string): JudgmentInput<SoulLifeDecision> | null {
   const { event, awareness } = claim;
   if (claim.expected_motivation_version === 0 || !awareness.motivation || awareness.self_assessment_required === true ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" || event.authority !== "observed" ||
       event.actor_soul_id !== event.soul_id || event.audience !== "self" ||
-      !["quest.snapshot", "quest.accepted", "quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind)) return null;
+      !["quest.snapshot", "quest.accepted"].includes(event.kind)) return null;
+  const active = awareness.current_activity as { activity_id?: unknown; state?: unknown; expires_at?: unknown } | null;
+  if (!active || typeof active.activity_id !== "string" ||
+      !["approved", "active"].includes(String(active.state)) ||
+      !active.expires_at || new Date(String(active.expires_at)).getTime() <= Date.now()) return null;
   const base = (disposition: SoulLifeDecision["disposition"]): SoulLifeDecision => ({ decision_id: decisionId, disposition,
     motivation: { change: "retain", evidence: [event.event_id] }, relationships: [], activity: null, speech: null,
     attention: { routine_event_kinds: [], review_after_ms: 60_000 },
     rationale: "Typed model selected a bounded candidate from current native evidence; motivation retained.", evidence: [event.event_id] });
   const candidates: JudgmentInput<SoulLifeDecision>["candidates"] = {
-    reflect: { description: "Reflect on a new ambition, uncertain facts, relationships, speech, or any option absent from this list.", value: null },
+    continue: { description: "Continue only the existing approved activity within its original scope and expiry.", value: base("continue") },
+    cancel: { description: "Stop the existing activity and its exact native authority; reconsider when new evidence arrives.", value: base("cancel") },
+    reflect: { description: "Ask Luna to reconsider goals, dialogue, or a new plan outside the existing activity.", value: null },
   };
-  if (awareness.current_activity) {
-    candidates.continue = { description: "Continue the existing approved activity within its original scope and expiry.", value: base("continue") };
-    candidates.cancel = { description: "Stop the current activity now and reconsider when new evidence arrives.", value: base("cancel") };
-  } else candidates.wait = { description: "Decline the offered activities for now; retain motivations and wait for new evidence.", value: base("wait") };
-  const targets = Array.isArray(event.payload.eligible_target_ids) ? event.payload.eligible_target_ids : [];
-  const recovery = recoveryOpportunity(event);
-  if (recovery && offeredLifeAdapters(event).includes("return_home")) {
-    const value = base("commit");
-    value.activity = { activity_id: activityId, adapter: "return_home",
-      purpose: "Return to my home bind using my hearthstone, then reconsider my plans.",
-      scope: { objective: "Leave this ungrouped instance using my own hearthstone once.",
-        target_ids: [recovery.instance_id], participant_soul_ids: [], item_id: 6948, quantity: 1,
-        max_price_copper: null, constraints: ["Recheck native safety, item readiness and exact instance before use."] },
-      review_after_ms: 30_000, expires_after_ms: 60_000 };
-    candidates.return_home = { description: "Use your ready hearthstone to return to your home bind. You are alone without a group in this dungeon instance. This leaves the instance, not completes it; decide what to do next after arrival. You may instead wait or reflect.",
-      value: SoulLifeDecisionSchema.parse(value) };
-  }
   const quests = Array.isArray(event.payload.eligible_quests) ? event.payload.eligible_quests : [];
-  const exit = recoveryOpportunity(event, "leave_instance");
-  if (exit?.exit && offeredLifeAdapters(event).includes("leave_instance")) {
-    const value = base("commit");
-    value.activity = { activity_id: activityId, adapter: "leave_instance",
-      purpose: "Walk out of this ungrouped dungeon instance, then reconsider what to do.",
-      scope: { objective: "Use the observed dungeon exit via normal pathfinding and doorway entry.",
-        target_ids: [exit.instance_id, exit.exit.trigger_id], participant_soul_ids: [],
-        item_id: null, quantity: null, max_price_copper: null, constraints: ["Only the observed exit; stop on danger, changed control, no progress or expiry."] },
-      review_after_ms: 60_000, expires_after_ms: 300_000 };
-    candidates.leave_instance = { description: `Walk to the observed exit, approximately ${Math.round(exit.exit.distance_yards)} yards away in a straight line. Native pathfinding will follow terrain; the route may fail. Leave the instance, not complete a dungeon. No hearthstone is required. Reconsider plans after arrival.`,
-      value: SoulLifeDecisionSchema.parse(value) };
-  }
-  if (offeredLifeAdapters(event).includes("quest")) for (const quest of quests.slice(0, 20)) {
-    if (!quest || typeof quest !== "object" || !Number.isInteger(quest.id) || !targets.includes(quest.id) ||
-        typeof quest.title !== "string" || !quest.title.trim()) continue;
-    const value = base("commit");
-    const acquiring = quest.stage === "available_to_accept";
-    const purpose = `${acquiring ? "Accept and attempt" : quest.stage === "ready_for_turn_in" ? "Turn in" : "Attempt"} ${quest.title}`.slice(0, 500);
-    value.activity = { activity_id: activityId, adapter: "quest", purpose,
-      scope: { objective: purpose, target_ids: [quest.id], participant_soul_ids: [],
-        item_id: null, quantity: null, max_price_copper: null, constraints: [acquiring
-          ? "Accept only this exact observed quest once; native eligibility and safety apply."
-          : "Only this currently held quest; native eligibility and safety apply."] },
-      review_after_ms: 60_000, expires_after_ms: 300_000 };
-    candidates[`quest_${quest.id}`] = { description: `${purpose}. ${quest.stage === "ready_for_turn_in"
-      ? "Objectives are complete in the persisted quest log; travel to the giver and collect the reward. The reward has not been observed."
-      : quest.objectives ?? ""}`.slice(0, 320),
-      value: SoulLifeDecisionSchema.parse(value) };
-  }
-  // Quest titles and objective text are already in offered actions. Repeating
-  // all 20 full native quest records can exceed Jev's bounded request size.
-  // Keep observed stage, difficulty and progress available to every question.
   const compactQuests = quests.slice(0, 20).filter(quest => quest && typeof quest === "object").map(quest => ({
     id: quest.id, stage: quest.stage, quest_level: quest.quest_level,
     minimum_reward_poi_distance_yards: quest.minimum_reward_poi_distance_yards,
@@ -134,14 +98,15 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
     })) : [],
   }));
   return { soulId: event.soul_id, decisionId, path: "life", state: {
-    event: { ...event, payload: { ...event.payload, eligible_quests: compactQuests } }, awareness,
+    event: { kind: event.kind, observed_at_ms: event.observed_at_ms,
+      payload: { eligible_quests: compactQuests, character_state: event.payload.character_state,
+        character_location: event.payload.character_location } },
+    awareness: { motivation: awareness.motivation, current_activity: active,
+      execution_experience: awareness.execution_experience, player_profile: awareness.player_profile },
     character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown.",
     execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change." }, candidates,
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
-      : value.disposition === "commit" && value.activity?.adapter === "quest" && value.activity.scope.target_ids.length === 1
-        ? `quest_${value.activity.scope.target_ids[0]}` : value.disposition === "commit" && value.activity?.adapter === "return_home"
-          ? "return_home" : value.disposition === "commit" && value.activity?.adapter === "leave_instance"
-            ? "leave_instance" : value.activity ? null : value.disposition };
+      : value.activity || !["continue", "cancel"].includes(value.disposition) ? "reflect" : value.disposition };
 }
 
 export function authorityJudgment(q: AuthorityRequest, soulId: number, state: unknown): JudgmentInput<Choice> | null {
@@ -183,4 +148,42 @@ export async function inspectJudgments(db: Pick<Pool, "execute">) {
   return { model: JEV_MODEL, mode: config.mode, sample_percent: config.samplePercent,
     cohort_size: config.cohort.length, window_hours: 24, groups: rows,
     comparison_is_ground_truth: false, gameplay_certified: false };
+}
+
+/** Observational, soul-level comparison. A lease only counts as completed with
+ * a correlated native terminal receipt; decisions and group rows are not play. */
+export async function inspectJudgmentOutcomes(db: Pick<Pool, "execute">, config = jevConfig()) {
+  const cohort = config.cohort;
+  const cohortCase = cohort.length ? `CASE WHEN d.soul_id IN (${cohort.map(() => "?").join(",")})
+    THEN 'jev_cohort' ELSE 'luna_only' END` : "'luna_only'";
+  const [rows] = await db.execute<RowDataPacket[]>(`SELECT ${cohortCase} cohort,
+    e.event_kind, d.model, COUNT(DISTINCT d.soul_id) souls,
+    COUNT(DISTINCT d.decision_id) committed_decisions,
+    COUNT(DISTINCT l.lease_id) native_leases,
+    COUNT(DISTINCT CASE WHEN l.state='completed' AND n.event_id IS NOT NULL THEN l.lease_id END) native_completions,
+    COUNT(DISTINCT CASE WHEN l.state='failed' AND n.event_id IS NOT NULL THEN l.lease_id END) native_failures,
+    COUNT(DISTINCT CASE WHEN l.state IN ('expired','indeterminate') THEN l.lease_id END) unresolved_leases,
+    SUM(COALESCE(d.tokens_in,0)) tokens_in, SUM(COALESCE(d.tokens_out,0)) tokens_out
+    FROM soul_life_decision d
+    JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_kind='native'
+      AND e.source_identity='worldserver.quest' AND e.authority='observed' AND e.audience='self'
+    LEFT JOIN soul_activity_execution_lease l ON l.decision_id=d.decision_id
+    LEFT JOIN soul_life_event n ON n.event_id=l.terminal_event_id AND n.source_kind='native'
+      AND n.source_identity='worldserver.quest' AND n.authority='observed'
+      AND n.actor_soul_id=l.soul_id AND n.source_boot_id=l.boot_id
+    WHERE d.state='committed' AND d.created_at>=TIMESTAMPADD(HOUR,-24,NOW())
+    GROUP BY cohort,e.event_kind,d.model ORDER BY cohort,e.event_kind,d.model`, cohort);
+  const groups = rows.map(row => {
+    const decisions = Number(row.committed_decisions), completions = Number(row.native_completions);
+    const estimatedCost = modelUsageDetail(String(row.model), Number(row.tokens_in), Number(row.tokens_out)).estimated_cost_usd;
+    return { cohort: row.cohort, event_kind: row.event_kind, model: row.model,
+      souls: Number(row.souls), committed_decisions: decisions, native_leases: Number(row.native_leases),
+      native_completions: completions, native_failures: Number(row.native_failures),
+      unresolved_leases: Number(row.unresolved_leases), estimated_decision_cost_usd: estimatedCost,
+      estimated_cost_per_committed_decision_usd: decisions ? estimatedCost / decisions : null,
+      estimated_cost_per_native_completion_usd: completions ? estimatedCost / completions : null };
+  });
+  return { window_hours: 24, assignment: "fixed_soul_cohort", cohort_size: cohort.length,
+    groups, observational_only: true, gameplay_certified: false,
+    note: "Cohorts can differ in level, location, goals and exposure. A native receipt is required for completion; decision costs exclude other dialogue and JEV fallback calls." };
 }

@@ -15,7 +15,7 @@ import {ProposalSchema} from '../living-world/commitments.ts';
 import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.ts';
 import {inspectAuthority} from '../soul-runtime/authority-inspector.ts';
 import {inspectContinuousLife} from '../soul-runtime/continuous-life-inspector.ts';
-import {inspectJudgments} from '../soul-runtime/judgment.ts';
+import {inspectJudgments,inspectJudgmentOutcomes} from '../soul-runtime/judgment.ts';
 
 function commitmentPurpose(row: RowDataPacket) {
   const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
@@ -161,6 +161,7 @@ function asset(path: string, contentType: string) {
 export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
   route.get('/api/judgments', async c => c.json(await inspectJudgments(getDb())));
+  route.get('/api/judgments/outcomes', async c => c.json(await inspectJudgmentOutcomes(getDb())));
   route.get('/api/authority/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
     c.header('Cache-Control','no-store');
     return c.json(await inspectAuthority(getDb(),c.req.valid('param').soulId));
