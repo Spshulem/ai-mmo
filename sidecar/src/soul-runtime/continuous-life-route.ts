@@ -14,7 +14,7 @@ import {
 } from "./continuous-life.ts";
 import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./continuous-life-store.ts";
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
-import { JEV_MODEL } from "../jev.ts";
+import { JEV_MODEL, jevConfig } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
@@ -287,9 +287,10 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;
     const store = new ContinuousLifeStore(getDb());
+    const jev = jevConfig();
     const [candidates, bootstrapCandidates, revocations] = await Promise.all([
       store.listQuestExecutionCandidates(bootId),
-      store.listQuestBootstrapCandidates(bootId),
+      store.listQuestBootstrapCandidates(bootId, jev.mode === "hybrid" ? jev.cohort : []),
       store.listQuestExecutionRevocations(bootId),
     ]);
     return c.json({ boot_id: bootId, candidates, revocations,

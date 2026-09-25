@@ -366,10 +366,12 @@ export class ContinuousLifeStore {
       accept_quest: acquisitionTarget(json(row.payload_json), Number(row.target_id)) }));
   }
 
-  async listQuestBootstrapCandidates(bootId: string): Promise<QuestBootstrapCandidate[]> {
+  async listQuestBootstrapCandidates(bootId: string, planReviewSoulIds: number[] = []): Promise<QuestBootstrapCandidate[]> {
     // Retirement removes stale decision evidence, not observation history.
     // Otherwise low-ID actors whose snapshots expire monopolize each page
     // while the rest of the population never reaches its first appraisal.
+    const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
+    const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid,
       (SELECT MAX(observed.observed_at_ms) FROM soul_life_event observed
        WHERE observed.source_kind='native' AND observed.source_identity='worldserver.quest'
@@ -386,13 +388,19 @@ export class ContinuousLifeStore {
             AND retired.state='considered' AND retired.degradation_code='native_snapshot_stale')
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
-        SELECT a.soul_id FROM soul_activity_plan a
+        SELECT a.soul_id,a.adapter FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
-      WHERE current_plan.soul_id IS NULL
+      WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter='quest' AND ${reviewSet}
+        AND attention.review_at<=NOW(3)
+        AND NOT EXISTS (SELECT 1 FROM soul_life_event recent
+          WHERE recent.source_kind='native' AND recent.source_identity='worldserver.quest'
+            AND recent.source_boot_id=r.boot_id AND recent.event_kind='quest.snapshot'
+            AND recent.actor_soul_id=p.soul_id
+            AND recent.observed_at_ms>UNIX_TIMESTAMP(NOW(3))*1000-60000)))
         AND (snapshot.event_id IS NULL OR attention.review_at<=NOW(3))
         AND NOT EXISTS (
           SELECT 1 FROM soul_event_inbox pending
@@ -402,7 +410,8 @@ export class ContinuousLifeStore {
             AND pe.source_kind='native' AND pe.source_identity='worldserver.quest'
             AND pe.source_boot_id=?
         )
-      ORDER BY COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId]);
+      ORDER BY CASE WHEN current_plan.soul_id IS NOT NULL THEN 0 ELSE 1 END,
+        COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId, ...reviewIds]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0);

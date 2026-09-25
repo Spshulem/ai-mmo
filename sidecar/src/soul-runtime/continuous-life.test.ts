@@ -342,8 +342,15 @@ describe("continuous soul life contracts", () => {
     expect(query).toContain("attention.review_at<=NOW(3)");
     expect(query).toContain("MAX(observed.observed_at_ms)");
     expect(query).toContain("observed.source_boot_id=r.boot_id");
-    expect(query).toContain("ORDER BY COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20");
+    expect(query).toContain("COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20");
     expect(parameters).toEqual(Array(4).fill("00000000-0000-4000-8000-000000000010"));
+    expect(query).toContain("WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter='quest' AND FALSE");
+    await store.listQuestBootstrapCandidates("00000000-0000-4000-8000-000000000010", [7, 9, 7]);
+    expect(query).toContain("current_plan.adapter='quest' AND p.soul_id IN (?,?)");
+    expect(query).toContain("attention.review_at<=NOW(3)");
+    expect(query).toContain("recent.observed_at_ms>UNIX_TIMESTAMP(NOW(3))*1000-60000");
+    expect(query).toContain("CASE WHEN current_plan.soul_id IS NOT NULL THEN 0 ELSE 1 END");
+    expect(parameters).toEqual([...Array(4).fill("00000000-0000-4000-8000-000000000010"), 7, 9]);
   });
 
   test("quest execution candidates cover mapped online souls and retain their observed generation", async () => {
