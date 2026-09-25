@@ -173,6 +173,7 @@ describe("soul judgment routing", () => {
     expect(params).toEqual([7]);
     expect(query).toContain("n.event_id IS NOT NULL");
     expect(query).toContain("e.source_kind='native'");
+    expect(query).toContain("FROM soul_life_decision d\n    STRAIGHT_JOIN soul_life_event e");
     expect(result.groups[0]).toMatchObject({ cohort: "jev_cohort", native_completions: 1,
       committed_decisions: 3 });
     expect(result.observational_only).toBe(true);

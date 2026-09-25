@@ -165,7 +165,7 @@ export async function inspectJudgmentOutcomes(db: Pick<Pool, "execute">, config 
     COUNT(DISTINCT CASE WHEN l.state IN ('expired','indeterminate') THEN l.lease_id END) unresolved_leases,
     SUM(COALESCE(d.tokens_in,0)) tokens_in, SUM(COALESCE(d.tokens_out,0)) tokens_out
     FROM soul_life_decision d
-    JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_kind='native'
+    STRAIGHT_JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_kind='native'
       AND e.source_identity='worldserver.quest' AND e.authority='observed' AND e.audience='self'
     LEFT JOIN soul_activity_execution_lease l ON l.decision_id=d.decision_id
     LEFT JOIN soul_life_event n ON n.event_id=l.terminal_event_id AND n.source_kind='native'
