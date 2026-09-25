@@ -373,6 +373,7 @@ export class ContinuousLifeStore {
     const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid,
+      CASE WHEN current_plan.soul_id IS NOT NULL THEN 0 ELSE 1 END plan_review_priority,
       (SELECT MAX(observed.observed_at_ms) FROM soul_life_event observed
        WHERE observed.source_kind='native' AND observed.source_identity='worldserver.quest'
          AND observed.source_boot_id=r.boot_id AND observed.event_kind='quest.snapshot'
@@ -410,8 +411,8 @@ export class ContinuousLifeStore {
             AND pe.source_kind='native' AND pe.source_identity='worldserver.quest'
             AND pe.source_boot_id=?
         )
-      ORDER BY CASE WHEN current_plan.soul_id IS NOT NULL THEN 0 ELSE 1 END,
-        COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`, [bootId, bootId, bootId, bootId, ...reviewIds]);
+      ORDER BY plan_review_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
+      [bootId, bootId, bootId, bootId, ...reviewIds]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0);
