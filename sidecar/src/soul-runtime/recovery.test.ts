@@ -1,6 +1,6 @@
 import "../test-env.ts";
 import { expect, test } from "bun:test";
-import { SoulLifeEventSchema, validateDecisionCapabilities } from "./continuous-life.ts";
+import { SoulLifeDecisionSchema, SoulLifeEventSchema, validateDecisionCapabilities } from "./continuous-life.ts";
 import { lifeJudgment } from "./judgment.ts";
 import { recoveryOpportunity } from "./recovery.ts";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
@@ -15,14 +15,24 @@ const event = SoulLifeEventSchema.parse({ event_id: crypto.randomUUID(), soul_id
   payload: { recovery: body, available_adapters: ["return_home"], eligible_target_ids: [] } });
 const claim = { inbox_id: 1, claim_token: crypto.randomUUID(), expected_state_version: 1,
   expected_motivation_version: 1, event, awareness: { motivation: { summary: "Explore with others." } } };
-const choice = () => lifeJudgment(claim, crypto.randomUUID(), crypto.randomUUID())!.candidates.return_home!.value!;
+const choice = (source: typeof event = event, adapter: "return_home" | "leave_instance" = "return_home") => {
+  const recovery = source.payload.recovery as typeof body & { exit?: { trigger_id: number } };
+  return SoulLifeDecisionSchema.parse({ decision_id: crypto.randomUUID(), disposition: "commit",
+    motivation: { change: "retain", evidence: [source.event_id] }, relationships: [],
+    activity: { activity_id: crypto.randomUUID(), purpose: "Leave the observed instance.", adapter,
+      scope: { objective: "Leave the observed instance.",
+        target_ids: adapter === "return_home" ? [recovery.instance_id] : [recovery.instance_id, recovery.exit!.trigger_id],
+        participant_soul_ids: [], item_id: adapter === "return_home" ? 6948 : null,
+        quantity: adapter === "return_home" ? 1 : null, max_price_copper: null, constraints: [] },
+      review_after_ms: 60_000, expires_after_ms: 300_000 }, speech: null,
+    attention: { routine_event_kinds: [], review_after_ms: 60_000 },
+    rationale: "The observed instance recovery supports this bounded exit.", evidence: [source.event_id] });
+};
 
-test("recovery is a model choice alongside wait and reflection", () => {
-  const candidates = lifeJudgment(claim, crypto.randomUUID(), crypto.randomUUID())!;
-  expect(Object.keys(candidates.candidates)).toEqual(["reflect", "wait", "return_home"]);
+test("new recovery plans stay with Luna while native scope validation remains exact", () => {
+  expect(lifeJudgment(claim, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
   const value = choice();
   expect(value.activity?.scope).toMatchObject({ target_ids: [321], item_id: 6948, quantity: 1 });
-  expect(candidates.comparable(value)).toBe("return_home");
   expect(() => validateDecisionCapabilities(value, event)).not.toThrow();
   expect(recoveryOpportunity({ ...event, kind: "recovery.completed" })).toBeNull();
 });
@@ -80,11 +90,11 @@ test("claim rechecks generations, instance and home before a 60 second lease", a
 test("a soul without a hearthstone can choose only the observed walking exit", async () => {
   const observed = { ...event, payload: { recovery: { ...body, can_return_home: false,
     exit: { trigger_id: 9, destination_map_id: 0, distance_yards: 150 } }, available_adapters: ["leave_instance"] } };
-  const candidate = lifeJudgment({ ...claim, event: observed }, crypto.randomUUID(), crypto.randomUUID())!;
-  expect(candidate.candidates.return_home).toBeUndefined();
-  const value = candidate.candidates.leave_instance!.value!;
+  expect(lifeJudgment({ ...claim, event: observed }, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
+  expect(recoveryOpportunity(observed)).toBeNull();
+  expect(recoveryOpportunity(observed, "leave_instance")).not.toBeNull();
+  const value = choice(observed, "leave_instance");
   expect(value.activity?.scope).toMatchObject({ target_ids: [321, 9], item_id: null, quantity: null });
-  expect(candidate.comparable(value)).toBe("leave_instance");
   expect(() => validateDecisionCapabilities(value, observed)).not.toThrow();
   const db = { execute: async () => [[], []] };
   expect((await hydrateNativeQuestTargets(db as never, observed)).payload.available_adapters).toEqual(["leave_instance"]);
