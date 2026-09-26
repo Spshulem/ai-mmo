@@ -342,6 +342,8 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       const page = await bootstrap.listQuestBootstrapCandidates(boot);
       expect(page).toHaveLength(20);
       expect(page.slice(0, 3).map(row => row.soul_id)).toEqual([1021, 1022, 1020]);
+      const prioritized = await bootstrap.listQuestBootstrapCandidates(boot, [1022]);
+      expect(prioritized[0]?.soul_id).toBe(1022);
       await store.ingest({ ...event(crypto.randomUUID(), 1021),
         source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
         kind: "quest.snapshot", audience: "self" });
