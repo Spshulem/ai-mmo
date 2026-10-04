@@ -1,4 +1,9 @@
 local hooks,serverHooks,timers,requests,now={},{},{},{},1000
+local duelBootBindings=0
+function BindSoulDuelBoot(boot)
+ assert(boot=='11111111-1111-4111-8111-111111111111')
+ duelBootBindings=duelBootBindings+1;return true
+end
 local realOpen=io.open
 io.open=function(path,mode)
  if path=='/proc/sys/kernel/random/uuid' then return {read=function()return '11111111-1111-4111-8111-111111111111'end,close=function()end} end
@@ -17,6 +22,7 @@ function GetPlayersInWorld()return {a,b,human}end
 AI_MMO={chat_runtime={actor_kind=function(p)return p.bot and 'playerbot' or 'human'end},cached_playerbot_soul=function(p)return type(p)=='number' and p/10 or p.soul end,
 sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
 assert(loadfile('lua/scripts/09_native_sessions.lua'))()
+assert(duelBootBindings==1,'native boot invalidates predecessor duel authority immediately')
 assert(type(AI_MMO.native_sessions.tick)=='function','bounded tick is available to the meeting coordinator')
 assert(type(serverHooks[13])=='function','full-load controller uses ALE world-update hook')
 local schedulerTicks=0;AI_MMO.meeting_scheduler={tick=function()schedulerTicks=schedulerTicks+1 end}
@@ -189,3 +195,11 @@ status=AI_MMO.native_sessions.status()
 assert(status.verified_targets==0 and status.fresh_acknowledged==0 and #requests==1,
  'manifest identity mismatch must fail closed without native registration')
 print('native targeted hydration: resolver identity mismatch fails closed PASS')
+
+-- Missing/failed native boot fencing cannot register a supposedly current boot.
+for _,binding in ipairs({function()return false end,function()error('binding unavailable')end})do
+ BindSoulDuelBoot=binding;timers={};requests={}
+ assert(loadfile('lua/scripts/09_native_sessions.lua'))()
+ assert(not AI_MMO.native_sessions.enabled and not AI_MMO.native_sessions.ready and #timers==0 and #requests==0)
+end
+print('native duel boot binding precedes registration and fails closed PASS')
