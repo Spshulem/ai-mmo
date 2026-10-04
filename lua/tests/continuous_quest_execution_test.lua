@@ -56,15 +56,15 @@ timers[1].fn()
 assert(#requests==2 and requests[1].method=='GET')
 assert(requests[2].path=='/soul/life/quest-executions/claim')
 assert(requests[2].body.soul_id==42 and requests[2].body.character_guid==101 and requests[2].body.actor_generation==7)
-assert(#commands==3 and commands[1]=='nc -new rpg' and commands[2]=='nc +new rpg')
-assert(commands[3]=='rpg do quest activity '..lease..' 9001 0 '..(os.time()*1000+300000))
+assert(#commands==2 and commands[1]=='rpg do quest fence')
+assert(commands[2]=='rpg do quest activity '..lease..' 9001 0 '..(os.time()*1000+300000))
 local payload={quest_id=9001}
 assert(AI_MMO.continuous_quest_execution.decorate_completion(player,9001,payload))
 assert(payload.execution_lease_id==lease and payload.activity_id==activity and payload.activity_version==1)
-assert(#commands==4 and commands[4]=='nc -new rpg','completion restores soul-owned idle authority')
+assert(#commands==3 and commands[3]=='rpg do quest fence','completion restores soul-owned idle authority')
 assert(not AI_MMO.continuous_quest_execution.decorate_completion(player,9001,{}),'completion consumes the local lease once')
 timers[1].fn()
-assert(#commands==4,'an already-attempted lease never replays native commands')
+assert(#commands==3,'an already-attempted lease never replays native commands')
 -- A plan observed for a prior login is never claimed. The current body emits
 -- a fresh snapshot so the old plan can be retired and appraised again.
 currentGeneration=8;now=now+5;timers[1].fn()
@@ -84,7 +84,7 @@ AI_MMO.continuous_quest_execution.active[101]={lease_id=lease,activity_id=activi
 AI_MMO.continuous_quest_execution.fenced[101]=nil
 timers[1].fn()
 assert(events[3].kind=='quest.execution.failed' and events[3].payload.reason=='lease_expired')
-assert(commands[#commands]=='nc -new rpg')
+assert(commands[#commands]=='rpg do quest fence')
 -- One protected oldest plan cannot monopolize the executor. The rotating
 -- candidate scan admits another independently eligible soul in the same poll.
 local second={}

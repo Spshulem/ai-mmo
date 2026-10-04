@@ -33,7 +33,7 @@ AI_MMO={
   sidecar_post_async=function(path,_,_,done)
     assert(path=='/soul/life/quest-executions/claim')
     claims=claims+1
-    done(200,'{"lease_id":"'..lease..'","activity_id":"'..boot..'","activity_version":1,"adapter":"quest","target_id":348,"expires_at_ms":1300000}')
+    done(200,'{"lease_id":"'..lease..'","activity_id":"'..boot..'","activity_version":1,"adapter":"quest","target_id":348,"expires_at_ms":'..(now*1000+300000)..'}')
     return true
   end,
   soul_progress={enqueue_native_event=function(_,soul,kind)
@@ -60,6 +60,7 @@ for _,command in ipairs(commands) do assert(not command:match('^nc '),'strategy 
 -- synchronously, which previously returned before the bootstrap slot.
 mapping=42;now=1700
 AI_MMO.continuous_quest_execution.active={}
+AI_MMO.continuous_quest_execution.attempted={}
 AI_MMO.continuous_quest_execution.snapshots={}
 local priorSnapshots=snapshots
 timers[1]()
