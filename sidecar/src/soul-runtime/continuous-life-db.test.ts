@@ -360,20 +360,20 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       native_generation: 7, skill_id: 186 as const, required_skill: 1, skill_value: 75, spell_id: 2575 as const,
       distance_yards: 30, execution_available: true, inventory_capacity_verified: false as const, evidence_source: "native_gathering_node" as const };
     await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
-      VALUES(3,3,3,'GatheringFixture','{}','alliance','fixture')`);
-    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(3,103,3,1,1,20)`);
+      VALUES(5,5,5,'GatheringFixture','{}','alliance','fixture')`);
+    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(5,105,5,1,1,20)`);
     const [[runtime]] = await db.query<any[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1");
     const store = new ContinuousLifeStore(db);
-    const observation = { ...event(crypto.randomUUID(), 3), source: { kind: "native" as const, identity: "worldserver.quest", boot_id: runtime.boot_id },
+    const observation = { ...event(crypto.randomUUID(), 5), source: { kind: "native" as const, identity: "worldserver.quest", boot_id: runtime.boot_id },
       kind: "quest.snapshot", audience: "self" as const,
       payload: { gathering_observations: [gatheringNode], available_adapters: ["gather"] } };
     await store.ingest(observation);
-    const claim = await store.claim("gathering-fixture", 3);
+    const claim = await store.claim("gathering-fixture", 5);
     const plan = { ...decision(observation.event_id), activity: { ...decision(observation.event_id).activity!, adapter: "gather" as const,
       scope: { objective: "Harvest one nearby native resource.", target_ids: [15], participant_soul_ids: [], item_id: null,
         quantity: null, max_price_copper: null, constraints: [] } } };
     await store.commit(claim!, plan);
-    const input = { soul_id: 3, character_guid: 103, actor_generation: 1, boot_id: runtime.boot_id, gathering: gatheringNode };
+    const input = { soul_id: 5, character_guid: 105, actor_generation: 1, boot_id: runtime.boot_id, gathering: gatheringNode };
     await expect(store.claimQuestExecution({ ...input, gathering: { ...gatheringNode, native_generation: 8 } })).rejects.toThrow("execution_target_stale");
     const lease = await store.claimQuestExecution(input);
     expect(lease.adapter).toBe("gather");
@@ -389,7 +389,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     await expect(store.ingest({ ...terminal, payload: { ...terminal.payload, gathering_receipt: { ...receipt, native_generation: 8 } } }))
       .rejects.toThrow("gathering_receipt_scope_mismatch");
     await store.ingest(terminal); await store.ingest(terminal);
-    const reflection = await store.claim("gathering-reflection", 3);
+    const reflection = await store.claim("gathering-reflection", 5);
     expect(reflection?.event.event_id).toBe(terminal.event_id);
     await store.commit(reflection!, decision(terminal.event_id, "wait"));
     const [[outcome]] = await db.query<any[]>(`SELECT l.state,(SELECT COUNT(*) FROM soul_event_inbox WHERE event_id=?) deliveries,
