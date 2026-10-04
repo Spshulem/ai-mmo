@@ -122,6 +122,7 @@ checkout_repo "$RUNTIME/modules/mod-ale" "$MOD_ALE_URL" "$MOD_ALE_REF"
 checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoSoulAuthority.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoGathering.h"
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-soul-authority.patch" \
   "src/server/game/Entities/Player/Player.h" "AiMmoSoulAuthority::Ledger soulChatAuthority;"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-authority.patch" \
@@ -384,6 +385,12 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoInstanceExit.h" "$RUNTIME/modu
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoInstanceExitNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoInstanceExitNative.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-instance-exit.patch" \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoInstanceExit::Drive(this)) return;'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringObservation.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoGatheringObservation.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoGatheringNative.h"
+apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-gathering-custody.patch" \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoGathering::Ledger soulGathering;'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-gathering-motor.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoGathering::Drive(this)) return;'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-recovery.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestExecutionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoQuestExecutionLua.h"

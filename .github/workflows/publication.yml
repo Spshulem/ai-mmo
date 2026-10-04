@@ -61,6 +61,8 @@ jobs:
           python3 scripts/test-owned-quest-collection-route.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-gathering-observation.cpp -o /tmp/ai-mmo-gathering-observation-test
           /tmp/ai-mmo-gathering-observation-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-gathering-lease.cpp -o /tmp/ai-mmo-gathering-lease-test
+          /tmp/ai-mmo-gathering-lease-test
           python3 scripts/test-owned-quest-survivor-rescue.py
           python3 scripts/test-owned-quest-spawn.py
           python3 scripts/test-quest-reward-activity.py
