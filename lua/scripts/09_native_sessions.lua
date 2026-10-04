@@ -14,6 +14,12 @@ if not uuidFile then return end
 local boot=uuidFile:read('*l');uuidFile:close()
 if not boot or #boot~=36 or boot:find('[^0-9a-f%-]') then return end
 N.enabled=true;N.boot_id=boot
+-- A fresh ALE boot immediately fences predecessor duel motors, before the
+-- sidecar can retire their plans. This binding never dispatches gameplay.
+if type(BindSoulDuelBoot)=='function' then
+    local ok,bound=pcall(BindSoulDuelBoot,boot)
+    if not ok or not bound then N.enabled=false;return end
+end
 function N.enrolled(soul)return cohort[soul]==true end
 local started=os.time()*1000
 local active,activeSince,activeFinish,nextTry,retries,lastScan=false,0,nil,0,0,0

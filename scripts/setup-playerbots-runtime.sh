@@ -55,6 +55,11 @@ apply_once() {
 apply_once_complete() {
   local repo="$1" patch="$2"
   shift 2
+  local -a apply_options=()
+  if [ "${1:-}" = "--unidiff-zero" ]; then
+    apply_options=(--unidiff-zero)
+    shift
+  fi
   local path marker count present=0 expected=$(($# / 2))
   if [ "$#" -eq 0 ] || [ $(($# % 2)) -ne 0 ]; then
     echo "ERROR: complete patch check requires path/marker pairs" >&2
@@ -77,8 +82,8 @@ apply_once_complete() {
     echo "ERROR: partial native patch installation: $(basename "$patch")" >&2
     return 1
   fi
-  git -C "$repo" apply --check "$patch"
-  git -C "$repo" apply "$patch"
+  git -C "$repo" apply --check "${apply_options[@]}" "$patch"
+  git -C "$repo" apply "${apply_options[@]}" "$patch"
   # Validate both the method and Lua registration after a fresh installation.
   set -- "${checks[@]}"
   while [ "$#" -gt 0 ]; do
@@ -123,6 +128,8 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoSoulAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoGathering.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelReceipt.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuelReceipt.h"
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-soul-authority.patch" \
   "src/server/game/Entities/Player/Player.h" "AiMmoSoulAuthority::Ledger soulChatAuthority;"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-authority.patch" \
@@ -396,6 +403,19 @@ apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-ga
   "src/server/game/Entities/Player/Player.h" 'AiMmoGathering::Ledger soulGathering;'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-gathering-motor.patch" \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoGathering::Drive(this)) return;'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-continuous-duel-receipts.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoContinuousDuel::Ledger soulDuel;' \
+  "src/server/game/Entities/Player/Player.cpp" 'AiMmoContinuousDuel::NativeEnded(this, opponent, int(type));' \
+  "src/server/game/Entities/Player/PlayerMisc.cpp" 'AiMmoContinuousDuel::NativeStarted(this, duel->Opponent);' \
+  "src/server/game/Spells/SpellEffects.cpp" 'AiMmoContinuousDuel::NativeRequested(caster, target);' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoContinuousDuel::NativeDamageFinish(he);'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoContinuousDuelNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoContinuousDuelLua.h"
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-continuous-duel.patch" --unidiff-zero \
+  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoContinuousDuel::Drive(this)) return;' \
+  "src/Ai/Base/Actions/AcceptDuelAction.cpp" 'if (bot->soulDuel.Active() || (AiMmoContinuousDuel::Enabled() &&'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-continuous-duel.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-recovery.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestExecutionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoQuestExecutionLua.h"

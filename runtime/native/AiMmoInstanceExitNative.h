@@ -15,7 +15,7 @@ inline bool Safe(PlayerbotAI* ai)
 {
     Player* p = ai->GetBot();
     return !ai->IsRealPlayer() && !ai->HasRealPlayerMaster() && p->GetSession() && p->GetSession()->IsBot() &&
-        p->IsInWorld() && p->IsAlive() && !p->IsInCombat() && !p->GetGroup() && !p->GetTradeData() &&
+        p->IsInWorld() && p->IsAlive() && !p->IsInCombat() && !p->duel && !p->soulDuel.Active() && !p->GetGroup() && !p->GetTradeData() &&
         !p->IsInFlight() && !p->InBattleground() && !p->InBattlegroundQueue() && !ai->rendezvousTarget && !ai->reagentTravel.valid;
 }
 inline bool LoadReady()

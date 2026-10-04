@@ -1,0 +1,15 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -28,1 +28,2 @@
+ #include "AiMmoGatheringLua.h"
++#include "AiMmoContinuousDuelLua.h"
+@@ -120,1 +121,2 @@
++    { "BindSoulDuelBoot", &LuaGlobalFunctions::BindSoulDuelBoot },
+     { "GetPlayersInWorld", &LuaGlobalFunctions::GetPlayersInWorld },
+@@ -500,1 +501,5 @@
++    { "ReadSoulDuelObservation", &LuaPlayer::ReadSoulDuelObservation },
++    { "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair },
++    { "ReadSoulDuelReceipt", &LuaPlayer::ReadSoulDuelReceipt },
++    { "RevokeSoulDuel", &LuaPlayer::RevokeSoulDuel },
+     { "ExecuteSoulGathering", &LuaPlayer::ExecuteSoulGathering },
