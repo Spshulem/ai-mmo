@@ -1,0 +1,28 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -498,2 +498,3 @@
+         if (quest)
++        {
+             for (auto const* spawn : WorldPosition(bot).getGameObjectsNear(1500.0f))
+@@ -513,4 +514,20 @@
+                 data.lastReachPOI = 0;
+             }
++            // Owned creature collection sources retain their native spawn altitude.
++            // This routes an unfinished item objective; native combat gates still apply.
++            for (auto const* spawn : WorldPosition(bot).getCreaturesNear(1500.0f))
++            {
++                if (!spawn || spawn->mapid != bot->GetMapId() || !(spawn->phaseMask & bot->GetPhaseMask())) continue;
++                auto const* loot = DropMapValue::GetLootTemplate(
++                    ObjectGuid::Create<HighGuid::Unit>(spawn->id1, uint32(1)), LOOT_CORPSE);
++                int const objective = AiMmoOwnedQuestTarget::CollectionIndex(*quest, status, loot);
++                if (objective < 0) continue;
++                WorldPosition position(spawn->mapid, spawn->posX, spawn->posY, spawn->posZ);
++                float const distance = bot->GetDistance(position);
++                if (distance >= nearest) continue;
++                nearest = distance; data.pos = position; data.objectiveIdx = objective;
++                data.lastReachPOI = 0;
++            }
++        }
+     }
+     // An attributed kill objective needs a real spawn altitude. Projecting a

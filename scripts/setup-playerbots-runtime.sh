@@ -287,6 +287,8 @@ apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime
   "src/Bot/PlayerbotMgr.cpp" 'Persisted LFG acceptance survives an offline leader at login'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-collection-route.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned collection objectives route to a real item-source spawn"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-creature-collection-route.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned creature collection sources retain their native spawn altitude"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-survivor-rescue.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Soul-owned survivor rescue uses the native healing mechanic"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-finisher-route.patch" \
