@@ -96,6 +96,7 @@ jobs:
           python3 scripts/test-craft-install-idempotency.py
           sudo apt-get update
           sudo apt-get install -y lua5.2
+          lua5.2 lua/tests/native_sessions_test.lua
           lua5.2 lua/tests/continuous_quest_acquisition_test.lua
           lua5.2 lua/tests/gathering_observation_test.lua
           lua5.2 lua/tests/continuous_gathering_test.lua

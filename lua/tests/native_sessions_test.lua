@@ -19,7 +19,7 @@ local function actor(soul,bot)
 end
 local a,b,human=actor(7,true),actor(8,true),actor(9,false)
 function GetPlayersInWorld()return {a,b,human}end
-AI_MMO={chat_runtime={actor_kind=function(p)return p.bot and 'playerbot' or 'human'end},cached_playerbot_soul=function(p)return type(p)=='number' and p/10 or p.soul end,
+AI_MMO={chat_runtime={MAX_PLAYERS=4096,SCAN_WINDOW=40,actor_kind=function(p)return p.bot and 'playerbot' or 'human'end},cached_playerbot_soul=function(p)return type(p)=='number' and p/10 or p.soul end,
 sidecar_post_async=function(path,body,_,cb)requests[#requests+1]={path=path,body=body,cb=cb};return true end}
 assert(loadfile('lua/scripts/09_native_sessions.lua'))()
 assert(duelBootBindings==1,'native boot invalidates predecessor duel authority immediately')
