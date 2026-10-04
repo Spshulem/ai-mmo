@@ -9,6 +9,8 @@ inline bool CurrentNativePair(Player* a, Player* b, uint64_t now, bool requireBo
         (!requireBoot || BootMatches(a->soulDuel.request.boot)) &&
         a->GetGUID().GetCounter() == a->soulDuel.request.body && b->GetGUID().GetCounter() == b->soulDuel.request.body &&
         a->GetGuidValue(PLAYER_DUEL_ARBITER) && a->GetGuidValue(PLAYER_DUEL_ARBITER) == b->GetGuidValue(PLAYER_DUEL_ARBITER) &&
+        (!a->soulDuel.arbiter || a->soulDuel.arbiter == a->GetGuidValue(PLAYER_DUEL_ARBITER).GetRawValue()) &&
+        (!b->soulDuel.arbiter || b->soulDuel.arbiter == b->GetGuidValue(PLAYER_DUEL_ARBITER).GetRawValue()) &&
         a->GetMap() == b->GetMap() && CurrentPair(a->soulDuel,b->soulDuel,now,
             a->soulChatAuthority.Generation(),b->soulChatAuthority.Generation(),a->GetMapId(),b->GetMapId(),
             a->GetPhaseMask(),b->GetPhaseMask());

@@ -56,6 +56,9 @@ int main() {
  assert(CurrentNativePair(&a,&b,Now(),false)); // Cleanup can cancel only the exact predecessor pair.
  BindBoot(boot);setenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED","0",1);
  NativeRequested(&a,&b);assert(a.soulDuel.phase=="admitted");
+ setenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED","1",1);
+ setup(a,b);NativeRequested(&a,&b);a.flag=b.flag={5678};
+ assert(!CurrentNativePair(&a,&b,Now(),false)); // Never cancel a later duel with the same bodies.
 }
 '''
 with tempfile.TemporaryDirectory(prefix="ai-mmo-duel-receipt-") as directory:
