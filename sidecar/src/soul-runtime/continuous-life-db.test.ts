@@ -4,6 +4,7 @@ import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore, LifeEventConflictError } from "./continuous-life-store.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
 import { lifeJudgment } from "./judgment.ts";
+import { createDuelRoute } from "./duel.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -16,7 +17,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     await admin.query(`CREATE DATABASE \`${schema}\``); created = true;
     db = mysql.createPool({ ...config, database: schema });
     for (const table of ["soul", "soul_player_profile", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
-      "soul_native_runtime", "soul_native_actor_session"]) {
+      "soul_native_runtime", "soul_native_actor_session", "soul_duel_commitment", "memory"]) {
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     }
     for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql",
@@ -353,5 +354,49 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     } finally {
       await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [prior.boot_id]);
     }
+  });
+  test("duel terminal receipt and appraisal delivery are atomic and replay-safe in MySQL", async () => {
+    const route = createDuelRoute(() => db, () => true);
+    const identity = { intent_id: crypto.randomUUID(), character_guid: 101, player_guid: 301 };
+    const post = (path: string, state?: string) => route.request(path, { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...identity, ...(state ? { state } : {}) }) });
+    expect((await post("/claim")).status).toBe(200);
+    for (const state of ["requested", "started", "completed", "completed"]) {
+      expect((await post("/receipt", state)).status).toBe(200);
+    }
+    const [[row]] = await db.query<any[]>(`SELECT c.state,
+      (SELECT COUNT(*) FROM soul_life_event e WHERE e.source_identity='authority.duel'
+       AND e.source_boot_id=c.intent_id) events,
+      (SELECT COUNT(*) FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+       WHERE i.soul_id=c.soul_id AND e.source_identity='authority.duel' AND e.source_boot_id=c.intent_id) deliveries,
+      (SELECT COUNT(*) FROM memory WHERE player_guid=301 AND soul_id=c.soul_id) memories
+      FROM soul_duel_commitment c WHERE c.intent_id=?`, [identity.intent_id]);
+    expect(row).toMatchObject({ state: "completed", events: 1, deliveries: 1, memories: 1 });
+  });
+
+  test("failed duel inbox insertion rolls back the real receipt and private memory", async () => {
+    const route = createDuelRoute(() => db, () => true);
+    const identity = { intent_id: crypto.randomUUID(), character_guid: 102, player_guid: 302 };
+    const post = (path: string, state?: string) => route.request(path, { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...identity, ...(state ? { state } : {}) }) });
+    expect((await post("/claim")).status).toBe(200);
+    await post("/receipt", "requested"); await post("/receipt", "started");
+    // Fault injection is confined to the disposable fixture schema, never the realm.
+    await db.query(`CREATE TRIGGER duel_fixture_inbox_failure BEFORE INSERT ON soul_event_inbox
+      FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture inbox failure'`);
+    try {
+      expect((await post("/receipt", "completed")).status).toBe(500);
+      const [[row]] = await db.query<any[]>(`SELECT c.state,
+        (SELECT COUNT(*) FROM soul_life_event e WHERE e.source_identity='authority.duel'
+         AND e.source_boot_id=c.intent_id) events,
+        (SELECT COUNT(*) FROM memory WHERE player_guid=302 AND soul_id=c.soul_id) memories
+        FROM soul_duel_commitment c WHERE c.intent_id=?`, [identity.intent_id]);
+      expect(row).toMatchObject({ state: "started", events: 0, memories: 0 });
+    } finally {
+      await db.query("DROP TRIGGER duel_fixture_inbox_failure");
+    }
+    expect((await post("/receipt", "completed")).status).toBe(200);
   });
 });

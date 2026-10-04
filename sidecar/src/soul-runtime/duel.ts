@@ -3,6 +3,8 @@ import {z} from 'zod';
 import {zValidator} from '@hono/zod-validator';
 import type {RowDataPacket} from 'mysql2';
 import {pool} from '../db.ts';
+import {ContinuousLifeStore} from './continuous-life-store.ts';
+import {duelLifeEvent} from './duel-life.ts';
 
 export type DuelState='claimed'|'requested'|'started'|'completed'|'interrupted'|'indeterminate';
 const terminal=new Set<DuelState>(['completed','interrupted','indeterminate']);
@@ -46,7 +48,7 @@ export function createDuelRoute(getDb=pool,enabled=()=>process.env.AI_MMO_SOUL_D
   }catch(e){await conn.rollback();throw e;}finally{conn.release();}
  });
  route.post('/receipt',zValidator('json',receiptSchema),async c=>{
-  const req=c.req.valid('json'),conn=await getDb().getConnection();
+  const req=c.req.valid('json'),db=getDb(),conn=await db.getConnection();
   try {
    await conn.beginTransaction();
    const [rows]=await conn.execute<Commitment[]>('SELECT *, deadline<=NOW(3) expired FROM soul_duel_commitment WHERE intent_id=? FOR UPDATE',[req.intent_id]);
@@ -59,6 +61,10 @@ export function createDuelRoute(getDb=pool,enabled=()=>process.env.AI_MMO_SOUL_D
     if(state==='completed'||state==='interrupted') await conn.execute(
      "INSERT INTO memory (player_guid,soul_id,speaker,content) VALUES (?,?,'observed',?)",
      [row.player_guid,row.soul_id,state==='completed'?'You and this player finished a duel (native duel-end evidence).':'Your duel with this player was interrupted (native duel-end evidence).']);
+    if(terminal.has(state)) await new ContinuousLifeStore(db).ingest(duelLifeEvent({
+     soulId:Number(row.soul_id),intentId:row.intent_id,playerGuid:Number(row.player_guid),
+     state:state as 'completed'|'interrupted'|'indeterminate',
+    }),conn);
    }
    await conn.commit();return c.json({state,say:duelReply(state)});
   }catch(e){await conn.rollback();throw e;}finally{conn.release();}
