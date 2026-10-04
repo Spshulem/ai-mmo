@@ -31,6 +31,7 @@ struct Motion { int moves=0,clears=0;void Clear(){++clears;}void MovePoint(unsig
 struct Session { bool accepted=true;int triggers=0;bool IsBot(){return true;}void HandleAreaTriggerOpcode(WorldPacket&){++triggers;} };
 struct Epoch { uint64 value=7;uint64 Generation(){return value;} };
 struct Player {
+  void* duel=nullptr;struct { bool active=false;bool Active()const{return active;} } soulDuel;
   Session session; Motion motion; Epoch soulChatAuthority; MapEntry mapEntry{true};
   unsigned map=189,instance=321;float x=0,y=0,z=0;bool moving=false,combat=false,grouped=false,alive=true,teleport=false;
   Session* GetSession(){return &session;} bool IsInWorld(){return true;}bool IsAlive(){return alive;}
@@ -73,6 +74,8 @@ int main() {
   ai=PlayerbotAI{};start(ai);ai.p.grouped=true;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
   ai=PlayerbotAI{};start(ai);ai.master=true;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
   ai=PlayerbotAI{};start(ai);ai.p.combat=true;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
+  ai=PlayerbotAI{};start(ai);ai.p.duel=&ai;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
+  ai=PlayerbotAI{};start(ai);ai.p.soulDuel.active=true;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
   ai=PlayerbotAI{};start(ai);ai.p.soulChatAuthority.value=8;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
   ai=PlayerbotAI{};start(ai);ai.instanceExit.expires=Now()-1;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
   ai=PlayerbotAI{};start(ai);ai.instanceExit.progressAt=Now()-60001;assert(!Drive(&ai));assert(ai.instanceExit.phase=="failed");
