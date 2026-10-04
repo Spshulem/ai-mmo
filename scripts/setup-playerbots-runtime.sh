@@ -292,6 +292,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned creature collection sources retain their native spawn altitude"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-survivor-rescue.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Soul-owned survivor rescue uses the native healing mechanic"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-combat-motor.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Supply only the missing leased motor"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-finisher-route.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned reward routes prefer exact native finisher spawns"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch"

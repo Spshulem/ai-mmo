@@ -1,0 +1,30 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -413,3 +413,26 @@
+ {
+     uint32 questId = data.questId;
++    // A soul's general grind preference is not its exact quest consent.
++    // Supply only the missing leased motor, never enable general grinding.
++    if (questId != 9283 && !data.commitmentId.empty() &&
++        !botAI->HasStrategy("grind", BOT_STATE_NON_COMBAT) &&
++        bot->IsAlive() && !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(false) &&
++        SoulQuestRewardAllowed(questId) && botAI->AllowActivity(GRIND_ACTIVITY))
++    {
++        auto const* quest = sObjectMgr->GetQuestTemplate(questId);
++        auto const& statuses = bot->getQuestStatusMap();
++        auto const status = statuses.find(questId);
++        Unit* target = AI_VALUE(Unit*, "grind target");
++        if (quest && status != statuses.end() && target && target->ToCreature() &&
++            AiMmoOwnedQuestTarget::Needed(*quest, status->second, target->GetEntry(),
++                [target](uint32 item, uint32 entry) {
++                    return entry == target->GetEntry() && AiMmoOwnedQuestTarget::DropsItem(
++                        DropMapValue::GetLootTemplate(target->GetGUID(), LOOT_CORPSE), item);
++                }))
++        {
++            // Normal native action gates, target safety and combat reactions
++            // remain intact. No new target, lease renewal or strategy toggle.
++            if (botAI->DoSpecificAction("attack anything", Event(), true)) return true;
++        }
++    }
+     // Soul-owned survivor rescue uses the native healing mechanic, not kill credit.
