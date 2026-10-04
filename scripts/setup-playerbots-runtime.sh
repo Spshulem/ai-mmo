@@ -370,10 +370,14 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-mat
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRendezvousLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRendezvousLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulPvp.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoSoulPvp.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulPvpLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoSoulPvpLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringObservation.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoGatheringObservation.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringObservationLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoGatheringObservationLua.h"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-soul-pvp.patch" \
   "src/Ai/Base/Actions/BattleGroundJoinAction.cpp" 'AiMmoSoulPvp::Selected'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-pvp.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "QueueSoulWarsong", &LuaPlayer::QueueSoulWarsong }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-gathering-observation.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulGatheringObservation", &LuaPlayer::ReadSoulGatheringObservation }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMeetingSite.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMeetingSite.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRecoveryLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRecoveryLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoInstanceExit.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoInstanceExit.h"

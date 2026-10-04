@@ -186,6 +186,28 @@ function E.available_quests(player,hints)
     return ok and result or {}
 end
 
+function E.gathering_observations(player,enabled)
+    local result={}
+    if enabled~=true then return result end
+    local ok=pcall(function()
+        if type(player.ReadSoulGatheringObservation)~='function' then return end
+        local nodes=player:GetGameObjectsInRange(80) or {}
+        for index=1,math.min(#nodes,20) do
+            local row=player:ReadSoulGatheringObservation(nodes[index])
+            if type(row)=='table' and row.evidence_source=='native_gathering_node'
+                and row.execution_available==false and row.inventory_capacity_verified==false
+                and integer(row.node_guid,1,4294967295) and integer(row.entry,1,4294967295)
+                and integer(row.skill_id,1,65535) and integer(row.required_skill,0,65535)
+                and integer(row.skill_value,1,65535) and row.skill_value>=row.required_skill
+                and type(row.distance_yards)=='number' and row.distance_yards>=0 and row.distance_yards<=80 then
+                result[#result+1]=row
+                if #result>=4 then break end
+            end
+        end
+    end)
+    return ok and result or {}
+end
+
 local function snapshot(player,candidate,boot)
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
@@ -198,7 +220,8 @@ local function snapshot(player,candidate,boot)
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
         'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..reviewSlot,
         {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
-            acquire_quest_ids=E.available_quests(player,candidate.quest_hints)})
+            acquire_quest_ids=E.available_quests(player,candidate.quest_hints),
+            gathering_observations=E.gathering_observations(player,candidate.observe_gathering)})
     if queued then E.snapshots[key]=os.time() end
     return queued
 end

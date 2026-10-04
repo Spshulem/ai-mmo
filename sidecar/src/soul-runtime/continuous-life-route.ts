@@ -19,6 +19,11 @@ import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 
+export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
+  return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
+    ? new Set(config.cohort) : new Set<number>();
+}
+
 export function lifeRetryDelayMs(error: unknown, normalDelayMs: number, nowMs = Date.now()): number {
   if (!(error instanceof ModelBudgetExceededError)) return normalDelayMs;
   const dayMs = 24 * 60 * 60 * 1000;
@@ -293,8 +298,11 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       store.listQuestBootstrapCandidates(bootId, jev.mode === "hybrid" ? jev.cohort : []),
       store.listQuestExecutionRevocations(bootId),
     ]);
+    const gatheringCohort = gatheringObservationCohort(jev);
     return c.json({ boot_id: bootId, candidates, revocations,
-      bootstrap_candidates: await nearbyQuestHints(getDb(), bootstrapCandidates) });
+      bootstrap_candidates: (await nearbyQuestHints(getDb(), bootstrapCandidates)).map(candidate => ({
+        ...candidate, observe_gathering: gatheringCohort.has(candidate.soul_id),
+      })) });
   });
   return route;
 }
