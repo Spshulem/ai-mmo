@@ -59,6 +59,7 @@ jobs:
           /tmp/ai-mmo-owned-grind-scope-test
           python3 scripts/test-owned-quest-loot-safety.py
           python3 scripts/test-owned-quest-collection-route.py
+          python3 scripts/test-gathering-header-copies.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-gathering-observation.cpp -o /tmp/ai-mmo-gathering-observation-test
           /tmp/ai-mmo-gathering-observation-test
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-gathering-lease.cpp -o /tmp/ai-mmo-gathering-lease-test

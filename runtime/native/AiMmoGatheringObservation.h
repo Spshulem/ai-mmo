@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AI_MMO_GATHERING_OBSERVATION_H
+#define AI_MMO_GATHERING_OBSERVATION_H
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -28,3 +29,4 @@ std::optional<Requirement> ResourceRequirement(Lock const* lock, unsigned skillK
     return result;
 }
 }
+#endif
