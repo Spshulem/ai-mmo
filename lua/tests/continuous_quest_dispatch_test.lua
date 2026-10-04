@@ -6,6 +6,7 @@ local now=1000
 os.time=function()return now end
 local timers,commands={},{}
 local mapping,lookups,claims=nil,{},0
+local snapshots=0
 local player={}
 function player:GetGUIDLow()return 101 end
 function player:IsInWorld()return true end
@@ -26,7 +27,7 @@ AI_MMO={
   is_playerbot_session=function()return true end,cached_playerbot_soul=function()return mapping end,
   find_playerbot_soul_async=function(_,done)lookups[#lookups+1]=done;return true end,
   sidecar_request_async=function(_,_,_,_,done)
-    done(200,'{"boot_id":"'..boot..'","candidates":[{"soul_id":42,"character_guid":101,"actor_generation":7}],"bootstrap_candidates":[]}')
+    done(200,'{"boot_id":"'..boot..'","candidates":[{"soul_id":42,"character_guid":101,"actor_generation":7}],"bootstrap_candidates":[{"soul_id":42,"character_guid":101}]}')
     return true
   end,
   sidecar_post_async=function(path,_,_,done)
@@ -35,6 +36,9 @@ AI_MMO={
     done(200,'{"lease_id":"'..lease..'","activity_id":"'..boot..'","activity_version":1,"adapter":"quest","target_id":348,"expires_at_ms":1300000}')
     return true
   end,
+  soul_progress={enqueue_native_event=function(_,soul,kind)
+    assert(soul==42 and kind=='quest.snapshot');snapshots=snapshots+1;return true
+  end},
 }
 dofile('lua/scripts/25_production_json.lua')
 dofile('lua/scripts/13_continuous_quest_execution.lua')
@@ -52,5 +56,15 @@ assert(#commands==2,'an already attempted lease was dispatched again')
 local previous=claims;mapping=99;now=1012;timers[1]()
 assert(claims==previous,'a mismatched identity must not consume a lease')
 for _,command in ipairs(commands) do assert(not command:match('^nc '),'strategy reset can erase pending admission') end
+-- Cold mapping lookup above is asynchronous. Test a fresh successful claim
+-- synchronously, which previously returned before the bootstrap slot.
+mapping=42;now=1700
+AI_MMO.continuous_quest_execution.active={}
+AI_MMO.continuous_quest_execution.snapshots={}
+local priorSnapshots=snapshots
+timers[1]()
+assert(snapshots==priorSnapshots+1,'successful execution claims must not starve due-review observations')
+now=1706;timers[1]()
+assert(snapshots==priorSnapshots+1,'independent snapshot slot retains its rate limit')
 os.getenv,os.time=oldEnv,oldTime
 print('Atomic quest dispatch and one-shot delivery PASS')

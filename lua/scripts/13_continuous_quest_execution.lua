@@ -254,6 +254,7 @@ local function poll()
             for _,row in ipairs(result.revocations) do pcall(E.apply_revocation,row) end
         end
         local candidateCount=#result.candidates
+        local candidateAdmitted=false
         for offset=1,candidateCount do
             local index=(E.candidateCursor+offset-1)%candidateCount+1
             local candidate=result.candidates[index]
@@ -272,11 +273,13 @@ local function poll()
                         end
                     elseif generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
                     else admitted=snapshot(player,candidate,boot) end
-                    if admitted then E.candidateCursor=index;return end
+                    if admitted then E.candidateCursor=index;candidateAdmitted=true;break end
                 end
             end
         end
-        if candidateCount>0 then E.candidateCursor=(E.candidateCursor+1)%candidateCount end
+        if candidateCount>0 and not candidateAdmitted then E.candidateCursor=(E.candidateCursor+1)%candidateCount end
+        -- Execution and observation have separate bounded slots. A steady
+        -- supply of approved plans must not starve due-review snapshots.
         local bootstrapCount=#result.bootstrap_candidates
         for offset=1,bootstrapCount do
             local index=(E.bootstrapCursor+offset-1)%bootstrapCount+1
