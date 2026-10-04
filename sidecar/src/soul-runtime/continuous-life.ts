@@ -3,6 +3,7 @@ import { z } from "zod";
 import { validateRecoveryScope } from "./recovery.ts";
 import { validateGatheringScope } from "./gathering.ts";
 import { validateDuelScope } from "./continuous-duel.ts";
+import { validatePartyDepartureScope } from "./party-departure.ts";
 
 const boundedText = z.string().trim().min(1).max(500);
 const evidenceRef = z.string().uuid();
@@ -62,7 +63,7 @@ export const RelationshipRevisionSchema = z.object({
   evidence: z.array(evidenceRef).min(1).max(20),
 }).strict();
 
-export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance"]);
+export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance", "leave_party"]);
 
 // Structured Outputs rejects unconstrained dictionary schemas. More
 // importantly, a native executor cannot enforce arbitrary model-authored keys.
@@ -196,6 +197,7 @@ export function validateDecisionCapabilities(decision: SoulLifeDecision, event: 
   if (["return_home", "leave_instance"].includes(decision.activity.adapter)) validateRecoveryScope(decision, event);
   if (decision.activity.adapter === "gather") validateGatheringScope(decision, event);
   if (decision.activity.adapter === "duel") validateDuelScope(decision, event);
+  if (decision.activity.adapter === "leave_party") validatePartyDepartureScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
