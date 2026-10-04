@@ -68,6 +68,7 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-continuous-duel-lease.cpp -o /tmp/ai-mmo-continuous-duel-lease-test
           /tmp/ai-mmo-continuous-duel-lease-test
           python3 scripts/test-continuous-duel-receipts.py
+          python3 scripts/test-party-departure-native.py
           python3 scripts/test-owned-quest-survivor-rescue.py
           python3 scripts/test-owned-quest-spawn.py
           python3 scripts/test-quest-reward-activity.py

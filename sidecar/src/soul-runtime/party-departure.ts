@@ -11,6 +11,7 @@ export const PartyDepartureObservationSchema = z.object({
   map_id: z.number().int().nonnegative().max(0xffffffff),
   instance_id: z.number().int().nonnegative().max(0xffffffff), phase_mask: id,
   member_count: z.number().int().min(3).max(40),
+  lfg_party: z.boolean(), deserter_possible: z.boolean(),
   observed_at_ms: time, execution_available: z.literal(true),
   evidence_source: z.literal("native_party_departure_opportunity"),
 }).strict();
@@ -53,7 +54,7 @@ export function validatePartyDepartureClaim(input: {
       input.expiresAtMs <= nowMs || input.expiresAtMs > input.committedAtMs + decision.activity!.expires_after_ms ||
       fresh.observed_at_ms > nowMs || nowMs - fresh.observed_at_ms > 5000 ||
       (["boot_id", "soul_id", "character_guid", "actor_generation", "native_generation", "group_guid",
-        "map_id", "instance_id", "phase_mask", "member_count"] as const).some(key => fresh[key] !== origin[key]))
+        "map_id", "instance_id", "phase_mask", "member_count", "lfg_party", "deserter_possible"] as const).some(key => fresh[key] !== origin[key]))
     throw new Error("party_departure_approval_stale");
   return { origin, expiresAtMs: Math.min(input.expiresAtMs, nowMs + 30000) };
 }

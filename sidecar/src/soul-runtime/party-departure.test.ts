@@ -8,7 +8,8 @@ function fixture() {
   const boot = crypto.randomUUID(), now = 1_000_000;
   const origin = PartyDepartureObservationSchema.parse({ boot_id: boot, soul_id: 1, character_guid: 101,
     actor_generation: 7, native_generation: 9, group_guid: 55, map_id: 189, instance_id: 88, phase_mask: 1,
-    member_count: 5, observed_at_ms: now, execution_available: true, evidence_source: "native_party_departure_opportunity" });
+    member_count: 5, lfg_party: true, deserter_possible: true,
+    observed_at_ms: now, execution_available: true, evidence_source: "native_party_departure_opportunity" });
   const event = SoulLifeEventSchema.parse({ event_id: crypto.randomUUID(), soul_id: 1,
     source: { kind: "native", identity: "worldserver.quest", boot_id: boot }, dedupe_key: "party:observation",
     kind: "quest.snapshot", actor_soul_id: 1, actor_generation: 7, occurred_at_ms: now, observed_at_ms: now,
@@ -87,7 +88,8 @@ test("initial departure consent belongs to Luna and cannot escape the fixed coho
     expect(() => validatePartyDepartureClaim({ ...claim, ...change })).toThrow();
   }
   for (const change of [{ group_guid: 56 }, { character_guid: 102 }, { native_generation: 10 },
-    { actor_generation: 8 }, { map_id: 0 }, { instance_id: 0 }, { phase_mask: 2 }, { member_count: 4 }]) {
+    { actor_generation: 8 }, { map_id: 0 }, { instance_id: 0 }, { phase_mask: 2 }, { member_count: 4 },
+    { lfg_party: false }, { deserter_possible: false }]) {
     expect(() => validatePartyDepartureClaim({ ...claim, fresh: { ...f.origin, ...change } })).toThrow();
   }
 });

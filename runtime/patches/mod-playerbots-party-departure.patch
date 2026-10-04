@@ -1,0 +1,9 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -20,1 +20,2 @@
+ #include "AiMmoInstanceExit.h"
++#include "AiMmoPartyDeparture.h"
+@@ -625,1 +626,2 @@
+     AiMmoInstanceExit::Lease instanceExit;
++    AiMmoPartyDeparture::Ledger partyDeparture;
