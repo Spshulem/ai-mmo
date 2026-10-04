@@ -100,6 +100,8 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, _activityId: 
   return { soulId: event.soul_id, decisionId, path: "life", state: {
     event: { kind: event.kind, observed_at_ms: event.observed_at_ms,
       payload: { eligible_quests: compactQuests, character_state: event.payload.character_state,
+        gathering_observations: event.payload.gathering_observations,
+        gathering_execution_receipt: event.payload.gathering_execution_receipt,
         character_location: event.payload.character_location } },
     awareness: { motivation: awareness.motivation, current_activity: active,
       execution_experience: awareness.execution_experience, player_profile: awareness.player_profile },

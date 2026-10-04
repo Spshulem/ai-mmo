@@ -3,6 +3,7 @@ import { readDecisionProfile } from "./decision-profile.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
 import { acquisitionTarget, nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema } from "./recovery.ts";
+import { GatheringObservationSchema, sameGatheringNode, validateGatheringTerminal, type GatheringObservation } from "./gathering.ts";
 import {
   SoulLifeEventSchema,
   SoulLifeDecisionSchema,
@@ -79,6 +80,7 @@ export interface QuestExecutionClaim {
   actor_generation: number;
   recovery?: import("zod").z.infer<typeof RecoveryObservationSchema>;
   recovery_adapter?: "return_home" | "leave_instance";
+  gathering?: GatheringObservation;
 }
 
 export interface QuestExecutionLease {
@@ -86,7 +88,7 @@ export interface QuestExecutionLease {
   lease_id: string;
   activity_id: string;
   activity_version: number;
-  adapter: "quest" | "return_home" | "leave_instance";
+  adapter: "quest" | "return_home" | "leave_instance" | "gather";
   target_id: number;
   expires_at_ms: number;
 }
@@ -95,7 +97,8 @@ export interface QuestExecutionCandidate {
   soul_id: number;
   character_guid: number;
   actor_generation: number;
-  adapter?: "return_home" | "leave_instance";
+  adapter?: "return_home" | "leave_instance" | "gather";
+  target_id?: number;
 }
 
 export interface QuestBootstrapCandidate {
@@ -179,13 +182,13 @@ export class ContinuousLifeStore {
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-        WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home','leave_instance','gather') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
-        WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home','leave_instance','gather') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
         SET l.state=IF(l.boot_id=?,'expired','indeterminate')
         WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
@@ -250,7 +253,7 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active')
+          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_execution_lease l
@@ -258,24 +261,26 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET l.state='indeterminate'
-          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance') AND l.state IN ('issued','acknowledged')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather') AND l.state IN ('issued','acknowledged')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_plan a
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET a.state=IF(a.state='active','failed','expired')
-          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
       }
       if (event.source.kind === "native" && event.authority === "observed" &&
-          ["quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind) &&
+          ["quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed", "gathering.completed", "gathering.failed"].includes(event.kind) &&
           event.actor_soul_id === event.soul_id && event.actor_generation !== null) {
         const leaseId = typeof event.payload.execution_lease_id === "string" ? event.payload.execution_lease_id : "";
         const activityId = typeof event.payload.activity_id === "string" ? event.payload.activity_id : "";
         const recovery = event.kind.startsWith("recovery.");
-        const questId = Number(recovery ? event.payload.origin_instance_id : event.payload.quest_id);
+        const gathering = event.kind.startsWith("gathering.");
+        const gatheringReceipt = gathering ? validateGatheringTerminal(event) : null;
+        const questId = Number(gathering ? event.payload.resource_spawn_id : recovery ? event.payload.origin_instance_id : event.payload.quest_id);
         const observation = RecoveryObservationSchema.safeParse(event.payload.recovery);
         const walking = recovery && event.payload.recovery_adapter === "leave_instance";
         if (recovery && (event.source.identity !== "worldserver.quest" || !observation.success ||
@@ -286,6 +291,23 @@ export class ContinuousLifeStore {
                   observation.data.exit_receipt?.destination_map_id !== observation.data.map_id
                 : !observation.data.at_home))))) throw new Error("recovery_outcome_not_observed");
         if (leaseId && activityId && Number.isInteger(questId) && questId > 0) {
+          if (gathering) {
+            const [owners] = await connection.execute<RowDataPacket[]>(`SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,
+              UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,e.payload_json FROM soul_activity_execution_lease l
+              JOIN soul_life_decision d ON d.decision_id=l.decision_id JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+              WHERE l.lease_id=? AND l.adapter='gather' AND l.boot_id=? AND l.soul_id=? AND l.actor_generation=? FOR UPDATE`,
+            [leaseId, event.source.boot_id, event.soul_id, event.actor_generation]);
+            const owner = owners[0];
+            const prior = ((json(owner?.payload_json) as any)?.gathering_observations ?? [])
+              .find((row: any) => row.spawn_id === questId);
+            const origin = GatheringObservationSchema.safeParse(prior);
+            if (!owner || !origin.success || (gatheringReceipt && (
+              gatheringReceipt.native_generation !== origin.data.native_generation || gatheringReceipt.node_guid !== origin.data.node_guid ||
+              gatheringReceipt.entry !== origin.data.entry || gatheringReceipt.map_id !== origin.data.map_id ||
+              gatheringReceipt.actor_phase_mask !== origin.data.actor_phase_mask || gatheringReceipt.expires_at_ms !== Number(owner.expiry_ms) ||
+              gatheringReceipt.acquired.some(item => item.acquired_at_ms < Number(owner.issued_ms) || item.acquired_at_ms >= Number(owner.expiry_ms)))))
+              throw new Error("gathering_receipt_scope_mismatch");
+          }
           const terminalState = event.kind.endsWith(".completed") ? "completed" : "failed";
           const [settled] = await connection.execute<any>(`UPDATE soul_activity_execution_lease l
             JOIN soul_playerbot p ON p.soul_id=l.soul_id
@@ -294,7 +316,7 @@ export class ContinuousLifeStore {
               AND l.boot_id=? AND l.actor_generation=? AND l.character_guid=p.character_guid
               AND l.adapter=? AND l.activity_version=? AND l.state IN ('issued','acknowledged')`, [terminalState, event.event_id, leaseId,
             activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation,
-            recovery ? walking ? "leave_instance" : "return_home" : "quest", Number(event.payload.activity_version)]);
+            gathering ? "gather" : recovery ? walking ? "leave_instance" : "return_home" : "quest", Number(event.payload.activity_version)]);
           if (settled.affectedRows === 1) {
             await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
               WHERE activity_id=? AND soul_id=? AND state='active'`, [terminalState, event.event_id, activityId, event.soul_id]);
@@ -330,18 +352,20 @@ export class ContinuousLifeStore {
   }
 
   async listQuestExecutionCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
-    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,p.character_guid,e.actor_generation
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation
       FROM soul_activity_plan a
       JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
       JOIN soul_playerbot p ON p.soul_id=a.soul_id
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
-      WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
+      WHERE a.adapter IN ('quest','return_home','leave_instance','gather') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
       ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       actor_generation: Number(row.actor_generation),
-      ...(row.adapter === "return_home" || row.adapter === "leave_instance" ? { adapter: row.adapter as "return_home" | "leave_instance" } : {}) }))
+      ...(row.adapter === "gather" ? { target_id: Number((json(row.scope_json) as any)?.target_ids?.[0]) } : {}),
+      ...(row.adapter === "return_home" || row.adapter === "leave_instance" || row.adapter === "gather"
+        ? { adapter: row.adapter as "return_home" | "leave_instance" | "gather" } : {}) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0 &&
         Number.isInteger(value.actor_generation) && Number(value.actor_generation) >= 0);
@@ -356,13 +380,16 @@ export class ContinuousLifeStore {
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
       JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
-      WHERE l.boot_id=? AND l.adapter='quest' AND l.state IN ('issued','acknowledged')
+      WHERE l.boot_id=? AND l.adapter IN ('quest','gather') AND l.state IN ('issued','acknowledged')
         AND l.expires_at>NOW(3) AND a.state IN ('cancelled','suspended')
       ORDER BY l.issued_at,l.lease_id LIMIT 20`, [bootId]);
     return rows.map(row => ({ lease_id: String(row.lease_id), activity_id: String(row.activity_id),
       activity_version: Number(row.activity_version), soul_id: Number(row.soul_id),
       character_guid: Number(row.character_guid), actor_generation: Number(row.actor_generation),
       target_id: Number(row.target_id), expires_at_ms: Number(row.expires_at_ms),
+      adapter: String(row.adapter),
+      ...(row.adapter === "gather" ? { gathering: ((json(row.payload_json) as any)?.gathering_observations ?? [])
+        .find((node: any) => node.spawn_id === Number(row.target_id)) } : {}),
       accept_quest: acquisitionTarget(json(row.payload_json), Number(row.target_id)) }));
   }
 
@@ -396,10 +423,10 @@ export class ContinuousLifeStore {
         SELECT a.soul_id,a.adapter FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
-        WHERE a.adapter IN ('quest','return_home','leave_instance') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
+        WHERE a.adapter IN ('quest','return_home','leave_instance','gather') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
-      WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter='quest' AND ${reviewSet}
+      WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter IN ('quest','gather') AND ${reviewSet}
         AND attention.review_at<=NOW(3)
         AND NOT EXISTS (SELECT 1 FROM soul_life_event recent
           WHERE recent.source_kind='native' AND recent.source_identity='worldserver.quest'
@@ -423,7 +450,7 @@ export class ContinuousLifeStore {
   }
 
   async claimQuestExecution(input: QuestExecutionClaim): Promise<QuestExecutionLease> {
-    const adapter = input.recovery ? input.recovery_adapter ?? "return_home" : "quest";
+    const adapter = input.gathering ? "gather" : input.recovery ? input.recovery_adapter ?? "return_home" : "quest";
     const connection = await this.db.getConnection();
     try {
       await connection.beginTransaction();
@@ -453,7 +480,13 @@ export class ContinuousLifeStore {
       }
       const targetId = Number(targets[0]);
       const acceptQuest = adapter === "quest" && acquisitionTarget(json(plan.payload_json), targetId);
-      if (adapter !== "quest") {
+      if (adapter === "gather") {
+        const body = GatheringObservationSchema.parse(input.gathering);
+        const prior = ((json(plan.payload_json) as any)?.gathering_observations ?? []).find((row: any) => row.spawn_id === targetId);
+        const origin = GatheringObservationSchema.safeParse(prior);
+        if (!origin.success || !origin.data.execution_available || body.spawn_id !== targetId || !sameGatheringNode(origin.data, body))
+          throw new LifeClaimError("execution_target_stale");
+      } else if (adapter !== "quest") {
         const body = RecoveryObservationSchema.parse(input.recovery);
         const prior = RecoveryObservationSchema.safeParse((json(plan.payload_json) as any)?.recovery);
         if (!prior.success || (adapter === "return_home" ? !body.can_return_home : !body.exit ||
@@ -494,7 +527,7 @@ export class ContinuousLifeStore {
         decision_id,soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
         VALUES(?,?,?,?,?,?,?,?,?,?, 'issued',LEAST(?,TIMESTAMPADD(SECOND,?,NOW(3))))`, [leaseId,
         plan.activity_id, plan.version, plan.parent_decision_id, input.soul_id, adapter, targetId, input.boot_id,
-        input.character_guid, input.actor_generation, plan.expires_at, adapter === "return_home" ? 60 : 300]);
+        input.character_guid, input.actor_generation, plan.expires_at, adapter === "gather" ? 120 : adapter === "return_home" ? 60 : 300]);
       await connection.execute("UPDATE soul_activity_plan SET state='active' WHERE activity_id=? AND version=? AND state='approved'",
         [plan.activity_id, plan.version]);
       const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms

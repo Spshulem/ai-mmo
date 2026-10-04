@@ -1,4 +1,5 @@
-os.getenv=function(key)if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' then return '1' end end
+local enabled=false
+os.getenv=function(key)if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' or (enabled and key=='AI_MMO_SOUL_GATHERING_ENABLED') then return '1' end end
 function CreateLuaEvent()return 1 end
 AI_MMO={}
 dofile('lua/scripts/13_continuous_quest_execution.lua')
@@ -13,6 +14,7 @@ local observe=AI_MMO.continuous_quest_execution.gathering_observations
 assert(#observe(player,false)==0 and reads==0,'outside cohort performs no observation')
 assert(#observe(player,true)==1 and reads==1)
 nodes[1].execution_available=true;assert(#observe(player,true)==0,'observation cannot claim execution permission')
+enabled=true;assert(#observe(player,true)==1,'explicit native execution availability is retained only with the rollout flag');enabled=false
 nodes[1]=row(1);nodes[1].inventory_capacity_verified=true;assert(#observe(player,true)==0)
 nodes[1]=row(1);nodes[1].skill_value=0;assert(#observe(player,true)==0)
 nodes[1]=row(1);nodes[1].distance_yards=81;assert(#observe(player,true)==0)

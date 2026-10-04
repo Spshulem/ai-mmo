@@ -49,6 +49,12 @@ local function publishRevocation(receipt)
 end
 
 function E.apply_revocation(row)
+    if type(row)=='table' and row.adapter=='gather' then
+        if AI_MMO.continuous_gathering and type(AI_MMO.continuous_gathering.revoke)=='function' then
+            return AI_MMO.continuous_gathering.revoke(row)
+        end
+        return false
+    end
     if type(row)~='table' or not uuid(row.lease_id) or not uuid(row.activity_id)
         or not integer(row.activity_version,1,9007199254740991) or not integer(row.soul_id,1,4294967295)
         or not integer(row.character_guid,1,4294967295) or not integer(row.actor_generation,0,9007199254740991)
@@ -195,7 +201,8 @@ function E.gathering_observations(player,enabled)
         for index=1,math.min(#nodes,20) do
             local row=player:ReadSoulGatheringObservation(nodes[index])
             if type(row)=='table' and row.evidence_source=='native_gathering_node'
-                and row.execution_available==false and row.inventory_capacity_verified==false
+                and (row.execution_available==false or (row.execution_available==true and os.getenv('AI_MMO_SOUL_GATHERING_ENABLED')=='1'))
+                and row.inventory_capacity_verified==false
                 and integer(row.node_guid,1,4294967295) and integer(row.entry,1,4294967295)
                 and integer(row.skill_id,1,65535) and integer(row.required_skill,0,65535)
                 and integer(row.skill_value,1,65535) and row.skill_value>=row.required_skill
@@ -221,7 +228,9 @@ local function snapshot(player,candidate,boot)
         'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..reviewSlot,
         {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
             acquire_quest_ids=E.available_quests(player,candidate.quest_hints),
-            gathering_observations=E.gathering_observations(player,candidate.observe_gathering)})
+            gathering_observations=E.gathering_observations(player,candidate.observe_gathering),
+            gathering_execution_receipt=AI_MMO.continuous_gathering and AI_MMO.continuous_gathering.observe_active
+                and AI_MMO.continuous_gathering.observe_active(player) or nil})
     if queued then E.snapshots[key]=os.time() end
     return queued
 end
@@ -256,6 +265,11 @@ local function poll()
                     local admitted
                     if (candidate.adapter=='return_home' or candidate.adapter=='leave_instance') and AI_MMO.continuous_recovery then
                         admitted=AI_MMO.continuous_recovery.claim(player,candidate.soul_id,boot,candidate.adapter)
+                    elseif candidate.adapter=='gather' then
+                        if AI_MMO.continuous_gathering and type(AI_MMO.continuous_gathering.claim)=='function'
+                            and generation(player)==candidate.actor_generation then
+                            admitted=AI_MMO.continuous_gathering.claim(player,candidate.soul_id,boot,candidate.target_id)
+                        end
                     elseif generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
                     else admitted=snapshot(player,candidate,boot) end
                     if admitted then E.candidateCursor=index;return end

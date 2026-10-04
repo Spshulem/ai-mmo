@@ -355,6 +355,49 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [prior.boot_id]);
     }
   });
+  test("gathering plan, bounded lease, real custody receipt and reassessment are atomic in MySQL", async () => {
+    const gatheringNode = { node_guid: 9, spawn_id: 15, entry: 1731, map_id: 0, phase_mask: 1, actor_phase_mask: 1,
+      native_generation: 7, skill_id: 186 as const, required_skill: 1, skill_value: 75, spell_id: 2575 as const,
+      distance_yards: 30, execution_available: true, inventory_capacity_verified: false as const, evidence_source: "native_gathering_node" as const };
+    await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+      VALUES(3,3,3,'GatheringFixture','{}','alliance','fixture')`);
+    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(3,103,3,1,1,20)`);
+    const [[runtime]] = await db.query<any[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1");
+    const store = new ContinuousLifeStore(db);
+    const observation = { ...event(crypto.randomUUID(), 3), source: { kind: "native" as const, identity: "worldserver.quest", boot_id: runtime.boot_id },
+      kind: "quest.snapshot", audience: "self" as const,
+      payload: { gathering_observations: [gatheringNode], available_adapters: ["gather"] } };
+    await store.ingest(observation);
+    const claim = await store.claim("gathering-fixture", 3);
+    const plan = { ...decision(observation.event_id), activity: { ...decision(observation.event_id).activity!, adapter: "gather" as const,
+      scope: { objective: "Harvest one nearby native resource.", target_ids: [15], participant_soul_ids: [], item_id: null,
+        quantity: null, max_price_copper: null, constraints: [] } } };
+    await store.commit(claim!, plan);
+    const input = { soul_id: 3, character_guid: 103, actor_generation: 1, boot_id: runtime.boot_id, gathering: gatheringNode };
+    await expect(store.claimQuestExecution({ ...input, gathering: { ...gatheringNode, native_generation: 8 } })).rejects.toThrow("execution_target_stale");
+    const lease = await store.claimQuestExecution(input);
+    expect(lease.adapter).toBe("gather");
+    expect(lease.expires_at_ms - Date.now()).toBeLessThanOrEqual(120000);
+    await expect(store.claimQuestExecution(input)).rejects.toThrow("execution_unavailable"); // An active attempt is not reissued.
+    const receipt = { lease_id: lease.lease_id, phase: "completed", reason: "native_resource_inventory_acquisition", node_guid: 9,
+      spawn_id: 15, entry: 1731, map_id: 0, actor_phase_mask: 1, native_generation: 7, expires_at_ms: lease.expires_at_ms,
+      acquired: [{ item_id: 2770, quantity: 2, item_guid: "80", acquired_at_ms: Date.now(), in_inventory: true }],
+      evidence_source: "native_resource_inventory_acquisition" };
+    const terminal = { ...observation, event_id: crypto.randomUUID(), dedupe_key: `gathering:${lease.lease_id}:terminal`, kind: "gathering.completed",
+      occurred_at_ms: Date.now(), observed_at_ms: Date.now(), payload: { resource_spawn_id: 15, execution_lease_id: lease.lease_id,
+        activity_id: lease.activity_id, activity_version: lease.activity_version, gathering_receipt: receipt, available_adapters: [] } };
+    await expect(store.ingest({ ...terminal, payload: { ...terminal.payload, gathering_receipt: { ...receipt, native_generation: 8 } } }))
+      .rejects.toThrow("gathering_receipt_scope_mismatch");
+    await store.ingest(terminal); await store.ingest(terminal);
+    const reflection = await store.claim("gathering-reflection", 3);
+    expect(reflection?.event.event_id).toBe(terminal.event_id);
+    await store.commit(reflection!, decision(terminal.event_id, "wait"));
+    const [[outcome]] = await db.query<any[]>(`SELECT l.state,(SELECT COUNT(*) FROM soul_event_inbox WHERE event_id=?) deliveries,
+      (SELECT COUNT(*) FROM soul_life_decision WHERE trigger_event_id=? AND state='committed') reassessed
+      FROM soul_activity_execution_lease l WHERE lease_id=?`, [terminal.event_id, terminal.event_id, lease.lease_id]);
+    expect(outcome).toMatchObject({ state: "completed", deliveries: 1, reassessed: 1 });
+  });
+
   test("duel terminal receipt and appraisal delivery are atomic and replay-safe in MySQL", async () => {
     const route = createDuelRoute(() => db, () => true);
     const identity = { intent_id: crypto.randomUUID(), character_guid: 101, player_guid: 301 };

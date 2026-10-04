@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { validateRecoveryScope } from "./recovery.ts";
+import { validateGatheringScope } from "./gathering.ts";
 
 const boundedText = z.string().trim().min(1).max(500);
 const evidenceRef = z.string().uuid();
@@ -192,6 +193,7 @@ export function validateDecisionCapabilities(decision: SoulLifeDecision, event: 
   if (!decision.activity) return;
   if (!offeredLifeAdapters(event).includes(decision.activity.adapter)) throw new Error("activity_adapter_not_offered");
   if (["return_home", "leave_instance"].includes(decision.activity.adapter)) validateRecoveryScope(decision, event);
+  if (decision.activity.adapter === "gather") validateGatheringScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
@@ -228,7 +230,12 @@ Motivations may be revised only from cited evidence. Relationships are direction
 not executable authority. A committed activity must use exactly one offered deterministic adapter with
 finite scope, review and expiry. Populate every scope field, using empty arrays and null when a bounded
 field does not apply. A quest activity must select exactly one eligible_target_id from the triggering
-native event. A return_home activity uses the observed recovery.instance_id as its sole target,
+native event. A gather activity selects exactly one spawn_id from an execution_available native
+gathering_observation as its sole target. It has no participants, item_id, quantity or price. The
+character harvests that one real herb/mining node with the learned skill and normal inventory
+checks under a maximum 120-second lease. Resource availability, cast dispatch and an open loot
+window are not acquisition; only a native inventory receipt proves items were earned.
+A return_home activity uses the observed recovery.instance_id as its sole target,
 item_id 6948, quantity 1, no participants and no price. It attempts the character's own hearthstone
 once to leave the observed instance; it does not complete a dungeon or choose the next goal.
 A leave_instance activity walks to the observed native exit: target_ids must be exactly

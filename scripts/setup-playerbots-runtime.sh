@@ -387,6 +387,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoInstanceExit::Drive(this)) return;'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringObservation.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoGatheringObservation.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoGatheringNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGatheringLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoGatheringLua.h"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-gathering-execution.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulGathering", &LuaPlayer::ExecuteSoulGathering }'
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-gathering-custody.patch" \
   "src/server/game/Entities/Player/Player.h" 'AiMmoGathering::Ledger soulGathering;'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-gathering-motor.patch" \

@@ -22,7 +22,7 @@ struct Request
             spawn == r.spawn && entry == r.entry && map == r.map && phase == r.phase && skill == r.skill && spell == r.spell;
     }
 };
-struct Acquisition { uint32_t item, count; uint64_t itemGuid; };
+struct Acquisition { uint32_t item, count; uint64_t itemGuid, at; };
 class Ledger
 {
     std::set<std::string> seen;
@@ -55,7 +55,7 @@ public:
     {
         if (!Current(now, generation, map, phaseMask) || phase != "looting" || source != request.node ||
             !item || !count || !itemGuid || acquired.size() >= 16) return false;
-        acquired.push_back({item, count, itemGuid}); return true;
+        acquired.push_back({item, count, itemGuid, now}); return true;
     }
     bool Finish()
     {

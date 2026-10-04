@@ -4,6 +4,7 @@
 #include "GameObject.h"
 #include "Map.h"
 #include "DBCStores.h"
+#include "AiMmoGatheringNative.h"
 
 namespace LuaPlayer
 {
@@ -38,13 +39,16 @@ inline int ReadSoulGatheringObservation(lua_State* L, Player* p)
     lua_pushnumber(L, node->GetEntry()); lua_setfield(L, -2, "entry");
     lua_pushnumber(L, p->GetMapId()); lua_setfield(L, -2, "map_id");
     lua_pushnumber(L, node->GetPhaseMask()); lua_setfield(L, -2, "phase_mask");
+    lua_pushnumber(L, p->GetPhaseMask()); lua_setfield(L, -2, "actor_phase_mask");
     lua_pushnumber(L, p->soulChatAuthority.Generation()); lua_setfield(L, -2, "native_generation");
     lua_pushnumber(L, requirement->skill); lua_setfield(L, -2, "skill_id");
     lua_pushnumber(L, requirement->value); lua_setfield(L, -2, "required_skill");
     lua_pushnumber(L, p->GetSkillValue(requirement->skill)); lua_setfield(L, -2, "skill_value");
     lua_pushnumber(L, spell); lua_setfield(L, -2, "spell_id");
     lua_pushnumber(L, p->GetDistance(node)); lua_setfield(L, -2, "distance_yards");
-    lua_pushboolean(L, false); lua_setfield(L, -2, "execution_available");
+    lua_pushboolean(L, AiMmoGathering::Enabled() && AiMmoGathering::Safe(ai) && AiMmoGathering::LoadReady() &&
+        !p->soulGathering.Active() && !p->IsNonMeleeSpellCast(false) && !p->GetLootGUID());
+    lua_setfield(L, -2, "execution_available");
     lua_pushboolean(L, false); lua_setfield(L, -2, "inventory_capacity_verified");
     lua_pushstring(L, "native_gathering_node"); lua_setfield(L, -2, "evidence_source");
     return 1;

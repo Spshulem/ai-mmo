@@ -18,6 +18,7 @@ import { JEV_MODEL, jevConfig } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
+import { GatheringObservationSchema } from "./gathering.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
   return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
@@ -42,6 +43,7 @@ const questExecutionClaimSchema = z.object({
   actor_generation: z.number().int().nonnegative(),
   recovery: RecoveryObservationSchema.optional(),
   recovery_adapter: z.enum(["return_home", "leave_instance"]).optional(),
+  gathering: GatheringObservationSchema.optional(),
 }).strict();
 const questExecutionCandidatesSchema = z.object({ boot_id: z.string().uuid() }).strict();
 
@@ -60,7 +62,7 @@ export interface ContinuousLifeWorker {
  */
 export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
   if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
-      !["quest.accepted", "quest.completed", "quest.snapshot", "quest.execution.failed", "recovery.completed", "recovery.failed"].includes(event.kind) ||
+      !["quest.accepted", "quest.completed", "quest.snapshot", "quest.execution.failed", "recovery.completed", "recovery.failed", "gathering.completed", "gathering.failed"].includes(event.kind) ||
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
@@ -117,6 +119,13 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     ? [] : [...offered, ...held].slice(0, 20);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
+  const gatheringObserved = gatheringObservationCohort(jevConfig()).has(event.soul_id) && event.kind === "quest.snapshot" && !!body;
+  const gatheringEnabled = process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1";
+  const gathering = gatheringObserved && Array.isArray(event.payload.gathering_observations)
+    ? event.payload.gathering_observations.slice(0, 4).flatMap(raw => {
+      const parsed = GatheringObservationSchema.safeParse(raw);
+      return parsed.success ? [{ ...parsed.data, execution_available: gatheringEnabled && parsed.data.execution_available }] : [];
+    }) : [];
   return SoulLifeEventSchema.parse({
     ...event,
     payload: {
@@ -131,6 +140,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       quest_execution_constraints: { lease_window_ms: 300_000, reward_route_same_map_only: true,
         native_path_required: true, recovery_teleport_allowed: false,
         distance_is_lower_bound_not_path_length: true },
+      gathering_observations: gathering,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
         objectives: String(row.objectives ?? "").slice(0, 800),
         quest_level: Number(row.quest_level ?? 0),
@@ -145,7 +155,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         ].filter(counter => counter.required > 0),
       })),
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
-        ...(eligible.length > 0 ? ["quest"] : [])],
+        ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : [])],
     },
   });
 }
@@ -280,7 +290,10 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.post("/quest-executions/claim", zValidator("json", questExecutionClaimSchema), async (c) => {
     try {
-      return c.json(await new ContinuousLifeStore(getDb()).claimQuestExecution(c.req.valid("json")));
+      const input = c.req.valid("json");
+      if (input.gathering && (input.recovery || process.env.AI_MMO_SOUL_GATHERING_ENABLED !== "1" ||
+          !gatheringObservationCohort(jevConfig()).has(input.soul_id))) return c.json({ error: "execution_unavailable" }, 404);
+      return c.json(await new ContinuousLifeStore(getDb()).claimQuestExecution(input));
     } catch (error) {
       if (error instanceof LifeClaimError) {
         const status = error.code === "execution_unavailable" ? 404 : 409;
@@ -299,7 +312,9 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       store.listQuestExecutionRevocations(bootId),
     ]);
     const gatheringCohort = gatheringObservationCohort(jev);
-    return c.json({ boot_id: bootId, candidates, revocations,
+    return c.json({ boot_id: bootId,
+      candidates: candidates.filter(candidate => candidate.adapter !== "gather" ||
+        (process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && gatheringCohort.has(candidate.soul_id))), revocations,
       bootstrap_candidates: (await nearbyQuestHints(getDb(), bootstrapCandidates)).map(candidate => ({
         ...candidate, observe_gathering: gatheringCohort.has(candidate.soul_id),
       })) });

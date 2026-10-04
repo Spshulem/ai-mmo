@@ -79,6 +79,28 @@ try {
     GROUP BY e.event_kind,reason,native_admission`, [boot, cohort]);
   const budget = await rows(`SELECT budget_usd,spent_usd,reserved_usd
     FROM model_budget_daily WHERE budget_day=UTC_DATE()`);
+  const gatheringSnapshots = await rows(`SELECT COUNT(*) snapshots,
+    SUM(COALESCE(JSON_LENGTH(JSON_EXTRACT(payload_json,'$.gathering_observations')),0)) native_nodes,
+    SUM(actor_soul_id NOT IN (?) AND COALESCE(JSON_LENGTH(JSON_EXTRACT(payload_json,'$.gathering_observations')),0)>0) outside_cohort_snapshots
+    FROM soul_life_event WHERE source_identity='worldserver.quest' AND source_kind='native'
+      AND source_boot_id=? AND event_kind='quest.snapshot'`, [cohort, boot]);
+  const gatheringOutcomes = await rows(`SELECT l.state,COUNT(DISTINCT l.lease_id) leases,
+      COUNT(DISTINCT CASE WHEN e.event_kind='gathering.completed' AND l.state='completed'
+        AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.gathering_receipt.evidence_source'))='native_resource_inventory_acquisition'
+        AND JSON_LENGTH(JSON_EXTRACT(e.payload_json,'$.gathering_receipt.acquired'))>0 THEN l.lease_id END) native_acquisitions,
+      COUNT(DISTINCT CASE WHEN e.event_kind='gathering.completed' AND l.state='completed'
+        AND reflection.state='committed' AND reflection.committed_at>=FROM_UNIXTIME(e.observed_at_ms/1000)
+        THEN l.lease_id END) reassessed
+    FROM soul_activity_execution_lease l
+    LEFT JOIN soul_life_event e ON e.event_id=l.terminal_event_id AND e.source_kind='native'
+      AND e.source_identity='worldserver.quest' AND e.source_boot_id=l.boot_id AND e.actor_soul_id=l.soul_id
+      AND e.actor_generation=l.actor_generation
+      AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.execution_lease_id'))=l.lease_id
+      AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.activity_id'))=l.activity_id
+      AND JSON_EXTRACT(e.payload_json,'$.activity_version')=l.activity_version
+      AND JSON_EXTRACT(e.payload_json,'$.resource_spawn_id')=l.target_id
+    LEFT JOIN soul_life_decision reflection ON reflection.trigger_event_id=e.event_id AND reflection.soul_id=l.soul_id
+    WHERE l.boot_id=? AND l.adapter='gather' AND l.soul_id IN (?) GROUP BY l.state`, [boot, cohort]);
   const latest = Number(observations[0]?.latest_ms ?? 0);
   const fullQuests = outcomes.reduce((n, row) => n + Number(row.accepted_rewarded_reassessed), 0);
   console.log(JSON.stringify({
@@ -90,6 +112,7 @@ try {
       daily_cap_usd: process.env.AI_MMO_DAILY_MODEL_BUDGET_USD },
     cohort_observations: observations, judgments, outside_cohort_judgments: outsideJudgments,
     attributable_leases: leases, native_quest_outcomes: outcomes,
+    native_gathering_snapshots: gatheringSnapshots, native_gathering_outcomes: gatheringOutcomes,
     budget_utc_day: budget.length ? budget : "missing_ledger_not_zero_spend",
     goals: {
       quest_lifecycle: { accepted_rewarded_reassessed: fullQuests,
