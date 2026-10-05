@@ -134,6 +134,9 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailbox.h" "$RUNTIME/sr
 for header in AiMmoDungeonEncounterAuthority AiMmoDungeonEncounterMailbox AiMmoDungeonEncounterGate AiMmoDungeonEncounterTransport AiMmoDungeonEncounterReplay; do
   install -m 644 "$PROJECT_ROOT/runtime/native/$header.h" "$RUNTIME/src/server/game/Entities/Player/$header.h"
 done
+for header in AiMmoDungeonLoot AiMmoDungeonLootReplay; do
+  install -m 644 "$PROJECT_ROOT/runtime/native/$header.h" "$RUNTIME/src/server/game/Entities/Player/$header.h"
+done
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReplay.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonReplay.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonGate.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonGate.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonProposal.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonProposal.h"
@@ -506,6 +509,17 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonEncounter", &LuaPlayer::ReadSoulDungeonEncounter }'
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-read.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonLoot", &LuaPlayer::ReadSoulDungeonLoot }'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-loot-custody.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" '#include "AiMmoDungeonLoot.h"' \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonLoot::Mailbox soulDungeonLoot;' \
+  "src/server/game/Entities/Player/Player.cpp" 'soulDungeonLoot.Acquired('
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoDungeonLootNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonLootLua.h"
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-execution.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonLootLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonLoot", &LuaPlayer::SubmitSoulDungeonLoot }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "CancelSoulDungeonLoot", &LuaPlayer::CancelSoulDungeonLoot }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonLootReceipt", &LuaPlayer::ReadSoulDungeonLootReceipt }'
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-melee.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonMeleeAction", &LuaPlayer::SubmitSoulDungeonMeleeAction }'
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-approach.patch" --unidiff-zero \

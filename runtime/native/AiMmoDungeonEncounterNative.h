@@ -9,6 +9,7 @@
 #include "PathGenerator.h"
 #include "MoveSplineInit.h"
 #include "AiMmoDungeonEncounterCastNative.h"
+#include "AiMmoDungeonLootNative.h"
 
 namespace AiMmoDungeonEncounterAuthority
 {
@@ -60,6 +61,7 @@ inline bool Pulse(PlayerbotAI* ai)
 {
     Player* p=ai?ai->GetBot():nullptr;
     if(!p||!AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()))return false;
+    if(AiMmoDungeonLoot::Pulse(ai))return true;
     auto* group=p->GetGroup();
     p->soulEncounterMail.SetGuarded(Enabled()&&!ai->IsRealPlayer()&&!ai->HasRealPlayerMaster()&&
         group&&group->isLFGGroup()&&group->GetMembersCount()==5);

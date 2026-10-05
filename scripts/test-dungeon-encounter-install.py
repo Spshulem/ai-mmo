@@ -71,6 +71,17 @@ assert '{ "ReadSoulDungeonLoot", &LuaPlayer::ReadSoulDungeonLoot }' in (root/'ru
 read=bridge[bridge.index('inline int ReadSoulDungeonLoot'):bridge.index('inline bool DecodeSoulEncounter')]
 assert 'ReadNativeDefeat()' in read and 'if(!available){lua_pop(L,1);lua_pushnil(L);return 1;}' in read
 assert 'member_character_guids' in read and 'own->lease' in read
+for header in ['AiMmoDungeonLoot','AiMmoDungeonLootReplay','AiMmoDungeonLootNative','AiMmoDungeonLootLua']:
+    assert header in setup,header
+assert 'azerothcore-dungeon-loot-custody.patch' in setup and 'mod-ale-dungeon-loot-execution.patch' in setup
+assert native.index('AiMmoDungeonLoot::Pulse(ai)')<native.index('auto snapshot=OwnSnapshot')
+motor=(root/'runtime/native/AiMmoDungeonLootNative.h').read_text()
+assert motor.count('HandleAutostoreLootItemOpcode(packet)')==1
+assert 'packet<<uint8(r.slot)' in motor and 'Scope(p,r,true)' in motor
+for forbidden in ['HandleLootMoneyOpcode','HandleLootMasterGiveOpcode','StoreNewItem(', 'AddItem(', 'LootItemInSlot(']:
+    assert forbidden not in motor,forbidden
+hook=(root/'runtime/patches/azerothcore-dungeon-loot-custody.patch').read_text()
+assert 'newitem && soulLootOwner && soulLootActor' in hook and 'GetLootGUID().GetRawValue(), lootSlot' in hook
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
                  'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',
