@@ -6,6 +6,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 bridge = (root / 'runtime/native/AiMmoDungeonEncounterLua.h').read_text()
 block = bridge[bridge.index('inline void PushSoulDungeonLootObservation'):bridge.index('inline int BindSoulDungeonEncounterActor')]
+read = bridge[bridge.index('inline int ReadSoulDungeonLoot'):bridge.index('inline bool DecodeSoulEncounter')]
 source = r'''
 #include <array>
 #include <cassert>
@@ -19,23 +20,30 @@ source = r'''
 #include <string>
 #include <vector>
 using uint32_t=std::uint32_t;using uint64_t=std::uint64_t;
-struct lua_State {unsigned writes=0,slots=0;double number=0;bool bit=false;
+struct lua_State {unsigned writes=0,slots=0;double number=0;bool bit=false,observation=false;
+ std::vector<bool> stack;std::string text;std::map<std::string,std::string> strings;
  std::map<std::string,double> numbers;std::map<std::string,bool> bits;};
-void lua_newtable(lua_State* l){++l->writes;}
-void lua_pushnumber(lua_State* l,double n){l->number=n;}
-void lua_pushboolean(lua_State* l,bool b){l->bit=b;}
-void lua_pushstring(lua_State*,char const*){}
-void lua_setfield(lua_State* l,int,char const* key){l->numbers[key]=l->number;l->bits[key]=l->bit;}
-void lua_rawseti(lua_State* l,int,int){++l->slots;}
+void lua_newtable(lua_State* l){++l->writes;l->stack.push_back(true);}
+void lua_pushnumber(lua_State* l,double n){l->number=n;l->stack.push_back(false);}
+void lua_pushboolean(lua_State* l,bool b){l->bit=b;l->stack.push_back(false);}
+void lua_pushstring(lua_State* l,char const* s){l->text=s;l->stack.push_back(false);}
+void lua_pushnil(lua_State* l){l->stack.push_back(false);}
+void lua_setfield(lua_State* l,int,char const* key){l->numbers[key]=l->number;l->bits[key]=l->bit;
+ l->strings[key]=l->text;if(std::string(key)=="loot_observation")l->observation=l->stack.back();l->stack.pop_back();}
+void lua_rawseti(lua_State* l,int,int){++l->slots;l->stack.pop_back();}
+void lua_getfield(lua_State* l,int,char const*){l->stack.push_back(l->observation);}
+bool lua_istable(lua_State* l,int){return l->stack.back();}
+void lua_pop(lua_State* l,int n){while(n--)l->stack.pop_back();}
 struct ObjectGuid {uint64_t value=0;ObjectGuid()=default;explicit ObjectGuid(uint64_t n):value(n){}
  uint32_t GetCounter()const{return uint32_t(value);}bool IsPlayer()const{return true;}bool IsEmpty()const{return value==0;}};
 namespace AiMmoDungeonEncounterAuthority {
-struct Member {uint32_t body=0;uint64_t nativeGeneration=22,actorGeneration=0;};
-struct Request {std::string boot="boot";uint32_t body=101,map=36,instance=44,group=55,phase=1,targetPhase=1,targetEntry=644;
+struct Member {uint32_t body=0;uint64_t nativeGeneration=22,actorGeneration=0;std::string lease="lease";};
+struct Request {std::string boot="boot",run="run",dispatch="dispatch";uint32_t body=101,map=36,instance=44,group=55,phase=1,targetPhase=1,targetEntry=644;
  uint64_t targetGuid=100;std::array<Member,5> roster{{{101},{102},{103},{104},{105}}};};
 struct Mailbox {struct Actor {std::string boot="boot";uint64_t nativeGeneration=22,actorGeneration=0;};
  struct NativeDefeat {Request request;std::string action="action";uint64_t observed=1000;};
- std::optional<Actor> actor=Actor{};auto ReadActor(){return actor;}};
+ std::optional<Actor> actor=Actor{};auto ReadActor(){return actor;}
+ std::optional<NativeDefeat> defeat=NativeDefeat{};auto ReadNativeDefeat(){return defeat;}};
 bool enabled=true;bool Enabled(){return enabled;}std::string boot="boot";std::string NativeBoot(){return boot;}
 }
 namespace AiMmoContinuousDuel {uint64_t now=1010;uint64_t Now(){return now;}bool Selected(uint32_t n){return n>=101&&n<=200;}}
@@ -67,6 +75,7 @@ struct Player {bool alive=true,world=true,combat=false,teleport=false,removing=f
  uint32_t GetPhaseMask(){return phase;}float GetDistance(Creature*){return distance;}
  bool IsWithinLOSInMap(Creature*){return los;}bool isAllowedToLoot(Creature*){return allowed;}}player;
 __BLOCK__
+__READ__
 using namespace AiMmoDungeonEncounterAuthority;
 Mailbox::NativeDefeat defeat;
 void reset(){enabled=true;boot="boot";AiMmoContinuousDuel::now=1010;defeat=Mailbox::NativeDefeat{};
@@ -102,8 +111,26 @@ int main(){setenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED","1",1);
  reset();AiMmoContinuousDuel::now=999;assert(run().writes==0);
  reset();AiMmoContinuousDuel::now=31001;assert(run().writes==0);
  reset();setenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED","0",1);assert(run().writes==0);
+ setenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED","1",1);
+ reset();lua_State fresh;assert(ReadSoulDungeonLoot(&fresh,&player)==1&&fresh.stack.size()==1&&fresh.stack.back());
+ assert(fresh.numbers["character_guid"]==101&&fresh.numbers["native_generation"]==22);
+ assert(fresh.numbers["actor_generation"]==0&&fresh.numbers["defeat_observed_at_ms"]==1000);
+ assert(fresh.strings["encounter_id"]=="run"&&fresh.strings["dispatch_id"]=="dispatch");
+ assert(fresh.strings["defeat_lease_id"]=="lease"&&fresh.strings["defeat_action_id"]=="action");
+ assert(fresh.slots==6&&!fresh.bits["custody_observed"]&&!fresh.bits["execution_available"]);
+ for(int scenario=0;scenario<7;++scenario){reset();
+  if(scenario==0)player.soulEncounterMail.defeat.reset();
+  if(scenario==1)player.body=102;
+  if(scenario==2)player.soulEncounterMail.actor->actorGeneration=1;
+  if(scenario==3)corpse.alive=true;
+  if(scenario==4)AiMmoContinuousDuel::now=31001;
+  if(scenario==5)boot="replacement";
+  if(scenario==6)player.soulEncounterMail.defeat->request.body=106;
+  lua_State denied;assert(ReadSoulDungeonLoot(&denied,&player)==1&&denied.stack.size()==1&&!denied.stack.back());
+ }
+ lua_State missing;assert(ReadSoulDungeonLoot(&missing,nullptr)==1&&missing.stack.size()==1&&!missing.stack.back());
 }
-'''.replace('__BLOCK__', block)
+'''.replace('__BLOCK__', block).replace('__READ__',read)
 with tempfile.TemporaryDirectory(prefix='ai-mmo-loot-observation-') as directory:
     cpp = Path(directory) / 'observation.cpp'
     cpp.write_text(source)

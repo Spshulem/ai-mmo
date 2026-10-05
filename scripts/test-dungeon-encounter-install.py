@@ -66,6 +66,11 @@ for required in ['now-defeat.observed>30000','NativeBoot()!=r.boot','GetCreature
 for forbidden in ['FillLoot(', 'LootItemInSlot(', 'SendLoot(', 'StoreItem(', 'AddItem(', 'Roll(', 'CastSpell(']:
     assert forbidden not in loot,forbidden
 assert 'lua_pushboolean(L,false);lua_setfield(L,-2,"gameplay_completion_observed")' in bridge
+assert 'mod-ale-dungeon-loot-read.patch' in setup
+assert '{ "ReadSoulDungeonLoot", &LuaPlayer::ReadSoulDungeonLoot }' in (root/'runtime/patches/mod-ale-dungeon-loot-read.patch').read_text()
+read=bridge[bridge.index('inline int ReadSoulDungeonLoot'):bridge.index('inline bool DecodeSoulEncounter')]
+assert 'ReadNativeDefeat()' in read and 'if(!available){lua_pop(L,1);lua_pushnil(L);return 1;}' in read
+assert 'member_character_guids' in read and 'own->lease' in read
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
                  'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',

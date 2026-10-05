@@ -75,6 +75,30 @@ inline int BindSoulDungeonEncounterActor(lua_State* L,Player* p)
             [](Request const& r){NativeGate().Withdraw(r);});
     ALE::Push(L,bound);return 1;
 }
+// Fresh owner-thread copy of this body's own attributed defeat. No peer kill
+// may become an offer, and an unavailable observation returns nil, not a
+// partially populated identity that could mask newer contradictory facts.
+inline int ReadSoulDungeonLoot(lua_State* L,Player* p)
+{
+    auto defeat=p?p->soulEncounterMail.ReadNativeDefeat():std::nullopt;
+    if(!defeat){lua_pushnil(L);return 1;}
+    auto const& r=defeat->request;
+    AiMmoDungeonEncounterAuthority::Member const* own=nullptr;
+    for(auto const& m:r.roster)if(m.body==r.body)own=&m;
+    if(!own){lua_pushnil(L);return 1;}
+    lua_newtable(L);PushSoulDungeonLootObservation(L,p,*defeat);
+    lua_getfield(L,-1,"loot_observation");bool available=lua_istable(L,-1);lua_pop(L,1);
+    if(!available){lua_pop(L,1);lua_pushnil(L);return 1;}
+    auto number=[L](char const* key,uint64_t n){lua_pushnumber(L,n);lua_setfield(L,-2,key);};
+    auto string=[L](char const* key,std::string const& s){lua_pushstring(L,s.c_str());lua_setfield(L,-2,key);};
+    number("character_guid",own->body);number("native_generation",own->nativeGeneration);
+    number("actor_generation",own->actorGeneration);string("encounter_id",r.run);string("dispatch_id",r.dispatch);
+    string("defeat_lease_id",own->lease);string("defeat_action_id",defeat->action);
+    number("defeat_observed_at_ms",defeat->observed);
+    lua_newtable(L);unsigned i=0;
+    for(auto const& m:r.roster){lua_pushnumber(L,m.body);lua_rawseti(L,-2,++i);}
+    lua_setfield(L,-2,"member_character_guids");return 1;
+}
 inline bool DecodeSoulEncounter(lua_State* L,Player* p,AiMmoDungeonEncounterAuthority::Request& r)
 {
     return p&&AiMmoDungeonEncounterTransport::Decode(ALE::CHECKVAL<std::string>(L,2),p->GetGUID().GetCounter(),

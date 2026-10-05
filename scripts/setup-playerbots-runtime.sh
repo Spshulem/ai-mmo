@@ -504,6 +504,8 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '{ "AcknowledgeSoulDungeonEncounterConsume", &LuaPlayer::AcknowledgeSoulDungeonEncounterConsume }' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "CancelSoulDungeonEncounter", &LuaPlayer::CancelSoulDungeonEncounter }' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonEncounter", &LuaPlayer::ReadSoulDungeonEncounter }'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-read.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonLoot", &LuaPlayer::ReadSoulDungeonLoot }'
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-melee.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonMeleeAction", &LuaPlayer::SubmitSoulDungeonMeleeAction }'
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-approach.patch" --unidiff-zero \

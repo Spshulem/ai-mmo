@@ -114,6 +114,26 @@ for _,change in ipairs({'timestamp','completion','source','kind','boot','body','
         {execution_lease_id=failed.lease_id,reason=failed.reason,dungeon_encounter_receipt=bad},at),
         'invalid native-time envelope accepted: '..change)
 end
+local lootAt=clock*1000+456
+local lootRead={character_guid=101,actor_generation=7,loot_observation={
+    evidence_source='native_attributed_corpse_loot',observed_at_ms=lootAt,
+    execution_available=false,custody_observed=false,inventory_capacity_verified=false}}
+assert(R.enqueue_native_event(player,42,'quest.snapshot','loot:read:test',{dungeon_loot_read=lootRead},lootAt))
+timers[#timers]()
+assert(deliveries[#deliveries].body.occurred_at_ms==lootAt
+    and deliveries[#deliveries].body.observed_at_ms==lootAt,'fresh corpse read lost native occurrence precision')
+for _,change in ipairs({'body','epoch','source','time','execution','custody','capacity'})do
+    local observation={};for k,v in pairs(lootRead.loot_observation)do observation[k]=v end
+    local bad={character_guid=101,actor_generation=7,loot_observation=observation}
+    if change=='body' then bad.character_guid=102 end
+    if change=='epoch' then bad.actor_generation=8 end
+    if change=='source' then observation.evidence_source='candidate' end
+    if change=='time' then observation.observed_at_ms=lootAt-1 end
+    if change=='execution' then observation.execution_available=true end
+    if change=='custody' then observation.custody_observed=true end
+    if change=='capacity' then observation.inventory_capacity_verified=true end
+    assert(not R.enqueue_native_event(player,42,'quest.snapshot','loot:bad:'..change,{dungeon_loot_read=bad},lootAt),change)
+end
 io.open=originalOpen
 print('Continuous-life real native quest/encounter receipt bridge and immutable transport retry PASS; not gameplay proof')
 

@@ -111,6 +111,13 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
             and payload.dungeon_preparation_receipt.observed_at_ms==nativeOccurred
             and payload.dungeon_preparation_receipt.gameplay_completion_observed==false
         local receipt=payload.dungeon_encounter_receipt
+        local read=payload.dungeon_loot_read
+        local loot=kind=='quest.snapshot' and type(read)=='table' and read.character_guid==actor.guid
+            and read.actor_generation==actor.generation and type(read.loot_observation)=='table'
+            and read.loot_observation.evidence_source=='native_attributed_corpse_loot'
+            and read.loot_observation.observed_at_ms==nativeOccurred
+            and read.loot_observation.execution_available==false and read.loot_observation.custody_observed==false
+            and read.loot_observation.inventory_capacity_verified==false
         local encounter=(kind=='dungeon.encounter.ended' or kind=='dungeon.encounter.failed')
             and type(receipt)=='table' and receipt.observed_at_ms==nativeOccurred
             and receipt.evidence_source=='native_encounter_owner_bridge' and receipt.gameplay_completion_observed==false
@@ -122,7 +129,7 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
                 and type(nativeOccurred)=='number' and nativeOccurred<receipt.expires_at_ms)
                 or (kind=='dungeon.encounter.failed' and receipt.defeat==nil
                     and (receipt.phase=='denied' or receipt.phase=='cancelled' or receipt.phase=='expired' or receipt.phase=='failed')))
-        if not (party or duel or preparation or encounter) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+        if not (party or duel or preparation or encounter or loot) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
             or nativeOccurred<0 or nativeOccurred>now+999 then return false end
         occurred=nativeOccurred;now=math.max(now,occurred)
     end

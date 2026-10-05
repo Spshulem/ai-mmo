@@ -308,6 +308,12 @@ local function snapshot(player,candidate,boot)
     local reviewSlot=math.floor(os.time()/interval)
     local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(player) or nil
     local encounter=E.dungeon_encounter_observation(player,candidate.observe_dungeon)
+    local loot
+    if candidate.observe_dungeon==true and type(player.ReadSoulDungeonLoot)=='function' then
+        local ok,row=pcall(player.ReadSoulDungeonLoot,player)
+        if ok and type(row)=='table' and row.character_guid==player:GetGUIDLow()
+            and row.actor_generation==actorGeneration and type(row.loot_observation)=='table' then loot=row end
+    end
     local coordinator=AI_MMO.continuous_dungeon_encounter
     if encounter and coordinator and type(coordinator.observe_group)=='function'
         and coordinator.observe_group(player,candidate.soul_id,boot,encounter) then
@@ -321,12 +327,14 @@ local function snapshot(player,candidate,boot)
             dungeon_observation=E.dungeon_observation(player,candidate.observe_dungeon),
             dungeon_instance_observation=E.dungeon_instance_observation(player,candidate.observe_dungeon),
             dungeon_encounter_observation=encounter,
+            dungeon_loot_read=loot,
             party_departure=candidate.observe_party_departure==true and AI_MMO.continuous_party_departure
                 and AI_MMO.continuous_party_departure.observe(player,candidate.soul_id,boot) or nil,
             duel_observations=candidate.observe_duel==true and AI_MMO.continuous_duel
                 and AI_MMO.continuous_duel.opportunities(player,candidate.soul_id,boot) or {},
             gathering_execution_receipt=AI_MMO.continuous_gathering and AI_MMO.continuous_gathering.observe_active
-                and AI_MMO.continuous_gathering.observe_active(player) or nil})
+                and AI_MMO.continuous_gathering.observe_active(player) or nil},
+        loot and loot.loot_observation.observed_at_ms or nil)
     if queued then E.snapshots[key]=os.time() end
     return queued
 end
