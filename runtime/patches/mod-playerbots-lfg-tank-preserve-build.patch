@@ -1,0 +1,16 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -188,7 +188,11 @@
+     uint32 roleMask = GetRoles();
++    // Never reseed a build with existing talent points. talentTabs is the
++    // snapshot from before initialization above, not a reason to respec a
++    // previously talented healer or damage dealer during queue submission.
+     int tankSpec = AiMmoLfgRoleReadiness::TankSpecForSeed(
+         RandomPlayerbotMgr::instance().IsRandomBot(bot), bot->GetLevel(), bot->getClass(),
+-        bot->GetGUID().GetCounter(), (roleMask & PLAYER_ROLE_TANK) != 0);
++        bot->GetGUID().GetCounter(), (roleMask & PLAYER_ROLE_TANK) != 0,
++        talentTabs[0], talentTabs[1], talentTabs[2]);
+     if (tankSpec >= 0)
+     {
+         PlayerbotFactory::InitTalentsBySpecNo(bot, tankSpec, true);

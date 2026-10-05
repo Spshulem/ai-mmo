@@ -353,6 +353,8 @@ if ! grep -Fq "stable 1/4 cohort" \
   apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-cohort.patch" \
     "src/Ai/Base/Actions/LfgActions.cpp" "stable 1/4 cohort"
 fi
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-preserve-build.patch" \
+  "src/Ai/Base/Actions/LfgActions.cpp" "Never reseed a build with existing talent points."
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch" \
   "src/Ai/Base/Strategy/LfgStrategy.cpp" "persistent autonomous realm needs enough concurrent participants"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch" \

@@ -11,9 +11,13 @@ inline bool ShouldInitializeTalents(bool randomBot, std::uint8_t level,
 }
 
 inline int TankSpecForSeed(bool randomBot, std::uint8_t level, std::uint8_t classId,
-                           std::uint32_t guid, bool alreadyTank)
+                           std::uint32_t guid, bool alreadyTank,
+                           std::uint32_t tab0, std::uint32_t tab1, std::uint32_t tab2)
 {
-    if (!randomBot || level < 15 || alreadyTank || guid % 4 != 0)
+    // Queue eligibility is not consent to replace an earned or chosen build.
+    // Callers supply the talent snapshot taken BEFORE ordinary initialization.
+    if (!ShouldInitializeTalents(randomBot, level, tab0, tab1, tab2) ||
+        level < 15 || alreadyTank || guid % 4 != 0)
         return -1;
 
     switch (classId)

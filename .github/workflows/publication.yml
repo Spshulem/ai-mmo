@@ -29,6 +29,7 @@ jobs:
           bun audit
       - name: Shell and publication checks
         run: |
+          python3 scripts/test-lfg-preserve-build-install.py
           python3 scripts/test-community-chat-audit.py
           python3 scripts/test-pvp-retrial.py
           python3 scripts/test-pvp-trial.py
