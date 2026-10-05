@@ -123,8 +123,15 @@ print('Continuous-life real native quest/encounter receipt bridge and immutable 
 AI_MMO.chat_runtime.generation=function()return 7 end
 local fences=0
 function player:Whisper()fences=fences+1 end
+local originalEnv=os.getenv
+os.getenv=function(key)
+    if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' then return '1' end
+    return originalEnv(key)
+end
 dofile('lua/scripts/13_continuous_quest_execution.lua')
+os.getenv=originalEnv
 local E=AI_MMO.continuous_quest_execution
+assert(type(E.decorate_completion)=='function','fixture must enable the real production execution decorator')
 local oldLease='88888888-8888-4888-8888-888888888888'
 local newLease='99999999-9999-4999-8999-999999999999'
 local activity='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -137,6 +144,7 @@ AI_MMO.find_playerbot_soul_async=function(guid,cb)assert(guid==101);mapping=cb;r
 cachedSoul=nil
 handlers[54](54,player,9010)
 assert(mapping,'cold reward did not request soul mapping')
+assert(E.active[101]==nil and fences==1,'native reward deferred originating lease retirement until mapping')
 E.active[101]={target_id=9010,soul_id=42,generation=7,lease_id=newLease,
     activity_id=activity,activity_version=5,expires_at_ms=rewardAt+60000}
 local replacement=E.active[101]
