@@ -221,11 +221,14 @@ local function snapshot(player,candidate,boot)
     local actorGeneration=generation(player)
     local key=boot..':'..candidate.soul_id..':'..actorGeneration
     local prior=E.snapshots[key]
-    if prior and os.time()-prior<600 then return false end
-    local reviewSlot=math.floor(os.time()/600)
+    -- Only an authenticated server-selected due fixed-cohort review uses the
+    -- shorter observation interval. This never renews or replays a lease.
+    local interval=candidate.due_cohort_review==true and 60 or 600
+    if prior and os.time()-prior<interval then return false end
+    local reviewSlot=math.floor(os.time()/interval)
     local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(player) or nil
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
-        'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..reviewSlot,
+        'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..interval..':'..reviewSlot,
         {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
             acquire_quest_ids=E.available_quests(player,candidate.quest_hints),
             gathering_observations=E.gathering_observations(player,candidate.observe_gathering),

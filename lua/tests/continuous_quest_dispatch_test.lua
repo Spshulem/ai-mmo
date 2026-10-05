@@ -7,6 +7,8 @@ os.time=function()return now end
 local timers,commands={},{}
 local mapping,lookups,claims=nil,{},0
 local snapshots=0
+local dueReview=false
+local snapshotIds={}
 local player={}
 function player:GetGUIDLow()return 101 end
 function player:IsInWorld()return true end
@@ -27,7 +29,7 @@ AI_MMO={
   is_playerbot_session=function()return true end,cached_playerbot_soul=function()return mapping end,
   find_playerbot_soul_async=function(_,done)lookups[#lookups+1]=done;return true end,
   sidecar_request_async=function(_,_,_,_,done)
-    done(200,'{"boot_id":"'..boot..'","candidates":[{"soul_id":42,"character_guid":101,"actor_generation":7}],"bootstrap_candidates":[{"soul_id":42,"character_guid":101}]}')
+    done(200,'{"boot_id":"'..boot..'","candidates":[{"soul_id":42,"character_guid":101,"actor_generation":7}],"bootstrap_candidates":[{"soul_id":42,"character_guid":101,"due_cohort_review":'..tostring(dueReview)..'}]}')
     return true
   end,
   sidecar_post_async=function(path,_,_,done)
@@ -36,7 +38,8 @@ AI_MMO={
     done(200,'{"lease_id":"'..lease..'","activity_id":"'..boot..'","activity_version":1,"adapter":"quest","target_id":348,"expires_at_ms":'..(now*1000+300000)..'}')
     return true
   end,
-  soul_progress={enqueue_native_event=function(_,soul,kind)
+  soul_progress={enqueue_native_event=function(_,soul,kind,id)
+    assert(not snapshotIds[id],'fresh review must have a distinct durable dedupe key');snapshotIds[id]=true
     assert(soul==42 and kind=='quest.snapshot');snapshots=snapshots+1;return true
   end},
 }
@@ -67,5 +70,16 @@ timers[1]()
 assert(snapshots==priorSnapshots+1,'successful execution claims must not starve due-review observations')
 now=1706;timers[1]()
 assert(snapshots==priorSnapshots+1,'independent snapshot slot retains its rate limit')
+now=1760;timers[1]()
+assert(snapshots==priorSnapshots+1,'wider population retains the 600-second throttle')
+dueReview=true;now=1760;timers[1]()
+assert(snapshots==priorSnapshots+2,'server-selected due cohort review refreshes after 60 seconds')
+now=1819;timers[1]()
+assert(snapshots==priorSnapshots+2,'due review cannot bypass the 60-second throttle')
+now=1820;timers[1]()
+assert(snapshots==priorSnapshots+3,'successive due reviews use fresh dedupe slots')
+dueReview=false;now=1880;timers[1]()
+assert(snapshots==priorSnapshots+3,'returning to wider cadence does not reset observation throttle')
+assert(#commands==4,'observation reviews cannot replay an attempted native lease')
 os.getenv,os.time=oldEnv,oldTime
 print('Atomic quest dispatch and one-shot delivery PASS')

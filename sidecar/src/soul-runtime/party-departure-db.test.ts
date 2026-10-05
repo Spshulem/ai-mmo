@@ -111,6 +111,8 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     expect(wider.some(row=>row.soul_id===f.input.soul_id)).toBe(false);
     const prioritized=await f.store.listQuestBootstrapCandidates(boot,[f.input.soul_id]);
     expect(prioritized[0]?.soul_id).toBe(f.input.soul_id);
+    expect(prioritized[0]?.due_cohort_review).toBe(true);
+    expect(prioritized.filter(row=>row.soul_id!==f.input.soul_id).every(row=>row.due_cohort_review===undefined)).toBe(true);
     await db.query('UPDATE soul_attention_schedule SET review_at=TIMESTAMPADD(HOUR,1,NOW(3)) WHERE soul_id=?',[f.input.soul_id]);
     expect((await f.store.listQuestBootstrapCandidates(boot,[f.input.soul_id])).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
   });

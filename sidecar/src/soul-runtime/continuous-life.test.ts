@@ -356,6 +356,17 @@ describe("continuous soul life contracts", () => {
     expect(parameters).toEqual([7, 9, 7, 9, ...Array(4).fill("00000000-0000-4000-8000-000000000010"), 7, 9]);
   });
 
+  test("only due previously observed fixed-cohort candidates receive the shorter review cadence", async () => {
+    const store = new ContinuousLifeStore({ execute: async () => [[
+      { soul_id: 7, character_guid: 101, bootstrap_priority: 1, review_due: 1 },
+      { soul_id: 8, character_guid: 102, bootstrap_priority: 0, review_due: 1 },
+      { soul_id: 9, character_guid: 103, bootstrap_priority: 1, review_due: 0 },
+      { soul_id: 10, character_guid: 104, bootstrap_priority: 1, review_due: 1 },
+    ], []] } as never);
+    const result = await store.listQuestBootstrapCandidates("00000000-0000-4000-8000-000000000010", [7, 8, 9]);
+    expect(result.map(row => row.due_cohort_review)).toEqual([true, undefined, undefined, undefined]);
+  });
+
   test("quest execution candidates cover mapped online souls and retain their observed generation", async () => {
     let query = "", parameters: unknown[] = [];
     const store = new ContinuousLifeStore({ execute: async (sql: string, args: unknown[]) => {
