@@ -25,7 +25,7 @@ export class DungeonLootClaimError extends Error{constructor(){super("dungeon_lo
 const deny=():never=>{throw new DungeonLootClaimError();};
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
 function eventFrom(row:RowDataPacket):SoulLifeEvent{
-  return SoulLifeEventSchema.parse({event_id:row.event_id,soul_id:Number(row.soul_id),
+  return SoulLifeEventSchema.parse({event_id:row.event_id,soul_id:Number(row.actor_soul_id),
     source:{kind:row.source_kind,identity:row.source_identity,boot_id:row.source_boot_id},dedupe_key:row.dedupe_key,
     kind:row.event_kind,actor_soul_id:row.actor_soul_id==null?null:Number(row.actor_soul_id),
     actor_generation:row.actor_generation==null?null:Number(row.actor_generation),occurred_at_ms:Number(row.occurred_at_ms),
@@ -64,7 +64,7 @@ async function lockedApproval(c:PoolConnection,input:z.infer<typeof DungeonLootC
     UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid mapped_guid
     FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
       AND d.soul_id=a.soul_id AND d.state='committed'
-    JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.soul_id=a.soul_id
+    JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.actor_soul_id=a.soul_id
     JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN acore_characters.characters ch ON ch.guid=p.character_guid AND ch.online=1
     WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='dungeon_loot' AND a.state IN ('approved','active')
       AND a.expires_at>NOW(3) FOR UPDATE`,[life[0]!.active_activity_id,input.soul_id]);
@@ -91,9 +91,9 @@ async function lockedApproval(c:PoolConnection,input:z.infer<typeof DungeonLootC
   // Lock/read the latest snapshot, even if malformed or missing this corpse.
   // An older caller-selected read must not repair newer contradictory facts.
   const [reads]=await c.execute<RowDataPacket[]>(`SELECT * FROM soul_life_event
-    WHERE soul_id=? AND actor_soul_id=? AND source_kind='native' AND source_identity='worldserver.quest'
+    WHERE actor_soul_id=? AND source_kind='native' AND source_identity='worldserver.quest'
       AND source_boot_id=? AND event_kind='quest.snapshot' AND audience='self' AND authority='observed'
-    ORDER BY occurred_at_ms DESC,observed_at_ms DESC,event_id DESC LIMIT 1 FOR SHARE`,[input.soul_id,input.soul_id,input.boot_id]);
+    ORDER BY occurred_at_ms DESC,observed_at_ms DESC,event_id DESC LIMIT 1 FOR SHARE`,[input.soul_id,input.boot_id]);
   if(reads[0]?.event_id!==input.fresh_event_id)deny();
   const fresh=eventFrom(reads[0]!);validateFreshDungeonLootRead(fresh,offer,roster,Date.now());
   const [other]=await c.execute<RowDataPacket[]>(`SELECT lease_id FROM soul_activity_execution_lease
