@@ -3,17 +3,21 @@ import { recordSoulActivity } from "../activity.ts";
 import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeEvent } from "./continuous-life.ts";
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { validateDungeonConsentSet, type DungeonConsent } from "./dungeon-consent.ts";
+import { DungeonNativeRoleSchema, encodeDungeonPreparation, type DungeonNativeRole } from "./dungeon-native-transport.ts";
 
-// Internal claim only: no route, native permission or dispatcher is installed.
+// Internal preparation only: this does not offer a gameplay adapter or certify
+// native permission. The gated producer transports persisted bindings only.
 // An issued database lease is not a packet submission or gameplay receipt.
 export interface DungeonRunClaim { boot_id: string; fresh_event_ids: readonly string[] }
 export interface DungeonRunLease {
   run_constraint: string;
   execution_available: false;
+  team_id: 0 | 1;
   bindings: {
     lease_id: string; soul_id: number; activity_id: string; activity_version: number;
     character_guid: number; actor_generation: number; native_generation: number;
     expires_at_ms: number;
+    native_role: DungeonNativeRole;
   }[];
 }
 export class DungeonClaimError extends Error {
@@ -130,12 +134,14 @@ async function dungeonTransaction(db: Pool, input: DungeonRunClaim, cohort: Read
         if (markers.length !== 1) deny();
         const run = decode(decode(markers[0]!.detail_json).run_json) as DungeonRunLease;
         if (!run || run.execution_available !== false || run.run_constraint !== locked.bound.runConstraint ||
+            run.team_id !== fresh.team_id ||
             !Array.isArray(run.bindings) || run.bindings.length !== 5) deny();
         const binding = run.bindings[i]!;
         if (!binding || binding.lease_id !== row.lease_id || binding.soul_id !== approval.soulId ||
             binding.activity_id !== approval.activityId || binding.activity_version !== approval.activityVersion ||
             binding.character_guid !== fresh.character_guid || binding.actor_generation !== fresh.actor_generation ||
-            binding.native_generation !== fresh.native_generation || binding.expires_at_ms !== Number(row.expiry_ms)) deny();
+            binding.native_generation !== fresh.native_generation || binding.native_role !== fresh.native_role ||
+            binding.expires_at_ms !== Number(row.expiry_ms)) deny();
         runs.push(run);
       }
       if (runs.some(run => lifeDigest(run) !== lifeDigest(runs[0]))) deny();
@@ -159,7 +165,8 @@ async function dungeonTransaction(db: Pool, input: DungeonRunClaim, cohort: Read
     // A dispatch cannot invent missing claims or create partial permission.
     if (dispatchConstraint !== undefined) deny();
     if (locked.plans.some(row => row.plan_state !== "approved")) deny();
-    const run: DungeonRunLease = { run_constraint: locked.bound.runConstraint, execution_available: false, bindings: [] };
+    const team = DungeonObservationSchema.parse(locked.fresh[0]!.payload.dungeon_observation).team_id;
+    const run: DungeonRunLease = { run_constraint: locked.bound.runConstraint, execution_available: false, team_id: team, bindings: [] };
     for (let i = 0; i < 5; i++) {
       const a = locked.approvals[i]!, o = DungeonObservationSchema.parse(locked.fresh[i]!.payload.dungeon_observation), id = crypto.randomUUID();
       await connection.execute(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
@@ -172,7 +179,7 @@ async function dungeonTransaction(db: Pool, input: DungeonRunClaim, cohort: Read
       if (updated.affectedRows !== 1) deny();
       run.bindings.push({ lease_id: id, soul_id: a.soulId, activity_id: a.activityId, activity_version: a.activityVersion,
         character_guid: o.character_guid, actor_generation: o.actor_generation, native_generation: o.native_generation,
-        expires_at_ms: locked.bound.expiresAtMs });
+        expires_at_ms: locked.bound.expiresAtMs, native_role: DungeonNativeRoleSchema.parse(o.native_role) });
     }
     for (const binding of run.bindings) {
       if (!await recordSoulActivity(connection, { eventType: "dungeon.run.claimed", source: "coordination",
@@ -193,7 +200,8 @@ export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: 
  * Rechecks persisted Luna consent, cancellation, mappings, fresh generations,
  * original scope/expiry and all five issued leases under the claim's locks.
  * Lost HTTP acknowledgment must not replay this commit or native packets.
- * No public route/dispatcher consumes this until native gates are installed. */
+ * Only the gated internal preparation route may transport this to the native
+ * value mailbox; it never accepts caller-authored approvals or roles. */
 export async function commitDungeonDispatch(db: Pool, input: DungeonRunClaim & { run_constraint: string },
   cohort: ReadonlySet<number>): Promise<DungeonDispatchCommit> {
   // Reject an omitted constraint rather than accidentally performing a claim.
@@ -201,4 +209,48 @@ export async function commitDungeonDispatch(db: Pool, input: DungeonRunClaim & {
   const result = await dungeonTransaction(db, input, cohort, input.run_constraint);
   if (!result.dispatchId) deny();
   return { dispatch_id: result.dispatchId!, boot_id: input.boot_id, run: result.run, native_execution_observed: false };
+}
+
+/** Positive, single-statement MVCC read of the exact five current permissions.
+ * Empty/partial/terminal history is never treated as consent. No mutation,
+ * outside-cohort sampling, lease renewal or caller-authored role data. */
+export async function currentDungeonPreparation(db: Pool, input: {
+  boot_id:string;run_id:string;dispatch_id:string;lease_ids:readonly string[];
+}, cohort: ReadonlySet<number>): Promise<boolean> {
+  if(cohort.size!==100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0) ||
+    input.lease_ids.length!==5 || new Set(input.lease_ids).size!==5) return false;
+  const [rows]=await db.query<RowDataPacket[]>(`SELECT l.*,UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,
+      m.detail_json claim_detail,x.detail_json dispatch_detail FROM soul_activity_execution_lease l
+    JOIN soul_activity_event m ON m.correlation_id=l.lease_id AND m.soul_id=l.soul_id AND m.event_type='dungeon.run.claimed'
+    JOIN soul_activity_event x ON x.correlation_id=l.lease_id AND x.soul_id=l.soul_id AND x.event_type='dungeon.run.dispatch_committed'
+    JOIN soul_activity_plan a ON a.activity_id=l.activity_id AND a.soul_id=l.soul_id AND a.state='active'
+      AND a.version=l.activity_version AND a.parent_decision_id=l.decision_id AND a.expires_at>NOW(3)
+    JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.state='committed' AND d.model='gpt-5.6-luna'
+    JOIN soul_life_state s ON s.soul_id=l.soul_id AND s.active_activity_id=l.activity_id
+    JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
+    JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
+    WHERE l.adapter='dungeon' AND l.target_id=6 AND l.boot_id=? AND l.soul_id IN (?) AND l.lease_id IN (?)
+      AND l.state='acknowledged' AND l.expires_at>NOW(3)
+    ORDER BY l.soul_id,l.lease_id LIMIT 6`,[input.boot_id,[...cohort],[...input.lease_ids]]);
+  if(rows.length!==5) return false;
+  try {
+    let digest:string|undefined;
+    for(const row of rows) {
+      const run=decode(decode(row.claim_detail).run_json) as DungeonRunLease;
+      const dispatch=decode(row.dispatch_detail);
+      if(!run || run.run_constraint!==`dungeon_run:${input.run_id}` || dispatch.dispatch_id!==input.dispatch_id ||
+        dispatch.boot_id!==input.boot_id || dispatch.native_outcome_observed!==false ||
+        lifeDigest(decode(dispatch.run_json))!==lifeDigest(run) || digest && digest!==lifeDigest(run)) return false;
+      digest=lifeDigest(run);
+      const b=run.bindings.find(b=>b.lease_id===row.lease_id);
+      if(!b || b.soul_id!==Number(row.soul_id) || b.activity_id!==row.activity_id ||
+        b.activity_version!==Number(row.activity_version) || b.character_guid!==Number(row.character_guid) ||
+        b.actor_generation!==Number(row.actor_generation) || b.expires_at_ms!==Number(row.expiry_ms)) return false;
+      const encoded=encodeDungeonPreparation({dispatch_id:input.dispatch_id,boot_id:input.boot_id,
+        run,native_execution_observed:false});
+      if(encoded.members.some(member=>!input.lease_ids.includes(member.lease_id))) return false;
+    }
+    return true;
+  } catch {return false;}
 }

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const DungeonObservationSchema = z.object({
-  character_guid: z.number().int().positive(), native_generation: z.number().int().nonnegative(),
-  actor_generation: z.number().int().nonnegative(),
+  character_guid: z.number().int().safe().positive().max(0xffffffff), native_generation: z.number().int().safe().nonnegative(),
+  actor_generation: z.number().int().safe().nonnegative(),
   dungeon_id: z.literal(6), dungeon_map_id: z.literal(36),
   level: z.number().int().min(1).max(80), minimum_level: z.number().int().min(1).max(80),
   maximum_level: z.number().int().min(1).max(80), team_id: z.union([z.literal(0), z.literal(1)]),

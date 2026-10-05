@@ -3,6 +3,8 @@ import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { claimDungeonRun, commitDungeonDispatch } from "./dungeon-consent-store.ts";
+import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
+import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
   const schema = `ai_mmo_dungeon_test_${crypto.randomUUID().replaceAll("-", "")}`, boot = crypto.randomUUID();
@@ -27,6 +29,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
           const value = Reflect.get(connection, k); return typeof value === "function" ? value.bind(connection) : value;
         } });
       };
+      if (key === "query") return (sql:string,args:any[])=>target.query(sql.replaceAll("acore_characters.characters","dungeon_fixture_characters"),args);
       const value = Reflect.get(target, key); return typeof value === "function" ? value.bind(target) : value;
     } }) as Pool;
   }, 30000);
@@ -74,6 +77,8 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     const [a, b] = await Promise.all([claimDungeonRun(fixture, f.input, cohort),
       claimDungeonRun(fixture, { ...f.input, fresh_event_ids: f.input.fresh_event_ids.slice().reverse() }, cohort)]);
     expect(a).toEqual(b); expect(a.execution_available).toBe(false); expect(a.bindings).toHaveLength(5);
+    expect(a.team_id).toBe(0);
+    expect(a.bindings.map(b => b.native_role)).toEqual(["tank","healer","damage","damage","damage"]);
     expect(new Set(a.bindings.map(b => b.expires_at_ms)).size).toBe(1);
     expect(a.bindings.map(b => b.soul_id)).toEqual(f.events.map(e => e.soul_id));
     expect(await states(f)).toEqual(Array(5).fill("issued"));
@@ -122,6 +127,11 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     if (success.status !== "fulfilled") throw new Error("missing dispatch");
     expect(success.value.run).toEqual(run); expect(success.value.native_execution_observed).toBe(false);
     expect(success.value.run.execution_available).toBe(false);
+    const native=encodeDungeonPreparation(success.value);
+    expect(native.native_execution_observed).toBe(false);
+    expect(native.members.map(m => m.role_mask)).toEqual([2,4,8,8,8]);
+    expect(native.members.map(m => m.native_generation)).toEqual([22,23,24,25,26]);
+    expect(native.members.map(m => m.actor_generation)).toEqual(Array(5).fill(7));
     expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
     const [records] = await db.query<any[]>(`SELECT detail_json FROM soul_activity_event
       WHERE event_type='dungeon.run.dispatch_committed' AND soul_id IN (?)`, [f.events.map(e => e.soul_id)]);
@@ -170,6 +180,54 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     const [[records]] = await db.query<any[]>(`SELECT COUNT(*) n FROM soul_activity_event
       WHERE event_type='dungeon.run.dispatch_committed' AND soul_id IN (?)`, [f.events.map(e => e.soul_id)]);
     expect(Number(records.n)).toBe(0);
+  });
+  test("persisted roles and faction cannot be substituted, omitted or silently upgraded on replay", async () => {
+    for (const mutation of ["team","role","missing-role"]) {
+      const f=await approvedRun(), run=await claimDungeonRun(fixture,f.input,cohort);
+      const corrupt:any=structuredClone(run);
+      if(mutation==="team")corrupt.team_id=1;
+      if(mutation==="role")corrupt.bindings[0].native_role="damage";
+      if(mutation==="missing-role")delete corrupt.bindings[0].native_role;
+      await db.query(`UPDATE soul_activity_event SET detail_json=JSON_SET(detail_json,'$.run_json',?)
+        WHERE event_type='dungeon.run.claimed' AND soul_id IN (?)`,[JSON.stringify(corrupt),f.events.map(e=>e.soul_id)]);
+      await expect(claimDungeonRun(fixture,f.input,cohort)).rejects.toThrow();
+      await expect(commitDungeonDispatch(fixture,{...f.input,run_constraint:run.run_constraint},cohort)).rejects.toThrow();
+      expect(await states(f)).toEqual(Array(5).fill("issued"));
+    }
+  });
+  test("internal preparation HTTP path binds persisted Luna consent through atomic dispatch to native values", async () => {
+    const keys=["AI_MMO_SOUL_DUNGEON_ENABLED","SOUL_JEV_MODE","SOUL_JEV_COHORT"],old=keys.map(k=>process.env[k]);
+    try {
+      process.env.AI_MMO_SOUL_DUNGEON_ENABLED="1";process.env.SOUL_JEV_MODE="hybrid";
+      process.env.SOUL_JEV_COHORT=[...cohort].join(",");
+      const f=await approvedRun(), app=createContinuousLifeRoute(()=>fixture);
+      const post=(path:string,input:unknown)=>app.request(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+      const claimed=await post("/dungeon-preparations/claim",f.input);expect(claimed.status).toBe(200);
+      const run:any=await claimed.json();expect(run.team_id).toBe(0);expect(run.execution_available).toBe(false);
+      const input={...f.input,run_constraint:run.run_constraint};
+      const response=await post("/dungeon-preparations/dispatch",input);expect(response.status).toBe(200);
+      const transport:any=await response.json();expect(transport.boot_id).toBe(boot);
+      expect(transport.native_execution_observed).toBe(false);expect(transport.members).toHaveLength(5);
+      expect(transport.members.map((m:any)=>m.role_mask)).toEqual([2,4,8,8,8]);
+      expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
+      expect((await post("/dungeon-preparations/dispatch",input)).status).toBe(409);
+      const currentInput={boot_id:boot,run_id:transport.run_id,dispatch_id:transport.dispatch_id,
+        lease_ids:transport.members.map((m:any)=>m.lease_id)};
+      const before=await post("/dungeon-preparations/current",currentInput);
+      expect((await before.json() as any).current).toBe(true);
+      for(const patch of [{boot_id:crypto.randomUUID()},{run_id:crypto.randomUUID()},{dispatch_id:crypto.randomUUID()},
+        {lease_ids:[...currentInput.lease_ids.slice(0,4),crypto.randomUUID()]}]) {
+        const wrong=await post("/dungeon-preparations/current",{...currentInput,...patch});
+        expect((await wrong.json() as any).current).toBe(false);
+      }
+      await db.query("UPDATE soul_activity_execution_lease SET state='expired' WHERE lease_id=?",[run.bindings[2].lease_id]);
+      const terminal=await post("/dungeon-preparations/current",currentInput);
+      expect((await terminal.json() as any).current).toBe(false);
+      await db.query("UPDATE soul_activity_execution_lease SET state='acknowledged' WHERE lease_id=?",[run.bindings[2].lease_id]);
+      await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[f.decisions[2].activity.activity_id]);
+      const after=await post("/dungeon-preparations/current",currentInput);
+      expect((await after.json() as any).current).toBe(false);
+    } finally {keys.forEach((key,i)=>{if(old[i]===undefined)delete process.env[key];else process.env[key]=old[i];});}
   });
   test("expiry, restart and acknowledged attempts cannot be renewed or replayed", async () => {
     const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort);
