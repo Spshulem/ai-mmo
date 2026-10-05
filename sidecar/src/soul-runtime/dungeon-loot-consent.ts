@@ -70,7 +70,10 @@ export function dungeonLootConstraints(o:DungeonLootOffer){
 }
 export function validateDungeonLootScope(d:SoulLifeDecision,e:SoulLifeEvent,nowMs=Date.now()){
   const o=DungeonLootOfferSchema.parse(e.payload.dungeon_loot_offer),a=d.activity;
-  const rebuilt=sourceLootOffers(e,o.character_guid,o.native_generation,o.boot_id,nowMs);
+  // Reconstruct the original evidence window, not model completion time.
+  // Choice latency consumes the fixed expiry; execution still needs fresh
+  // native slot/rights checks and cannot treat this approval as readiness.
+  const rebuilt=sourceLootOffers(e,o.character_guid,o.native_generation,o.boot_id,e.observed_at_ms);
   // Actual fixed-cohort enrollment is checked by the consent transaction.
   if(!a||a.adapter!=="dungeon_loot"||!offeredLifeAdapters(e).includes("dungeon_loot")||
       !nativeOwn(e,o.boot_id)||o.source_event_id!==e.event_id||
@@ -102,7 +105,7 @@ export function validateDungeonLootConsent(input:{decision:SoulLifeDecision;even
   validateDecisionForEvent(d,e);
   const o=validateDungeonLootScope(d,e,input.committedAtMs);
   const source=buildDungeonLootOffers({event:e,characterGuid:input.characterGuid,
-    nativeGeneration:input.nativeGeneration,bootId:input.bootId,cohort:input.cohort,nowMs:input.committedAtMs});
+    nativeGeneration:input.nativeGeneration,bootId:input.bootId,cohort:input.cohort,nowMs:e.observed_at_ms});
   if(input.actorGeneration!==o.actor_generation||!source.some(s=>lifeDigest(s)===lifeDigest(o))||
       nowMs>=o.expires_at_ms||input.expiresAtMs>o.expires_at_ms||
       input.expiresAtMs>input.committedAtMs+d.activity!.expires_after_ms)

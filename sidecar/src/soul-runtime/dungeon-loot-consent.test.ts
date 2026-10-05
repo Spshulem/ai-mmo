@@ -41,6 +41,8 @@ test("own ordinary slot choices are deterministic, finite and neither loot nor p
   expect(f.offer.execution_available).toBe(false);expect(f.offer.custody_observed).toBe(false);
   expect(f.offer.inventory_capacity_verified).toBe(false);
   expect(validateDungeonLootConsent(f.consent)).toEqual({offer:f.offer,expiresAtMs:12200,executionAvailable:false});
+  expect(validateDungeonLootConsent({...f.consent,committedAtMs:18000,nowMs:18001,expiresAtMs:28000}))
+    .toEqual({offer:f.offer,expiresAtMs:28000,executionAvailable:false});
   receipt(f).loot_observation.copper_available=900;
   expect(buildDungeonLootOffers(f.input)).toEqual([f.offer]); // No implicit currency consent.
 });
