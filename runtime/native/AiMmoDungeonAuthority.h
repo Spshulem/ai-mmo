@@ -57,8 +57,16 @@ bool Valid(Request const& r, uint64_t now, Selected selected)
     }
     return owners == 1 && tanks == 1 && healers == 1 && damage == 3;
 }
+class Observer
+{
+public:
+    virtual ~Observer() = default;
+    virtual bool Publish(Request const&, uint64_t, bool packetQueued) = 0;
+    virtual void Withdraw(Request const&) noexcept = 0;
+};
 class Ledger
 {
+    Observer* observer = nullptr;
     std::set<std::string> usedLeases, usedRuns, usedDispatches;
     Request request;
     uint64_t admittedAt = 0;
@@ -69,6 +77,15 @@ class Ledger
         return nullptr;
     }
 public:
+    Ledger() = default;
+    Ledger(Ledger const&) = delete;
+    Ledger& operator=(Ledger const&) = delete;
+    ~Ledger() { if (observer) observer->Withdraw(request); }
+    bool ObserveWith(Observer& gate)
+    {
+        if (observer || state != State::Idle || !usedRuns.empty()) return false;
+        observer = &gate; return true;
+    }
     template<class Selected>
     bool Admit(Request const& r, uint64_t now, uint32_t body, uint64_t generation, std::string const& boot,
         bool nativeReady, Selected selected)
@@ -76,13 +93,14 @@ public:
         // A finite expired or replaced native session cannot occupy the slot
         // forever, but none of its consumed identities are released for replay.
         if ((state == State::Admitted || state == State::Consumed) && !Current(now, generation, boot))
-            state = State::Revoked;
+        { if (observer) observer->Withdraw(request); state = State::Revoked; }
         if (state == State::Admitted || state == State::Consumed || !nativeReady || boot != r.boot ||
             body != r.body || !Valid(r, now, selected) || usedRuns.size() >= 128 || usedRuns.count(r.run) ||
             usedDispatches.count(r.dispatch)) return false;
         Member const* owner = nullptr;
         for (auto const& member : r.roster) if (member.body == r.body) owner = &member;
         if (!owner || owner->generation != generation || usedLeases.count(owner->lease)) return false;
+        if (observer && !observer->Publish(r, now, false)) return false;
         usedRuns.insert(r.run); usedDispatches.insert(r.dispatch); usedLeases.insert(owner->lease);
         request = r; admittedAt = now; state = State::Admitted;
         return true;
@@ -101,9 +119,12 @@ public:
         bool nativeReady, ReserveOnce reserveOnce)
     {
         if (state != State::Admitted || !(request == exact)) return false;
-        if (body != request.body || !nativeReady || !Current(now, generation, boot)) { state = State::Revoked; return false; }
+        if (body != request.body || !nativeReady || !Current(now, generation, boot))
+        { if (observer) observer->Withdraw(request); state = State::Revoked; return false; }
         state = State::Revoked;
-        if (!reserveOnce(request, *Owner())) return false;
+        try {
+            if (!reserveOnce(request, *Owner())) { if (observer) observer->Withdraw(request); return false; }
+        } catch (...) { if (observer) observer->Withdraw(request); throw; }
         state = State::Consumed;
         return true;
     }
@@ -112,7 +133,15 @@ public:
         auto const* owner = Owner();
         if (!owner || owner->lease != lease || owner->generation != generation ||
             (state != State::Admitted && state != State::Consumed)) return false;
+        if (observer) observer->Withdraw(request);
         state = State::Revoked; return true;
+    }
+    bool RefreshNative(uint64_t now, uint64_t generation, std::string const& boot, bool ready, bool packetQueued = false)
+    {
+        if (!ready || !Current(now, generation, boot) ||
+            (packetQueued && state != State::Consumed) || (observer && !observer->Publish(request, now, packetQueued)))
+        { if (observer) observer->Withdraw(request); state = State::Revoked; return false; }
+        return true;
     }
     Request const& Binding() const { return request; }
 };

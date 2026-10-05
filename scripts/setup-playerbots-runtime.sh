@@ -131,6 +131,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/ser
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReplay.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonReplay.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonGate.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonGate.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonProposal.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonProposal.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelReceipt.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuelReceipt.h"
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-soul-authority.patch" \
   "src/server/game/Entities/Player/Player.h" "AiMmoSoulAuthority::Ledger soulChatAuthority;"
@@ -426,6 +428,12 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelNative.h" "$RUNT
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-authority.patch" --unidiff-zero \
   "src/server/game/Entities/Player/Player.h" '#include "AiMmoDungeonAuthority.h"' \
   "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonAuthority::Ledger soulDungeon;'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-proposal-gate.patch" --unidiff-zero \
+  "src/server/game/DungeonFinding/LFGQueue.cpp" 'AiMmoDungeonAuthority::AllowProposal(proposal.queues.guids, proposal.dungeonId)' \
+  "src/server/game/DungeonFinding/LFGMgr.cpp" 'AiMmoDungeonAuthority::AllowProposal(soulProposalBodies, proposal.dungeonId)'
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-exact-join.patch" --unidiff-zero \
+  "src/Ai/Base/Actions/LfgActions.cpp" '#include "AiMmoDungeonProposal.h"' \
+  "src/Ai/Base/Actions/LfgActions.cpp" 'A guarded soul may submit only its one-shot exact-content adapter.'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoContinuousDuelLua.h"
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-continuous-duel.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoContinuousDuel::Drive(this)) return;' \

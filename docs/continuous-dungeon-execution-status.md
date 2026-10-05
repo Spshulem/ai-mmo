@@ -115,6 +115,25 @@ dispatcher invokes it. The dungeon rollout flag remains off; observation-only
 execution availability remains false. Queue, proposal, entry, encounters and loot
 remain separate required gates.
 
+The all-five native gate now stores only synchronized immutable owner-published
+authority records, not peer Player pointers. Each local ledger can attach to the
+process-lifetime gate before admission; native cancellation, expired/replaced
+authority, reservation failure and Player-ledger teardown withdraw its shared
+run. A known contradictory publication retires that run, and a late old-session
+withdrawal cannot cancel a replacement. Current records must agree on exact
+run/dispatch/boot/content/roster/roles/leases and be at most five seconds old.
+Proposal admission additionally requires all five packets to have been queued.
+
+Native core checks the selected dungeon and queue roster at proposal creation,
+then checks actual participant identities again in the common acceptance handler
+used by both packet and cached acceptances. Denial follows normal core proposal
+decline behavior. Generic multi-content JoinLFG is blocked for selected pilot
+bodies only when the dungeon flag is enabled. Default-off and outside-cohort
+behavior remain unchanged. No native admission/refresh Lua entrypoint or live
+dispatcher is registered yet, so these checks do not establish live consent,
+matchmaking, entry or dungeon completion. Native owner-thread refresh and actual
+persisted independent-consent dispatch wiring remain required before activation.
+
 Then add native instance/encounter/final-boss/loot receipts, durable settlement and
 reassessment. Cancellation, expiry, restart and model failure must never replay a
 dispatch or mark a run complete. No execution rollout is justified by this module.

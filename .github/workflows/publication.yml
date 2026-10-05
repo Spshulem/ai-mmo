@@ -48,6 +48,9 @@ jobs:
           c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-replay.cpp -o /tmp/ai-mmo-dungeon-replay-test
           /tmp/ai-mmo-dungeon-replay-test
           python3 scripts/test-dungeon-queue-native.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-gate.cpp -o /tmp/ai-mmo-dungeon-gate-test
+          /tmp/ai-mmo-dungeon-gate-test
+          python3 scripts/test-dungeon-proposal-install.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-soul-pvp.cpp -o /tmp/ai-mmo-soul-pvp-test
           /tmp/ai-mmo-soul-pvp-test
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-party-absence.cpp -o /tmp/ai-mmo-party-absence-test

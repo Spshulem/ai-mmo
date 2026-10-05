@@ -1,6 +1,7 @@
 #pragma once
 #include "AiMmoDungeonObservationLua.h"
 #include "AiMmoDungeonReplay.h"
+#include "AiMmoDungeonProposal.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
 #include <memory>
@@ -58,10 +59,12 @@ char const* QueuePreparation(Player* p, Request const& r, AllFiveCurrent allFive
     // fsync can outlast a short lease. Recheck before handing ownership of the
     // normal packet to the core; partial failure never rolls back replay marks.
     now = AiMmoContinuousDuel::Now();
-    if (!ReadyForQueue(p, r) || !p->soulDungeon.Current(now, p->soulChatAuthority.Generation(), r.boot) ||
+    if (!ReadyForQueue(p, r) || !p->soulDungeon.RefreshNative(now, p->soulChatAuthority.Generation(), r.boot, true) ||
         !allFiveCurrent(r, now))
     { p->soulDungeon.Revoke(owner->lease, owner->generation); return "native_dungeon_queue_denied"; }
     p->GetSession()->QueuePacket(packet.release());
+    if (!p->soulDungeon.RefreshNative(AiMmoContinuousDuel::Now(), p->soulChatAuthority.Generation(), r.boot, true, true))
+        return "native_dungeon_packet_queued_authority_withdrawn";
     return "native_dungeon_packet_queued";
 }
 template<class AllFiveCurrent>

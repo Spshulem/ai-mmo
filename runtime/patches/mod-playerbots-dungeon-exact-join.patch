@@ -1,0 +1,13 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -18,1 +18,2 @@
+ #include "LfgActions.h"
++#include "AiMmoDungeonProposal.h"
+@@ -89,2 +90,6 @@
+ bool LfgJoinAction::JoinLFG()
+ {
++    // A guarded soul may submit only its one-shot exact-content adapter.
++    if (AiMmoDungeonAuthority::NativeDungeonEnabled() &&
++        AiMmoContinuousDuel::Selected(bot->GetGUID().GetCounter()))
++        return false;
