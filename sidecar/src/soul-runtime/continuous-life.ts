@@ -245,6 +245,14 @@ once to leave the observed instance; it does not complete a dungeon or choose th
 A leave_instance activity walks to the observed native exit: target_ids must be exactly
 [recovery.instance_id, recovery.exit.trigger_id], item_id and quantity null, no participants or price.
 It follows real terrain and uses the normal doorway trigger; arrival outside prompts reassessment.
+A leave_party activity removes only your membership from the observed group, with its group_guid
+as the sole target and no participants, items, quantity or price. It does not disband or complete a dungeon.
+Use at most 30 seconds. If party_departure.travel is present, the normal native LFG leave also returns
+you to that exact entry-point destination, with normal mount restoration; constraints MUST include
+normal_native_entry_point_travel. If deserter_possible is true, constraints MUST include
+normal_native_deserter_penalty: normal penalties are not bypassed. Choose independently whether
+these consequences fit your motivations. Actual membership removal and, when applicable, arrival
+must be observed before completion and fresh reassessment; departure never selects the next goal.
 Unsupported ambitions may be investigated or proposed, not fabricated
 as completed actions. The triggering event ID must appear in evidence. Return a concise factual rationale,
 not hidden reasoning. If facts are unavailable, preserve that uncertainty instead of filling it with prose.`;

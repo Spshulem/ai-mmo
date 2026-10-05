@@ -417,10 +417,15 @@ apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/pat
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-continuous-duel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyDeparture.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoPartyDeparture.h"
+apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-party-departure-entry-observation.patch" \
+  "src/server/game/Entities/Player/Player.h" 'bool HasEntryPointTaxiPath() const'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyDepartureNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoPartyDepartureNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyDepartureLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoPartyDepartureLua.h"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-party-departure.patch" \
   "src/Bot/PlayerbotAI.h" 'AiMmoPartyDeparture::Ledger partyDeparture;'
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-party-departure-arrival.patch" --unidiff-zero \
+  "src/Bot/PlayerbotAI.cpp" '#include "AiMmoPartyDepartureNative.h"' \
+  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoPartyDeparture::Drive(this)) return;'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-party-departure.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulPartyDeparture", &LuaPlayer::ExecuteSoulPartyDeparture }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-recovery.patch" \

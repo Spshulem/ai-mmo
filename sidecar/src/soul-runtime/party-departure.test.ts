@@ -19,13 +19,14 @@ function fixture() {
     motivation: { change: "retain", evidence: [event.event_id] }, relationships: [], speech: null,
     activity: { activity_id: crypto.randomUUID(), adapter: "leave_party", purpose: "Leave my current party and reassess.",
       scope: { objective: "Leave only my own membership", target_ids: [55], participant_soul_ids: [],
-        item_id: null, quantity: null, max_price_copper: null, constraints: [] }, review_after_ms: 5000, expires_after_ms: 30000 },
+        item_id: null, quantity: null, max_price_copper: null, constraints: ["normal_native_deserter_penalty"] }, review_after_ms: 5000, expires_after_ms: 30000 },
     attention: { routine_event_kinds: [], review_after_ms: 5000 }, rationale: "Reassess after leaving.", evidence: [event.event_id] });
   const leaseId = crypto.randomUUID(), activityId = decision.activity!.activity_id;
   const receipt = { lease_id: leaseId, boot_id: boot, character_guid: 101, native_generation: 9, group_guid: 55,
     map_id: 189, instance_id: 88, phase_mask: 1, member_count_before: 5, member_count_after: 4,
     admitted_at_ms: now + 100, departed_at_ms: now + 101, expires_at_ms: now + 30000,
     phase: "completed", reason: "native_self_departure", own_membership_removed: true,
+    travel: null, deserter_applied: false, arrival: { map_id: 189, instance_id: 88, x: 0, y: 0, z: 0 },
     peers_retained: true, evidence_source: "native_party_membership_transition" } as const;
   const terminal = { ...event, event_id: crypto.randomUUID(), kind: "party.departed", occurred_at_ms: now + 102,
     observed_at_ms: now + 103, payload: { execution_lease_id: leaseId, activity_id: activityId, activity_version: 1,
@@ -44,6 +45,27 @@ test("self-only departure scope cannot become peer removal, disbanding or econom
     expect(() => validateDecisionCapabilities({ ...f.decision, activity: { ...f.decision.activity!,
       scope: { ...f.decision.activity!.scope, ...change } } }, f.event)).toThrow();
   }
+});
+
+test("native LFG entry-point travel requires explicit consent and an exact observed arrival", () => {
+  const f = fixture();
+  const travel = { map_id: 0, instance_id: 0 as const, x: 10, y: 20, z: 30, orientation: 1,
+    method: "normal_native_entry_point" as const };
+  const origin = { ...f.origin, travel }, event = { ...f.event, payload: { ...f.event.payload, party_departure: origin } };
+  expect(() => validatePartyDepartureScope(f.decision, event)).toThrow();
+  const decision = { ...f.decision, activity: { ...f.decision.activity!, scope: { ...f.decision.activity!.scope,
+    constraints: ["normal_native_entry_point_travel", "normal_native_deserter_penalty"] } } };
+  expect(validatePartyDepartureScope(decision, event)).toEqual(origin);
+  const receipt = { ...f.receipt, travel, deserter_applied: true, arrival: { map_id: 0, instance_id: 0, x: 10, y: 20, z: 30 } };
+  const input = { ...f.input, origin, event: { ...f.terminal, payload: { ...f.terminal.payload, party_departure_receipt: receipt } } };
+  expect(validatePartyDepartureTerminal(input)).toEqual(receipt);
+  for (const arrival of [{ ...receipt.arrival, map_id: 1 }, { ...receipt.arrival, instance_id: 88 }, { ...receipt.arrival, x: 13 }])
+    expect(() => validatePartyDepartureTerminal({ ...input, event: { ...input.event,
+      payload: { ...input.event.payload, party_departure_receipt: { ...receipt, arrival } } } })).toThrow();
+  expect(() => validatePartyDepartureTerminal({ ...input, event: { ...input.event,
+    payload: { ...input.event.payload, party_departure_receipt: { ...receipt, travel: { ...travel, x: 11 } } } } })).toThrow();
+  expect(() => validatePartyDepartureScope({ ...decision, activity: { ...decision.activity,
+    scope: { ...decision.activity.scope, constraints: ["normal_native_entry_point_travel"] } } }, event)).toThrow();
 });
 
 test("group rows and stale observations cannot mint a self-departure opportunity", () => {

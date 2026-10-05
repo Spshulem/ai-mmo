@@ -5,6 +5,10 @@ import type { SoulLifeDecision, SoulLifeEvent } from "./continuous-life.ts";
 // Dormant until the native producer, claimed lease and settlement consume it.
 const id = z.number().int().positive().max(0xffffffff);
 const time = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const coordinate = z.number().finite().min(-100_000).max(100_000);
+const destination = z.object({ map_id: z.number().int().nonnegative().max(0xffffffff), instance_id: z.literal(0),
+  x: coordinate, y: coordinate, z: coordinate, orientation: z.number().finite().min(0).max(2*Math.PI),
+  method: z.literal("normal_native_entry_point") }).strict();
 export const PartyDepartureObservationSchema = z.object({
   boot_id: z.string().uuid(), soul_id: id, character_guid: id,
   actor_generation: time, native_generation: id, group_guid: id,
@@ -12,9 +16,10 @@ export const PartyDepartureObservationSchema = z.object({
   instance_id: z.number().int().nonnegative().max(0xffffffff), phase_mask: id,
   member_count: z.number().int().min(3).max(40),
   lfg_party: z.boolean(), deserter_possible: z.boolean(),
+  travel: destination.nullable().default(null),
   observed_at_ms: time, execution_available: z.literal(true),
   evidence_source: z.literal("native_party_departure_opportunity"),
-}).strict();
+}).strict().refine(r => !r.travel || r.lfg_party && r.instance_id > 0, "unscoped dungeon departure travel");
 export type PartyDepartureObservation = z.infer<typeof PartyDepartureObservationSchema>;
 
 export function partyDepartureOpportunity(event: SoulLifeEvent): PartyDepartureObservation | null {
@@ -33,7 +38,11 @@ export function validatePartyDepartureScope(decision: SoulLifeDecision, event: S
       scope.target_ids.length !== 1 || scope.target_ids[0] !== origin.group_guid ||
       scope.participant_soul_ids.length !== 0 || scope.item_id !== null || scope.quantity !== null ||
       scope.max_price_copper !== null || !Array.isArray(event.payload.available_adapters) ||
-      !event.payload.available_adapters.includes("leave_party")) throw new Error("party_departure_scope_not_observed");
+      !event.payload.available_adapters.includes("leave_party") ||
+      decision.activity.expires_after_ms > 30_000 ||
+      (origin.travel && !scope.constraints.includes("normal_native_entry_point_travel")) ||
+      (origin.deserter_possible && !scope.constraints.includes("normal_native_deserter_penalty")))
+    throw new Error("party_departure_scope_not_observed");
   return origin;
 }
 
@@ -54,9 +63,15 @@ export function validatePartyDepartureClaim(input: {
       input.expiresAtMs <= nowMs || input.expiresAtMs > input.committedAtMs + decision.activity!.expires_after_ms ||
       fresh.observed_at_ms > nowMs || nowMs - fresh.observed_at_ms > 5000 ||
       (["boot_id", "soul_id", "character_guid", "actor_generation", "native_generation", "group_guid",
-        "map_id", "instance_id", "phase_mask", "member_count", "lfg_party", "deserter_possible"] as const).some(key => fresh[key] !== origin[key]))
+        "map_id", "instance_id", "phase_mask", "member_count", "lfg_party", "deserter_possible"] as const).some(key => fresh[key] !== origin[key]) ||
+      !samePartyDepartureTravel(origin.travel, fresh.travel))
     throw new Error("party_departure_approval_stale");
   return { origin, expiresAtMs: Math.min(input.expiresAtMs, nowMs + 30000) };
+}
+
+export function samePartyDepartureTravel(a: PartyDepartureObservation["travel"], b: PartyDepartureObservation["travel"]) {
+  return a === null || b === null ? a === b :
+    (["map_id", "instance_id", "x", "y", "z", "orientation", "method"] as const).every(key => a[key] === b[key]);
 }
 
 export const PartyDepartureReceiptSchema = z.object({
@@ -68,6 +83,9 @@ export const PartyDepartureReceiptSchema = z.object({
   admitted_at_ms: time, departed_at_ms: time, expires_at_ms: time,
   phase: z.literal("completed"), reason: z.literal("native_self_departure"),
   own_membership_removed: z.literal(true), peers_retained: z.literal(true),
+  travel: destination.nullable().default(null), deserter_applied: z.boolean(),
+  arrival: z.object({ map_id: z.number().int().nonnegative().max(0xffffffff),
+    instance_id: z.number().int().nonnegative().max(0xffffffff), x: coordinate, y: coordinate, z: coordinate }).strict(),
   evidence_source: z.literal("native_party_membership_transition"),
 }).strict().refine(r => r.member_count_after === r.member_count_before - 1 &&
   r.admitted_at_ms <= r.departed_at_ms && r.departed_at_ms < r.expires_at_ms &&
@@ -90,6 +108,11 @@ export function validatePartyDepartureTerminal(input: {
       !Number.isSafeInteger(input.issuedAtMs) || !Number.isSafeInteger(input.expiresAtMs) ||
       receipt.admitted_at_ms < input.issuedAtMs || receipt.expires_at_ms !== input.expiresAtMs ||
       receipt.departed_at_ms > event.occurred_at_ms || event.occurred_at_ms >= input.expiresAtMs ||
+      !samePartyDepartureTravel(origin.travel, receipt.travel) ||
+      (receipt.deserter_applied && !origin.deserter_possible) ||
+      (origin.travel ? receipt.arrival.map_id !== origin.travel.map_id || receipt.arrival.instance_id !== 0 ||
+        (receipt.arrival.x-origin.travel.x)**2+(receipt.arrival.y-origin.travel.y)**2+(receipt.arrival.z-origin.travel.z)**2 > 4 :
+        receipt.arrival.map_id !== origin.map_id || receipt.arrival.instance_id !== origin.instance_id) ||
       (["boot_id", "character_guid", "native_generation", "group_guid", "map_id", "instance_id", "phase_mask"] as const)
         .some(key => receipt[key] !== origin[key]) || receipt.member_count_before !== origin.member_count)
     throw new Error("party_departure_receipt_scope_mismatch");
