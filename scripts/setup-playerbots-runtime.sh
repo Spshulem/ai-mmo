@@ -473,7 +473,7 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterImpact.h" "$RU
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-impact.patch" --unidiff-zero \
   "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoDungeonEncounterImpact.h"' \
   "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::AllowsMeleeImpact(attacker, victim)' \
-  "src/server/game/Spells/Spell.cpp" 'AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)'
+  "src/server/game/Spells/Spell.cpp" 'if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return SPELL_FAILED_DONT_REPORT;'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonEncounterNative.h"' \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;'
