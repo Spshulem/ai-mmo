@@ -105,7 +105,11 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
         local duel=(kind=='duel.completed' or kind=='duel.failed') and type(payload.duel_receipt)=='table'
             and type(payload.peer_duel_receipt)=='table' and payload.duel_receipt.ended_at_ms==nativeOccurred
             and payload.peer_duel_receipt.ended_at_ms==nativeOccurred
-        if not (party or duel) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+        local preparation=(kind=='dungeon.preparation.ended' or kind=='dungeon.preparation.failed')
+            and type(payload.dungeon_preparation_receipt)=='table'
+            and payload.dungeon_preparation_receipt.observed_at_ms==nativeOccurred
+            and payload.dungeon_preparation_receipt.gameplay_completion_observed==false
+        if not (party or duel or preparation) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
             or nativeOccurred<0 or nativeOccurred>now+999 then return false end
         occurred=nativeOccurred;now=math.max(now,occurred)
     end

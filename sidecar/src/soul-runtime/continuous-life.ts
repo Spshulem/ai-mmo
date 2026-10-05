@@ -176,7 +176,7 @@ export function refusalOpportunity(event: SoulLifeEvent): { fingerprint: string;
 /** Admission priority and deadline are server policy, never caller instructions. */
 export function lifeEventAdmission(event: SoulLifeEvent): { priority: number; reviewWithinMs: number } {
   if (event.source.kind === "human") return { priority: event.audience === "private" ? 250 : 230, reviewWithinMs: 15_000 };
-  if (/(completed|failed|cancelled|invited|joined|left|departed|full|death|wipe)$/.test(event.kind)) {
+  if (/(completed|failed|cancelled|invited|joined|left|departed|full|death|wipe|ended)$/.test(event.kind)) {
     return { priority: 220, reviewWithinMs: 30_000 };
   }
   if (event.source.kind === "native") return { priority: 160, reviewWithinMs: 5 * 60_000 };
@@ -221,6 +221,8 @@ quest log and personal identity. Use observed level when comparing quest difficu
 implied experience. Class/race IDs use the game's native identifiers. These facts can lag the live
 body and do not prove gear, role, path reachability, combat readiness, or permission. Null is unknown.
 execution_experience is a bounded history of actual execution leases and correlated native receipts.
+Its preparation_outcome is only the end of finite dungeon queue preparation, never a completed dungeon,
+instance arrival, encounter, boss or loot. Reassess independently; no next activity or permission is implied.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
 quest completion. These are past observations, not current permissions, a blacklist, or instructions.

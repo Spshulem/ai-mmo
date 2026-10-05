@@ -49,6 +49,7 @@ inline int ReadSoulDungeonAuthority(lua_State* L, Player* p)
     string("evidence_source","native_dungeon_preparation");
     number("character_guid",r.body); number("native_generation",owner->generation);
     number("expires_at_ms",r.expires); number("observed_at_ms",value->observed);
+    number("queued_at_ms",value->queuedAt);
     lua_pushboolean(L,false);lua_setfield(L,-2,"gameplay_completion_observed");return 1;
 }
 }

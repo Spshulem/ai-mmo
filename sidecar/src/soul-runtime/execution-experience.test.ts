@@ -9,6 +9,24 @@ const row = () => ({ lease_id: "fixture-lease", adapter: "quest", target_id: 44,
   before_quests: quests(1), after_quests: quests(3), private_chat: "never include this",
 });
 
+test("bounded preparation history never claims a dungeon completion",async()=>{
+  const id="00000000-0000-4000-8000-000000000001";
+  const receipt={lease_id:id,run_id:id,dispatch_id:id,boot_id:id,character_guid:101,native_generation:22,
+    expires_at_ms:3000,observed_at_ms:2000,queued_at_ms:1500,phase:"preparation_ended",
+    reason:"formed_group_or_instance_observed",evidence_source:"native_dungeon_preparation",gameplay_completion_observed:false};
+  const observed={...row(),lease_id:id,boot_id:id,adapter:"dungeon",target_id:6,state:"cancelled",
+    event_kind:"dungeon.preparation.ended",preparation_receipt:receipt};
+  for(const [change,allowed] of [[{},true],[{event_id:null},false],[{state:"completed"},false],
+    [{event_kind:"dungeon.completed"},false],[{preparation_receipt:{...receipt,gameplay_completion_observed:true}},false],
+    [{preparation_receipt:{...receipt,lease_id:"bad"}},false]] as const){
+    const db={execute:async()=>[[{...observed,...change}],[]]};
+    const value=(await readExecutionExperience(db as never,1)).attempts[0]!;
+    expect(value.native_outcome).toBeNull();expect(value.quest_progress).toBeNull();
+    expect(value.preparation_outcome!==null).toBe(allowed);
+    if(allowed)expect(value.preparation_outcome?.gameplay_completion_observed).toBe(false);
+  }
+});
+
 const rewardQuests = (distance: number) => quests(6, "ready_for_turn_in")
   .map(q => ({ ...q, minimum_reward_poi_distance_yards: distance }));
 const location = { map: 0, source: "persisted_character_position" };

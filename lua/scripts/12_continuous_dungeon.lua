@@ -23,13 +23,22 @@ local function resolve(run,i)
     if p and p:GetGUIDLow()==b.character_guid and selected[b.character_guid]
         and C.generation(p)==b.actor_generation and AI_MMO.cached_playerbot_soul(p)==b.soul_id then return p end
 end
-local function cancel(run)
-    for i,b in ipairs(run.members) do
-        local p=resolve(run,i)
-        if p then pcall(function()p:CancelSoulDungeonAuthority(b.lease_id,b.native_generation)end) end
+local function forget(run)
+    for _,b in ipairs(run.members) do
         if D.bodies[b.character_guid]==run then D.bodies[b.character_guid]=nil end
     end
     if run.id then D.active[run.id]=nil end
+end
+local function cancel(run)
+    if run.stopping then return end
+    run.stopping=os.time()+30
+    for i,b in ipairs(run.members) do
+        local p=resolve(run,i)
+        if p then pcall(function()p:CancelSoulDungeonAuthority(b.lease_id,b.native_generation)end) end
+    end
+    -- Retain dispatched runs briefly for actual owner-thread terminal receipts.
+    -- Missing receipts remain unknown; callbacks/timeouts never synthesize them.
+    if not run.dispatch or D.active[run.id]~=run then forget(run) end
 end
 local function claimedRun(raw,boot)
     local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
@@ -76,12 +85,12 @@ local function bindTransport(run,t)
     run.dispatch=t.dispatch_id;run.roster=t.roster_encoding;return true
 end
 local function revalidate(run)
-    if run.checkPending or os.time()<(run.nextCheck or 0) then return end
+    if run.stopping or run.checkPending or os.time()<(run.nextCheck or 0) then return end
     run.checkPending=true;run.nextCheck=os.time()+2
     local finished=false
     local function checked(status,raw)
         if finished then return end;finished=true;run.checkPending=false
-        if D.active[run.id]~=run then return end
+        if D.active[run.id]~=run or run.stopping then return end
         local ok,result=pcall(AI_MMO.production_decode,raw)
         if status~=200 or not ok or type(result)~='table' or result.boot_id~=run.boot
             or result.run_id~=run.id or result.dispatch_id~=run.dispatch or result.current~=true or not enabled()
@@ -208,23 +217,57 @@ local function poll()
 end
 function D.drive()
     for _,run in pairs(D.active) do
-        if not enabled() or os.time()*1000>=run.expires then cancel(run)
-        else
+        if not enabled() or os.time()*1000>=run.expires then cancel(run) end
+        do
             local admitted,ended,valid=0,0,true
+            run.terminals=run.terminals or {};run.delivered=run.delivered or {}
             for i,b in ipairs(run.members) do
                 local p=resolve(run,i)
                 local ok,r=pcall(function()return p and p:ReadSoulDungeonAuthority(b.lease_id)end)
                 if not ok or type(r)~='table' or r.run_id~=run.id or r.dispatch_id~=run.dispatch or r.boot_id~=run.boot
                     or r.lease_id~=b.lease_id or r.character_guid~=b.character_guid or r.native_generation~=b.native_generation
                     or r.expires_at_ms~=run.expires or r.evidence_source~='native_dungeon_preparation'
-                    or r.gameplay_completion_observed~=false then valid=false;break end
+                    or r.gameplay_completion_observed~=false then valid=false
+                else
                 if r.phase=='admitted' then admitted=admitted+1
-                elseif r.phase=='preparation_ended' then ended=ended+1
+                elseif r.phase=='preparation_ended' or r.phase=='denied' or r.phase=='cancelled'
+                    or r.phase=='expired' or r.phase=='failed' then
+                    valid=false
+                    local reasons={preparation_ended={formed_group_or_instance_observed=true},
+                        denied={native_preparation_admission_denied=true},cancelled={native_cancelled=true},
+                        expired={preparation_lease_expired=true},failed={native_owner_or_boot_changed=true,
+                            native_dungeon_disabled=true,native_preparation_readiness_changed=true,
+                            native_dungeon_queue_denied=true,native_dungeon_reservation_unavailable=true,
+                            native_dungeon_packet_queued_authority_withdrawn=true}}
+                    if reasons[r.phase][r.reason] and integer(r.observed_at_ms,9007199254740991)
+                        and type(r.queued_at_ms)=='number' and r.queued_at_ms>=0
+                        and r.queued_at_ms==math.floor(r.queued_at_ms) and r.queued_at_ms<=r.observed_at_ms
+                        and (r.phase~='preparation_ended' or r.queued_at_ms>0) then
+                        if not run.terminals[i] then
+                            local copy={};for _,key in ipairs({'lease_id','run_id','dispatch_id','boot_id',
+                                'character_guid','native_generation','expires_at_ms','observed_at_ms','queued_at_ms',
+                                'phase','reason','evidence_source','gameplay_completion_observed'}) do copy[key]=r[key] end
+                            run.terminals[i]={execution_lease_id=b.lease_id,activity_id=b.activity_id,
+                                activity_version=b.activity_version,dungeon_id=6,reason=r.reason,
+                                dungeon_preparation_receipt=copy,available_adapters={}}
+                        end
+                        local payload=run.terminals[i];local R=AI_MMO.soul_progress
+                        if not run.delivered[i] and R and type(R.enqueue_native_event)=='function' then
+                            local kind=payload.dungeon_preparation_receipt.phase=='preparation_ended'
+                                and 'dungeon.preparation.ended' or 'dungeon.preparation.failed'
+                            local sent,value=pcall(R.enqueue_native_event,p,b.soul_id,kind,
+                                'dungeon:preparation:'..b.lease_id..':terminal',payload,
+                                payload.dungeon_preparation_receipt.observed_at_ms)
+                            if sent and value==true then run.delivered[i]=true end
+                        end
+                    end
                 elseif r.phase~='submitted' and r.phase~='queued' then valid=false;break end
+                end
+                if run.delivered[i] then ended=ended+1 end
             end
-            if not valid then cancel(run)
-            elseif ended==5 then
-                cancel(run) -- Ends preparation tracking only. No completion event.
+            if ended==5 then forget(run)
+            elseif run.stopping and os.time()>=run.stopping then forget(run)
+            elseif not valid then cancel(run)
             else
                 run.readyForCommands=admitted==5
                 revalidate(run) -- Current persisted consent before dispatch; failures cancel, never renew.

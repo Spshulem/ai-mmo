@@ -1,4 +1,5 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
+import { DungeonPreparationReceiptSchema } from "./dungeon-preparation-terminal.ts";
 
 const LIMIT = 6;
 function parsed(value: unknown): any {
@@ -57,6 +58,7 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     e.event_id,e.event_kind,UNIX_TIMESTAMP(e.created_at)*1000 terminal_at_ms,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.reason')) reason,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_retirement_reason')) retirement_reason,
+    JSON_EXTRACT(e.payload_json,'$.dungeon_preparation_receipt') preparation_receipt,
     JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
     JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests,
     JSON_EXTRACT(b.payload_json,'$.character_location') before_location,
@@ -72,6 +74,7 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
       AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.activity_id'))=l.activity_id
       AND JSON_EXTRACT(e.payload_json,'$.activity_version')=l.activity_version
       AND (CASE WHEN l.adapter='quest' THEN JSON_EXTRACT(e.payload_json,'$.quest_id')
+        WHEN l.adapter='dungeon' THEN JSON_EXTRACT(e.payload_json,'$.dungeon_id')
         ELSE JSON_EXTRACT(e.payload_json,'$.origin_instance_id') END)=l.target_id
     ORDER BY l.issued_at DESC,l.lease_id DESC`, [soulId]);
   return { source: "persisted_execution_leases_and_native_receipts", window: "latest_6_attempts_not_lifetime",
@@ -84,8 +87,19 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
       const retirementReason = outcome === "failed" && row.adapter === "quest" && reason === "native_lease_retired" &&
         ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible"]
           .includes(row.retirement_reason) ? String(row.retirement_reason) : null;
+      const receipt = DungeonPreparationReceiptSchema.safeParse(parsed(row.preparation_receipt));
+      const preparation = row.adapter === "dungeon" && row.event_id && receipt.success &&
+        receipt.data.lease_id === row.lease_id && receipt.data.boot_id === row.boot_id &&
+        ((row.state === "cancelled" && row.event_kind === "dungeon.preparation.ended" && receipt.data.phase === "preparation_ended") ||
+         (row.event_kind === "dungeon.preparation.failed" &&
+          (row.state === "cancelled" && receipt.data.phase === "cancelled" ||
+           row.state === "failed" && ["denied", "expired", "failed"].includes(receipt.data.phase))))
+        ? { event_id: row.event_id, phase: receipt.data.phase, reason: receipt.data.reason,
+            observed_at_ms: receipt.data.observed_at_ms, queued_at_ms: receipt.data.queued_at_ms,
+            gameplay_completion_observed: false as const } : null;
       return { execution_id: row.lease_id, adapter: row.adapter, target_id: Number(row.target_id),
         lease_state: row.state, issued_at_ms: Number(row.issued_at_ms),
+        preparation_outcome: preparation,
         same_session_as_trigger: trigger ? row.boot_id === trigger.bootId && Number(row.actor_generation) === trigger.generation : null,
         native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason,
           retirement_reason: retirementReason } : null,

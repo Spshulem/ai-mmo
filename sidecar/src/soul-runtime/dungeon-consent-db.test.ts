@@ -198,6 +198,36 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     expect(details.every(d => d.native_outcome_observed === false && d.dispatch_id === success.value.dispatch_id)).toBe(true);
     await expect(commitDungeonDispatch(fixture, input, cohort)).rejects.toThrow();
     await expect(claimDungeonRun(fixture, f.input, cohort)).rejects.toThrow();
+    const member=native.members[0]!,at=Date.now();
+    const terminal={...f.events[0],event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      kind:"dungeon.preparation.ended",occurred_at_ms:at,observed_at_ms:at,payload:{
+        execution_lease_id:member.lease_id,activity_id:member.activity_id,activity_version:member.activity_version,
+        dungeon_id:6,reason:"formed_group_or_instance_observed",available_adapters:[],dungeon_preparation_receipt:{
+          lease_id:member.lease_id,run_id:native.run_id,dispatch_id:native.dispatch_id,boot_id:boot,
+          character_guid:member.character_guid,native_generation:member.native_generation,
+          expires_at_ms:member.expires_at_ms,observed_at_ms:at,queued_at_ms:at-1,phase:"preparation_ended",
+          reason:"formed_group_or_instance_observed",evidence_source:"native_dungeon_preparation",gameplay_completion_observed:false}}};
+    const store=new ContinuousLifeStore(fixture);
+    const broken=new Proxy(fixture,{get(target,key){
+      if(key==="getConnection")return async()=>{const c=await target.getConnection();return new Proxy(c,{get(conn,k){
+        if(k==="execute")return(sql:string,args:any[])=>{if(sql.includes("INSERT INTO soul_event_inbox"))throw new Error("fixture_inbox_failure");return conn.execute(sql,args);};
+        const value=Reflect.get(conn,k);return typeof value==="function"?value.bind(conn):value;
+      }});};
+      const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
+    }}) as Pool;
+    await expect(new ContinuousLifeStore(broken).ingest(terminal)).rejects.toThrow("fixture_inbox_failure");
+    expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
+    expect((await store.ingest(terminal)).duplicate).toBe(false);
+    expect((await store.ingest(terminal)).duplicate).toBe(true);
+    expect(await states(f)).toEqual(["cancelled",...Array(4).fill("acknowledged")]);
+    const [plans]=await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id=?",[member.activity_id]);
+    expect(plans[0].state).toBe("suspended");
+    await expect(store.ingest({...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()})).rejects.toThrow();
+    const reassessment=await store.claim("terminal-fixture",member.soul_id);
+    expect(reassessment?.event.kind).toBe("dungeon.preparation.ended");
+    const choice={...f.decisions[0],decision_id:crypto.randomUUID(),disposition:"wait",activity:null,
+      motivation:{change:"retain",evidence:[terminal.event_id]},evidence:[terminal.event_id]};
+    expect((await store.commit(reassessment!,choice,{model:"gpt-5.6-luna"})).committed).toBe(true);
   });
   test("dispatch denies unclaimed, wrong-run, cancelled and freshly changed native identity", async () => {
     const f = await approvedRun();

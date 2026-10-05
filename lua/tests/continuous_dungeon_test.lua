@@ -7,6 +7,7 @@ local boot='11111111-1111-4111-8111-111111111111'
 local function uuid(n)return string.format('00000000-0000-4000-8000-%012d',n)end
 local actors,receipts,claimCb,dispatchCb,checkCb={},{},nil,nil,nil
 local submits,commands,cancels,events=0,0,0,0
+local queued={}
 for i=1,5 do
     local p={guid=100+i,soul=i,generation=7,native=21+i};actors[p.guid]=p
     function p:GetGUIDLow()return self.guid end
@@ -15,7 +16,8 @@ for i=1,5 do
         submits=submits+1
         receipts[self.guid]={run_id=run,dispatch_id=dispatch,boot_id=b,lease_id=uuid(10+self.soul),
             character_guid=self.guid,native_generation=self.native,expires_at_ms=expiry,
-            phase='submitted',evidence_source='native_dungeon_preparation',gameplay_completion_observed=false}
+            phase='submitted',observed_at_ms=now*1000,queued_at_ms=0,
+            evidence_source='native_dungeon_preparation',gameplay_completion_observed=false}
         return true
     end
     function p:ReadSoulDungeonAuthority()return receipts[self.guid]end
@@ -35,7 +37,10 @@ AI_MMO={native_sessions={boot_id=boot,ready=true},cached_playerbot_soul=function
         elseif path=='/soul/life/dungeon-preparations/dispatch' then assert(#input.fresh_event_ids==5);dispatchCb=cb
         else assert(path=='/soul/life/dungeon-preparations/current' and #input.lease_ids==5);checkCb=cb end
         return true end,
-    soul_progress={enqueue_native_event=function()events=events+1;return true end}}
+    soul_progress={enqueue_native_event=function(p,soul,kind,dedupe,payload,occurred)
+        assert(p.soul==soul and payload.dungeon_preparation_receipt.gameplay_completion_observed==false)
+        assert(occurred==payload.dungeon_preparation_receipt.observed_at_ms)
+        events=events+1;queued[#queued+1]={kind=kind,payload=payload};return true end}}
 dofile('lua/scripts/12_continuous_dungeon.lua')
 local D=AI_MMO.continuous_dungeon
 local input={boot_id=boot,fresh_event_ids={uuid(1),uuid(2),uuid(3),uuid(4),uuid(5)}}
@@ -66,8 +71,9 @@ checkCb(200,proof(true));checkCb(200,proof(true))
 assert(commands==5,'exact five native dispatch commands only once')
 D.drive();assert(commands==5 and events==0,'queue commands do not certify gameplay')
 now=now+2;D.drive();checkCb(200,proof(false))
-assert(cancels==5 and next(D.active)==nil,'one revoked consent cancels all five preparations')
+assert(cancels==5 and next(D.active)~=nil,'revoked consent stops authority but briefly retains native receipt tracking')
 assert(events==0,'preparation cancellation is not a dungeon outcome')
+now=now+31;D.drive();assert(next(D.active)==nil,'missing native receipts are forgotten without fabricated outcomes')
 assert(D.request(input));claimCb(200,run);assert(next(D.active)==nil and submits==5,'same run cannot replay after revocation')
 run,t=fixture(2);assert(D.request(input));claimCb(200,run);actors[105].generation=8;dispatchCb(200,t)
 assert(submits==5,'replacement before native submit denies the complete roster');actors[105].generation=7
@@ -75,15 +81,19 @@ run,t=fixture(3);assert(D.request(input));claimCb(200,run);t.roster_encoding=t.r
 assert(submits==5,'transport roster substitutions cannot reach native admission')
 run,t=fixture(4);assert(D.request(input));claimCb(200,run);dispatchCb(200,t);assert(submits==10)
 for _,r in pairs(receipts)do r.phase='admitted' end
-now=now+2;D.drive();checkCb(503,nil);assert(next(D.active)==nil and commands==5,'model-side transport failure cannot renew or dispatch')
+now=now+2;D.drive();checkCb(503,nil);assert(commands==5,'model-side transport failure cannot renew or dispatch')
+now=now+31;D.drive();assert(next(D.active)==nil)
 run,t=fixture(5);assert(D.request(input));claimCb(200,run);dispatchCb(200,t)
-for _,r in pairs(receipts)do r.phase='preparation_ended' end
-D.drive();assert(next(D.active)==nil and events==0,'formed group/instance preparation end is not a dungeon win')
+for _,r in pairs(receipts)do r.phase='preparation_ended';r.reason='formed_group_or_instance_observed'
+    r.observed_at_ms=now*1000;r.queued_at_ms=now*1000-1 end
+D.drive();assert(next(D.active)==nil and events==5,'five actual preparation receipts, not dungeon wins')
+for _,e in ipairs(queued)do assert(e.kind=='dungeon.preparation.ended')end
 run,t=fixture(6);assert(D.request(input));claimCb(200,run);AI_MMO.native_sessions.boot_id=uuid(999);dispatchCb(200,t)
 assert(submits==15 and commands==5,'restart before admission denies old preparation');AI_MMO.native_sessions.boot_id=boot
 run,t=fixture(7);assert(D.request(input));claimCb(200,run);dispatchCb(200,t)
-now=1301;D.drive();assert(next(D.active)==nil,'finite preparation expires without renewal')
+now=1301;D.drive();assert(commands==5,'finite preparation expires without renewal')
+now=1332;D.drive();assert(next(D.active)==nil,'expiry without native receipt never invents outcomes')
 flag='0';assert(not D.request(input),'disabled feature cannot claim or dispatch')
 for _,fn in ipairs(timers)do fn()end
-assert(commands==5 and events==0,'late timeouts cannot replay gameplay or invent outcomes')
+assert(commands==5 and events==5,'late timeouts cannot replay gameplay or invent outcomes')
 print('Dungeon preparation: persisted values, all-five native admission, current consent, one-shot commands, cancellation/restart/expiry PASS; not gameplay proof')
