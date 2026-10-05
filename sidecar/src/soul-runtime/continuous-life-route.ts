@@ -18,7 +18,7 @@ import { JEV_MODEL, jevConfig } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
-import { GatheringObservationSchema } from "./gathering.ts";
+import { GatheringObservationSchema, gatheringExecutionBodies } from "./gathering.ts";
 import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./party-departure.ts";
 import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureClaimError } from "./party-departure-store.ts";
 import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts";
@@ -128,7 +128,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
   const gatheringObserved = gatheringObservationCohort(jevConfig()).has(event.soul_id) && event.kind === "quest.snapshot" && !!body;
-  const gatheringEnabled = process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1";
+  const gatheringEnabled = process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && !!body &&
+    gatheringExecutionBodies().has(Number(body.character_guid));
   const gathering = gatheringObserved && Array.isArray(event.payload.gathering_observations)
     ? event.payload.gathering_observations.slice(0, 4).flatMap(raw => {
       const parsed = GatheringObservationSchema.safeParse(raw);
@@ -328,7 +329,8 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     try {
       const input = c.req.valid("json");
       if (input.gathering && (input.recovery || process.env.AI_MMO_SOUL_GATHERING_ENABLED !== "1" ||
-          !gatheringObservationCohort(jevConfig()).has(input.soul_id))) return c.json({ error: "execution_unavailable" }, 404);
+          !gatheringObservationCohort(jevConfig()).has(input.soul_id) ||
+          !gatheringExecutionBodies().has(input.character_guid))) return c.json({ error: "execution_unavailable" }, 404);
       return c.json(await new ContinuousLifeStore(getDb()).claimQuestExecution(input));
     } catch (error) {
       if (error instanceof LifeClaimError) {

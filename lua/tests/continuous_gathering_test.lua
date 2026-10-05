@@ -1,11 +1,12 @@
 local now=1000
 os.time=function()return now end
-os.getenv=function(key)if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' or key=='AI_MMO_SOUL_GATHERING_ENABLED' then return '1' end end
+os.getenv=function(key)if key=='AI_MMO_SOUL_GATHERING_GUIDS'then return '101' end
+ if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' or key=='AI_MMO_SOUL_GATHERING_ENABLED' then return '1' end end
 function CreateLuaEvent()return 1 end
 local callback,calls,events,receipt=nil,0,{},nil
 local origin={node_guid=9,spawn_id=15,entry=1731,map_id=0,phase_mask=1,actor_phase_mask=1,
     native_generation=7,skill_id=186,spell_id=2575,required_skill=1,execution_available=true}
-local actor={GetGameObjectsInRange=function()return {origin}end,ReadSoulGatheringObservation=function(_,row)return row end,
+local actor={GetGUIDLow=function()return 101 end,GetGameObjectsInRange=function()return {origin}end,ReadSoulGatheringObservation=function(_,row)return row end,
     ReadSoulGatheringReceipt=function()return receipt end,
     ExecuteSoulGathering=function(_,id,object,generation,expiry,map,phase,spawn,entry,skill,spell,nodePhase)
         assert(object==origin and generation==7 and expiry==1100000 and map==0 and phase==1 and spawn==15 and entry==1731 and skill==186 and spell==2575 and nodePhase==1)
@@ -19,6 +20,8 @@ AI_MMO={native_sessions={boot_id='boot'},cached_playerbot_soul=function()return 
     soul_progress={enqueue_native_event=function(_,_,kind,_,payload)events[#events+1]={kind=kind,payload=payload};return true end}}
 dofile('lua/scripts/12_continuous_gathering.lua')
 local g=AI_MMO.continuous_gathering
+assert(g.allowed_actor(actor) and not g.allowed_actor({GetGUIDLow=function()return 102 end}))
+assert(not g.claim({GetGUIDLow=function()return 102 end},7,'boot',15),'outside selector never claims or dispatches')
 local lease={adapter='gather',lease_id='00000000-0000-4000-8000-000000000001',
     activity_id='00000000-0000-4000-8000-000000000002',activity_version=1,target_id=15,expires_at_ms=1100000}
 assert(not g.claim(actor,7,'boot',16),'must use exact approved resource, not first nearby node')
@@ -38,3 +41,11 @@ lease.lease_id='00000000-0000-4000-8000-000000000004';receipt=nil
 assert(g.claim(actor,7,'boot',15));origin.native_generation=8;callback(200,lease)
 AI_MMO.native_sessions.boot_id='new-boot';g.drive();assert(#events==2,'restart must not invent a receipt or replay')
 print('Exact soul-owned gathering: claim, native receipt, revoke, dedupe and restart PASS')
+
+for _,value in ipairs({'','101,101','101,','0','-1','4294967296',' 101'}) do
+ os.getenv=function(key)if key=='AI_MMO_SOUL_GATHERING_GUIDS'then return value end
+  if key=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED' or key=='AI_MMO_SOUL_GATHERING_ENABLED'then return '1'end end
+ dofile('lua/scripts/12_continuous_gathering.lua')
+ assert(not AI_MMO.continuous_gathering.allowed_actor(actor),'malformed selector must fail closed')
+end
+print('Gathering execution body selector is explicit, bounded and fail closed PASS')

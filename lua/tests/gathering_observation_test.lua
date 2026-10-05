@@ -14,7 +14,12 @@ local observe=AI_MMO.continuous_quest_execution.gathering_observations
 assert(#observe(player,false)==0 and reads==0,'outside cohort performs no observation')
 assert(#observe(player,true)==1 and reads==1)
 nodes[1].execution_available=true;assert(#observe(player,true)==0,'observation cannot claim execution permission')
-enabled=true;assert(#observe(player,true)==1,'explicit native execution availability is retained only with the rollout flag');enabled=false
+enabled=true
+AI_MMO.continuous_gathering={allowed_actor=function()return false end}
+assert(observe(player,true)[1].execution_available==false,'outside execution selector remains observation only')
+nodes[1].execution_available=true
+AI_MMO.continuous_gathering.allowed_actor=function()return true end
+assert(observe(player,true)[1].execution_available==true,'native permission also requires the explicit execution selector');enabled=false
 nodes[1]=row(1);nodes[1].inventory_capacity_verified=true;assert(#observe(player,true)==0)
 nodes[1]=row(1);nodes[1].skill_value=0;assert(#observe(player,true)==0)
 nodes[1]=row(1);nodes[1].distance_yards=81;assert(#observe(player,true)==0)

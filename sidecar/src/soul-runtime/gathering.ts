@@ -1,6 +1,17 @@
 import { z } from "zod";
 import type { SoulLifeDecision, SoulLifeEvent } from "./continuous-life.ts";
 
+// A body selector narrows execution inside the independently fixed hybrid
+// observation cohort. Empty or malformed configuration grants no capability.
+export function gatheringExecutionBodies(value = process.env.AI_MMO_SOUL_GATHERING_GUIDS ?? ""): Set<number> {
+  const parts = value.split(",");
+  if (!value || parts.length > 100 || parts.some(part => !/^[0-9]+$/.test(part))) return new Set();
+  const ids = parts.map(Number);
+  if (new Set(ids).size !== ids.length || ids.some(id => !Number.isSafeInteger(id) || id <= 0 || id > 0xffffffff))
+    return new Set();
+  return new Set(ids);
+}
+
 export const GatheringObservationSchema = z.object({
   node_guid: z.number().int().positive().max(0xffffffff),
   spawn_id: z.number().int().positive().max(0xffffffff),

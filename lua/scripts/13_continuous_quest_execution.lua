@@ -207,6 +207,9 @@ function E.gathering_observations(player,enabled)
                 and integer(row.skill_id,1,65535) and integer(row.required_skill,0,65535)
                 and integer(row.skill_value,1,65535) and row.skill_value>=row.required_skill
                 and type(row.distance_yards)=='number' and row.distance_yards>=0 and row.distance_yards<=80 then
+                local G=AI_MMO.continuous_gathering
+                row.execution_available=row.execution_available==true and G and
+                    type(G.allowed_actor)=='function' and G.allowed_actor(player)==true or false
                 result[#result+1]=row
                 if #result>=4 then break end
             end

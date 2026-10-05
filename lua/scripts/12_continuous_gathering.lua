@@ -1,6 +1,19 @@
 -- One model-approved resource, one finite native lease, real inventory receipt.
 local G={active={},pending={},attempted={}}
 AI_MMO.continuous_gathering=G
+local selected={}
+local configured=os.getenv('AI_MMO_SOUL_GATHERING_GUIDS') or ''
+local valid,n=configured~='',0
+for term in (configured..','):gmatch('(.-),') do
+    local guid=term:match('^%d+$') and tonumber(term) or nil
+    n=n+1
+    if not guid or guid<1 or guid>4294967295 or selected[guid] or n>100 then valid=false;break end
+    selected[guid]=true
+end
+if not valid then selected={} end
+function G.allowed_actor(player)
+    return os.getenv('AI_MMO_SOUL_GATHERING_ENABLED')=='1' and selected[player:GetGUIDLow()]==true
+end
 if os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')~='1' or os.getenv('AI_MMO_SOUL_GATHERING_ENABLED')~='1' then return end
 local function uuid(v)return type(v)=='string' and v:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil end
 local function node(player,origin)
@@ -17,6 +30,7 @@ local function node(player,origin)
     end
 end
 function G.claim(player,soul,boot,target)
+    if not G.allowed_actor(player) then return false end
     local C=AI_MMO.chat_runtime
     local ref=C and C.capture(player)
     if not ref or G.pending[ref.guid] or G.active[ref.guid] or AI_MMO.cached_playerbot_soul(player)~=soul then return false end
@@ -36,7 +50,7 @@ function G.claim(player,soul,boot,target)
             or lease.expires_at_ms<=os.time()*1000 or lease.expires_at_ms>os.time()*1000+121000 or G.attempted[lease.lease_id] then return end
         G.attempted[lease.lease_id]=true
         local current=C.resolve(ref)
-        if not current or AI_MMO.native_sessions.boot_id~=boot or AI_MMO.cached_playerbot_soul(current)~=soul then return end
+        if not current or not G.allowed_actor(current) or AI_MMO.native_sessions.boot_id~=boot or AI_MMO.cached_playerbot_soul(current)~=soul then return end
         lease.ref=ref;lease.boot=boot;lease.origin=origin;lease.soul_id=soul
         G.active[ref.guid]=lease
         local object=node(current,origin)
