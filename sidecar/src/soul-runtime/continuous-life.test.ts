@@ -354,7 +354,9 @@ describe("continuous soul life contracts", () => {
     expect(query).toContain("WHEN current_plan.soul_id IS NOT NULL THEN 2 ELSE 3 END bootstrap_priority");
     expect(query).toContain("ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20");
     expect(query).toContain("current_plan.adapter IN ('quest','gather')");
-    expect(query).toContain("AND attention.review_at<=NOW(3) THEN -1");
+    expect(query).toContain("AND (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3)) THEN -1");
+    expect(query).toContain("SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a");
+    expect(query).toContain("snapshot.event_id IS NULL OR (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))");
     expect(parameters).toEqual([7, 9, 7, 9, 7, 9, ...Array(4).fill("00000000-0000-4000-8000-000000000010"), 7, 9]);
   });
 

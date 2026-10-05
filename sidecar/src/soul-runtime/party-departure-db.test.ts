@@ -129,6 +129,18 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     expect(page[0]?.soul_id).toBe(f.input.soul_id);
     expect(page[0]?.due_cohort_review).toBe(true);
     expect(page.filter(row=>row.soul_id>=71).every(row=>row.due_cohort_review===undefined)).toBe(true);
+    // A plan's own due review is not postponed by general routine attention.
+    await db.query('UPDATE soul_attention_schedule SET review_at=TIMESTAMPADD(HOUR,1,NOW(3)) WHERE soul_id=?',[f.input.soul_id]);
+    await db.query('UPDATE soul_activity_plan SET review_at=TIMESTAMPADD(HOUR,1,NOW(3)) WHERE activity_id=?',[f.decision.activity.activity_id]);
+    expect((await f.store.listQuestBootstrapCandidates(boot,ids)).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
+    await db.query('UPDATE soul_activity_plan SET review_at=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE activity_id=?',[f.decision.activity.activity_id]);
+    const planDue=await f.store.listQuestBootstrapCandidates(boot,ids);
+    expect(planDue[0]?.soul_id).toBe(f.input.soul_id);
+    expect(planDue[0]?.due_cohort_review).toBe(true);
+    expect((await f.store.listQuestBootstrapCandidates(boot,ids.filter(id=>id!==f.input.soul_id))).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
+    await db.query("UPDATE soul_event_inbox SET state='pending' WHERE event_id=? AND soul_id=?",[f.event.event_id,f.input.soul_id]);
+    expect((await f.store.listQuestBootstrapCandidates(boot,ids)).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
+    await db.query("UPDATE soul_event_inbox SET state='considered' WHERE event_id=? AND soul_id=?",[f.event.event_id,f.input.soul_id]);
     await db.query('UPDATE soul_life_event SET observed_at_ms=UNIX_TIMESTAMP(NOW(3))*1000 WHERE event_id=?',[f.event.event_id]);
     expect((await f.store.listQuestBootstrapCandidates(boot,ids)).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
     await db.query('UPDATE soul_life_event SET occurred_at_ms=UNIX_TIMESTAMP(NOW(3))*1000-61000,observed_at_ms=UNIX_TIMESTAMP(NOW(3))*1000-61000 WHERE event_id=?',[f.event.event_id]);

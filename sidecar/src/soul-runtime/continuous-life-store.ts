@@ -407,10 +407,13 @@ export class ContinuousLifeStore {
     // observations, or thousands of unseen bodies starve living cohort reviews.
     const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
+    // Activity review and general attention are independent commitments. A
+    // later routine-attention deadline must not hide an earlier plan review.
+    const reviewDue = "(attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))";
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid,
-      attention.review_at<=NOW(3) review_due,
+      ${reviewDue} review_due,
       CASE WHEN ${reviewSet} AND current_plan.adapter IN ('quest','gather')
-          AND attention.review_at<=NOW(3) THEN -1
+          AND ${reviewDue} THEN -1
         WHEN ${reviewSet} AND NOT EXISTS (SELECT 1 FROM soul_life_event first_snapshot
         WHERE first_snapshot.source_kind='native' AND first_snapshot.source_identity='worldserver.quest'
           AND first_snapshot.source_boot_id=r.boot_id AND first_snapshot.event_kind='quest.snapshot'
@@ -432,20 +435,20 @@ export class ContinuousLifeStore {
             AND retired.state='considered' AND retired.degradation_code='native_snapshot_stale')
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
-        SELECT a.soul_id,a.adapter FROM soul_activity_plan a
+        SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
       WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter IN ('quest','gather') AND ${reviewSet}
-        AND attention.review_at<=NOW(3)
+        AND ${reviewDue}
         AND NOT EXISTS (SELECT 1 FROM soul_life_event recent
           WHERE recent.source_kind='native' AND recent.source_identity='worldserver.quest'
             AND recent.source_boot_id=r.boot_id AND recent.event_kind='quest.snapshot'
             AND recent.actor_soul_id=p.soul_id
             AND recent.observed_at_ms>UNIX_TIMESTAMP(NOW(3))*1000-60000)))
-        AND (snapshot.event_id IS NULL OR attention.review_at<=NOW(3))
+        AND (snapshot.event_id IS NULL OR ${reviewDue})
         AND NOT EXISTS (
           SELECT 1 FROM soul_event_inbox pending
           JOIN soul_life_event pe ON pe.event_id=pending.event_id
