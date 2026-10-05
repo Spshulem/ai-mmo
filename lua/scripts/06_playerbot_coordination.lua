@@ -329,7 +329,19 @@ local function transfer_tank_lead(group,members,speaker,channel,readers,bots,app
         send_group_line(witness,members,channel,"lead didn't transfer - staying on the current leader")
     end
 end
-local function action_complete(kind,before,after)
+local function action_complete(intent,before,after)
+    local kind=intent.kind
+    if kind=='battleground_tactics' and intent.objective then
+        local command=AB_OBJECTIVES[intent.objective]
+        local x,y,z
+        if command then x,y,z=command:match('^go ([%d.-]+);([%d.-]+);([%d.-]+)$') end
+        if not x or not y or not z or before.map~=529 or after.map~=529 then return false end
+        x,y,z=tonumber(x),tonumber(y),tonumber(z)
+        local function squared(p)return (p.x-x)^2+(p.y-y)^2+(p.z-z)^2 end
+        -- A dispatch or incidental movement is not a fulfilled destination.
+        -- Observe arrival only from outside the native destination tolerance.
+        return squared(before)>100 and squared(after)<=100
+    end
     if kind=='hold_position' then return before.moving and not after.moving and not moved(before,after) end
     if kind=='follow_leader' then
         return after.leader_distance and before.leader_distance and
@@ -343,6 +355,7 @@ end
 local function issue(bot,speaker,channel,intent,readers,actors,reply,members,decisionId)
     local kind,command=intent.kind,command_for(intent,bot)
     local speakerRef,speakerGuid,speakerBot=Chat.capture(speaker),guid(speaker),is_bot(speaker)
+    local botRef,originalGroup=Chat.capture(bot),bot:GetGroup()
     local before,id=position(bot),decisionId or correlation(speaker,bot)
     before.leader_distance=distance(bot,speaker)
     if not command then
@@ -357,10 +370,17 @@ local function issue(bot,speaker,channel,intent,readers,actors,reply,members,dec
         if done then return end
         remaining=remaining-1
         local liveSpeaker=Chat.resolve(speakerRef)
-        if not live(liveBot) then done=true;return end
+        if not live(liveBot) or Chat.resolve(botRef)~=liveBot then done=true;return end
         local after=position(liveBot)
+        if after.map~=before.map or after.instance~=before.instance or liveBot:GetGroup()~=originalGroup
+            or not liveSpeaker or liveSpeaker:GetGroup()~=originalGroup
+            or liveSpeaker:GetMapId()~=before.map or liveSpeaker:GetInstanceId()~=before.instance then
+            done=true
+            persist(liveBot,speakerGuid,channel,kind,command,'timeout',id,before,nil,readers,actors,speakerBot,intent.objective)
+            return
+        end
         after.leader_distance=liveSpeaker and distance(liveBot,liveSpeaker) or nil
-        if liveSpeaker and action_complete(kind,before,after) then
+        if action_complete(intent,before,after) then
             done=true
             persist(liveBot,liveSpeaker,channel,kind,command,'completed',id,before,after,readers,actors,nil,intent.objective)
             return

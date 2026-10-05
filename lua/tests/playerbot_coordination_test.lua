@@ -12,20 +12,25 @@ local function make(id,opt)
  function p:GetMostPointsTalentTree()return opt.tree or 0 end
  function p:GetLevel()return 80 end
  function p:GetTeam()return 0 end
- function p:GetMapId()return opt.map or 529 end
- function p:GetInstanceId()return opt.instance or 2 end
+ function p:GetMapId()return self.map or opt.map or 529 end
+ function p:GetInstanceId()return self.instance or opt.instance or 2 end
  function p:GetMap()return {IsDungeon=function()return opt.dungeon==true end}end
  function p:InBattleground()return opt.battleground~=false end
  function p:GetGroup()return self.group end
  function p:GetX()return self.x end
- function p:GetY()return 0 end
- function p:GetZ()return 0 end
+ function p:GetY()return self.y or 0 end
+ function p:GetZ()return self.z or 0 end
  function p:IsInCombat()return false end
  function p:HasAura(spell)return opt.aura==spell end
  function p:GetSelection()return nil end
  function p:GetDistance()return 5 end
  function p:GetQuestStatus()return self.quest end
- function p:Whisper(command)commands[#commands+1]={bot=self.id,command=command};self.x=self.x+3 end
+ function p:Whisper(command)
+  commands[#commands+1]={bot=self.id,command=command}
+  local x,y,z=command:match('^go ([%d.-]+);([%d.-]+);([%d.-]+)$')
+  if x then self.x,self.y,self.z=tonumber(x),tonumber(y),tonumber(z)
+  else self.x=self.x+3 end
+ end
  function p:RegisterEvent(fn,_delay,repeats)for i=1,repeats do fn(0,0,repeats-i,self)end end
  function p:SendChatMessageToPlayer(chatType,_lang,text,recipient)lines[#lines+1]={from=self.id,to=recipient.id,text=text,chat_type=chatType}end
  return p
@@ -188,4 +193,28 @@ hooks[20](20,lead,'tank lead please',2,0,group)
 assert(group.leader==tank,'tank consent still permits the existing native leadership transfer')
 assert(#lines==3 and lines[1].text=='I can try that node.','opted-in tank response must come from its model fixture, not a canned line')
 os.getenv=originalGetenv
+
+-- Movement is not destination completion: normal native roaming can occur
+-- while a command is queued, rejected or pathing to an unrelated objective.
+local function objective_trial(base,change)
+ commands,receipts,lines={},{},{}
+ local speaker,actor=make(base),make(base+1,{bot=true})
+ make_group({speaker,actor},speaker)
+ local poll
+ function actor:RegisterEvent(fn)poll=fn end
+ function actor:Whisper(command)commands[#commands+1]={bot=self.id,command=command} end
+ hooks[20](20,speaker,'go LM',44,0,speaker.group)
+ assert(#commands==1 and #receipts==1 and receipts[1].outcome=='issued')
+ change(actor,speaker)
+ for _=1,12 do poll(0,0,0,actor) end
+ return receipts
+end
+local observed=objective_trial(701,function(actor)actor.x=-100 end)
+assert(observed[2].outcome=='timeout','unrelated movement cannot complete a named native BG destination')
+observed=objective_trial(711,function(actor)actor.x,actor.y,actor.z=857.674,1146.16,11.529 end)
+assert(observed[2].outcome=='completed','actual same-scope native destination arrival is observed')
+observed=objective_trial(721,function(actor)actor.x,actor.y,actor.z=857.674,1146.16,11.529;actor.instance=3 end)
+assert(observed[2].outcome~='completed','arrival in a replacement match cannot settle an old callout')
+observed=objective_trial(731,function(actor)actor.x,actor.y,actor.z=857.674,1146.16,11.529;actor.group=nil end)
+assert(observed[2].outcome~='completed','departed actor cannot settle the old group callout')
 print('playerbot coordination tests: PASS')
