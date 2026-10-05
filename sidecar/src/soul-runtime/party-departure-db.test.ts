@@ -1,0 +1,101 @@
+import "../test-env.ts";
+import {beforeAll,afterAll,describe,test,expect} from "bun:test";
+import mysql,{type Pool} from "mysql2/promise";
+import {ContinuousLifeStore} from "./continuous-life-store.ts";
+import {claimPartyDeparture,authorizePartyDepartureDispatch} from "./party-departure-store.ts";
+
+describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real MySQL lifecycle',()=>{
+  const schema=`ai_mmo_party_test_${crypto.randomUUID().replaceAll('-','')}`,boot=crypto.randomUUID();
+  const cohort=new Set(Array.from({length:100},(_,i)=>i+1));
+  let admin:Pool,db:Pool,fixture:Pool,created=false,nextSoul=0;
+  beforeAll(async()=>{
+    const config={host:process.env.MYSQL_HOST??'127.0.0.1',port:Number(process.env.MYSQL_PORT??3306),
+      user:process.env.MYSQL_USER??'root',password:process.env.MYSQL_PASSWORD,connectionLimit:8,multipleStatements:true};
+    admin=mysql.createPool(config);await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
+    db=mysql.createPool({...config,database:schema});
+    for(const table of ['soul','soul_player_profile','soul_playerbot','soul_goal','soul_commitment','soul_commitment_participant',
+      'soul_native_runtime','soul_native_actor_session','soul_duel_commitment','memory','soul_activity_event'])
+      await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
+    for(const name of ['040_continuous_soul_lives.sql','041_continuous_soul_execution_leases.sql','042_continuous_soul_runtime_indexes.sql'])
+      await db.query((await Bun.file(new URL(`../../../sql/ai_mmo/${name}`,import.meta.url)).text()).replace('USE ai_mmo;',`USE \`${schema}\`;`));
+    await db.query('CREATE TABLE party_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)');
+    await db.query('INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)',[boot,Date.now()]);
+    const rewrite=(sql:string)=>sql.replaceAll('acore_characters.characters','party_fixture_characters');
+    fixture=new Proxy(db,{get(target,key){
+      if(key==='execute')return(sql:string,args:any[])=>target.execute(rewrite(sql),args);
+      if(key==='getConnection')return async()=>{
+        const connection=await target.getConnection();return new Proxy(connection,{get(c,k){
+          if(k==='execute')return(sql:string,args:any[])=>c.execute(rewrite(sql),args);
+          const value=Reflect.get(c,k);return typeof value==='function'?value.bind(c):value;}});
+      };
+      const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;
+    }}) as Pool;
+  },30000);
+  afterAll(async()=>{
+    if(db)await db.end();
+    if(admin){if(created&&/^ai_mmo_party_test_[a-f0-9]{32}$/.test(schema))await admin.query(`DROP DATABASE \`${schema}\``);await admin.end();}
+  },30000);
+  async function approved(model='gpt-5.6-luna'){
+    const soul=++nextSoul,guid=100+soul,now=Date.now();
+    await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+      VALUES(?,?,1,'PartyFixture','{}','alliance','fixture')`,[soul,soul]);
+    await db.query('INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(?,?,1,1,1,20)',[soul,guid]);
+    await db.query('INSERT INTO party_fixture_characters VALUES(?,1)',[guid]);
+    const origin={boot_id:boot,soul_id:soul,character_guid:guid,actor_generation:7,native_generation:9,group_guid:55,
+      map_id:189,instance_id:88,phase_mask:1,member_count:5,lfg_party:true,deserter_possible:true,observed_at_ms:now,
+      execution_available:true as const,evidence_source:'native_party_departure_opportunity' as const,
+      travel:{map_id:0,instance_id:0 as const,x:10,y:20,z:30,orientation:1,method:'normal_native_entry_point' as const}};
+    const event={event_id:crypto.randomUUID(),soul_id:soul,source:{kind:'native',identity:'worldserver.quest',boot_id:boot},
+      dedupe_key:crypto.randomUUID(),kind:'quest.snapshot',actor_soul_id:soul,actor_generation:7,occurred_at_ms:now,observed_at_ms:now,
+      audience:'self',authority:'observed',payload_version:1,payload:{party_departure:origin,available_adapters:['leave_party']}};
+    const decision={decision_id:crypto.randomUUID(),disposition:'commit',motivation:{change:'revise',evidence:[event.event_id],
+      state:{aspirations:[],concerns:[],preferences:[],uncertainties:[],summary:'Independently reconsider after leaving this party.'}},
+      relationships:[],speech:null,activity:{activity_id:crypto.randomUUID(),adapter:'leave_party',purpose:'Leave my own membership and reassess.',
+        scope:{objective:'Leave only my membership with normal entry-point return.',target_ids:[55],participant_soul_ids:[],item_id:null,
+          quantity:null,max_price_copper:null,constraints:['normal_native_entry_point_travel','normal_native_deserter_penalty']},
+        review_after_ms:5000,expires_after_ms:30000},attention:{routine_event_kinds:[],review_after_ms:5000},rationale:'Reassess after recovery.',evidence:[event.event_id]};
+    const store=new ContinuousLifeStore(fixture);await store.ingest(event);const claim=await store.claim('party-fixture',soul);
+    expect((await store.commit(claim!,decision,{model})).committed).toBe(true);
+    const input={soul_id:soul,boot_id:boot,character_guid:guid,actor_generation:7,party_departure:{...origin,observed_at_ms:Date.now()}};
+    return{store,input,event,origin,decision};
+  }
+  test('concurrent claims share one finite lease; authorization is one-shot; native arrival settles and reassesses',async()=>{
+    const f=await approved();const [a,b]=await Promise.all([claimPartyDeparture(fixture,f.input,cohort),claimPartyDeparture(fixture,f.input,cohort)]);
+    expect(a).toEqual(b);expect(a.expires_at_ms-Date.now()).toBeLessThanOrEqual(30000);
+    const dispatch={...f.input,lease_id:a.lease_id};expect(await authorizePartyDepartureDispatch(fixture,dispatch,cohort)).toEqual(a);
+    await expect(authorizePartyDepartureDispatch(fixture,dispatch,cohort)).rejects.toThrow();
+    const [[lease]]=await db.query<any[]>('SELECT UNIX_TIMESTAMP(issued_at)*1000 issued FROM soul_activity_execution_lease WHERE lease_id=?',[a.lease_id]);
+    const now=Date.now(),receipt={lease_id:a.lease_id,boot_id:boot,character_guid:f.input.character_guid,native_generation:9,group_guid:55,
+      map_id:189,instance_id:88,phase_mask:1,member_count_before:5,member_count_after:4,admitted_at_ms:Number(lease.issued),
+      departed_at_ms:now,expires_at_ms:a.expires_at_ms,phase:'completed',reason:'native_self_departure',own_membership_removed:true,
+      peers_retained:true,travel:f.origin.travel,deserter_applied:true,arrival:{map_id:0,instance_id:0,x:10,y:20,z:30},evidence_source:'native_party_membership_transition'};
+    const terminal={...f.event,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),kind:'party.departed',occurred_at_ms:now,observed_at_ms:now,
+      payload:{execution_lease_id:a.lease_id,activity_id:a.activity_id,activity_version:a.activity_version,party_departure_receipt:receipt}};
+    await expect(f.store.ingest({...terminal,payload:{...terminal.payload,party_departure_receipt:{...receipt,arrival:{...receipt.arrival,x:13}}}})).rejects.toThrow();
+    const [[before]]=await db.query<any[]>('SELECT state FROM soul_activity_execution_lease WHERE lease_id=?',[a.lease_id]);expect(before.state).toBe('acknowledged');
+    await f.store.ingest(terminal);expect((await f.store.ingest(terminal)).duplicate).toBe(true);
+    const [[after]]=await db.query<any[]>('SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?',[a.lease_id]);
+    expect(after).toEqual({state:'completed',terminal_event_id:terminal.event_id});
+    const reflection=await f.store.claim('party-reflection',f.input.soul_id);expect(reflection?.event.event_id).toBe(terminal.event_id);
+    expect((await f.store.commit(reflection!,{...f.decision,decision_id:crypto.randomUUID(),disposition:'wait',activity:null,
+      motivation:{change:'retain',evidence:[terminal.event_id]},evidence:[terminal.event_id]} ,{model:'gpt-5.6-luna'})).committed).toBe(true);
+  });
+  test('JEV cannot originate consent; stale body/cohort cannot claim; cancellation before authorization denies dispatch',async()=>{
+    const jev=await approved('jev');await expect(claimPartyDeparture(fixture,jev.input,cohort)).rejects.toThrow();
+    const f=await approved();await expect(claimPartyDeparture(fixture,{...f.input,party_departure:{...f.input.party_departure,group_guid:56}},cohort)).rejects.toThrow();
+    await expect(claimPartyDeparture(fixture,f.input,new Set(Array.from({length:100},(_,i)=>i+1001)))).rejects.toThrow();
+    const lease=await claimPartyDeparture(fixture,f.input,cohort);
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[lease.activity_id]);
+    await expect(authorizePartyDepartureDispatch(fixture,{...f.input,lease_id:lease.lease_id},cohort)).rejects.toThrow();
+    const [[row]]=await db.query<any[]>('SELECT state FROM soul_activity_execution_lease WHERE lease_id=?',[lease.lease_id]);expect(row.state).toBe('issued');
+  });
+  test('expired/restarted leases are not reissued or dispatched',async()=>{
+    const f=await approved(),lease=await claimPartyDeparture(fixture,f.input,cohort);
+    await db.query('UPDATE soul_activity_execution_lease SET expires_at=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE lease_id=?',[lease.lease_id]);
+    await expect(claimPartyDeparture(fixture,f.input,cohort)).rejects.toThrow();
+    await expect(authorizePartyDepartureDispatch(fixture,{...f.input,lease_id:lease.lease_id},cohort)).rejects.toThrow();
+    await db.query('UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1',[crypto.randomUUID()]);
+    await expect(claimPartyDeparture(fixture,f.input,cohort)).rejects.toThrow();
+    await db.query('UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1',[boot]);
+  });
+});

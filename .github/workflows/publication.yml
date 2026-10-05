@@ -102,6 +102,8 @@ jobs:
           lua5.2 lua/tests/gathering_observation_test.lua
           lua5.2 lua/tests/continuous_gathering_test.lua
           lua5.2 lua/tests/continuous_recovery_test.lua
+          lua5.2 lua/tests/continuous_party_departure_test.lua
+          lua5.2 lua/tests/party_departure_delivery_test.lua
           lua5.2 lua/tests/continuous_life_quest_bridge_test.lua
           lua5.2 lua/tests/native_activity_audit_test.lua
           lua5.2 lua/tests/material_trade_test.lua

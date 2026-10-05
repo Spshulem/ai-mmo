@@ -229,6 +229,8 @@ local function snapshot(player,candidate,boot)
         {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
             acquire_quest_ids=E.available_quests(player,candidate.quest_hints),
             gathering_observations=E.gathering_observations(player,candidate.observe_gathering),
+            party_departure=candidate.observe_party_departure==true and AI_MMO.continuous_party_departure
+                and AI_MMO.continuous_party_departure.observe(player,candidate.soul_id,boot) or nil,
             gathering_execution_receipt=AI_MMO.continuous_gathering and AI_MMO.continuous_gathering.observe_active
                 and AI_MMO.continuous_gathering.observe_active(player) or nil})
     if queued then E.snapshots[key]=os.time() end
@@ -266,6 +268,10 @@ local function poll()
                     local admitted
                     if (candidate.adapter=='return_home' or candidate.adapter=='leave_instance') and AI_MMO.continuous_recovery then
                         admitted=AI_MMO.continuous_recovery.claim(player,candidate.soul_id,boot,candidate.adapter)
+                    elseif candidate.adapter=='leave_party' then
+                        if AI_MMO.continuous_party_departure and generation(player)==candidate.actor_generation then
+                            admitted=AI_MMO.continuous_party_departure.claim(player,candidate.soul_id,boot)
+                        end
                     elseif candidate.adapter=='gather' then
                         if AI_MMO.continuous_gathering and type(AI_MMO.continuous_gathering.claim)=='function'
                             and generation(player)==candidate.actor_generation then
@@ -375,6 +381,7 @@ local function drive()
         break -- Bounded evidence retries; the native revocation is not replayed.
     end
     if AI_MMO.continuous_recovery then AI_MMO.continuous_recovery.drive() end
+    if AI_MMO.continuous_party_departure then AI_MMO.continuous_party_departure.drive() end
     expireOne()
     fenceBatch()
     if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll() end

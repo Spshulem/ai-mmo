@@ -19,6 +19,8 @@ import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 import { GatheringObservationSchema } from "./gathering.ts";
+import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./party-departure.ts";
+import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureClaimError } from "./party-departure-store.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
   return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
@@ -46,6 +48,9 @@ const questExecutionClaimSchema = z.object({
   gathering: GatheringObservationSchema.optional(),
 }).strict();
 const questExecutionCandidatesSchema = z.object({ boot_id: z.string().uuid() }).strict();
+const partyClaimSchema = z.object({ soul_id:z.number().int().positive(),boot_id:z.string().uuid(),
+  character_guid:z.number().int().positive(),actor_generation:z.number().int().nonnegative(),
+  party_departure:PartyDepartureObservationSchema }).strict();
 
 type Infer = typeof completeStructured;
 
@@ -126,6 +131,9 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       const parsed = GatheringObservationSchema.safeParse(raw);
       return parsed.success ? [{ ...parsed.data, execution_available: gatheringEnabled && parsed.data.execution_available }] : [];
     }) : [];
+  const party = process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringObservationCohort(jevConfig()).has(event.soul_id)
+    ? partyDepartureOpportunity(event) : null;
+  const departure = party && body && party.character_guid === Number(body.character_guid) ? party : null;
   return SoulLifeEventSchema.parse({
     ...event,
     payload: {
@@ -141,6 +149,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         native_path_required: true, recovery_teleport_allowed: false,
         distance_is_lower_bound_not_path_length: true },
       gathering_observations: gathering,
+      party_departure: departure,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
         objectives: String(row.objectives ?? "").slice(0, 800),
         quest_level: Number(row.quest_level ?? 0),
@@ -155,7 +164,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         ].filter(counter => counter.required > 0),
       })),
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
-        ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : [])],
+        ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : []),
+        ...(departure ? ["leave_party"] : [])],
     },
   });
 }
@@ -302,6 +312,23 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       throw error;
     }
   });
+  for (const dispatch of [false,true]) {
+    route.post(dispatch ? "/party-departures/dispatch" : "/party-departures/claim",
+      zValidator("json", dispatch ? partyClaimSchema.extend({lease_id:z.string().uuid()}) : partyClaimSchema), async c => {
+        const input = c.req.valid("json"), cohort = gatheringObservationCohort(jevConfig());
+        if (process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED !== "1" || !cohort.has(input.soul_id))
+          return c.json({error:"party_departure_unavailable"},404);
+        try {
+          return c.json(dispatch ? await authorizePartyDepartureDispatch(getDb(),input as typeof input & {lease_id:string},cohort)
+            : await claimPartyDeparture(getDb(),input,cohort));
+        } catch (error) {
+          if (error instanceof PartyDepartureClaimError || error instanceof z.ZodError ||
+              error instanceof Error && error.message.startsWith("party_departure_"))
+            return c.json({error:"party_departure_unavailable"},409);
+          throw error;
+        }
+      });
+  }
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;
     const store = new ContinuousLifeStore(getDb());
@@ -313,10 +340,12 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     ]);
     const gatheringCohort = gatheringObservationCohort(jev);
     return c.json({ boot_id: bootId,
-      candidates: candidates.filter(candidate => candidate.adapter !== "gather" ||
-        (process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && gatheringCohort.has(candidate.soul_id))), revocations,
+      candidates: candidates.filter(candidate => candidate.adapter === "leave_party"
+        ? process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringCohort.has(candidate.soul_id)
+        : candidate.adapter !== "gather" || process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && gatheringCohort.has(candidate.soul_id)), revocations,
       bootstrap_candidates: (await nearbyQuestHints(getDb(), bootstrapCandidates)).map(candidate => ({
         ...candidate, observe_gathering: gatheringCohort.has(candidate.soul_id),
+        observe_party_departure: process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringCohort.has(candidate.soul_id),
       })) });
   });
   return route;

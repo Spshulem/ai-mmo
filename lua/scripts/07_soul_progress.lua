@@ -89,26 +89,37 @@ if type(RegisterServerEvent)=='function' then
         end
     end)
 end
-local function enqueueLifeEvent(actor,soul,kind,dedupe,payload)
+local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
     local boot=lifeBoot();local event=uuid()
     if not boot or not event or #LIFE_QUEUE>=LIFE_QUEUE_MAX then
         print(string.format('[ai-mmo] continuous_life_event unavailable kind=%s queued=%d',kind,#LIFE_QUEUE));return false
     end
     local now=os.time()*1000
+    local occurred=now
+    if nativeOccurred~=nil then
+        -- Only a real party terminal receipt supplies sub-second native time.
+        -- Keep the receipt's instant within its originating finite lease;
+        -- a rounded Lua second must not precede the native transition.
+        if kind~='party.departed' or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+            or nativeOccurred<0 or nativeOccurred>now+999 or type(payload.party_departure_receipt)~='table'
+            or payload.party_departure_receipt.departed_at_ms~=nativeOccurred then return false end
+        occurred=nativeOccurred;now=math.max(now,occurred)
+    end
+    if kind=='quest.snapshot' and type(payload.party_departure)=='table' then payload.party_departure.observed_at_ms=now end
     LIFE_QUEUE[#LIFE_QUEUE+1]={kind=kind,attempts=0,nextAt=0,body={
         event_id=event,soul_id=soul,source={kind='native',identity='worldserver.quest',boot_id=boot},
         dedupe_key=dedupe,kind=kind,actor_soul_id=soul,actor_generation=actor.generation,
-        occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
+        occurred_at_ms=occurred,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
         payload=payload,
     }}
     scheduleLifeDrain(1)
     return true
 end
-function R.enqueue_native_event(player,soul,kind,dedupe,payload)
+function R.enqueue_native_event(player,soul,kind,dedupe,payload,nativeOccurred)
     if not player or type(soul)~='number' or soul<=0 then return false end
     local ok,actor=pcall(function()return {guid=player:GetGUIDLow(),generation=lifeGeneration(player)}end)
     if not ok then return false end
-    return enqueueLifeEvent(actor,soul,kind,dedupe,payload)
+    return enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
 end
 local function emit(p,state)
     print(string.format('[ai-mmo] soul_task state=%s bot=%d',state,p:GetGUIDLow()))

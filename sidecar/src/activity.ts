@@ -3,6 +3,7 @@ import type { Pool } from "mysql2/promise";
 
 export const SOUL_ACTIVITY_TYPES = [
   "judgment.evaluated",
+  "party.departure.dispatch_authorized",
   "conversation.player_turn",
   "conversation.soul_reply",
   "conversation.delivery",
