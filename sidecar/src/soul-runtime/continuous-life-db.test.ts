@@ -6,6 +6,9 @@ import { readExecutionExperience } from "./execution-experience.ts";
 import { lifeJudgment } from "./judgment.ts";
 import { JEV_MODEL } from "../jev.ts";
 import { createDuelRoute } from "./duel.ts";
+import { DungeonEncounterOfferSchema, dungeonEncounterConstraints, validateDungeonEncounterConsentSet } from "./dungeon-encounter-consent.ts";
+import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
+import type { DungeonConsent } from "./dungeon-consent.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -452,5 +455,67 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       await db.query("DROP TRIGGER duel_fixture_inbox_failure");
     }
     expect((await post("/receipt", "completed")).status).toBe(200);
+  });
+
+  test("five independent encounter approvals persist without permission and recover on actor replacement and restart", async () => {
+    const bootId=crypto.randomUUID(), store=new ContinuousLifeStore(db), now=Date.now();
+    await db.query("UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1",[bootId,now]);
+    const roster=[151,152,153,154,155], souls=[51,52,53,54,55];
+    const roles=["tank","healer","damage","damage","damage"];
+    const observations=roles.map((role,i)=>({instance:{character_guid:roster[i]!,native_generation:41+i,
+      actor_generation:1,dungeon_id:6,map_id:36,instance_id:44,group_guid:55,actor_phase_mask:1,
+      member_character_guids:roster,native_role:role,alive:true,in_combat:false,
+      encounter_authority_available:false,gameplay_completion_observed:false,evidence_source:"native_dungeon_instance_membership"},
+      target:{guid:"f130000284000064",entry:644,phase_mask:1,distance_yards:12,alive:true,hostile:true,
+        attackable:true,evidence_source:"native_dungeon_hostile_creature"}}));
+    const offer=DungeonEncounterOfferSchema.parse({encounter_id:crypto.randomUUID(),boot_id:bootId,
+      window_start_ms:now-1,expires_at_ms:now+119999,members:observations.map((observation,i)=>
+        ({soul_id:souls[i]!,observation})),execution_available:false,evidence_source:"persisted_native_encounter_roster"});
+    const origins: ReturnType<typeof SoulLifeEventSchema.parse>[]=[];
+    for(let i=0;i<5;i++) {
+      const id=souls[i]!;
+      await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+        VALUES(?,?,1,?,'{}','alliance','fixture')`,[id,id,`EncounterFixture${id}`]);
+      await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level)
+        VALUES(?,?,?,1,1,20)`,[id,roster[i],id]);
+      const origin=SoulLifeEventSchema.parse({...event(crypto.randomUUID(),id),source:{kind:"native",identity:"worldserver.quest",boot_id:bootId},
+        kind:"quest.snapshot",audience:"self",payload:{dungeon_encounter_observation:observations[i],
+          dungeon_encounter_offer:offer,available_adapters:["dungeon_encounter"]}});
+      origins.push(origin); await store.ingest(origin);
+      const claimed=await store.claim("encounter-fixture",id);
+      const plan=SoulLifeDecisionSchema.parse({...decision(origin.event_id),activity:{activity_id:crypto.randomUUID(),
+        adapter:"dungeon_encounter",purpose:"One independently approved creature encounter",
+        scope:{objective:"Exact native target only",target_ids:[644],participant_soul_ids:souls.filter(n=>n!==id),
+          item_id:null,quantity:null,max_price_copper:null,constraints:dungeonEncounterConstraints(offer)},
+        review_after_ms:5000,expires_after_ms:60000}});
+      await expect(store.commit(claimed!,plan,{model:JEV_MODEL})).rejects.toThrow("dungeon_encounter_requires_independent_luna");
+      expect((await store.commit(claimed!,plan,{model:"gpt-5.6-luna"})).committed).toBe(true);
+    }
+    const [rows]=await db.query<any[]>(`SELECT a.soul_id,a.activity_id,a.version,a.state,d.model,d.result_json,
+      UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,UNIX_TIMESTAMP(a.expires_at)*1000 expiry_ms
+      FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+      WHERE a.soul_id IN (?) AND a.adapter='dungeon_encounter' ORDER BY a.soul_id`,[souls]);
+    expect(rows.length).toBe(5);
+    const approvals: DungeonConsent[]=rows.map((r,i)=>({soulId:Number(r.soul_id),activityId:r.activity_id,
+      activityVersion:Number(r.version),state:r.state,model:r.model,event:origins[i]!,
+      decision:SoulLifeDecisionSchema.parse(typeof r.result_json==='string'?JSON.parse(r.result_json):r.result_json),
+      committedAtMs:Number(r.committed_ms),expiresAtMs:Math.min(Number(r.expiry_ms),Number(r.committed_ms)+60000)}));
+    const fresh=origins.map(e=>({...e,occurred_at_ms:Date.now(),observed_at_ms:Date.now()}));
+    expect(validateDungeonEncounterConsentSet({approvals,fresh,bootId,nowMs:Date.now(),
+      cohort:new Set(Array.from({length:100},(_,i)=>i+1))}).executionAvailable).toBe(false);
+    const [[leases]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_execution_lease WHERE soul_id IN (?)",[souls]);
+    expect(Number(leases.n)).toBe(0); // Committed consent is never native permission.
+    const replacement={...origins[0]!,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),actor_generation:2,
+      occurred_at_ms:Date.now(),observed_at_ms:Date.now(),payload:{...origins[0]!.payload,
+        dungeon_encounter_observation:{...observations[0],instance:{...observations[0]!.instance,actor_generation:2,native_generation:99}}}};
+    await store.ingest(replacement);
+    const [[old]]=await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id=?",[approvals[0]!.activityId]);
+    expect(old.state).toBe("expired");
+    await db.query("UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1",[crypto.randomUUID(),Date.now()]);
+    await store.claim("encounter-restart",souls[1]);
+    const [remaining]=await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE soul_id IN (?) AND adapter='dungeon_encounter'",[souls]);
+    expect(remaining.every(r=>r.state==='expired')).toBe(true);
+    const [lives]=await db.query<any[]>("SELECT active_activity_id FROM soul_life_state WHERE soul_id IN (?)",[souls]);
+    expect(lives.every(r=>r.active_activity_id===null)).toBe(true);
   });
 });

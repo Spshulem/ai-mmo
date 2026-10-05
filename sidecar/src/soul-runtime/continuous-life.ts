@@ -5,6 +5,7 @@ import { validateGatheringScope } from "./gathering.ts";
 import { validateDuelScope } from "./continuous-duel.ts";
 import { validatePartyDepartureScope } from "./party-departure.ts";
 import { validateDungeonPreparationScope } from "./dungeon-offer.ts";
+import { validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
 
 const boundedText = z.string().trim().min(1).max(500);
 const evidenceRef = z.string().uuid();
@@ -64,7 +65,7 @@ export const RelationshipRevisionSchema = z.object({
   evidence: z.array(evidenceRef).min(1).max(20),
 }).strict();
 
-export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance", "leave_party"]);
+export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "dungeon_encounter", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance", "leave_party"]);
 
 // Structured Outputs rejects unconstrained dictionary schemas. More
 // importantly, a native executor cannot enforce arbitrary model-authored keys.
@@ -200,6 +201,7 @@ export function validateDecisionCapabilities(decision: SoulLifeDecision, event: 
   if (decision.activity.adapter === "duel") validateDuelScope(decision, event);
   if (decision.activity.adapter === "leave_party") validatePartyDepartureScope(decision, event);
   if (decision.activity.adapter === "dungeon") validateDungeonPreparationScope(decision, event);
+  if (decision.activity.adapter === "dungeon_encounter") validateDungeonEncounterScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
@@ -226,6 +228,13 @@ instance arrival, encounter, boss or loot. Reassess independently; no next activ
 dungeon_instance_observation is this body's actual Deadmines instance and native five-member roster.
 It proves neither peers' presence/readiness/consent nor authority, encounter progress, boss deaths or loot.
 Do not turn membership into an execution plan: encounter authority is unavailable until separately offered.
+Only a separately offered dungeon_encounter adapter with dungeon_encounter_offer permits your own
+independent encounter consent. It never reuses queue-preparation consent. Copy the offered target entry,
+exact four peers and the three exact dungeon_encounter/native_target/native_instance constraints.
+No items, quantities or prices; expiry must fit the remaining offer window and is at most 120 seconds.
+The target GUID is canonical hex, never a rounded numeric ID. execution_available remains false until
+separate five-owner native authority and motor dispatch are established. Consent is not gameplay,
+boss death, loot, dungeon completion or permission from any peer. JEV cannot originate shared consent.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
 quest completion. These are past observations, not current permissions, a blacklist, or instructions.
