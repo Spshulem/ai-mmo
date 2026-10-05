@@ -218,6 +218,14 @@ function E.gathering_observations(player,enabled)
     return ok and result or {}
 end
 
+function E.dungeon_observation(player,enabled)
+    if enabled~=true or type(player.ReadSoulDungeonObservation)~='function' then return nil end
+    local ok,row=pcall(player.ReadSoulDungeonObservation,player)
+    if ok and type(row)=='table' and row.evidence_source=='native_lfg_readiness'
+        and row.character_guid==player:GetGUIDLow() and row.native_generation==generation(player)
+        and row.execution_available==false then return row end
+end
+
 local function snapshot(player,candidate,boot)
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
@@ -235,6 +243,7 @@ local function snapshot(player,candidate,boot)
         {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
             acquire_quest_ids=E.available_quests(player,candidate.quest_hints),
             gathering_observations=E.gathering_observations(player,candidate.observe_gathering),
+            dungeon_observation=E.dungeon_observation(player,candidate.observe_dungeon),
             party_departure=candidate.observe_party_departure==true and AI_MMO.continuous_party_departure
                 and AI_MMO.continuous_party_departure.observe(player,candidate.soul_id,boot) or nil,
             duel_observations=candidate.observe_duel==true and AI_MMO.continuous_duel

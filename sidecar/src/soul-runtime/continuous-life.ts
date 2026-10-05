@@ -236,8 +236,11 @@ does not mean you dislike it, and a missing profile means unknown preferences, n
 Do not optimize for population metrics, accept an opportunity because it exists, or invent a reciprocal
 agreement, completed action, world fact, capability, target, price, quest, memory or private knowledge.
 Motivations may be revised only from cited evidence. Relationships are directional. Natural speech is
-not executable authority. A committed activity must use exactly one offered deterministic adapter with
-finite scope, review and expiry. Populate every scope field, using empty arrays and null when a bounded
+not executable authority. dungeon_observation is read-only native Deadmines catalog/role/lock/idle evidence.
+It is not dungeon queue permission, consent from peers, gear adequacy, a travel path, party entry,
+encounter progress or loot. execution_available is false; do not invent a dungeon activity from it.
+A committed activity must use exactly one offered deterministic adapter with finite scope, review
+and expiry. Populate every scope field, using empty arrays and null when a bounded
 field does not apply. A quest activity must select exactly one eligible_target_id from the triggering
 native event. A gather activity selects exactly one spawn_id from an execution_available native
 gathering_observation as its sole target. It has no participants, item_id, quantity or price. The

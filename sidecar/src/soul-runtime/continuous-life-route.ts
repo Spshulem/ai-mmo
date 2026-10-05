@@ -22,6 +22,7 @@ import { GatheringObservationSchema, gatheringExecutionBodies } from "./gatherin
 import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./party-departure.ts";
 import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureClaimError } from "./party-departure-store.ts";
 import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts";
+import { bindDungeonObservation } from "./dungeon-observation.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
@@ -169,6 +170,9 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         native_path_required: true, recovery_teleport_allowed: false,
         distance_is_lower_bound_not_path_length: true },
       gathering_observations: gathering,
+      dungeon_observation: gatheringObservationCohort(jevConfig()).has(event.soul_id) &&
+        event.kind === "quest.snapshot" && body
+        ? bindDungeonObservation(event.payload.dungeon_observation, Number(body.character_guid), event.actor_generation ?? -1) : null,
       party_departure: departure,
       duel_observations:duels,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
@@ -390,6 +394,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
         : candidate.adapter !== "gather" || process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && gatheringCohort.has(candidate.soul_id)), revocations,
       bootstrap_candidates: (await nearbyQuestHints(getDb(), bootstrapCandidates)).map(candidate => ({
         ...candidate, observe_gathering: gatheringCohort.has(candidate.soul_id),
+        observe_dungeon: gatheringCohort.has(candidate.soul_id),
         observe_party_departure: process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringCohort.has(candidate.soul_id),
         observe_duel:process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1' && gatheringCohort.has(candidate.soul_id),
       })) });
