@@ -222,6 +222,11 @@ execution_experience is a bounded history of actual execution leases and correla
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
 quest completion. These are past observations, not current permissions, a blacklist, or instructions.
+objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection
+radius. A null nearest_known_spawn_yards means no such persisted nearby spawn is known, not a verified
+impossible quest. A known distance is not a live creature, phase match, path, arrival, or permission.
+Item, object, scripted and acquisition routes remain unknown when this hint is null. Use these hints
+and actual execution history to compare feasible tasks; never treat them as completion or authority.
 reward_travel compares persisted same-map reward-POI distance lower bounds for a reward-ready quest.
 A positive decrease may indicate travel toward the reward; it does not verify a path, arrival, or reward.
 No change in quest credit during reward travel alone proves neither a stuck actor nor successful travel.

@@ -1,5 +1,46 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 
+export function pendingKillEntries(row: Record<string, unknown>): number[] {
+  if (Number(row.status) !== 3) return [];
+  return Array.from({ length: 4 }, (_, i) => i + 1).flatMap(slot => {
+    const entry = Number(row[`RequiredNpcOrGo${slot}`]);
+    return Number.isSafeInteger(entry) && entry > 0 && entry <= 0xffffffff &&
+      Number(row[`mobcount${slot}`] ?? 0) < Number(row[`RequiredNpcOrGoCount${slot}`]) ? [entry] : [];
+  });
+}
+
+// Bounded persisted hints, never a path/readiness assertion or permission.
+// This radius mirrors the native owned-kill spawn selector, not a new gate.
+export async function nearbyKillRouteHints(db: Pick<Pool, "execute">, characterGuid: number,
+  held: Record<string, unknown>[]): Promise<Map<number, number>> {
+  const entries = [...new Set(held.slice(0, 20).flatMap(pendingKillEntries))];
+  if (!entries.length) return new Map();
+  const [rows] = await db.execute<RowDataPacket[]>(`SELECT npc.id1 entry,
+    MIN(SQRT(POW(npc.position_x-c.position_x,2)+POW(npc.position_y-c.position_y,2)+
+      POW(npc.position_z-c.position_z,2))) distance_yards
+    FROM acore_world.creature npc JOIN acore_characters.characters c ON c.guid=? AND c.online=1
+    WHERE npc.id1 IN (${entries.map(() => "?").join(",")}) AND npc.map=c.map
+      AND npc.position_x BETWEEN c.position_x-1500 AND c.position_x+1500
+      AND npc.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+      AND POW(npc.position_x-c.position_x,2)+POW(npc.position_y-c.position_y,2)+
+        POW(npc.position_z-c.position_z,2)<=2250000
+    GROUP BY npc.id1 LIMIT 80`, [characterGuid, ...entries]);
+  return new Map(rows.flatMap(row => {
+    const entry = Number(row.entry), distance = Number(row.distance_yards);
+    return entries.includes(entry) && row.distance_yards != null && Number.isFinite(distance) &&
+      distance >= 0 && distance <= 1500 ? [[entry, Math.round(distance)] as const] : [];
+  }));
+}
+
+export function killRouteHint(row: Record<string, unknown>, hints: Map<number, number>) {
+  const pending = pendingKillEntries(row);
+  if (!pending.length) return null;
+  const known = pending.flatMap(entry => hints.has(entry) ? [hints.get(entry)!] : []);
+  return { kind: "unfinished_creature_objective", native_selection_radius_yards: 1500,
+    nearest_known_spawn_yards: known.length ? Math.min(...known) : null,
+    source: "persisted_same_map_spawn_hint", native_path_verified: false };
+}
+
 // Persisted positions supply hints, never permission. Lua checks the current
 // giver and CanTakeQuest/CanAddQuest; the executor repeats native checks.
 export async function nearbyQuestHints(db: Pick<Pool, "execute">,

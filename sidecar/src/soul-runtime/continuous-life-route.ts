@@ -16,7 +16,7 @@ import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./c
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
 import { JEV_MODEL, jevConfig } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
-import { nearbyQuestHints } from "./quest-opportunities.ts";
+import { nearbyQuestHints, nearbyKillRouteHints, killRouteHint } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 import { GatheringObservationSchema, gatheringExecutionBodies } from "./gathering.ts";
 import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./party-departure.ts";
@@ -96,6 +96,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
          ON pnt.QuestID=poi.QuestID AND pnt.Idx1=poi.id
        WHERE poi.QuestID=q.quest AND poi.ObjectiveIndex=-1 AND poi.MapID=c.map) reward_distance,
       t.RequiredNpcOrGoCount1,t.RequiredNpcOrGoCount2,t.RequiredNpcOrGoCount3,t.RequiredNpcOrGoCount4,
+      t.RequiredNpcOrGo1,t.RequiredNpcOrGo2,t.RequiredNpcOrGo3,t.RequiredNpcOrGo4,
       t.RequiredItemCount1,t.RequiredItemCount2,t.RequiredItemCount3,t.RequiredItemCount4,t.RequiredItemCount5,t.RequiredItemCount6
     FROM soul_playerbot p
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
@@ -127,6 +128,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     ? [] : [...offered, ...held].slice(0, 20);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
+  const killHints = body && rows.length ? await nearbyKillRouteHints(db, Number(body.character_guid), rows) : new Map<number, number>();
   const gatheringObserved = gatheringObservationCohort(jevConfig()).has(event.soul_id) && event.kind === "quest.snapshot" && !!body;
   const gatheringEnabled = process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && !!body &&
     gatheringExecutionBodies().has(Number(body.character_guid));
@@ -173,6 +175,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         objectives: String(row.objectives ?? "").slice(0, 800),
         quest_level: Number(row.quest_level ?? 0),
         minimum_reward_poi_distance_yards: row.reward_distance == null ? null : Math.round(Number(row.reward_distance)),
+        objective_route_hint: killRouteHint(row, killHints),
         stage: Number(row.status) === 0 ? "available_to_accept" : Number(row.status) === 1 ? "ready_for_turn_in" : "objectives_incomplete",
         progress_source: Number(row.status) === 0 ? "native_eligibility_observation" : "persisted_quest_log",
         progress: [

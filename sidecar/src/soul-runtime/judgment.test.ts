@@ -74,6 +74,8 @@ describe("soul judgment routing", () => {
     const quests = Array.from({ length: 20 }, (_, i) => ({ id: i + 1,
       title: `Quest ${i + 1}`, objectives: "Collect nearby supplies. ".repeat(40),
       stage: "objectives_incomplete", quest_level: 35,
+      objective_route_hint: { kind: "unfinished_creature_objective", native_selection_radius_yards: 1500,
+        nearest_known_spawn_yards: null, source: "persisted_same_map_spawn_hint", native_path_verified: false },
       progress: [{ kind: "item", slot: 1, current: i, required: 20 }],
     }));
     c.event.payload.eligible_quests = quests;
@@ -88,6 +90,7 @@ describe("soul judgment routing", () => {
     const compact = (judgment.state as { event: { payload: { eligible_quests: typeof quests } } })
       .event.payload.eligible_quests;
     expect(compact[19]).toMatchObject({ id: 20, quest_level: 35,
+      objective_route_hint: { nearest_known_spawn_yards: null, native_path_verified: false },
       progress: [{ kind: "item", current: 19, required: 20 }] });
     expect(JSON.stringify(compact)).not.toContain("Collect nearby supplies");
   });

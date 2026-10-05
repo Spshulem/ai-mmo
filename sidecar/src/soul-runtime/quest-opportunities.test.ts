@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { acquisitionTarget, nearbyQuestHints } from "./quest-opportunities.ts";
+import { acquisitionTarget, nearbyQuestHints, nearbyKillRouteHints, killRouteHint, pendingKillEntries } from "./quest-opportunities.ts";
 import { hydrateNativeQuestTargets } from "./continuous-life-route.ts";
 
 test("nearby discovery is bounded and separates native permission from hints", async () => {
@@ -38,4 +38,45 @@ test("new quests require native observations plus current body and nearby starte
   nearby = false;
   expect((await hydrateNativeQuestTargets(db, event)).payload.eligible_target_ids).toEqual([]);
   expect((await hydrateNativeQuestTargets(db, { ...event, kind: "quest.completed" })).payload.eligible_target_ids).toEqual([]);
+});
+
+test("unfinished kill route hints are bounded and do not claim path or execution authority", async () => {
+  const held = { status: 3, RequiredNpcOrGo1: 123, RequiredNpcOrGoCount1: 4, mobcount1: 1,
+    RequiredNpcOrGo2: 124, RequiredNpcOrGoCount2: 2, mobcount2: 2,
+    RequiredNpcOrGo3: -125, RequiredNpcOrGoCount3: 1, mobcount3: 0 };
+  expect(pendingKillEntries(held)).toEqual([123]);
+  expect(pendingKillEntries({ ...held, status: 1 })).toEqual([]);
+  const db = { execute: async (sql: string, args: unknown[]) => {
+    expect(sql).toContain("npc.map=c.map"); expect(sql).toContain("<=2250000");
+    expect(sql).toContain("LIMIT 80"); expect(args).toEqual([101, 123]);
+    return [[{ entry: 123, distance_yards: 75.3 }, { entry: 124, distance_yards: 1 },
+      { entry: 123, distance_yards: 1501 }, { entry: 123, distance_yards: null }], []];
+  } } as never;
+  const hints = await nearbyKillRouteHints(db, 101, [held]);
+  expect(killRouteHint(held, hints)).toEqual({ kind: "unfinished_creature_objective",
+    native_selection_radius_yards: 1500, nearest_known_spawn_yards: 75,
+    source: "persisted_same_map_spawn_hint", native_path_verified: false });
+  expect(killRouteHint(held, new Map())?.nearest_known_spawn_yards).toBeNull();
+  expect(killRouteHint({ ...held, status: 1 }, hints)).toBeNull();
+  expect(killRouteHint({ status: 3, RequiredItemCount1: 3 }, hints)).toBeNull();
+  expect((await nearbyKillRouteHints({ execute: () => { throw Error("unexpected query"); } } as never,
+    101, [{ ...held, status: 1 }])).size).toBe(0);
+});
+
+test("hydration supplies route uncertainty without removing quests or granting new capabilities", async () => {
+  const event = { event_id: crypto.randomUUID(), soul_id: 7,
+    source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
+    kind: "quest.snapshot", actor_soul_id: 7, actor_generation: 1, dedupe_key: "route-hint",
+    occurred_at_ms: 1, observed_at_ms: 1, audience: "self" as const, authority: "observed" as const,
+    payload_version: 1, payload: {} };
+  const db = { execute: async (sql: string) => {
+    if (sql.includes("SELECT p.soul_id")) return [[{ character_guid: 101 }], []];
+    if (sql.includes("SELECT npc.id1")) return [[], []];
+    return [[{ quest: 45, status: 3, RequiredNpcOrGo1: 123, RequiredNpcOrGoCount1: 4, mobcount1: 1 }], []];
+  } } as never;
+  const result = await hydrateNativeQuestTargets(db, event);
+  expect(result.payload.eligible_target_ids).toEqual([45]);
+  expect(result.payload.available_adapters).toEqual(["quest"]);
+  expect(result.payload.eligible_quests).toMatchObject([{ id: 45, objective_route_hint: {
+    nearest_known_spawn_yards: null, native_path_verified: false } }]);
 });

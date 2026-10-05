@@ -159,10 +159,10 @@ describe("continuous soul life contracts", () => {
       source: { kind: "native", identity: "worldserver.quest", boot_id: "boot-1" } });
     expect(hydrated.payload.eligible_quests).toEqual([
       { id: 45, title: "Return the supplies", objectives: "Collect supplies", stage: "ready_for_turn_in",
-        quest_level: 55, minimum_reward_poi_distance_yards: 10674,
+        quest_level: 55, minimum_reward_poi_distance_yards: 10674, objective_route_hint: null,
         progress_source: "persisted_quest_log", progress: [{ kind: "item", slot: 1, current: 6, required: 6 }] },
       { id: 46, title: "Thin the herd", objectives: "", stage: "objectives_incomplete",
-        quest_level: 12, minimum_reward_poi_distance_yards: null,
+        quest_level: 12, minimum_reward_poi_distance_yards: null, objective_route_hint: null,
         progress_source: "persisted_quest_log", progress: [{ kind: "creature_or_object", slot: 2, current: 2, required: 8 }] },
     ]);
     expect(hydrated.payload.character_location).toEqual({ map: 1, zone: 15, source: "persisted_character_position" });

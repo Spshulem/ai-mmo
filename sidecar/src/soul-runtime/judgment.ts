@@ -91,6 +91,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, _activityId: 
   const compactQuests = quests.slice(0, 20).filter(quest => quest && typeof quest === "object").map(quest => ({
     id: quest.id, stage: quest.stage, quest_level: quest.quest_level,
     minimum_reward_poi_distance_yards: quest.minimum_reward_poi_distance_yards,
+    objective_route_hint: quest.objective_route_hint,
     progress: Array.isArray(quest.progress) ? quest.progress.slice(0, 10).map((counter: {
       kind: unknown; slot: unknown; current: unknown; required: unknown;
     }) => ({
@@ -102,10 +103,11 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, _activityId: 
       payload: { eligible_quests: compactQuests, character_state: event.payload.character_state,
         gathering_observations: event.payload.gathering_observations,
         gathering_execution_receipt: event.payload.gathering_execution_receipt,
-        character_location: event.payload.character_location } },
+        character_location: event.payload.character_location,
+        quest_execution_constraints: event.payload.quest_execution_constraints } },
     awareness: { motivation: awareness.motivation, current_activity: active,
       execution_experience: awareness.execution_experience, player_profile: awareness.player_profile },
-    character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown.",
+    character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown. objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection radius, not a live creature, phase match, verified path or permission. Null nearest_known_spawn_yards means no persisted nearby spawn is known; a null hint leaves item, object, scripted and acquisition routes unknown. Use actual progress and execution history, never infer completion from hints.",
     execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change." }, candidates,
     comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
       : value.activity || !["continue", "cancel"].includes(value.disposition) ? "reflect" : value.disposition };
