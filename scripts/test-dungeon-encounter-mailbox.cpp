@@ -30,6 +30,45 @@ struct Fixture{
     void ConsumeAll(){for(unsigned i=0;i<5;++i){assert(Submit(i));Advance(i);assert(Ack(i));Advance(i);}}
 };
 int main(){
+    for(bool heal:{false,true}){
+     Fixture f;f.ConsumeAll();unsigned i=heal?1:0;auto r=RequestFor(i);uint64_t recipient=heal?101:r.targetGuid;
+     assert(!f.mail[i]->SubmitCast(r,Id(70),2050,recipient,heal,18001,10000));
+     if(heal)assert(f.mail[i]->SubmitCast(r,Id(70),2050,recipient+1,true,18000,10000)); // another approved peer
+     else assert(!f.mail[i]->SubmitCast(r,Id(70),2050,recipient+1,false,18000,10000));
+     if(heal){f.mail[i]->BeginCast(r,SnapshotFor(r),10000,f.gate,false);f.mail[i]->FinishCast(Id(70));}
+    }
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(1);auto& m=*f.mail[1];
+     assert(!m.SubmitCast(r,Id(70),2050,999,true,18000,10000));
+     assert(!m.SubmitCast(r,Id(70),2050,r.targetGuid,false,18000,10000));
+     assert(m.SubmitCast(r,Id(70),2050,101,true,18000,10000));
+     assert(!m.BeginCast(r,SnapshotFor(r),10000,f.gate,false));assert(m.ReadCast()->spent);
+     assert(!m.BeginCast(r,SnapshotFor(r),10000,f.gate,true));
+     assert(m.SubmitCast(r,Id(71),2050,101,true,18000,10000));
+     assert(m.BeginCast(r,SnapshotFor(r),10000,f.gate,true));
+     assert(!m.SubmitApproach(r,Id(72),12000,10000));
+     assert(!m.CastEffectCurrent(r,2050,101,true,10000,f.gate));
+     assert(!m.BeginCastImpact(r,Id(72),2050,101,10000,f.gate));
+     assert(!m.BeginCastImpact(r,Id(71),2051,101,10000,f.gate));
+     assert(!m.BeginCastImpact(r,Id(71),2050,102,10000,f.gate));
+     assert(m.BeginCastImpact(r,Id(71),2050,101,10000,f.gate));
+     assert(!m.BeginCastImpact(r,Id(71),2050,101,10000,f.gate));
+     assert(m.CastEffectCurrent(r,0,101,true,10000,f.gate));
+     assert(!m.CastEffectCurrent(r,2050,101,false,10000,f.gate));
+     assert(f.mail[4]->Cancel(RequestFor(4),26,[&](Request const& v){f.gate.Withdraw(v);}));
+     assert(!m.CastEffectCurrent(r,0,101,true,10000,f.gate));m.EndCastImpact(Id(71));m.FinishCast(Id(71));
+     assert(!m.CastCurrent(r,Id(71),2050,101,10000,f.gate));}
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(0);auto& m=*f.mail[0];
+     assert(!m.SubmitCast(r,Id(70),686,101,false,18000,10000));
+     assert(m.SubmitCast(r,Id(70),686,r.targetGuid,false,18000,10000));
+     assert(!m.SubmitMelee(r,Id(71),12000,10000));
+     assert(m.BeginCast(r,SnapshotFor(r),10000,f.gate,true));
+     auto result=std::make_shared<AiMmoSpellCompletion>();assert(m.AttachCastCompletion(Id(70),result));
+     assert(!m.AttachCastCompletion(Id(70),result));assert(m.ReadCast()->completion->Read()==AiMmoSpellCompletion::State::Pending);
+     assert(!m.CastCurrent(r,Id(70),686,r.targetGuid,18000,f.gate));
+     assert(!m.SubmitCast(r,Id(71),686,r.targetGuid,false,20000,18000));
+     result->Complete(false);assert(m.ReadCast()->completion->Read()==AiMmoSpellCompletion::State::Failed);
+     m.FinishCast(Id(70));assert(!m.BeginCastImpact(r,Id(70),686,r.targetGuid,10000,f.gate));
+     assert(!m.SubmitApproach(r,Id(70),12000,10000));}
     // Separate finite path ticket: all five consumed owners, current native
     // scope, no overlapping motor, no cross-kind replay or expiry replacement.
     {Fixture f;auto r=RequestFor(1);assert(!f.mail[1]->SubmitApproach(r,Id(60),12000,10000));

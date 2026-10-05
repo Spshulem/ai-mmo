@@ -470,10 +470,21 @@ apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/pat
   "src/Bot/PlayerbotAI.cpp" 'AiMmoDungeonAuthority::Pulse(this);'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoDungeonEncounterNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterImpact.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonEncounterImpact.h"
+if ! grep -Fq 'ScopedCastImpact soulCastImpact' "$RUNTIME/src/server/game/Spells/Spell.cpp"; then
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-impact.patch" --unidiff-zero \
   "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoDungeonEncounterImpact.h"' \
   "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::AllowsMeleeImpact(attacker, victim)' \
   "src/server/game/Spells/Spell.cpp" 'if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return SPELL_FAILED_DONT_REPORT;'
+fi
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterSpell.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonEncounterSpell.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterCastNative.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonEncounterCastNative.h"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-cast.patch" --unidiff-zero \
+  "src/server/game/Spells/Spell.h" 'bool BindSoulDungeonCastAction(std::string const& id)' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::UpdateCastAction(this);' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::AllowsEncounterDamage(attacker, victim, damagetype, spellProto)' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::AllowsEncounterHeal(healer, victim)' \
+  "src/server/game/Spells/Spell.cpp" 'ScopedCastImpact soulCastImpact' \
+  "src/server/game/Spells/Spell.cpp" 'AiMmoDungeonEncounterAuthority::AllowsSpellCast(m_caster, m_spellInfo, m_soulDungeonCastAction'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonEncounterNative.h"' \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;'
@@ -491,6 +502,8 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
   "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::UpdateApproachMovement(this);'
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-approach.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonApproachAction", &LuaPlayer::SubmitSoulDungeonApproachAction }'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-cast.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonCastAction", &LuaPlayer::SubmitSoulDungeonCastAction }'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-continuous-duel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair }'
 # Party departure binds immediately before the auction motor; install that

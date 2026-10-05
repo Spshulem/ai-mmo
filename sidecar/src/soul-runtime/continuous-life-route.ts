@@ -33,7 +33,8 @@ import { DungeonEncounterClaimSchema, DungeonEncounterClaimError, claimDungeonEn
   DungeonEncounterNativeDispatchSchema,dispatchDungeonEncounterFromNative,listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
 import { DungeonEncounterConsumeSchema, DungeonEncounterCurrentSchema, consumeDungeonEncounterOwner, currentDungeonEncounter, listPendingDungeonEncounterDispatches,
   DungeonEncounterMeleeActionSchema,authorizeDungeonEncounterMeleeAction,
-  DungeonEncounterApproachActionSchema,authorizeDungeonEncounterApproachAction } from "./dungeon-encounter-current.ts";
+  DungeonEncounterApproachActionSchema,authorizeDungeonEncounterApproachAction,
+  DungeonEncounterCastActionSchema,authorizeDungeonEncounterCastAction } from "./dungeon-encounter-current.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { DungeonEncounterObservationBatchSchema, ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
 
@@ -354,6 +355,11 @@ export function startContinuousLifeWorker(
 
 export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer = completeStructured) {
   const route = new Hono();
+  route.post("/dungeon-encounters/cast-action",zValidator("json",DungeonEncounterCastActionSchema),async c=>{
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1")return c.json({error:"dungeon_encounter_unavailable"},409);
+    try{return c.json(await authorizeDungeonEncounterCastAction(getDb(),c.req.valid("json"),gatheringObservationCohort(jevConfig())))}
+    catch(error){if(error instanceof DungeonEncounterClaimError)return c.json({error:"dungeon_encounter_unavailable"},409);throw error}
+  });
   route.post("/dungeon-encounters/approach-action",zValidator("json",DungeonEncounterApproachActionSchema),async c=>{
     if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1")return c.json({error:"dungeon_encounter_unavailable"},409);
     try{return c.json(await authorizeDungeonEncounterApproachAction(getDb(),c.req.valid("json"),gatheringObservationCohort(jevConfig())))}

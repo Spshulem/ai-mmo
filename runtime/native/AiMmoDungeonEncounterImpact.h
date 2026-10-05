@@ -9,6 +9,34 @@
 
 namespace AiMmoDungeonEncounterAuthority
 {
+inline bool CurrentEncounterScope(Player* p,Request const& r)
+{
+    auto* flag=std::getenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED");
+    auto a=p?p->soulEncounterMail.ReadActor():std::nullopt;
+    auto* group=p?p->GetGroup():nullptr;
+    if(!Enabled()||!flag||std::string(flag)!="1"||!p||!a||!p->soulEncounterMail.Guarded()||
+        p->GetGUID().GetCounter()!=r.body||!p->IsAlive()||!p->IsInWorld()||p->IsDuringRemoveFromWorld()||
+        !p->GetSession()||!p->GetSession()->IsBot()||p->GetSession()->isLogingOut()||p->IsBeingTeleported()||
+        p->InBattleground()||p->InBattlegroundQueue()||p->GetTradeData()||p->GetLootGUID()||p->IsInFlight()||
+        a->boot!=r.boot||a->boot!=NativeBoot()||a->nativeGeneration!=p->soulChatAuthority.Generation()||
+        !p->GetMap()||!p->GetMap()->IsDungeon()||p->GetMapId()!=r.map||p->GetInstanceId()!=r.instance||
+        p->GetPhaseMask()!=r.phase||!group||!group->isLFGGroup()||group->isRaidGroup()||group->isBGGroup()||
+        group->isBFGroup()||group->GetMembersCount()!=5||group->GetGUID().GetCounter()!=r.group)return false;
+    std::set<uint32_t> bodies;
+    for(auto const& m:group->GetMemberSlots())if(!m.guid.IsPlayer()||!AiMmoContinuousDuel::Selected(m.guid.GetCounter())||
+        !bodies.insert(m.guid.GetCounter()).second)return false;
+    unsigned i=0;for(auto body:bodies)if(i>=5||r.roster[i++].body!=body)return false;
+    if(i!=5)return false;
+    auto* target=p->GetMap()->GetCreature(ObjectGuid(r.targetGuid));
+    if(!target||!target->IsAlive()||!target->IsInWorld()||target->IsPet()||!target->GetOwnerGUID().IsEmpty()||
+        !target->GetCharmerGUID().IsEmpty()||target->GetEntry()!=r.targetEntry||target->GetPhaseMask()!=r.targetPhase||
+        !p->IsHostileTo(target)||!p->IsValidAttackTarget(target)||p->GetDistance(target)>60||!p->IsWithinLOSInMap(target))return false;
+    auto* victim=target->GetVictim();
+    if(victim&&(!victim->GetGUID().IsPlayer()||!bodies.count(victim->GetGUID().GetCounter())))return false;
+    if(p->GetVictim()&&p->GetVictim()!=target)return false;
+    for(auto* attacker:p->getAttackers())if(attacker!=target)return false;
+    return true;
+}
 inline bool ApproachReached(Player* p,Creature* target,Request const& r)
 {
     for(auto const& m:r.roster)if(m.body==r.body)

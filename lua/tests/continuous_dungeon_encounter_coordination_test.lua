@@ -169,5 +169,30 @@ for i,r in ipairs(approachRequests)do
         expires_at_ms=now*1000+2000,native_execution_observed=false});approachCbs[i](200,{})
 end
 assert(approachSubmits==5);E.drive();assert(#approachRequests==5 and #meleeRequests==4)
+local castRequests,castCbs,castSubmits={},{},0
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+    if path=='/soul/life/dungeon-encounters/current' then
+        cb(200,{boot_id=boot,encounter_id=body.encounter_id,dispatch_id=body.dispatch_id,current=true,native_execution_observed=false});return true
+    end
+    assert(path=='/soul/life/dungeon-encounters/cast-action');castRequests[#castRequests+1]=body;castCbs[#castCbs+1]=cb;return true
+end
+for i,m in ipairs(motorTransport.members)do
+    local p=actors[m.character_guid];local oldRead=p.ReadSoulDungeonEncounter;p.approachPending=false
+    function p:ReadSoulDungeonEncounter(lease)
+        local r=oldRead(self,lease);r.cast_ready=true;r.cast_action_pending=self.castPending==true
+        r.cast_spell_id=i==2 and 2050 or 686;r.cast_heal=i==2
+        r.cast_recipient_guid=i==2 and '0000000000000065' or 'f130000284000064';return r
+    end
+    function p:SubmitSoulDungeonCastAction(wire,id,expires,spell,recipient,heal)
+        assert(wire==m.wire and expires==now*1000+8000 and spell==(i==2 and 2050 or 686) and heal==(i==2))
+        assert(recipient==(heal and '0000000000000065' or 'f130000284000064'));castSubmits=castSubmits+1;self.castPending=true;return true
+    end
+end
+E.drive();assert(#castRequests==5 and castSubmits==0)
+for i,r in ipairs(castRequests)do
+    castCbs[i](200,{action_id=r.action_id,owner_lease_id=r.owner_lease_id,wire=r.wire,spell_id=r.spell_id,
+        recipient_guid=r.recipient_guid,heal=r.heal,expires_at_ms=now*1000+8000,native_execution_observed=false});castCbs[i](200,{})
+end
+assert(castSubmits==5);E.drive();assert(#castRequests==5 and #meleeRequests==4 and #approachRequests==5)
 assert(type(E.attack)=='nil' and type(E.complete)=='nil','automatic claims remain separate from gameplay permission')
 print('Automatic encounter coordination: fixed exact-five own reads, independent epoch, atomic dispatch, bounded polling, uncertainty/restart/replay fencing PASS; not combat proof')

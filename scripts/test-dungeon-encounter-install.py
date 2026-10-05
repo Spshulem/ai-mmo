@@ -28,6 +28,15 @@ assert 'UpdateApproachMovement(this);\n     UpdateSplineMovement(p_time);' in ap
 scope=(root/'runtime/native/AiMmoDungeonEncounterImpact.h').read_text()
 assert 'p->soulEncounterMail.ApproachCurrent' in scope
 assert 'p->GetMotionMaster()->Clear(false);p->StopMoving();p->soulEncounterMail.FinishApproach();' in scope
+cast=(root/'runtime/native/AiMmoDungeonEncounterCastNative.h').read_text()
+spell=(root/'runtime/native/AiMmoDungeonEncounterSpell.h').read_text()
+assert 'new Spell(p,info,TRIGGERED_NONE)' in cast
+assert cast.index('BindSoulDungeonCastAction')<cast.index('spell->prepare(&targets)')
+for required in ['HasSpell(info->Id)','IsInSpec(p->GetActiveSpec())','SPELL_EFFECT_HEAL','SPELL_EFFECT_SCHOOL_DAMAGE',
+                 'e.TargetB.GetTarget()!=TARGET_NONE','CastEffectCurrent','CurrentEncounterScope','ScopedCastImpact']:
+    assert required in spell,required
+assert 'GetSoulDungeonCastAction()==c->id' in cast
+assert 'UpdateCastAction(this)' in (root/'runtime/patches/azerothcore-dungeon-encounter-cast.patch').read_text()
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
                  'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',

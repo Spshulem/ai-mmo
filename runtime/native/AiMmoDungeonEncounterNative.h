@@ -8,6 +8,7 @@
 #include "AiMmoDungeonEncounterImpact.h"
 #include "PathGenerator.h"
 #include "MoveSplineInit.h"
+#include "AiMmoDungeonEncounterCastNative.h"
 
 namespace AiMmoDungeonEncounterAuthority
 {
@@ -20,7 +21,7 @@ inline Snapshot OwnSnapshot(Player* p,Request const& r,Mailbox::Actor const& act
     auto* ai=p?GET_PLAYERBOT_AI(p):nullptr;auto* group=p?p->GetGroup():nullptr;
     if(!Enabled()||!ai||ai->IsRealPlayer()||ai->HasRealPlayerMaster()||!p->GetSession()||
         !p->GetSession()->IsBot()||p->GetSession()->isLogingOut()||!p->IsInWorld()||p->IsDuringRemoveFromWorld()||
-        !p->IsAlive()||p->IsNonMeleeSpellCast(false)||p->InBattleground()||p->InBattlegroundQueue()||
+        !p->IsAlive()||(p->IsNonMeleeSpellCast(false)&&!BoundOwnedCast(p))||p->InBattleground()||p->InBattlegroundQueue()||
         p->GetTradeData()||p->GetLootGUID()||p->IsInFlight()||p->IsBeingTeleported()||
         !p->GetMap()||!p->GetMap()->IsDungeon()||p->GetMapId()!=36||!p->GetInstanceId()||
         !group||!group->isLFGGroup()||group->isRaidGroup()||group->isBGGroup()||group->isBFGroup()||
@@ -68,6 +69,8 @@ inline bool Pulse(PlayerbotAI* ai)
         p->soulEncounterMail.Advance(snapshot,AiMmoContinuousDuel::Now(),NativeGate(),AiMmoContinuousDuel::Selected,
             [](Request const& r,Member const& own){return ReserveEncounterOnce(r,own,AiMmoContinuousDuel::Now(),AiMmoContinuousDuel::Selected);});
         auto* target=p->GetMap()?p->GetMap()->GetCreature(ObjectGuid(view->request.targetGuid)):nullptr;
+        DriveCast(p,view->request,snapshot);
+        p->soulEncounterMail.PublishCastOffer(ObserveCastOffer(p,view->request));
         UpdateApproachMovement(p);
         if(MotorEnabled()&&target&&!ApproachReached(p,target,view->request)&&
             !p->HasUnitState(UNIT_STATE_NOT_MOVE)&&

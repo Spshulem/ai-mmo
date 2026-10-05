@@ -323,14 +323,21 @@ local function poll()
 end
 local function motor(run,i,native)
     local m=run.members[i]
-    local kind=native.approach_needed==true and 'approach' or 'melee'
+    local kind=native.cast_ready==true and 'cast' or native.approach_needed==true and 'approach' or 'melee'
     if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1'
         or kind=='melee' and (m.role==4 or native.melee_ready~=true)
-        or native.approach_action_pending==true or native.melee_action_pending==true
+        or native.cast_action_pending==true or native.approach_action_pending==true or native.melee_action_pending==true
         or run.meleePending and run.meleePending[i] then return end
     local id=eventId();if not id then return end
     local request=input(run);request.owner_soul_id=m.soul_id;request.owner_lease_id=m.lease_id
     request.wire=m.wire;request.action_id=id
+    if kind=='cast' then
+        if not integer(native.cast_spell_id,4294967295) or native.cast_spell_id<1
+            or type(native.cast_recipient_guid)~='string' or #native.cast_recipient_guid~=16
+            or not native.cast_recipient_guid:match('^[0-9a-f]+$') or type(native.cast_heal)~='boolean'
+            or (native.cast_heal and m.role~=4) or (not native.cast_heal and m.role==4) then stop(run);return end
+        request.spell_id=native.cast_spell_id;request.recipient_guid=native.cast_recipient_guid;request.heal=native.cast_heal
+    end
     run.meleePending=run.meleePending or {};run.meleePending[i]=true;local finished=false
     local function done(status,raw)
         if finished then return end;finished=true;run.meleePending[i]=nil
@@ -339,8 +346,10 @@ local function motor(run,i,native)
         if status~=200 or not ok or type(r)~='table' or r.action_id~=id or r.owner_lease_id~=m.lease_id
             or r.wire~=m.wire or r.native_execution_observed~=false or not p or not enabled()
             or not integer(r.expires_at_ms,9007199254740991) or r.expires_at_ms<=os.time()*1000
-            or r.expires_at_ms>run.expires or r.expires_at_ms-os.time()*1000>3000 then stop(run);return end
+            or r.expires_at_ms>run.expires or r.expires_at_ms-os.time()*1000>(kind=='cast' and 9000 or 3000)
+            or kind=='cast' and (r.spell_id~=request.spell_id or r.recipient_guid~=request.recipient_guid or r.heal~=request.heal) then stop(run);return end
         local queued,value=pcall(function()
+            if kind=='cast' then return p:SubmitSoulDungeonCastAction(m.wire,id,r.expires_at_ms,r.spell_id,r.recipient_guid,r.heal)end
             if kind=='approach' then return p:SubmitSoulDungeonApproachAction(m.wire,id,r.expires_at_ms)end
             return p:SubmitSoulDungeonMeleeAction(m.wire,id,r.expires_at_ms)
         end)

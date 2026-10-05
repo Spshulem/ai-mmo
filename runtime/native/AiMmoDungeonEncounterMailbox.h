@@ -1,6 +1,7 @@
 #pragma once
 #include "AiMmoDungeonEncounterAuthority.h"
 #include <optional>
+#include "AiMmoSpellCompletion.h"
 
 namespace AiMmoDungeonEncounterAuthority
 {
@@ -13,6 +14,10 @@ public:
     struct View { Request request; std::string phase="submitted",reason="owner_update_pending";
         uint64_t observed=0; bool reserved=false,acknowledged=false,cancel=false; };
     struct MeleeAction { std::string id; uint64_t expires=0; bool executing=false,spent=false; };
+    struct CastOffer { uint32_t spell=0; uint64_t recipient=0,observed=0; bool heal=false; };
+    struct CastAction { std::string id; uint64_t expires=0; uint32_t spell=0; uint64_t recipient=0;
+        bool heal=false,executing=false,spent=false,effectExecuting=false;
+        std::shared_ptr<AiMmoSpellCompletion const> completion; };
 private:
     std::mutex mutex;
     std::optional<Actor> actor;
@@ -23,6 +28,8 @@ private:
     std::set<std::string> actionIds;
     std::optional<MeleeAction> melee;
     std::optional<MeleeAction> approach;
+    std::optional<CastAction> cast;
+    std::optional<CastOffer> castOffer;
     bool guarded=false;
     static bool Terminal(std::string const& phase)
     { return phase=="denied"||phase=="cancelled"||phase=="expired"||phase=="failed"; }
@@ -34,6 +41,12 @@ private:
         return actor&&own&&actor->boot==r.boot&&actor->nativeGeneration==own->nativeGeneration&&
             actor->actorGeneration==own->actorGeneration;
     }
+    bool CastBusy(uint64_t now)const{return cast&&(cast->executing||(!cast->spent&&cast->expires>now));}
+    bool CastCurrentLocked(Request const& exact,std::string const& id,uint32_t spell,uint64_t recipient,uint64_t now,Gate& gate)const
+    {
+        return current&&cast&&cast->executing&&cast->spent&&cast->id==id&&cast->spell==spell&&cast->recipient==recipient&&
+            now<cast->expires&&current->phase=="consumed"&&!current->cancel&&Bound(exact)&&Exact(current->request,exact)&&gate.Allows(exact,now);
+    }
 public:
     void SetGuarded(bool value){std::lock_guard<std::mutex> lock(mutex);guarded=value;}
     bool Guarded(){std::lock_guard<std::mutex> lock(mutex);return guarded;}
@@ -43,7 +56,7 @@ public:
         if(!current||!Exact(current->request,exact)||current->phase!="consumed"||current->cancel||!Bound(exact)||
             !own||(own->role!=2&&own->role!=8)||!AiMmoSoulAuthority::ValidId(id)||expires<=now||
             expires>exact.expires||expires-now>2000||actionIds.size()>=12800||actionIds.count(id)||
-            (approach&&(approach->executing||(!approach->spent&&approach->expires>now)))||
+            CastBusy(now)||(approach&&(approach->executing||(!approach->spent&&approach->expires>now)))||
             (melee&&(melee->executing||(!melee->spent&&melee->expires>now))))return false;
         actionIds.insert(id);melee=MeleeAction{id,expires};return true;
     }
@@ -72,7 +85,7 @@ public:
         if(!current||!Exact(current->request,exact)||current->phase!="consumed"||current->cancel||!Bound(exact)||
             !own||(own->role!=2&&own->role!=4&&own->role!=8)||!AiMmoSoulAuthority::ValidId(id)||expires<=now||
             expires>exact.expires||expires-now>2000||actionIds.size()>=12800||actionIds.count(id)||
-            (melee&&(melee->executing||(!melee->spent&&melee->expires>now)))||
+            CastBusy(now)||(melee&&(melee->executing||(!melee->spent&&melee->expires>now)))||
             (approach&&(approach->executing||(!approach->spent&&approach->expires>now))))return false;
         actionIds.insert(id);approach=MeleeAction{id,expires};return true;
     }
@@ -93,6 +106,52 @@ public:
             current->phase=="consumed"&&!current->cancel&&Bound(exact)&&Exact(current->request,exact)&&gate.Allows(exact,now);
     }
     void FinishApproach(){std::lock_guard<std::mutex> lock(mutex);if(approach)approach->executing=false;}
+    void PublishCastOffer(std::optional<CastOffer> const& value){std::lock_guard<std::mutex> lock(mutex);castOffer=value;}
+    std::optional<CastOffer> ReadCastOffer(){std::lock_guard<std::mutex> lock(mutex);return castOffer;}
+    std::optional<CastAction> ReadCast(){std::lock_guard<std::mutex> lock(mutex);return cast;}
+    bool SubmitCast(Request const& exact,std::string const& id,uint32_t spell,uint64_t recipient,bool heal,uint64_t expires,uint64_t now)
+    {
+        std::lock_guard<std::mutex> lock(mutex);auto* own=Owner(exact);bool recipientAllowed=!heal&&recipient==exact.targetGuid;
+        if(heal)for(auto const& m:exact.roster)if(recipient==m.body)recipientAllowed=true;
+        if(!current||!Exact(current->request,exact)||current->phase!="consumed"||current->cancel||!Bound(exact)||
+            !own||(heal?own->role!=4:(own->role!=2&&own->role!=8))||!recipientAllowed||!spell||
+            !AiMmoSoulAuthority::ValidId(id)||expires<=now||expires>exact.expires||expires-now>8000||
+            actionIds.size()>=12800||actionIds.count(id)||CastBusy(now)||
+            (melee&&(melee->executing||(!melee->spent&&melee->expires>now)))||
+            (approach&&(approach->executing||(!approach->spent&&approach->expires>now))))return false;
+        actionIds.insert(id);cast=CastAction{id,expires,spell,recipient,heal,false,false,false,{}};return true;
+    }
+    bool BeginCast(Request const& exact,Snapshot const& s,uint64_t now,Gate& gate,bool learnedRecipientReady)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!current||!ledger||!cast||cast->spent||cast->executing||now>=cast->expires||current->phase!="consumed"||
+            current->cancel||!Bound(exact)||!Exact(current->request,exact))return false;
+        cast->spent=true;
+        if(!learnedRecipientReady||!ledger->Allows(exact,s,now)||!gate.Allows(exact,now))return false;
+        cast->executing=true;return true;
+    }
+    bool CastCurrent(Request const& exact,std::string const& id,uint32_t spell,uint64_t recipient,uint64_t now,Gate& gate)
+    {std::lock_guard<std::mutex> lock(mutex);return CastCurrentLocked(exact,id,spell,recipient,now,gate);}
+    bool AttachCastCompletion(std::string const& id,std::shared_ptr<AiMmoSpellCompletion const> const& completion)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!cast||cast->id!=id||!cast->executing||cast->completion||!completion)return false;
+        cast->completion=completion;return true;
+    }
+    bool BeginCastImpact(Request const& exact,std::string const& id,uint32_t spell,uint64_t recipient,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!CastCurrentLocked(exact,id,spell,recipient,now,gate)||cast->effectExecuting)return false;
+        cast->effectExecuting=true;return true;
+    }
+    void EndCastImpact(std::string const& id){std::lock_guard<std::mutex> lock(mutex);if(cast&&cast->id==id)cast->effectExecuting=false;}
+    bool CastEffectCurrent(Request const& exact,uint32_t spell,uint64_t recipient,bool heal,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return cast&&cast->heal==heal&&cast->effectExecuting&&(!spell||spell==cast->spell)&&
+            CastCurrentLocked(exact,cast->id,cast->spell,recipient,now,gate);
+    }
+    void FinishCast(std::string const& id){std::lock_guard<std::mutex> lock(mutex);if(cast&&cast->id==id){cast->executing=false;cast->effectExecuting=false;}}
     template<class Withdraw>
     void FailApproach(Request const& exact,uint64_t now,Withdraw withdraw)
     {

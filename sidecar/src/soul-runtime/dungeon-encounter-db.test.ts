@@ -8,7 +8,7 @@ import { claimDungeonEncounter, commitDungeonEncounterDispatch,dispatchDungeonEn
   listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches,
-  authorizeDungeonEncounterMeleeAction,authorizeDungeonEncounterApproachAction } from "./dungeon-encounter-current.ts";
+  authorizeDungeonEncounterMeleeAction,authorizeDungeonEncounterApproachAction,authorizeDungeonEncounterCastAction } from "./dungeon-encounter-current.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
@@ -313,6 +313,21 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(approach.expires_at_ms).toBeLessThanOrEqual(Date.now()+2000);
     await expect(authorizeDungeonEncounterApproachAction(fixture,actionInput,cohort)).rejects.toThrow();
     await expect(authorizeDungeonEncounterApproachAction(fixture,approachInput,cohort)).rejects.toThrow();
+    const castInput={...approachInput,action_id:crypto.randomUUID(),spell_id:2050,
+      recipient_guid:Number(owner.character_guid).toString(16).padStart(16,"0"),heal:true};
+    const castRace=await Promise.allSettled([authorizeDungeonEncounterCastAction(fixture,castInput,cohort),
+      authorizeDungeonEncounterCastAction(fixture,{...castInput,lease_ids:[...input.lease_ids].reverse()},cohort)]);
+    expect(castRace.filter(r=>r.status==="fulfilled")).toHaveLength(1);expect(castRace.filter(r=>r.status==="rejected")).toHaveLength(1);
+    const cast=(castRace.find(r=>r.status==="fulfilled") as PromiseFulfilledResult<any>).value;
+    expect(cast).toMatchObject({spell_id:2050,recipient_guid:castInput.recipient_guid,heal:true,native_execution_observed:false});
+    expect(cast.expires_at_ms).toBeLessThanOrEqual(Date.now()+8000);
+    await expect(authorizeDungeonEncounterApproachAction(fixture,{...approachInput,action_id:castInput.action_id},cohort)).rejects.toThrow();
+    for(const wrong of [{recipient_guid:"000000000000ffff"},{recipient_guid:owner.wire.split("|")[12]},
+      {heal:false},{owner_soul_id:owner.soul_id,owner_lease_id:owner.lease_id,wire:owner.wire}]){
+      await expect(authorizeDungeonEncounterCastAction(fixture,{...castInput,action_id:crypto.randomUUID(),...wrong},cohort)).rejects.toThrow();
+    }
+    const damage={...own,action_id:crypto.randomUUID(),spell_id:686,recipient_guid:owner.wire.split("|")[12],heal:false};
+    expect(await authorizeDungeonEncounterCastAction(fixture,damage,cohort)).toMatchObject({spell_id:686,recipient_guid:damage.recipient_guid,heal:false,native_execution_observed:false});
     // Legitimate combat snapshots need not repeat idle-only target admission.
     const prior=f.events[4]!,combat=structuredClone(prior);
     combat.event_id=crypto.randomUUID();combat.dedupe_key=crypto.randomUUID();
@@ -334,6 +349,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
       await expect(authorizeDungeonEncounterMeleeAction(fixture,{...own,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
       await expect(authorizeDungeonEncounterApproachAction(fixture,{...own,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
+      await expect(authorizeDungeonEncounterCastAction(fixture,{...damage,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
       expect(await (await post("current",input)).json()).toMatchObject({current:false,native_execution_observed:false});
       // Restore isolated synthetic fixture fields between independent cases.
       await db.query("UPDATE soul_activity_plan SET state='active',scope_json=? WHERE activity_id=?",[JSON.stringify(f.decisions[4]!.activity!.scope),b.activity_id]);

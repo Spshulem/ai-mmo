@@ -4,6 +4,8 @@
 #include "AiMmoDungeonEncounterGate.h"
 #include "AiMmoDungeonEncounterImpact.h"
 #include <cmath>
+#include <sstream>
+#include <iomanip>
 #include "Creature.h"
 #include "Map.h"
 
@@ -67,6 +69,17 @@ inline int SubmitSoulDungeonApproachAction(lua_State* L,Player* p)
         p->soulEncounterMail.SubmitApproach(r,id,uint64_t(expires),AiMmoContinuousDuel::Now());
     ALE::Push(L,queued);return 1;
 }
+inline int SubmitSoulDungeonCastAction(lua_State* L,Player* p)
+{
+    using namespace AiMmoDungeonEncounterAuthority;Request r;
+    auto id=ALE::CHECKVAL<std::string>(L,3);double expires=ALE::CHECKVAL<double>(L,4),spell=ALE::CHECKVAL<double>(L,5);
+    uint64_t recipient=0;auto guid=ALE::CHECKVAL<std::string>(L,6);bool heal=ALE::CHECKVAL<bool>(L,7);
+    bool queued=Enabled()&&DecodeSoulEncounter(L,p,r)&&std::isfinite(expires)&&expires>0&&expires<=9007199254740991.0&&
+        std::floor(expires)==expires&&std::isfinite(spell)&&spell>0&&spell<=4294967295.0&&std::floor(spell)==spell&&
+        AiMmoDungeonEncounterTransport::HexGuid(guid,recipient)&&
+        p->soulEncounterMail.SubmitCast(r,id,uint32_t(spell),recipient,heal,uint64_t(expires),AiMmoContinuousDuel::Now());
+    ALE::Push(L,queued);return 1;
+}
 inline int ReadSoulDungeonEncounter(lua_State* L,Player* p)
 {
     auto view=p->soulEncounterMail.Read();auto lease=ALE::CHECKVAL<std::string>(L,2);
@@ -86,6 +99,15 @@ inline int ReadSoulDungeonEncounter(lua_State* L,Player* p)
     if(action){string("melee_action_id",action->id);lua_pushboolean(L,!action->spent&&action->expires>AiMmoContinuousDuel::Now());lua_setfield(L,-2,"melee_action_pending");}
     auto* target=p->GetMap()?p->GetMap()->GetCreature(ObjectGuid(view->request.targetGuid)):nullptr;
     auto approach=p->soulEncounterMail.ReadApproach();
+    auto cast=p->soulEncounterMail.ReadCast();
+    lua_pushboolean(L,cast&&(cast->executing||(!cast->spent&&cast->expires>AiMmoContinuousDuel::Now())));lua_setfield(L,-2,"cast_action_pending");
+    auto offer=p->soulEncounterMail.ReadCastOffer();
+    bool castReady=offer&&offer->observed<=AiMmoContinuousDuel::Now()&&AiMmoContinuousDuel::Now()-offer->observed<=5000;
+    lua_pushboolean(L,castReady);lua_setfield(L,-2,"cast_ready");
+    if(castReady){
+        number("cast_spell_id",offer->spell);std::ostringstream hex;hex<<std::hex<<std::setfill('0')<<std::setw(16)<<offer->recipient;
+        string("cast_recipient_guid",hex.str());lua_pushboolean(L,offer->heal);lua_setfield(L,-2,"cast_heal");
+    }
     lua_pushboolean(L,approach&&(approach->executing||(!approach->spent&&approach->expires>AiMmoContinuousDuel::Now())));lua_setfield(L,-2,"approach_action_pending");
     lua_pushboolean(L,target&&target->IsAlive()&&p->GetDistance(target)<=60.0f&&
         !AiMmoDungeonEncounterAuthority::ApproachReached(p,target,view->request));lua_setfield(L,-2,"approach_needed");
