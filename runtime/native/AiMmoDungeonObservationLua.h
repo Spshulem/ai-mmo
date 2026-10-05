@@ -1,6 +1,9 @@
 #pragma once
 #include "AiMmoDungeonRole.h"
 #include "Group.h"
+#include "Creature.h"
+#include <iomanip>
+#include <sstream>
 #include <set>
 
 namespace LuaPlayer
@@ -96,6 +99,37 @@ inline int ReadSoulDungeonInstanceObservation(lua_State* L, Player* p)
     flag("alive",p->IsAlive());flag("in_combat",p->IsInCombat());
     flag("encounter_authority_available",false);flag("gameplay_completion_observed",false);
     lua_pushstring(L,"native_dungeon_instance_membership");lua_setfield(L,-2,"evidence_source");
+    return 1;
+}
+
+// Read-only exact hostile target, never authority. Keep all uint64 GUID bits.
+inline int ReadSoulDungeonEncounterObservation(lua_State* L, Player* p)
+{
+    ReadSoulDungeonInstanceObservation(L,p);
+    if (lua_isnil(L,-1)) return 1;
+    auto* target=ALE::CHECKOBJ<Creature>(L,2);
+    uint32 const role=SoulDungeonRoleReader(GET_PLAYERBOT_AI(p)).Read();
+    if (!p->IsAlive() || p->IsInCombat() || p->IsNonMeleeSpellCast(false) ||
+        p->InBattlegroundQueue() || p->GetTradeData() || p->GetLootGUID() || p->IsInFlight() ||
+        (role!=lfg::PLAYER_ROLE_TANK && role!=lfg::PLAYER_ROLE_HEALER && role!=lfg::PLAYER_ROLE_DAMAGE) ||
+        !target || !target->IsInWorld() || !target->IsAlive() || target->IsPet() ||
+        !target->GetOwnerGUID().IsEmpty() || !target->GetCharmerGUID().IsEmpty() ||
+        target->GetMap()!=p->GetMap() || !p->InSamePhase(target) ||
+        !p->IsHostileTo(target) || !p->IsValidAttackTarget(target) ||
+        p->GetDistance(target)>60.0f || !p->IsWithinLOSInMap(target) ||
+        !target->GetGUID().GetRawValue() || !target->GetEntry() || !target->GetPhaseMask())
+    { lua_pop(L,1);lua_pushnil(L);return 1; }
+    lua_newtable(L);lua_insert(L,-2);lua_setfield(L,-2,"instance");
+    lua_newtable(L);
+    std::ostringstream guid;
+    guid << std::hex << std::setfill('0') << std::setw(16) << target->GetGUID().GetRawValue();
+    lua_pushstring(L,guid.str().c_str());lua_setfield(L,-2,"guid");
+    lua_pushnumber(L,target->GetEntry());lua_setfield(L,-2,"entry");
+    lua_pushnumber(L,target->GetPhaseMask());lua_setfield(L,-2,"phase_mask");
+    lua_pushnumber(L,p->GetDistance(target));lua_setfield(L,-2,"distance_yards");
+    for (auto field:{"alive","hostile","attackable"}) {lua_pushboolean(L,true);lua_setfield(L,-2,field);}
+    lua_pushstring(L,"native_dungeon_hostile_creature");lua_setfield(L,-2,"evidence_source");
+    lua_setfield(L,-2,"target");
     return 1;
 }
 }

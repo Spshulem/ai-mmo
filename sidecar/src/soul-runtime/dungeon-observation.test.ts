@@ -50,12 +50,26 @@ test("hydration admits readiness only for the fixed cohort and never offers dung
         in_dungeon:true,grouped:true,can_return_home:false,at_home:false}}};
     expect((await hydrateNativeQuestTargets(db,inside)).payload.dungeon_instance_observation).toEqual(instance);
     expect(offeredLifeAdapters(await hydrateNativeQuestTargets(db,inside))).not.toContain("dungeon");
+    const encounter={...inside,payload:{...inside.payload,dungeon_encounter_offer:{spoofed:true},
+      available_adapters:["dungeon_encounter"],dungeon_encounter_observation:{instance,
+        target:{guid:"f130000284000064",entry:644,phase_mask:1,distance_yards:12,
+          alive:true,hostile:true,attackable:true,evidence_source:"native_dungeon_hostile_creature"}}}};
+    const grounded=await hydrateNativeQuestTargets(db,encounter);
+    expect(grounded.payload.dungeon_encounter_observation).toEqual(encounter.payload.dungeon_encounter_observation);
+    expect(grounded.payload.dungeon_encounter_offer).toBeNull();
+    expect(offeredLifeAdapters(grounded)).not.toContain("dungeon_encounter");
+    for(const change of [{soul_id:101,actor_soul_id:101},{actor_generation:3}])
+      expect((await hydrateNativeQuestTargets(db,{...encounter,...change})).payload.dungeon_encounter_observation).toBeNull();
+    for(const change of [{native_generation:23},{instance_id:45},{map_id:33},{grouped:false},{in_dungeon:false}])
+      expect((await hydrateNativeQuestTargets(db,{...encounter,payload:{...encounter.payload,
+        recovery:{...inside.payload.recovery,...change}}})).payload.dungeon_encounter_observation).toBeNull();
     expect((await hydrateNativeQuestTargets(db,{...inside,soul_id:101,actor_soul_id:101})).payload.dungeon_instance_observation).toBeNull();
     expect((await hydrateNativeQuestTargets(db,{...inside,payload:{...inside.payload,
       recovery:{...inside.payload.recovery,instance_id:45}}})).payload.dungeon_instance_observation).toBeNull();
     process.env.SOUL_JEV_MODE = "off";
     expect((await hydrateNativeQuestTargets(db, event)).payload.dungeon_observation).toBeNull();
     expect((await hydrateNativeQuestTargets(db, inside)).payload.dungeon_instance_observation).toBeNull();
+    expect((await hydrateNativeQuestTargets(db, encounter)).payload.dungeon_encounter_observation).toBeNull();
   } finally {
     for (const [key, value] of [["SOUL_JEV_MODE", prior.mode], ["SOUL_JEV_COHORT", prior.cohort]]) {
       if (value == null) delete process.env[key!]; else process.env[key!] = value;

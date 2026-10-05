@@ -32,3 +32,47 @@ instance.member_character_guids={102,103,104,105,106};assert(inside(player,true)
 player.ReadSoulDungeonInstanceObservation=function()error('unavailable')end
 assert(inside(player,true)==nil,'native failure is unknown, never inferred instance entry')
 print('Cohort-only dungeon readiness is body/generation bound, read-only and fail closed PASS')
+instance.member_character_guids={101,102,103,104,105}
+instance.alive=true;instance.in_combat=false;instance.native_role='tank'
+player.ReadSoulDungeonInstanceObservation=function() return instance end
+local scans,targetReads=0,0
+local creatures={1,2,3,4,5,6}
+player.GetCreaturesInRange=function(_,range) assert(range==60);scans=scans+1;return creatures end
+local function copy(t) local r={} for k,v in pairs(t) do r[k]=type(v)=='table' and copy(v) or v end return r end
+local function targetRow(index)
+    return {instance=copy(instance),target={guid=string.format('f1300002840000%02x',100-index),entry=644,
+        phase_mask=1,distance_yards=12,alive=true,hostile=true,attackable=true,evidence_source='native_dungeon_hostile_creature'}}
+end
+player.ReadSoulDungeonEncounterObservation=function(_,index) targetReads=targetReads+1;return targetRow(index) end
+local encounter=AI_MMO.continuous_quest_execution.dungeon_encounter_observation
+assert(encounter(player,false)==nil and scans==0 and targetReads==0,'no target scan/read outside cohort')
+local result=encounter(player,true)
+assert(result.target.guid=='f130000284000060' and targetReads==4,'stable hex choice from at most four eligible reads')
+assert(result.instance.actor_generation==7 and result.instance.native_generation==22,'both own generations are retained')
+assert(result.instance.encounter_authority_available==false and result.instance.gameplay_completion_observed==false,'no target-derived authority or success')
+for _,patch in ipairs({{guid=644},{guid='0000000000000000'},{guid='F130000284000064'},{guid='f13000028400064'},
+    {distance_yards=61},{alive=false},{hostile=false},{attackable=false},{evidence_source='peer_claim'}}) do
+    player.ReadSoulDungeonEncounterObservation=function(_,index)
+        local row=targetRow(index) for k,v in pairs(patch) do row.target[k]=v end return row
+    end
+    assert(encounter(player,true)==nil,'malformed/foreign/unsafe target rejected')
+end
+for _,patch in ipairs({{character_guid=102},{native_generation=23},{instance_id=45},{group_guid=56},
+    {actor_phase_mask=2},{native_role='damage'},{encounter_authority_available=true},{gameplay_completion_observed=true},
+    {member_character_guids={101,102,103,104,106}}}) do
+    player.ReadSoulDungeonEncounterObservation=function(_,index)
+        local row=targetRow(index) for k,v in pairs(patch) do row.instance[k]=v end return row
+    end
+    assert(encounter(player,true)==nil,'changed own instance/body binding rejected')
+end
+creatures={} for i=1,50 do creatures[i]=i end
+targetReads=0
+player.ReadSoulDungeonEncounterObservation=function() targetReads=targetReads+1;return nil end
+assert(encounter(player,true)==nil and targetReads==20,'bounded native inspection even without eligible target')
+player.ReadSoulDungeonEncounterObservation=function() error('unavailable') end
+assert(encounter(player,true)==nil,'native target failure remains unknown')
+local beforeScans=scans;instance.in_combat=true
+assert(encounter(player,true)==nil and scans==beforeScans,'no target lookup without own idle native readiness')
+instance.in_combat=false;player.ReadSoulDungeonEncounterObservation=nil
+assert(encounter(player,true)==nil,'old runtime cannot fabricate creature observations')
+print('Exact own hostile-target grounding, hex precision, cohort isolation and bounded scans PASS; not encounter permission')

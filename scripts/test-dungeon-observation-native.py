@@ -22,6 +22,13 @@ for required in ('p->GetMapId()!=36', '!p->GetInstanceId()', 'group->GetMembersC
 for forbidden in ('FindPlayer(', 'GetSource()', 'ObjectAccessor::', 'TeleportTo(', 'SetData(', 'SetBossState('):
     assert forbidden not in instance, forbidden
 setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
+target_observer=source.split('inline int ReadSoulDungeonEncounterObservation',1)[1]
+for required in ('ReadSoulDungeonInstanceObservation(L,p)', 'ALE::CHECKOBJ<Creature>(L,2)',
+                 'target->GetMap()!=p->GetMap()', 'p->InSamePhase(target)', 'p->IsHostileTo(target)',
+                 'p->IsValidAttackTarget(target)', 'p->GetDistance(target)>60.0f', 'p->IsWithinLOSInMap(target)',
+                 'target->GetGUID().GetRawValue()', 'std::setw(16)', 'lua_pushstring(L,guid.str().c_str())'):
+    assert required in target_observer, required
+assert 'lua_pushnumber(L,target->GetGUID()' not in target_observer
 assert setup.index('mod-ale-gathering-observation.patch') < setup.index('mod-ale-dungeon-observation.patch')
 with tempfile.TemporaryDirectory(prefix='aimmo-dungeon-observation-install-') as directory:
     work = Path(directory)
@@ -40,4 +47,10 @@ with tempfile.TemporaryDirectory(prefix='aimmo-dungeon-observation-install-') as
     assert target.read_text().count('&LuaPlayer::ReadSoulDungeonInstanceObservation')==1
     assert target.read_text().count('&LuaPlayer::ReadSoulDungeonObservation')==1
     subprocess.run(['git','apply','--reverse','--check',str(upgrade)],cwd=work,check=True)
+    encounter=root / 'runtime/patches/mod-ale-dungeon-encounter-observation.patch'
+    subprocess.run(['git','apply','--check',str(encounter)],cwd=work,check=True)
+    subprocess.run(['git','apply',str(encounter)],cwd=work,check=True)
+    assert target.read_text().count('&LuaPlayer::ReadSoulDungeonEncounterObservation')==1
+    assert target.read_text().count('&LuaPlayer::ReadSoulDungeonInstanceObservation')==1
+    subprocess.run(['git','apply','--reverse','--check',str(encounter)],cwd=work,check=True)
 print('Read-only native dungeon role/catalog/lock observation and install binding PASS')

@@ -18,6 +18,14 @@ export const DungeonEncounterObservationSchema = z.object({
   (o.instance.actor_phase_mask & o.target.phase_mask) !== 0);
 export type DungeonEncounterObservation = z.infer<typeof DungeonEncounterObservationSchema>;
 
+/** Own native actor binding, never peer consent or a reusable permit. */
+export function bindDungeonEncounterObservation(raw:unknown,characterGuid:number,generation:number,nativeGeneration:number,instanceId:number) {
+  const parsed=DungeonEncounterObservationSchema.safeParse(raw);
+  const o=parsed.success ? parsed.data.instance : null;
+  return parsed.success && o?.character_guid===characterGuid && o.actor_generation===generation &&
+    o.native_generation===nativeGeneration && o.instance_id===instanceId ? parsed.data : null;
+}
+
 function sharedIdentity(o: DungeonEncounterObservation) {
   return { dungeon_id: o.instance.dungeon_id, map_id: o.instance.map_id, instance_id: o.instance.instance_id,
     group_guid: o.instance.group_guid, phase_mask: o.instance.actor_phase_mask,

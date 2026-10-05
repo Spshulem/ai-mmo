@@ -250,6 +250,42 @@ function E.dungeon_instance_observation(player,enabled)
     return row
 end
 
+function E.dungeon_encounter_observation(player,enabled)
+    if enabled~=true or type(player.ReadSoulDungeonEncounterObservation)~='function' then return nil end
+    local own=E.dungeon_instance_observation(player,true)
+    if not own or own.alive~=true or own.in_combat~=false
+        or (own.native_role~='tank' and own.native_role~='healer' and own.native_role~='damage') then return nil end
+    local ok,result=pcall(function()
+        local creatures=player:GetCreaturesInRange(60) or {}
+        local chosen,eligible=nil,0
+        for index=1,math.min(#creatures,20) do
+            local row=player:ReadSoulDungeonEncounterObservation(creatures[index])
+            local instance=type(row)=='table' and row.instance or nil
+            local target=type(row)=='table' and row.target or nil
+            local same=type(instance)=='table' and instance.evidence_source=='native_dungeon_instance_membership'
+            for _,key in ipairs({'character_guid','native_generation','dungeon_id','map_id','instance_id','group_guid','actor_phase_mask','native_role','alive','in_combat'}) do
+                same=same and instance[key]==own[key]
+            end
+            same=same and instance.encounter_authority_available==false and instance.gameplay_completion_observed==false
+                and type(instance.member_character_guids)=='table' and #instance.member_character_guids==5
+            if same then for i=1,5 do same=same and instance.member_character_guids[i]==own.member_character_guids[i] end end
+            if same and type(target)=='table' and type(target.guid)=='string' and #target.guid==16
+                and target.guid:match('^[0-9a-f]+$') and target.guid~='0000000000000000'
+                and integer(target.entry,1,4294967295) and integer(target.phase_mask,1,4294967295)
+                and type(target.distance_yards)=='number' and target.distance_yards>=0 and target.distance_yards<=60
+                and target.alive==true and target.hostile==true and target.attackable==true
+                and target.evidence_source=='native_dungeon_hostile_creature' then
+                instance.actor_generation=own.actor_generation
+                eligible=eligible+1
+                if not chosen or target.guid<chosen.target.guid then chosen=row end
+                if eligible>=4 then break end
+            end
+        end
+        return chosen
+    end)
+    return ok and result or nil
+end
+
 local function snapshot(player,candidate,boot)
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
@@ -269,6 +305,7 @@ local function snapshot(player,candidate,boot)
             gathering_observations=E.gathering_observations(player,candidate.observe_gathering),
             dungeon_observation=E.dungeon_observation(player,candidate.observe_dungeon),
             dungeon_instance_observation=E.dungeon_instance_observation(player,candidate.observe_dungeon),
+            dungeon_encounter_observation=E.dungeon_encounter_observation(player,candidate.observe_dungeon),
             party_departure=candidate.observe_party_departure==true and AI_MMO.continuous_party_departure
                 and AI_MMO.continuous_party_departure.observe(player,candidate.soul_id,boot) or nil,
             duel_observations=candidate.observe_duel==true and AI_MMO.continuous_duel
