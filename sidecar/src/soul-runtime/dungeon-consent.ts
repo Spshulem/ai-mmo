@@ -31,7 +31,7 @@ export function validateDungeonConsentSet(input: {
   if (approvals.length !== 5 || fresh.length !== 5) deny("exact_five_required");
   for (const values of [approvals.map(a => a.soulId), approvals.map(a => a.activityId),
     approvals.map(a => a.decision.decision_id), approvals.map(a => a.event.event_id)]) {
-    if (new Set(values).size !== 5) deny("independent_consent_required");
+    if (new Set<string | number>(values).size !== 5) deny("independent_consent_required");
   }
   const current = fresh.map(raw => DungeonObservationSchema.parse(raw));
   if (new Set(current.map(row => row.character_guid)).size !== 5) deny("distinct_bodies_required");
