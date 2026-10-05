@@ -66,6 +66,12 @@ test("native LFG entry-point travel requires explicit consent and an exact obser
     payload: { ...input.event.payload, party_departure_receipt: { ...receipt, travel: { ...travel, x: 11 } } } } })).toThrow();
   expect(() => validatePartyDepartureScope({ ...decision, activity: { ...decision.activity,
     scope: { ...decision.activity.scope, constraints: ["normal_native_entry_point_travel"] } } }, event)).toThrow();
+  const claim = { decision, event, model: "gpt-5.6-luna", fresh: origin, bootId: origin.boot_id,
+    cohort: new Set(Array.from({length:100},(_,i)=>i+1)), committedAtMs: 1_000_001,
+    expiresAtMs: 1_030_000, nowMs: 1_000_002 };
+  expect(validatePartyDepartureClaim(claim).origin.travel).toEqual(travel);
+  for (const changed of [null, {...travel,x:11}, {...travel,map_id:1}, {...travel,orientation:2}])
+    expect(() => validatePartyDepartureClaim({...claim,fresh:{...origin,travel:changed}})).toThrow();
 });
 
 test("group rows and stale observations cannot mint a self-departure opportunity", () => {

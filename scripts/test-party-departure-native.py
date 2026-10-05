@@ -142,6 +142,19 @@ int main() {
  reset();group.lfg=true;players[0].nativeMap.dungeon=true;auto r0=request();assert(Destination(&players[0],r0));
  assert(Execute(&players[0],r0,1000));AiMmoInstanceExit::clock=r0.expires;
  assert(!Drive(&ais[0]));assert(ais[0].partyDeparture.phase=="failed");assert(players[0].session.calls==1);
+ // A map change alone, wrong position, lost peer or changed generation is not arrival certification.
+ for(unsigned fault=0;fault<4;fault++){
+  reset();group.lfg=true;players[0].nativeMap.dungeon=true;auto r=request();assert(Destination(&players[0],r));
+  assert(Execute(&players[0],r,1000));players[0].teleport=false;players[0].map=0;players[0].instance=0;
+  players[0].x=10;players[0].y=20;players[0].z=30;
+  if(fault==0)players[0].x=13;
+  if(fault==1)group.members.pop_back();
+  if(fault==2)players[0].soulChatAuthority.value++;
+  if(fault==3)players[0].phase=2;
+  assert(!Drive(&ais[0]));assert(ais[0].partyDeparture.phase=="failed");assert(players[0].session.calls==1);
+ }
+ reset();group.lfg=true;players[0].nativeMap.dungeon=true;players[0].entry.m_mapId=MAPID_INVALID;
+ auto home=request();assert(Destination(&players[0],home));assert(home.destinationMap==0&&home.x==10&&home.orientation==1);
  reset();expelPeer=true;assert(Execute(&players[0],request(),1000));assert(ais[0].partyDeparture.phase=="failed");
  assert(!ais[0].partyDeparture.peersRetained); // A changed peer roster is never departure success.
  Ledger ledger;auto r=request();r.expires=31001;assert(!ledger.Admit(r,1000));
