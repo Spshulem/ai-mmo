@@ -253,7 +253,7 @@ export async function listDungeonPreparations(db:Pool,bootId:string,cohort:Reado
   for(const row of rows) try {
     const event=eventFrom(row), decision=SoulLifeDecisionSchema.parse(decode(row.result_json));
     if(!cohort.has(event.soul_id) || decision.decision_id!==row.parent_decision_id ||
-      decision.disposition!=="commit" || decision.activity?.activity_id!==row.activity_id ||
+      decision.disposition!=="commit" || !decision.activity || decision.activity.activity_id!==row.activity_id ||
       lifeDigest(decision.activity.scope)!==lifeDigest(decode(row.scope_json))) continue;
     const offer=validateDungeonPreparationScope(decision,event,Number(row.committed_ms));
     const own=offer.members.find(m=>m.soul_id===event.soul_id);
