@@ -127,7 +127,7 @@ int main(){setenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED","1",1);auto r=Fixture();
   assert(!AiMmoDungeonLoot::Pulse(&ai));assert(!p.soulDungeonLoot.Submit(r,1002,AiMmoContinuousDuel::Selected));
  }
 }
-'''.replace('__HOOK__',hook).replace('__BLOCK__',block)
+'''.replace(';if(', ';\n  if(').replace('__HOOK__',hook).replace('__BLOCK__',block)
 with tempfile.TemporaryDirectory(prefix='ai-mmo-loot-native-') as directory:
     cpp=Path(directory)/'motor.cpp';cpp.write_text(source);binary=Path(directory)/'motor'
     subprocess.run(['c++','-std=c++17','-pthread','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',

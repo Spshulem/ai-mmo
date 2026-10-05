@@ -30,12 +30,19 @@ int main(){
   auto before=output;assert(!Decode(wire,101,1001,Selected,output)&&output==before);}
  assert(!Decode(Wire(r),102,1001,Selected,output));assert(!Valid(r,31000,Selected));
  for(unsigned change=0;change<13;++change){auto bad=r;
-  if(change==0)bad.lease=bad.defeatLease;if(change==1)bad.lease="../bad";
-  if(change==2)bad.roster[4]=106;if(change==2)bad.roster[3]=106;
-  if(change==3)bad.nativeGeneration=0;if(change==4)bad.actorGeneration=9007199254740992ULL;
-  if(change==5)bad.count=256;if(change==6)bad.slot=16;if(change==7)bad.method=5;
-  if(change==8)bad.expires=31001;if(change==9)bad.defeatAt=2000;
-  if(change==10)bad.map=1;if(change==11)bad.target=0;if(change==12)bad.body=100;
+  if(change==0)bad.lease=bad.defeatLease;
+  if(change==1)bad.lease="../bad";
+  if(change==2){bad.roster[4]=106;bad.roster[3]=106;}
+  if(change==3)bad.nativeGeneration=0;
+  if(change==4)bad.actorGeneration=9007199254740992ULL;
+  if(change==5)bad.count=256;
+  if(change==6)bad.slot=16;
+  if(change==7)bad.method=5;
+  if(change==8)bad.expires=31001;
+  if(change==9)bad.defeatAt=2000;
+  if(change==10)bad.map=1;
+  if(change==11)bad.target=0;
+  if(change==12)bad.body=100;
   assert(!Valid(bad,1001,Selected));}
  Mailbox mail;assert(mail.Submit(r,1001,Selected));assert(!mail.Submit(r,1002,Selected));
  unsigned reservations=0;
