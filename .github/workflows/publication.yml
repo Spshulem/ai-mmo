@@ -42,6 +42,9 @@ jobs:
           python3 scripts/test-delegated-dungeon-leader.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-dungeon-formation.cpp -o /tmp/ai-mmo-dungeon-formation-test
           /tmp/ai-mmo-dungeon-formation-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-authority.cpp -o /tmp/ai-mmo-dungeon-authority-test
+          /tmp/ai-mmo-dungeon-authority-test
+          python3 scripts/test-dungeon-authority-native.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-soul-pvp.cpp -o /tmp/ai-mmo-soul-pvp-test
           /tmp/ai-mmo-soul-pvp-test
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-party-absence.cpp -o /tmp/ai-mmo-party-absence-test

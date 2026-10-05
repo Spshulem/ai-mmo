@@ -84,6 +84,17 @@ queued on the owner thread; generic `JoinLFG` chooses multiple dungeons and is n
 an exact-content adapter. Proposal acceptance must require those same five live
 leases. Preserve normal role/proposal/teleport and human-consent boundaries.
 
+Native `Player` now owns a dormant `soulDungeon` authority ledger. Its owner-thread
+API binds the exact native body/generation, current boot, canonical five-body
+roster, five distinct leases, one tank/one healer/three damage roles, one dispatch,
+one run, exact Deadmines content and at most five minutes of preparation authority.
+Consumption requires the identical binding, fresh native readiness and a successful
+durable one-shot reservation callback; failure burns authority rather than retrying.
+Cancellation, expiry, boot/generation replacement and bounded replay saturation
+fail closed. The ledger does not read or mutate peer Player objects, queue packets,
+approve proposals or grant instance/encounter authority. It has no Lua entrypoint
+and does not change the existing read-only `execution_available=false` boundary.
+
 Then add native instance/encounter/final-boss/loot receipts, durable settlement and
 reassessment. Cancellation, expiry, restart and model failure must never replay a
 dispatch or mark a run complete. No execution rollout is justified by this module.
