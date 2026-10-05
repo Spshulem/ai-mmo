@@ -8,9 +8,63 @@
 #include <iomanip>
 #include "Creature.h"
 #include "Map.h"
+#include "LootMgr.h"
 
 namespace LuaPlayer
 {
+// Copied own-corpse facts only. Defeat is not loot consent, inventory custody,
+// an encounter renewal, or permission to open/roll/store any item.
+inline void PushSoulDungeonLootObservation(lua_State* L,Player* p,
+    AiMmoDungeonEncounterAuthority::Mailbox::NativeDefeat const& defeat)
+{
+    using namespace AiMmoDungeonEncounterAuthority;
+    auto const& r=defeat.request;auto now=AiMmoContinuousDuel::Now();
+    auto* group=p->GetGroup();auto* map=p->GetMap();
+    auto actor=p->soulEncounterMail.ReadActor();Member const* own=nullptr;
+    for(auto const& member:r.roster)if(member.body==r.body)own=&member;
+    auto* flag=std::getenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED");
+    if(!Enabled()||!flag||std::string(flag)!="1"||now<defeat.observed||now-defeat.observed>30000||
+        !actor||!own||p->GetGUID().GetCounter()!=r.body||actor->boot!=r.boot||
+        actor->nativeGeneration!=p->soulChatAuthority.Generation()||actor->nativeGeneration!=own->nativeGeneration||
+        actor->actorGeneration!=own->actorGeneration||NativeBoot()!=r.boot||!p->IsAlive()||!p->IsInWorld()||
+        p->IsDuringRemoveFromWorld()||p->IsBeingTeleported()||
+        p->IsInFlight()||p->GetTradeData()||p->GetLootGUID()||!p->GetSession()||!p->GetSession()->IsBot()||
+        !map||!map->IsDungeon()||p->GetMapId()!=r.map||p->GetInstanceId()!=r.instance||p->GetPhaseMask()!=r.phase||
+        p->GetSession()->isLogingOut()||!group||!group->isLFGGroup()||group->isRaidGroup()||group->isBGGroup()||
+        group->isBFGroup()||group->GetGUID().GetCounter()!=r.group||group->GetMembersCount()!=5)return;
+    std::set<uint32_t> bodies;
+    for(auto const& m:group->GetMemberSlots())if(!m.guid.IsPlayer()||!AiMmoContinuousDuel::Selected(m.guid.GetCounter())||
+        !bodies.insert(m.guid.GetCounter()).second)return;
+    unsigned i=0;for(auto body:bodies)if(i>=5||r.roster[i++].body!=body)return;
+    if(i!=5)return;
+    auto* corpse=map->GetCreature(ObjectGuid(r.targetGuid));
+    if(!corpse||corpse->IsAlive()||!corpse->IsInWorld()||corpse->GetEntry()!=r.targetEntry||
+        corpse->GetPhaseMask()!=r.targetPhase||corpse->IsPet()||!corpse->GetOwnerGUID().IsEmpty()||
+        !corpse->GetCharmerGUID().IsEmpty()||p->GetDistance(corpse)>60||!p->IsWithinLOSInMap(corpse))return;
+    lua_newtable(L);
+    auto number=[L](char const* key,uint64_t n){lua_pushnumber(L,n);lua_setfield(L,-2,key);};
+    auto bit=[L](char const* key,bool b){lua_pushboolean(L,b);lua_setfield(L,-2,key);};
+    auto string=[L](char const* key,std::string const& s){lua_pushstring(L,s.c_str());lua_setfield(L,-2,key);};
+    string("evidence_source","native_attributed_corpse_loot");string("defeat_action_id",defeat.action);
+    std::ostringstream hex;hex<<std::hex<<std::setfill('0')<<std::setw(16)<<r.targetGuid;
+    string("target_guid",hex.str());number("target_entry",r.targetEntry);number("observed_at_ms",now);
+    number("map_id",r.map);number("instance_id",r.instance);number("group_guid",r.group);
+    number("phase_mask",r.phase);number("target_phase_mask",r.targetPhase);number("loot_method",group->GetLootMethod());
+    lua_pushnumber(L,p->GetDistance(corpse));lua_setfield(L,-2,"distance_yards");
+    bit("native_loot_allowed",p->isAllowedToLoot(corpse));number("copper_available",corpse->loot.gold);
+    bit("actor_in_combat",p->IsInCombat());
+    bit("execution_available",false);bit("custody_observed",false);bit("inventory_capacity_verified",false);
+    lua_newtable(L);unsigned added=0;
+    // Ordinary corpse slots only. Quest/FFA per-player views and loot rolls
+    // require their own adapter; do not allocate them while observing.
+    for(unsigned slot=0;slot<corpse->loot.items.size()&&slot<16;++slot){
+        auto const& item=corpse->loot.items[slot];
+        if(item.is_looted||item.freeforall||item.needs_quest||!item.count||!item.AllowedForPlayer(p,corpse->GetGUID()))continue;
+        lua_newtable(L);number("slot",slot);number("item_id",item.itemid);number("count",item.count);
+        bit("blocked_by_native_distribution",item.is_blocked);lua_rawseti(L,-2,++added);
+    }
+    lua_setfield(L,-2,"items");lua_setfield(L,-2,"loot_observation");
+}
 inline int BindSoulDungeonEncounterActor(lua_State* L,Player* p)
 {
     using namespace AiMmoDungeonEncounterAuthority;
@@ -102,6 +156,7 @@ inline int ReadSoulDungeonEncounter(lua_State* L,Player* p)
         number("defeat_spell_id",defeat->spell);number("defeat_observed_at_ms",defeat->observed);
         std::ostringstream hex;hex<<std::hex<<std::setfill('0')<<std::setw(16)<<defeat->request.targetGuid;
         string("defeat_target_guid",hex.str());number("defeat_target_entry",defeat->request.targetEntry);
+        PushSoulDungeonLootObservation(L,p,*defeat);
     }
     auto action=p->soulEncounterMail.ReadMelee();
     if(action){string("melee_action_id",action->id);lua_pushboolean(L,!action->spent&&action->expires>AiMmoContinuousDuel::Now());lua_setfield(L,-2,"melee_action_pending");}

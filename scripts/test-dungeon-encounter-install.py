@@ -58,6 +58,13 @@ assert 'ScopedNativeDefeat soulNativeDefeat(killer, victim, attackType, spellPro
 assert 'azerothcore-dungeon-encounter-defeat.patch' in setup
 bridge=(root/'runtime/native/AiMmoDungeonEncounterLua.h').read_text()
 assert 'native_unit_kill_action' in bridge and 'target_defeat_observed' in bridge
+loot=bridge[bridge.index('inline void PushSoulDungeonLootObservation'):bridge.index('inline int BindSoulDungeonEncounterActor')]
+for required in ['now-defeat.observed>30000','NativeBoot()!=r.boot','GetCreature(ObjectGuid(r.targetGuid))',
+                 'corpse->IsAlive()','p->isAllowedToLoot(corpse)','item.AllowedForPlayer',
+                 'item.is_blocked','custody_observed','inventory_capacity_verified']:
+    assert required in loot,required
+for forbidden in ['FillLoot(', 'LootItemInSlot(', 'SendLoot(', 'StoreItem(', 'AddItem(', 'Roll(', 'CastSpell(']:
+    assert forbidden not in loot,forbidden
 assert 'lua_pushboolean(L,false);lua_setfield(L,-2,"gameplay_completion_observed")' in bridge
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',

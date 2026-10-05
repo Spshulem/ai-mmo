@@ -35,3 +35,21 @@ test("failure boundaries require native phase reasons; only kills have defeat ev
     expect(validateDungeonEncounterTerminal(e,scope).defeat).toBe(null);
   }
 });
+test("attributed corpse loot is own scoped observation, never permission or custody",()=>{
+  const loot={evidence_source:"native_attributed_corpse_loot",defeat_action_id:id(6),target_guid:scope.targetGuid,
+    target_entry:644,observed_at_ms:2050,map_id:36,instance_id:44,group_guid:55,phase_mask:1,target_phase_mask:1,
+    loot_method:3,distance_yards:4,native_loot_allowed:true,copper_available:10,actor_in_combat:false,execution_available:false,
+    custody_observed:false,inventory_capacity_verified:false,
+    items:[{slot:0,item_id:118,count:1,blocked_by_native_distribution:true}]} as const;
+  const e=event();e.payload.dungeon_encounter_receipt={...receipt(),loot_observation:loot};
+  const exact={...scope,mapId:36,instanceId:44,groupGuid:55,phaseMask:1,targetPhaseMask:1};
+  expect(validateDungeonEncounterTerminal(e,exact).loot_observation).toEqual(loot);
+  for(const patch of [{instanceId:45},{groupGuid:56},{phaseMask:2},{targetPhaseMask:2},{mapId:0}])
+    expect(()=>validateDungeonEncounterTerminal(e,{...exact,...patch})).toThrow();
+  for(const patch of [{execution_available:true},{custody_observed:true},{inventory_capacity_verified:true},
+    {defeat_action_id:id(9)},{target_guid:"f130000284000065"},{observed_at_ms:1999},{observed_at_ms:32001},
+    {items:[...loot.items,...loot.items]}])
+    expect(DungeonEncounterReceiptSchema.safeParse({...receipt(),loot_observation:{...loot,...patch}}).success).toBe(false);
+  expect(DungeonEncounterReceiptSchema.safeParse({...receipt(),phase:"failed",reason:"native_encounter_scope_changed",
+    defeat:null,loot_observation:loot}).success).toBe(false);
+});

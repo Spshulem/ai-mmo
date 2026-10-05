@@ -123,6 +123,24 @@ local function collectTerminals(run)
                             character_guid=m.character_guid,native_generation=m.native_generation,actor_generation=m.actor_generation,
                             expires_at_ms=run.expires,observed_at_ms=at,phase=phase,reason=reason,
                             evidence_source=r.evidence_source,gameplay_completion_observed=false,defeat=defeat}
+                    if defeat and type(r.loot_observation)=='table' then
+                        -- Copy the native optional observation, never retain
+                        -- a mutable table returned by the bridge across retries.
+                        local loot,copy=r.loot_observation,{}
+                        for _,key in ipairs({'evidence_source','defeat_action_id','target_guid','target_entry','observed_at_ms',
+                            'map_id','instance_id','group_guid','phase_mask','target_phase_mask','loot_method','distance_yards',
+                            'native_loot_allowed','copper_available','actor_in_combat','execution_available','custody_observed','inventory_capacity_verified'})do
+                            copy[key]=loot[key]
+                        end
+                        copy.items={}
+                        if type(loot.items)=='table' and #loot.items<=16 then
+                            for _,item in ipairs(loot.items)do
+                                if type(item)=='table' then copy.items[#copy.items+1]={slot=item.slot,item_id=item.item_id,
+                                    count=item.count,blocked_by_native_distribution=item.blocked_by_native_distribution} end
+                            end
+                        end
+                        receipt.loot_observation=copy
+                    end
                     run.terminals[i]={execution_lease_id=m.lease_id,reason=reason,dungeon_encounter_receipt=receipt,
                         available_adapters={}}
                     boundary=true

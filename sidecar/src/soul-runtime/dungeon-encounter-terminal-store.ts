@@ -44,7 +44,9 @@ export async function settleDungeonEncounterTerminal(c:PoolConnection,e:SoulLife
   const o=b.observation,r=validateDungeonEncounterTerminal(e,{leaseId:row.lease_id,encounterId:run.encounter_id,
     dispatchId:encoded.dispatch_id,characterGuid:Number(row.character_guid),nativeGeneration:o.instance.native_generation,
     actorGeneration:Number(row.actor_generation),targetGuid:o.target.guid,targetEntry:o.target.entry,
-    issuedAtMs:Number(row.issued_ms),expiresAtMs:Number(row.expiry_ms)});
+    issuedAtMs:Number(row.issued_ms),expiresAtMs:Number(row.expiry_ms),mapId:o.instance.map_id,
+    instanceId:o.instance.instance_id,groupGuid:o.instance.group_guid,phaseMask:o.instance.actor_phase_mask,
+    targetPhaseMask:o.target.phase_mask});
   if(r.defeat){
     const [actions]=await c.execute<RowDataPacket[]>(`SELECT detail_json,UNIX_TIMESTAMP(occurred_at)*1000 authorized_ms
       FROM soul_activity_event WHERE soul_id=? AND correlation_id=? AND event_type=? FOR UPDATE`,

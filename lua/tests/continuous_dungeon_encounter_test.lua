@@ -121,8 +121,17 @@ t=fixture(10);assert(E.accept(t))
 local r=receipts[101];r.phase='failed';r.reason='native_encounter_readiness_changed';r.observed_at_ms=now*1000
 r.target_defeat_observed=true;r.defeat_evidence_source='native_unit_kill_action';r.defeat_action_id=uuid(1234)
 r.defeat_spell_id=0;r.defeat_observed_at_ms=now*1000;r.defeat_target_guid='f130000284000064';r.defeat_target_entry=644
+r.loot_observation={evidence_source='native_attributed_corpse_loot',defeat_action_id=r.defeat_action_id,
+ target_guid=r.defeat_target_guid,target_entry=644,observed_at_ms=now*1000,map_id=36,instance_id=44,
+ group_guid=55,phase_mask=1,target_phase_mask=1,loot_method=3,distance_yards=4,native_loot_allowed=true,
+ copper_available=10,actor_in_combat=false,execution_available=false,custody_observed=false,inventory_capacity_verified=false,
+ items={{slot=0,item_id=118,count=1,blocked_by_native_distribution=true}}}
 E.drive();assert(active()==0 and #emitted==1)
 assert(emitted[1].kind=='dungeon.encounter.ended' and emitted[1].payload.dungeon_encounter_receipt.gameplay_completion_observed==false)
+local copied=emitted[1].payload.dungeon_encounter_receipt.loot_observation
+assert(copied.items[1].item_id==118 and copied.execution_available==false and copied.custody_observed==false)
+r.loot_observation.items[1].item_id=999;r.loot_observation.custody_observed=true
+assert(copied.items[1].item_id==118 and copied.custody_observed==false,'native loot values are frozen across transport retries')
 for guid,row in pairs(receipts)do if guid~=101 then row.phase='cancelled';row.reason='native_cancelled';row.observed_at_ms=now*1000 end end
 E.drive();assert(#emitted==5)
 for i=2,5 do assert(emitted[i].kind=='dungeon.encounter.failed' and emitted[i].payload.dungeon_encounter_receipt.defeat==nil)end
