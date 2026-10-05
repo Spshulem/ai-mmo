@@ -65,3 +65,20 @@ with tempfile.TemporaryDirectory(prefix='aimmo-native-arrival-install-') as dire
     assert installed.count('if (bot && bot->soulDuel.Active()) return false;') == 1
     assert installed.index('AiMmoPartyDeparture::Drive(this)') < installed.index('AiMmoAuctionTravel::Drive(this)')
 print('Fresh auction prerequisite and party arrival binding order PASS')
+
+with tempfile.TemporaryDirectory(prefix='aimmo-native-lua-install-') as directory:
+    work = Path(directory)
+    target = work / 'src/LuaEngine/LuaFunctions.cpp'
+    target.parent.mkdir(parents=True)
+    target.write_text('#include "AiMmoSoulPvpLua.h"\n'
+                      '    { "GetArenaPoints", &LuaPlayer::GetArenaPoints },\n'
+                      '    { "ReadSoulWarsongOpportunity", &LuaPlayer::ReadSoulWarsongOpportunity },\n')
+    for name in ('mod-ale-soul-recovery.patch', 'mod-ale-quest-execution-observation.patch',
+                 'mod-ale-quest-execution-revocation.patch', 'mod-ale-auction-travel.patch',
+                 'mod-ale-instance-exit.patch'):
+        subprocess.run(['git', 'apply', '--check', str(patches / name)], cwd=work, check=True)
+        subprocess.run(['git', 'apply', str(patches / name)], cwd=work, check=True)
+    installed = target.read_text()
+    for marker in ('ExecuteSoulExit', 'ReadSoulRecovery', 'RevokeOwnedQuestExecution', 'StartOwnedAuctionTrip'):
+        assert installed.count('&LuaPlayer::' + marker) == 1
+print('Fresh Lua recovery/quest/auction/exit registrations coexist PASS')
