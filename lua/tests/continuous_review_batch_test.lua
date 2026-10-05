@@ -62,7 +62,7 @@ now=1706;timers[1]()
 assert(#observations==22,'wider sampling must remain bounded even with a full page')
 assert(bindings==20,'outside-cohort observations cannot call the native encounter binding')
 due=true;rejectBinding=true;now=1900;timers[1]()
-assert(#observations==26,'failed native epoch binding cannot enqueue a self snapshot')
-for i=23,26 do assert(observations[i].soul~=3,'failed actor binding must fail closed') end
+assert(#observations==27,'failed native epoch binding cannot enqueue a self snapshot or steal a successful batch slot')
+for i=23,27 do assert(observations[i].soul~=3,'failed actor binding must fail closed') end
 os.getenv,os.time=oldEnv,oldTime
 print('Bounded due-cohort review throughput, cursor fairness and wider isolation PASS')
