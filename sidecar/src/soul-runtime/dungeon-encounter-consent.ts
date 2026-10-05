@@ -32,7 +32,7 @@ function sharedIdentity(o: DungeonEncounterObservation) {
     roster: o.instance.member_character_guids, target_guid: o.target.guid,
     target_entry: o.target.entry, target_phase_mask: o.target.phase_mask };
 }
-function ownIdentity(o: DungeonEncounterObservation) {
+export function dungeonEncounterIdentity(o: DungeonEncounterObservation) {
   return { ...sharedIdentity(o), body: o.instance.character_guid, native_generation: o.instance.native_generation,
     actor_generation: o.instance.actor_generation, role: o.instance.native_role };
 }
@@ -61,7 +61,7 @@ function cohortValid(cohort: ReadonlySet<number>) {
 }
 
 /** Build only from bounded persisted/current native self reads, never peer
- * claims. No production hydration/offer/dispatch is enabled by this module. */
+ * claims. Offers are not consent, dispatch or native execution authority. */
 export function buildDungeonEncounterOffer(event: SoulLifeEvent,
   candidates: readonly { event: SoulLifeEvent; characterGuid: number }[], cohort: ReadonlySet<number>, nowMs: number) {
   if (!cohortValid(cohort) || !cohort.has(event.soul_id) || !nativeSelf(event,event.source.boot_id) ||
@@ -87,7 +87,7 @@ export function buildDungeonEncounterOffer(event: SoulLifeEvent,
   // Exclude distance/combat observations from stable identity. Five model
   // latencies cannot mint different consent runs for the same finite encounter.
   const digest = lifeDigest({boot:event.source.boot_id,start,members:members.map(m =>
-    ({soul_id:m.soul_id,identity:ownIdentity(m.observation)}))});
+    ({soul_id:m.soul_id,identity:dungeonEncounterIdentity(m.observation)}))});
   const encounter = `${digest.slice(0,8)}-${digest.slice(8,12)}-5${digest.slice(13,16)}-8${digest.slice(17,20)}-${digest.slice(20,32)}`;
   const parsed = DungeonEncounterOfferSchema.safeParse({ encounter_id:encounter, boot_id:event.source.boot_id,
     window_start_ms:start,expires_at_ms:start+120_000,members,execution_available:false,
@@ -151,7 +151,7 @@ export function validateDungeonEncounterConsentSet(input: {
         a.expiresAtMs>a.committedAtMs+decision.activity!.expires_after_ms ||
         current.actor_generation!==o.instance.actor_generation || current.observed_at_ms>nowMs ||
         nowMs-current.occurred_at_ms>5000 || current.occurred_at_ms<e.occurred_at_ms ||
-        lifeDigest(ownIdentity(origin))!==lifeDigest(ownIdentity(o)) ||
+        lifeDigest(dungeonEncounterIdentity(origin))!==lifeDigest(dungeonEncounterIdentity(o)) ||
         lifeDigest(offer.members.map(m=>m.soul_id))!==lifeDigest(roster)) deny();
     const identity=lifeDigest(sharedIdentity(o));
     if((shared!==undefined && shared!==identity) || (encounter!==undefined && encounter!==offer.encounter_id)) deny();
@@ -163,7 +163,7 @@ export function validateDungeonEncounterConsentSet(input: {
   // approved CURRENT own reads, not simply a matching run UUID/body roster.
   for(const offer of offers) for(const member of offer.members) {
     const current=fresh.find(e=>e.soul_id===member.soul_id);
-    if(!current || lifeDigest(ownIdentity(member.observation))!==lifeDigest(ownIdentity(
+    if(!current || lifeDigest(dungeonEncounterIdentity(member.observation))!==lifeDigest(dungeonEncounterIdentity(
       DungeonEncounterObservationSchema.parse(current.payload.dungeon_encounter_observation)))) deny();
   }
   return {lockOrder:roster,encounterId:encounter!,expiresAtMs:Math.min(...approvals.map(a=>a.expiresAtMs)),

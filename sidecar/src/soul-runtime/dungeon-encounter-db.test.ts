@@ -1,0 +1,154 @@
+import "../test-env.ts";
+import { beforeAll, afterAll, describe, expect, test } from "bun:test";
+import mysql, { type Pool } from "mysql2/promise";
+import { ContinuousLifeStore } from "./continuous-life-store.ts";
+import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
+import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dungeon-encounter-consent.ts";
+import { claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
+
+describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five real MySQL authority",()=>{
+  const schema=`ai_mmo_encounter_test_${crypto.randomUUID().replaceAll("-","")}`,boot=crypto.randomUUID();
+  const cohort=new Set(Array.from({length:100},(_,i)=>i+1));
+  let admin:Pool,db:Pool,fixture:Pool,created=false,nextSoul=0;
+  beforeAll(async()=>{
+    const config={host:process.env.MYSQL_HOST??"127.0.0.1",port:Number(process.env.MYSQL_PORT??3306),
+      user:process.env.MYSQL_USER??"root",password:process.env.MYSQL_PASSWORD,connectionLimit:8,multipleStatements:true};
+    admin=mysql.createPool(config);await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
+    db=mysql.createPool({...config,database:schema});
+    for(const table of ["soul","soul_player_profile","soul_playerbot","soul_goal","soul_commitment",
+      "soul_commitment_participant","soul_native_runtime","soul_native_actor_session","soul_duel_commitment","memory","soul_activity_event"])
+      await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
+    for(const name of ["040_continuous_soul_lives.sql","041_continuous_soul_execution_leases.sql","042_continuous_soul_runtime_indexes.sql"])
+      await db.query((await Bun.file(new URL(`../../../sql/ai_mmo/${name}`,import.meta.url)).text()).replace("USE ai_mmo;",`USE \`${schema}\`;`));
+    await db.query("CREATE TABLE encounter_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)");
+    await db.query("INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)",[boot,Date.now()]);
+    fixture=new Proxy(db,{get(target,key){
+      if(key==="getConnection")return async()=>{
+        const c=await target.getConnection();return new Proxy(c,{get(connection,k){
+          if(k==="execute")return(sql:string,args:any[])=>connection.execute(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
+          const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
+        }});
+      };
+      const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
+    }}) as Pool;
+  },30000);
+  afterAll(async()=>{
+    if(db)await db.end();if(admin){if(created&&/^ai_mmo_encounter_test_[a-f0-9]{32}$/.test(schema))
+      await admin.query(`DROP DATABASE \`${schema}\``);await admin.end();}
+  },30000);
+  async function approved(){
+    const souls=Array.from({length:5},()=>++nextSoul),bodies=souls.map(n=>n+100),now=Date.now();
+    const store=new ContinuousLifeStore(fixture);
+    const observations=souls.map((soul,i)=>({instance:{character_guid:bodies[i],actor_generation:7,
+      native_generation:22+i,dungeon_id:6,map_id:36,instance_id:44,group_guid:55,actor_phase_mask:1,
+      member_character_guids:bodies,native_role:["tank","healer","damage","damage","damage"][i],
+      alive:true,in_combat:false,encounter_authority_available:false,gameplay_completion_observed:false,
+      evidence_source:"native_dungeon_instance_membership"},target:{guid:"f130000284000064",entry:644,
+      phase_mask:1,distance_yards:12,alive:true,hostile:true,attackable:true,evidence_source:"native_dungeon_hostile_creature"}}));
+    const offer=DungeonEncounterOfferSchema.parse({encounter_id:crypto.randomUUID(),boot_id:boot,
+      window_start_ms:now-1,expires_at_ms:now+119999,members:souls.map((soul_id,i)=>({soul_id,observation:observations[i]})),
+      execution_available:false,evidence_source:"persisted_native_encounter_roster"});
+    const events:ReturnType<typeof SoulLifeEventSchema.parse>[]=[],decisions:ReturnType<typeof SoulLifeDecisionSchema.parse>[]=[];
+    for(let i=0;i<5;i++){
+      const soul=souls[i]!;
+      await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+        VALUES(?,?,1,'EncounterFixture','{}','alliance','fixture')`,[soul,soul]);
+      await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(?,?,1,1,1,20)",[soul,bodies[i]]);
+      await db.query("INSERT INTO encounter_fixture_characters VALUES(?,1)",[bodies[i]]);
+      const event=SoulLifeEventSchema.parse({event_id:crypto.randomUUID(),soul_id:soul,
+        source:{kind:"native",identity:"worldserver.quest",boot_id:boot},dedupe_key:crypto.randomUUID(),
+        kind:"quest.snapshot",actor_soul_id:soul,actor_generation:7,occurred_at_ms:Date.now(),observed_at_ms:Date.now(),
+        audience:"self",authority:"observed",payload_version:1,payload:{dungeon_encounter_observation:observations[i],
+          dungeon_encounter_offer:offer,available_adapters:["dungeon_encounter"]}});
+      const decision=SoulLifeDecisionSchema.parse({decision_id:crypto.randomUUID(),disposition:"commit",
+        motivation:{change:"revise",state:{aspirations:[],concerns:[],preferences:[],uncertainties:[],summary:"My independent encounter choice."},evidence:[event.event_id]},
+        relationships:[],speech:null,activity:{activity_id:crypto.randomUUID(),adapter:"dungeon_encounter",purpose:"One exact creature only",
+          scope:{objective:"Native target only",target_ids:[644],participant_soul_ids:souls.filter(n=>n!==soul),
+            item_id:null,quantity:null,max_price_copper:null,constraints:dungeonEncounterConstraints(offer)},review_after_ms:5000,expires_after_ms:60000},
+        attention:{routine_event_kinds:[],review_after_ms:5000},rationale:"Own independent consent",evidence:[event.event_id]});
+      await store.ingest(event);const claim=await store.claim("encounter-fixture",soul);
+      expect((await store.commit(claim!,decision,{model:"gpt-5.6-luna"})).committed).toBe(true);
+      events.push(event);decisions.push(decision);
+    }
+    return {events,decisions,store,input:{boot_id:boot,fresh_event_ids:events.map(e=>e.event_id)},offer};
+  }
+  async function states(f:Awaited<ReturnType<typeof approved>>){
+    const [rows]=await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE activity_id IN (?) ORDER BY soul_id",
+      [f.decisions.map(d=>d.activity!.activity_id)]);return rows.map(r=>r.state);
+  }
+  function brokenAt(eventType:string){let n=0;return new Proxy(fixture,{get(target,key){
+    if(key==="getConnection")return async()=>{const c=await target.getConnection();return new Proxy(c,{get(connection,k){
+      if(k==="execute")return(sql:string,args:any[])=>{
+        if(sql.includes("INSERT INTO soul_activity_event")&&args[1]===eventType&&++n===5)throw new Error("synthetic fifth marker failure");
+        return connection.execute(sql,args);
+      };const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
+    }});};const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
+  }}) as Pool;}
+  test("reversed concurrent claims share immutable leases; dispatch is exact and one-shot",async()=>{
+    const f=await approved();const [a,b]=await Promise.all([claimDungeonEncounter(fixture,f.input,cohort),
+      claimDungeonEncounter(fixture,{...f.input,fresh_event_ids:[...f.input.fresh_event_ids].reverse()},cohort)]);
+    expect(a).toEqual(b);expect(a.execution_available).toBe(false);expect(await states(f)).toEqual(Array(5).fill("issued"));
+    await expect(commitDungeonEncounterDispatch(fixture,f.input,cohort,crypto.randomUUID())).rejects.toThrow();
+    expect(await states(f)).toEqual(Array(5).fill("issued"));
+    const committed=await commitDungeonEncounterDispatch(fixture,f.input,cohort,a.encounter_id);
+    expect(committed.run).toEqual(a);expect(committed.dispatch_id).toBeString();expect(committed.native_execution_observed).toBe(false);
+    expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
+    await expect(commitDungeonEncounterDispatch(fixture,f.input,cohort,a.encounter_id)).rejects.toThrow();
+    await expect(claimDungeonEncounter(fixture,f.input,cohort)).rejects.toThrow();
+  });
+  test("fifth claim/dispatch marker failures roll back all leases and acknowledgments",async()=>{
+    const f=await approved();await expect(claimDungeonEncounter(brokenAt("dungeon.encounter.claimed"),f.input,cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual([]);
+    const [plans]=await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id IN (?)",[f.decisions.map(d=>d.activity!.activity_id)]);
+    expect(plans.every(p=>p.state==="approved")).toBe(true);
+    const run=await claimDungeonEncounter(fixture,f.input,cohort);
+    await expect(commitDungeonEncounterDispatch(brokenAt("dungeon.encounter.dispatch_committed"),f.input,cohort,run.encounter_id)).rejects.toThrow();
+    expect(await states(f)).toEqual(Array(5).fill("issued"));
+    const [[markers]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_activity_event WHERE event_type='dungeon.encounter.dispatch_committed'
+      AND soul_id IN (?)`,[f.events.map(e=>e.soul_id)]);expect(Number(markers.n)).toBe(0);
+    expect((await commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id)).dispatch_id).toBeString();
+  });
+  test("JEV, missing owners, offline/remapped bodies, result corruption and cancelled plans deny atomically",async()=>{
+    for(const change of ["jev","missing","offline","remapped","hash","cancelled","scope"]){
+      const f=await approved(),d=f.decisions[4]!,e=f.events[4]!;
+      if(change==="jev")await db.query("UPDATE soul_life_decision SET model='jev' WHERE decision_id=?",[d.decision_id]);
+      if(change==="offline")await db.query("UPDATE encounter_fixture_characters SET online=0 WHERE guid=?",[e.soul_id+100]);
+      if(change==="remapped")await db.query("UPDATE soul_playerbot SET character_guid=9999 WHERE soul_id=?",[e.soul_id]);
+      if(change==="hash")await db.query("UPDATE soul_life_decision SET result_hash=REPEAT('0',64) WHERE decision_id=?",[d.decision_id]);
+      if(change==="cancelled")await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[d.activity!.activity_id]);
+      if(change==="scope")await db.query("UPDATE soul_activity_plan SET scope_json='{}' WHERE activity_id=?",[d.activity!.activity_id]);
+      const input=change==="missing"?{...f.input,fresh_event_ids:[...f.input.fresh_event_ids.slice(0,4),crypto.randomUUID()]}:f.input;
+      await expect(claimDungeonEncounter(fixture,input,cohort)).rejects.toThrow();expect(await states(f)).toEqual([]);
+    }
+  });
+  test("newer distance-only reads preserve immutable claim; target/generation/malformed reads deny dispatch",async()=>{
+    for(const change of ["distance","target","generation","missing"]){
+      const f=await approved(),run=await claimDungeonEncounter(fixture,f.input,cohort),prior=f.events[4]!;
+      const e=structuredClone(prior);e.event_id=crypto.randomUUID();e.dedupe_key=crypto.randomUUID();
+      e.occurred_at_ms=Math.max(Date.now(),prior.occurred_at_ms+1);e.observed_at_ms=e.occurred_at_ms;
+      const observation=e.payload.dungeon_encounter_observation as any;
+      if(change==="distance")observation.target.distance_yards+=1;
+      if(change==="target")observation.target.guid="f130000284000065";
+      if(change==="generation")observation.instance.native_generation++;
+      if(change==="missing")e.payload={};
+      await f.store.ingest(e);
+      if(change==="distance")expect(await claimDungeonEncounter(fixture,f.input,cohort)).toEqual(run);
+      else await expect(commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id)).rejects.toThrow();
+      expect(await states(f)).toEqual(Array(5).fill("issued"));
+    }
+  });
+  test("cancellation after claim, terminal lease, stale read, expiry and restart cannot dispatch or renew",async()=>{
+    for(const change of ["cancelled","terminal","stale","expired","restart"]){
+      const f=await approved(),run=await claimDungeonEncounter(fixture,f.input,cohort);
+      if(change==="cancelled")await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[run.bindings[4]!.activity_id]);
+      if(change==="terminal")await db.query("UPDATE soul_activity_execution_lease SET state='failed' WHERE lease_id=?",[run.bindings[4]!.lease_id]);
+      if(change==="stale")await db.query("UPDATE soul_life_event SET occurred_at_ms=occurred_at_ms-10000 WHERE event_id=?",[f.events[4]!.event_id]);
+      if(change==="expired")await db.query("UPDATE soul_activity_execution_lease SET expires_at=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE lease_id=?",[run.bindings[4]!.lease_id]);
+      if(change==="restart")await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()]);
+      try{
+        await expect(commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id)).rejects.toThrow();
+        await expect(claimDungeonEncounter(fixture,f.input,cohort)).rejects.toThrow();
+      }finally{if(change==="restart")await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[boot]);}
+    }
+  });
+});
