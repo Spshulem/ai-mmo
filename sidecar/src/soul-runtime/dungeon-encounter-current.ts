@@ -1,0 +1,154 @@
+import { z } from "zod";
+import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
+import { recordSoulActivity } from "../activity.ts";
+import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema } from "./continuous-life.ts";
+import { DungeonEncounterRunSchema, DungeonEncounterClaimError } from "./dungeon-encounter-store.ts";
+import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
+import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
+import { RecoveryObservationSchema } from "./recovery.ts";
+
+const uuid=z.string().uuid();
+export const DungeonEncounterCurrentSchema=z.object({boot_id:uuid,encounter_id:uuid,dispatch_id:uuid,
+  lease_ids:z.array(uuid).length(5).refine(ids=>new Set(ids).size===5)}).strict();
+export type DungeonEncounterCurrent=z.infer<typeof DungeonEncounterCurrentSchema>;
+const ConsumeSchema=DungeonEncounterCurrentSchema.extend({owner_soul_id:z.number().int().safe().positive(),
+  owner_lease_id:uuid,wire:z.string().min(1).max(2048)}).strict();
+export type DungeonEncounterConsume=z.infer<typeof ConsumeSchema>;
+const deny=():never=>{throw new DungeonEncounterClaimError();};
+const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
+const validCohort=(cohort:ReadonlySet<number>)=>cohort.size===100&&[...cohort].every(id=>Number.isSafeInteger(id)&&id>0);
+function eventFrom(row:RowDataPacket,origin=false){
+  return SoulLifeEventSchema.parse({event_id:row.event_id,soul_id:Number(row.actor_soul_id),
+    source:{kind:row.source_kind,identity:row.source_identity,boot_id:row.source_boot_id},dedupe_key:row.dedupe_key,
+    kind:row.event_kind,actor_soul_id:Number(row.actor_soul_id),actor_generation:Number(origin?row.origin_actor_generation:row.actor_generation),
+    occurred_at_ms:Number(row.occurred_at_ms),observed_at_ms:Number(row.observed_at_ms),audience:row.audience,
+    authority:row.authority,payload_version:Number(row.payload_version),payload:decode(row.payload_json)});
+}
+
+/** Durable consent/dispatch currency, not native eligibility or encounter
+ * permission. During combat admission-only target observations may be absent;
+ * native owners must synchronously validate target/phase and all-five fresh
+ * ledgers before EACH motor action. No observation/lease lifetime is renewed. */
+async function readCurrent(db:Pick<Pool,"execute">,input:DungeonEncounterCurrent,cohort:ReadonlySet<number>,locking=false){
+  if(!validCohort(cohort))deny();
+  const placeholders=input.lease_ids.map(()=>"?").join(",");
+  if(locking){
+    const [runtime]=await db.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
+    if(runtime[0]?.boot_id!==input.boot_id)deny();
+    const [owners]=await db.execute<RowDataPacket[]>(`SELECT soul_id,activity_id FROM soul_activity_execution_lease
+      WHERE lease_id IN (${placeholders}) ORDER BY soul_id LIMIT 6`,input.lease_ids);
+    if(owners.length!==5||new Set(owners.map(r=>Number(r.soul_id))).size!==5||owners.some(r=>!cohort.has(Number(r.soul_id))))deny();
+    // Same cancellation/appraisal lock order as claim/dispatch: all owner
+    // life rows precede plan/lease/marker locks, even for reversed inputs.
+    for(const owner of owners){
+      const [life]=await db.execute<RowDataPacket[]>("SELECT active_activity_id FROM soul_life_state WHERE soul_id=? FOR UPDATE",[owner.soul_id]);
+      if(life[0]?.active_activity_id!==owner.activity_id)deny();
+    }
+  }
+  const [rows]=await db.execute<RowDataPacket[]>(`SELECT l.*,UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,
+      a.scope_json,UNIX_TIMESTAMP(a.expires_at)*1000 plan_expiry_ms,d.result_json,d.result_hash,
+      UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,e.event_id,e.source_kind,e.source_identity,e.source_boot_id,
+      e.dedupe_key,e.event_kind,e.actor_soul_id,e.actor_generation origin_actor_generation,e.occurred_at_ms,
+      e.observed_at_ms,e.audience,e.authority,e.payload_version,e.payload_json,
+      m.detail_json claim_detail,x.detail_json dispatch_detail
+    FROM soul_activity_execution_lease l
+    JOIN soul_activity_plan a ON a.activity_id=l.activity_id AND a.soul_id=l.soul_id AND a.version=l.activity_version
+      AND a.parent_decision_id=l.decision_id AND a.adapter='dungeon_encounter' AND a.state='active' AND a.expires_at>NOW(3)
+    JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.soul_id=l.soul_id AND d.state='committed' AND d.model='gpt-5.6-luna'
+    JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+    JOIN soul_life_state s ON s.soul_id=l.soul_id AND s.active_activity_id=l.activity_id
+    JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
+    JOIN acore_characters.characters body ON body.guid=p.character_guid AND body.online=1
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
+    JOIN soul_activity_event m ON m.correlation_id=l.lease_id AND m.soul_id=l.soul_id AND m.event_type='dungeon.encounter.claimed'
+    JOIN soul_activity_event x ON x.correlation_id=l.lease_id AND x.soul_id=l.soul_id AND x.event_type='dungeon.encounter.dispatch_committed'
+    WHERE l.lease_id IN (${placeholders}) AND l.boot_id=? AND l.adapter='dungeon_encounter'
+      AND l.state='acknowledged' AND l.expires_at>NOW(3) ORDER BY l.soul_id LIMIT 6${locking?" FOR UPDATE":""}`,
+  [...input.lease_ids,input.boot_id]);
+  if(rows.length!==5||new Set(rows.map(r=>Number(r.soul_id))).size!==5)deny();
+  const now=Date.now();let runDigest:string|undefined;
+  let dispatch:ReturnType<typeof encodeDungeonEncounter>|undefined;
+  for(const row of rows){
+    if(!cohort.has(Number(row.soul_id)))deny();
+    const claimed=decode(row.claim_detail),committed=decode(row.dispatch_detail);
+    const run=DungeonEncounterRunSchema.parse(decode(claimed.run_json));
+    const digest=lifeDigest(run);
+    if(run.boot_id!==input.boot_id||run.encounter_id!==input.encounter_id||
+        claimed.native_outcome_observed!==false||committed.native_outcome_observed!==false||
+        committed.boot_id!==input.boot_id||committed.dispatch_id!==input.dispatch_id||
+        lifeDigest(decode(committed.run_json))!==digest||(runDigest!==undefined&&runDigest!==digest))deny();
+    runDigest=digest;
+    const b=run.bindings.find(b=>b.lease_id===row.lease_id);
+    if(!b||b.soul_id!==Number(row.soul_id)||b.activity_id!==row.activity_id||b.activity_version!==Number(row.activity_version)||
+        b.decision_id!==row.decision_id||b.observation.instance.character_guid!==Number(row.character_guid)||
+        b.observation.instance.actor_generation!==Number(row.actor_generation)||b.observation.target.entry!==Number(row.target_id)||
+        run.expires_at_ms!==Number(row.expiry_ms)||run.expires_at_ms>Number(row.plan_expiry_ms))deny();
+    const decision=SoulLifeDecisionSchema.parse(decode(row.result_json)),origin=eventFrom(row,true);
+    if(decision.decision_id!==b.decision_id||decision.activity?.activity_id!==b.activity_id||
+        lifeDigest(decision)!==row.result_hash||lifeDigest(decision.activity.scope)!==lifeDigest(decode(row.scope_json))||
+        run.expires_at_ms>Number(row.committed_ms)+decision.activity.expires_after_ms)deny();
+    const offer=validateDungeonEncounterScope(decision,origin,Number(row.committed_ms));
+    if(offer.encounter_id!==input.encounter_id||offer.boot_id!==input.boot_id||run.expires_at_ms>offer.expires_at_ms||
+        lifeDigest(dungeonEncounterIdentity(DungeonEncounterObservationSchema.parse(origin.payload.dungeon_encounter_observation)))!==
+        lifeDigest(dungeonEncounterIdentity(b.observation)))deny();
+    const [latest]=await db.execute<RowDataPacket[]>(`SELECT * FROM soul_life_event WHERE source_kind='native'
+      AND source_identity='worldserver.quest' AND source_boot_id=? AND actor_soul_id=? AND event_kind='quest.snapshot'
+      AND audience='self' AND authority='observed' ORDER BY occurred_at_ms DESC,observed_at_ms DESC,event_id DESC LIMIT 1${locking?" FOR UPDATE":""}`,
+    [input.boot_id,b.soul_id]);
+    if(!latest[0])deny();const current=eventFrom(latest[0]!);
+    if(current.actor_generation!==b.observation.instance.actor_generation||current.observed_at_ms>now||
+        current.occurred_at_ms<origin.occurred_at_ms)deny();
+    if(current.payload.dungeon_encounter_observation!=null){
+      const o=DungeonEncounterObservationSchema.parse(current.payload.dungeon_encounter_observation);
+      if(lifeDigest(dungeonEncounterIdentity(o))!==lifeDigest(dungeonEncounterIdentity(b.observation)))deny();
+    }else{
+      const recovery=RecoveryObservationSchema.parse(current.payload.recovery),i=b.observation.instance;
+      if(recovery.generation!==i.actor_generation||recovery.native_generation!==i.native_generation||
+          recovery.map_id!==i.map_id||recovery.instance_id!==i.instance_id||!recovery.in_dungeon||!recovery.grouped)deny();
+    }
+    dispatch=encodeDungeonEncounter({run,dispatch_id:input.dispatch_id,native_execution_observed:false},now);
+    if(dispatch.members.some(m=>!input.lease_ids.includes(m.lease_id)))deny();
+  }
+  if(!dispatch)deny();return dispatch!;
+}
+const consumedDetail=(input:DungeonEncounterCurrent,wire:string)=>({boot_id:input.boot_id,encounter_id:input.encounter_id,
+  dispatch_id:input.dispatch_id,wire_hash:lifeDigest(wire),native_outcome_observed:false});
+
+/** Acknowledged dispatch is not consumption. No response loss, process
+ * restart, changed run/lease or concurrent request may consume this owner twice.
+ * Native code must first reserve its local durable replay marker too. */
+export async function consumeDungeonEncounterOwner(db:Pool,raw:DungeonEncounterConsume,cohort:ReadonlySet<number>){
+  const input=ConsumeSchema.parse(raw);if(!validCohort(cohort))deny();
+  const c:PoolConnection=await db.getConnection();
+  try{
+    await c.beginTransaction();const current=await readCurrent(c,input,cohort,true);
+    const owner=current.members.find(m=>m.soul_id===input.owner_soul_id&&m.lease_id===input.owner_lease_id);
+    if(!owner||owner.wire!==input.wire)deny();
+    const [prior]=await c.execute<RowDataPacket[]>(`SELECT event_id FROM soul_activity_event
+      WHERE event_type='dungeon.encounter.owner_consumed' AND correlation_id=? FOR UPDATE`,[owner!.lease_id]);
+    if(prior.length)deny();
+    if(!await recordSoulActivity(c,{eventType:"dungeon.encounter.owner_consumed",source:"coordination",soulId:owner!.soul_id,
+      correlationId:owner!.lease_id,summary:"One exact owner dispatch consumed durably; native gameplay unobserved.",
+      detail:consumedDetail(input,owner!.wire)}))deny();
+    await c.commit();return {consumed:true as const,native_execution_observed:false as const};
+  }catch(error){await c.rollback();throw error;}finally{c.release();}
+}
+
+/** All five durable consumes and approvals must remain current. This is a
+ * supplement to synchronous owner-native checks, never a cached motor permit. */
+export async function currentDungeonEncounter(db:Pool,raw:DungeonEncounterCurrent,cohort:ReadonlySet<number>):Promise<boolean>{
+  const parsed=DungeonEncounterCurrentSchema.safeParse(raw);if(!parsed.success||!validCohort(cohort))return false;
+  // One read-only repeatable-read view for all five approvals and markers.
+  // Currency polling never serializes the entire party behind write locks.
+  const c=await db.getConnection();
+  try{
+    await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await c.beginTransaction();const input=parsed.data,current=await readCurrent(c,input,cohort);
+    for(const owner of current.members){
+      const [markers]=await c.execute<RowDataPacket[]>(`SELECT detail_json FROM soul_activity_event
+        WHERE event_type='dungeon.encounter.owner_consumed' AND correlation_id=? AND soul_id=?`,[owner.lease_id,owner.soul_id]);
+      if(markers.length!==1||lifeDigest(decode(markers[0]!.detail_json))!==lifeDigest(consumedDetail(input,owner.wire)))deny();
+    }
+    await c.commit();return true;
+  }catch{await c.rollback();return false;}finally{c.release();}
+}
