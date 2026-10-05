@@ -4,6 +4,7 @@ import {buildDungeonLootOffers,DungeonLootOfferSchema,dungeonLootConstraints,
   validateDungeonLootConsent,validateDungeonLootScope} from "./dungeon-loot-consent.ts";
 import {lifeJudgment} from "./judgment.ts";
 import {ContinuousLifeStore} from "./continuous-life-store.ts";
+import {validateFreshDungeonLootRead} from "./dungeon-loot-store.ts";
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 function fixture(){
   const event=SoulLifeEventSchema.parse({event_id:id(5),soul_id:1,
@@ -127,4 +128,27 @@ test("the real commit boundary rejects non-Luna loot decisions before any transa
     await expect(store.commit(claim,f.decision,{model:"gpt-5.6-luna"})).rejects.toThrow("fixture_transaction_boundary");
     expect(connections).toBe(1); // Consent validation only, never a DB/native success claim.
   }finally{clock.mockRestore();}
+});
+test("fresh loot admission binds exact actor, native slot/distribution, roster and finite window",()=>{
+  const f=fixture(),o=f.offer,roster=[101,102,103,104,105];
+  const read={character_guid:101,native_generation:22,actor_generation:0,encounter_id:o.encounter_id,
+    dispatch_id:o.dispatch_id,defeat_lease_id:o.defeat_lease_id,defeat_action_id:o.defeat_action_id,
+    defeat_observed_at_ms:o.defeat_observed_at_ms,member_character_guids:roster,
+    loot_observation:{...receipt(f).loot_observation,observed_at_ms:2200}};
+  const event={...f.event,kind:"quest.snapshot",occurred_at_ms:2200,observed_at_ms:2200,payload:{dungeon_loot_read:read}};
+  expect(validateFreshDungeonLootRead(event,o,roster,2201)).toEqual(read);
+  for(const patch of [{character_guid:102},{native_generation:23},{actor_generation:1},{defeat_action_id:id(9)},
+    {encounter_id:id(9)},{dispatch_id:id(9)},{defeat_lease_id:id(9)},{defeat_observed_at_ms:2001},
+    {member_character_guids:[101,102,103,104,106]}])
+    expect(()=>validateFreshDungeonLootRead({...event,payload:{dungeon_loot_read:{...read,...patch}}},o,roster,2201)).toThrow();
+  for(const patch of [{native_loot_allowed:false},{actor_in_combat:true},{distance_yards:5.01},{loot_method:2},
+    {instance_id:45},{group_guid:56},{phase_mask:2},{target_phase_mask:2},{target_guid:"f130000284000065"},
+    {items:[]},{items:[{slot:0,item_id:118,count:1,blocked_by_native_distribution:false}]},
+    {items:[{slot:0,item_id:118,count:2,blocked_by_native_distribution:true}]},{observed_at_ms:2199}])
+    expect(()=>validateFreshDungeonLootRead({...event,payload:{dungeon_loot_read:{...read,
+      loot_observation:{...read.loot_observation,...patch}}}},o,roster,2201)).toThrow();
+  for(const patch of [{source:{kind:"model",identity:"worldserver.quest",boot_id:id(4)}},{actor_soul_id:2},
+    {actor_generation:1},{kind:"dungeon.encounter.ended"},{audience:"group"},{authority:"claimed"}])
+    expect(()=>validateFreshDungeonLootRead({...event,...patch} as any,o,roster,2201)).toThrow();
+  for(const now of [2199,7201,32000,NaN])expect(()=>validateFreshDungeonLootRead(event,o,roster,now)).toThrow();
 });

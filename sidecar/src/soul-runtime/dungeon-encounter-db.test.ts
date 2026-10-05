@@ -1,4 +1,6 @@
 import "../test-env.ts";
+import {buildDungeonLootOffers,dungeonLootConstraints} from "./dungeon-loot-consent.ts";
+import {claimDungeonLoot,authorizeDungeonLootDispatch} from "./dungeon-loot-store.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
@@ -95,7 +97,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       };const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
     }});};const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
   }}) as Pool;}
-  async function terminalFixture(){
+  async function terminalFixture(withLoot=false){
     const f=await approved();
     // Run last: these extra fixture rows must not change earlier zero-marker
     // assertions. This independent fixture still uses exactly 100 soul IDs.
@@ -120,7 +122,19 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
         evidence_source:"native_encounter_owner_bridge",gameplay_completion_observed:false,
         defeat:{action_id:action,spell_id:0,target_guid:b.observation.target.guid,target_entry:b.observation.target.entry,
           observed_at_ms:now,evidence_source:"native_unit_kill_action"}}}});
+    if(withLoot){
+      (terminal.payload.dungeon_encounter_receipt as any).loot_observation={evidence_source:"native_attributed_corpse_loot",
+        defeat_action_id:action,target_guid:b.observation.target.guid,target_entry:b.observation.target.entry,
+        observed_at_ms:now,map_id:36,instance_id:44,group_guid:55,phase_mask:1,target_phase_mask:1,
+        loot_method:3,distance_yards:4,native_loot_allowed:true,copper_available:0,actor_in_combat:false,
+        execution_available:false,custody_observed:false,inventory_capacity_verified:false,
+        items:[{slot:0,item_id:118,count:2,blocked_by_native_distribution:false}]};
+      terminal.payload.dungeon_loot_offer=buildDungeonLootOffers({event:terminal,characterGuid:own.character_guid,
+        nativeGeneration:b.observation.instance.native_generation,bootId:boot,cohort,nowMs:now})[0]!;
+      terminal.payload.available_adapters=["dungeon_loot"];
+    }
     const bad=structuredClone(terminal);(bad.payload.dungeon_encounter_receipt as any).defeat.action_id=crypto.randomUUID();
+    if(withLoot)(bad.payload.dungeon_encounter_receipt as any).loot_observation.defeat_action_id=(bad.payload.dungeon_encounter_receipt as any).defeat.action_id;
     await expect(f.store.ingest(bad)).rejects.toThrow("dungeon_encounter_terminal_action_mismatch");
     expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
     const broken=new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
@@ -141,6 +155,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(claim?.event.payload.dungeon_encounter_receipt).toMatchObject({gameplay_completion_observed:false});
     const again={...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()};
     await expect(f.store.ingest(again)).rejects.toThrow("dungeon_encounter_terminal_conflict");
+    return {f,own,b,terminal,claim:claim!,cohort};
   }
   test("first coordinated observations deliver five independent inboxes atomically, never approvals or leases",async()=>{
     const f=await approved(false);
@@ -409,5 +424,75 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(true);
     }finally{keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
   });
-  test("own native encounter boundary settles atomically, binds action and reassesses without peer wins",terminalFixture);
+  test("own native encounter boundary settles atomically, binds action and reassesses without peer wins",()=>terminalFixture());
+  async function lootFixture(){
+    const t=await terminalFixture(true),o=t.terminal.payload.dungeon_loot_offer as any;
+    const decision=SoulLifeDecisionSchema.parse({...t.f.decisions[0],decision_id:crypto.randomUUID(),disposition:"commit",
+      motivation:{change:"retain",evidence:[t.terminal.event_id]},evidence:[t.terminal.event_id],
+      activity:{activity_id:crypto.randomUUID(),adapter:"dungeon_loot",purpose:"Independently choose this ordinary item",
+        scope:{objective:"This corpse slot only",target_ids:[o.target_entry],participant_soul_ids:[],
+          item_id:o.item_id,quantity:o.quantity,max_price_copper:null,constraints:dungeonLootConstraints(o)},
+        review_after_ms:5000,expires_after_ms:20000}});
+    expect((await t.f.store.commit(t.claim,decision,{model:"gpt-5.6-luna"})).committed).toBe(true);
+    const fresh=SoulLifeEventSchema.parse({...t.terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      kind:"quest.snapshot",occurred_at_ms:Date.now(),observed_at_ms:Date.now(),payload:{dungeon_loot_read:{
+        character_guid:o.character_guid,native_generation:o.native_generation,actor_generation:o.actor_generation,
+        encounter_id:o.encounter_id,dispatch_id:o.dispatch_id,defeat_lease_id:o.defeat_lease_id,
+        defeat_action_id:o.defeat_action_id,defeat_observed_at_ms:o.defeat_observed_at_ms,
+        member_character_guids:t.b.observation.instance.member_character_guids,
+        loot_observation:{...(t.terminal.payload.dungeon_encounter_receipt as any).loot_observation,observed_at_ms:Date.now()}}}});
+    (fresh.payload.dungeon_loot_read as any).loot_observation.observed_at_ms=fresh.occurred_at_ms;
+    await t.f.store.ingest(fresh);
+    return {...t,decision,fresh,input:{boot_id:boot,soul_id:t.own.soul_id,fresh_event_id:fresh.event_id}};
+  }
+  test("independent loot claims serialize one immutable lease and one-shot dispatch, never custody",async()=>{
+    const f=await lootFixture(),[a,b]=await Promise.all([claimDungeonLoot(fixture,f.input,f.cohort),claimDungeonLoot(fixture,f.input,f.cohort)]);
+    expect(a).toEqual(b);expect(a.execution_available).toBe(false);expect(a.native_execution_observed).toBe(false);
+    expect(a.expires_at_ms).toBeLessThanOrEqual(a.offer.expires_at_ms);
+    const dispatched=await authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:a.lease_id},f.cohort);
+    expect(dispatched).toEqual(a);
+    await expect(authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:a.lease_id},f.cohort)).rejects.toThrow();
+    await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();
+    const [[row]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?",[a.lease_id]);
+    expect(row).toMatchObject({state:"acknowledged",terminal_event_id:null});
+    const [markers]=await db.query<any[]>("SELECT detail_json FROM soul_activity_event WHERE correlation_id=? AND event_type='dungeon.loot.dispatch_committed'",[a.lease_id]);
+    expect(markers).toHaveLength(1);expect(markers[0].detail_json.native_outcome_observed).toBe(false);
+  });
+  test("loot claim rechecks source proof, latest native slot, Luna, current boot/body and cancellation",async()=>{
+    const f=await lootFixture();
+    await expect(claimDungeonLoot(fixture,f.input,new Set([f.input.soul_id]))).rejects.toThrow();
+    for(const [sql,args,restore,values] of [
+      ["UPDATE soul_life_decision SET model='jev' WHERE decision_id=?",[f.decision.decision_id],"UPDATE soul_life_decision SET model='gpt-5.6-luna' WHERE decision_id=?",[f.decision.decision_id]],
+      ["UPDATE encounter_fixture_characters SET online=0 WHERE guid=?",[f.own.character_guid],"UPDATE encounter_fixture_characters SET online=1 WHERE guid=?",[f.own.character_guid]],
+      ["UPDATE soul_playerbot SET character_guid=999999 WHERE soul_id=?",[f.own.soul_id],"UPDATE soul_playerbot SET character_guid=? WHERE soul_id=?",[f.own.character_guid,f.own.soul_id]],
+      ["UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()],"UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[boot]],
+      ["UPDATE soul_activity_execution_lease SET terminal_event_id=NULL WHERE lease_id=?",[f.own.lease_id],"UPDATE soul_activity_execution_lease SET terminal_event_id=? WHERE lease_id=?",[f.terminal.event_id,f.own.lease_id]],
+    ] as const){await db.query(sql,args);await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();await db.query(restore,values);}
+    const broken={...f.fresh,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:f.fresh.occurred_at_ms+1,observed_at_ms:f.fresh.observed_at_ms+1,payload:{}};
+    await f.f.store.ingest(broken);
+    await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();
+    await expect(claimDungeonLoot(fixture,{...f.input,fresh_event_id:broken.event_id},f.cohort)).rejects.toThrow();
+    await db.query("DELETE FROM soul_event_inbox WHERE event_id=?",[broken.event_id]);await db.query("DELETE FROM soul_life_event WHERE event_id=?",[broken.event_id]);
+    const lease=await claimDungeonLoot(fixture,f.input,f.cohort);
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[lease.activity_id]);
+    await expect(authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort)).rejects.toThrow();
+    const [[row]]=await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE lease_id=?",[lease.lease_id]);expect(row.state).toBe("issued");
+  });
+  test("loot claim/dispatch marker failures roll back all state; expired leases cannot be rearmed",async()=>{
+    const f=await lootFixture();
+    const broken=(kind:string)=>new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
+      const c=await target.getConnection();return new Proxy(c,{get(connection,k){if(k==="execute")return(sql:string,args:any[])=>{
+        if(sql.includes("INSERT INTO soul_activity_event")&&args[1]===kind)throw new Error("synthetic loot marker failure");
+        return connection.execute(sql,args);};const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;}});
+    };const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;}}) as Pool;
+    await expect(claimDungeonLoot(broken("dungeon.loot.claimed"),f.input,f.cohort)).rejects.toThrow();
+    const [before]=await db.query<any[]>("SELECT lease_id FROM soul_activity_execution_lease WHERE activity_id=?",[f.decision.activity!.activity_id]);expect(before).toHaveLength(0);
+    const lease=await claimDungeonLoot(fixture,f.input,f.cohort);
+    await expect(authorizeDungeonLootDispatch(broken("dungeon.loot.dispatch_committed"),{...f.input,lease_id:lease.lease_id},f.cohort)).rejects.toThrow();
+    const [[issued]]=await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE lease_id=?",[lease.lease_id]);expect(issued.state).toBe("issued");
+    await db.query("UPDATE soul_activity_execution_lease SET state='expired' WHERE lease_id=?",[lease.lease_id]);
+    await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();
+    await expect(authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort)).rejects.toThrow();
+  });
 });

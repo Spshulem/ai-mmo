@@ -13,6 +13,8 @@ export const SOUL_ACTIVITY_TYPES = [
   "dungeon.encounter.melee_authorized",
   "dungeon.encounter.approach_authorized",
   "dungeon.encounter.cast_authorized",
+  "dungeon.loot.claimed",
+  "dungeon.loot.dispatch_committed",
   "duel.pair.dispatch_authorized",
   "conversation.player_turn",
   "conversation.soul_reply",
