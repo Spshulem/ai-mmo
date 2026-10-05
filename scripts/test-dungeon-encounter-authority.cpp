@@ -105,7 +105,7 @@ int main()
         Fixture f; auto& r=f.requests[4];
         switch(fault) {
         case 0:r.run=Id(90);break; case 1:r.dispatch=Id(91);break; case 2:r.instance++;break;
-        case 3:r.group++;break; case 4:r.phase++;break; case 5:r.targetEntry++;break;
+        case 3:r.group++;break; case 4:r.phase=3;break; case 5:r.targetEntry++;break;
         case 6:r.targetGuid++;break; case 7:r.expires++;break; case 8:r.roster[0].actorGeneration++;break;
         case 9:r.roster[0].lease=Id(92);break;
         case 10:r.targetPhase=3;break;

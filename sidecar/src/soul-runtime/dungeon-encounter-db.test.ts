@@ -5,6 +5,7 @@ import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
 import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dungeon-encounter-consent.ts";
 import { claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
+import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five real MySQL authority",()=>{
   const schema=`ai_mmo_encounter_test_${crypto.randomUUID().replaceAll("-","")}`,boot=crypto.randomUUID();
@@ -92,6 +93,9 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(await states(f)).toEqual(Array(5).fill("issued"));
     const committed=await commitDungeonEncounterDispatch(fixture,f.input,cohort,a.encounter_id);
     expect(committed.run).toEqual(a);expect(committed.dispatch_id).toBeString();expect(committed.native_execution_observed).toBe(false);
+    const encoded=encodeDungeonEncounter(committed);
+    expect(encoded.members.map(m=>m.lease_id)).toEqual(a.bindings.map(b=>b.lease_id));
+    expect(encoded.members.every(m=>m.wire.split("|")[12]==="f130000284000064")).toBe(true);
     expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
     await expect(commitDungeonEncounterDispatch(fixture,f.input,cohort,a.encounter_id)).rejects.toThrow();
     await expect(claimDungeonEncounter(fixture,f.input,cohort)).rejects.toThrow();
