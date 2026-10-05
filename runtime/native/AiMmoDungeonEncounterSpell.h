@@ -30,7 +30,13 @@ inline Unit* CastRecipient(Player* p,Request const& r,uint64_t guid,bool heal)
     if(!p||!p->GetMap())return nullptr;
     if(!heal)return guid==r.targetGuid?p->GetMap()->GetCreature(ObjectGuid(guid)):nullptr;
     for(auto const& m:r.roster)if(guid==m.body){
-        auto* peer=p->GetMap()->GetPlayer(ObjectGuid(guid));auto a=peer?peer->soulEncounterMail.ReadActor():std::nullopt;
+        // Resolve only approved current-group references, never a global player search.
+        Player* peer=nullptr;unsigned scanned=0;auto* group=p->GetGroup();if(!group)return nullptr;
+        for(auto* ref=group->GetFirstMember();ref;ref=ref->next()){
+            if(++scanned>5)return nullptr;auto* member=ref->GetSource();
+            if(member&&member->GetGUID().GetRawValue()==guid&&member->GetMap()==p->GetMap())peer=member;
+        }
+        auto a=peer?peer->soulEncounterMail.ReadActor():std::nullopt;
         if(!peer||!a||!peer->IsAlive()||!peer->IsInWorld()||peer->GetMap()!=p->GetMap()||!p->InSamePhase(peer)||
             peer->GetGroup()!=p->GetGroup()||!p->IsFriendlyTo(peer)||peer->soulChatAuthority.Generation()!=m.nativeGeneration||
             a->boot!=r.boot||a->nativeGeneration!=m.nativeGeneration||a->actorGeneration!=m.actorGeneration)return nullptr;
