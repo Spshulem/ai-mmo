@@ -36,6 +36,7 @@ int main()
     assert(pending.Active(12000,true,21,0,replacement.commitment));
     Lease lease;
     assert(std::string(lease.Observe(*r))=="unobserved");
+    assert(std::string(lease.ObserveRetirementReason(*r))=="unknown");
     assert(!lease.Admit(*r,10000,false,21,5,id));
     assert(!lease.Admit(*r,10000,true,22,5,id));
     assert(!lease.Admit(*r,10000,true,21,6,id));
@@ -43,6 +44,7 @@ int main()
     auto far=*r;far.expires=910001;assert(!lease.Admit(far,10000,true,21,5,id));
     assert(lease.Admit(*r,10000,true,21,5,id));
     assert(std::string(lease.Observe(*r))=="admitted");
+    assert(std::string(lease.ObserveRetirementReason(*r))=="none");
     for(int field=0;field<5;++field) {
         auto other=*r;
         if(field==0) other.quest++;
@@ -51,17 +53,29 @@ int main()
         if(field==3) other.acquire=true;
         if(field==4) other.commitment="22222222-2222-4222-8222-222222222222";
         assert(std::string(lease.Observe(other))=="unobserved");
+        assert(std::string(lease.ObserveRetirementReason(other))=="unknown");
     }
     assert(lease.Active(11000,true,21,5,id));
     assert(lease.Admit(*r,11000,true,21,5,id));
     auto changed=*r;changed.expires++;assert(!lease.Admit(changed,11000,true,21,5,id));
     assert(!lease.Active(20000,true,21,5,id));
     assert(std::string(lease.Observe(*r))=="retired");
+    assert(std::string(lease.ObserveRetirementReason(*r))=="lease_expired");
     assert(!lease.Admit(*r,11000,true,21,5,id));
+    char const* expected[]={"clock_regressed","native_ineligible","quest_changed","group_changed","owner_changed"};
     for(int mode=0;mode<5;++mode){
         Lease fault;assert(fault.Admit(*r,10000,true,21,5,id));
         assert(!fault.Active(mode==0?9999:11000,mode!=1,mode==2?22:21,mode==3?6:5,mode==4?"":id));
+        assert(std::string(fault.ObserveRetirementReason(*r))==expected[mode]);
         assert(!fault.Active(12000,true,21,5,id));
+        assert(std::string(fault.ObserveRetirementReason(*r))==expected[mode]);
         assert(!fault.Admit(*r,12000,true,21,5,id));
     }
+    Lease deadline;assert(deadline.Admit(*r,10000,true,21,5,id));
+    assert(!deadline.RetireExpired(19999,21,5,id));
+    assert(std::string(deadline.ObserveRetirementReason(*r))=="none");
+    assert(deadline.RetireExpired(20000,21,5,id));
+    assert(std::string(deadline.ObserveRetirementReason(*r))=="lease_expired");
+    assert(deadline.Revoke(*r));
+    assert(std::string(deadline.ObserveRetirementReason(*r))=="revoked");
 }

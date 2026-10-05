@@ -56,6 +56,7 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     l.boot_id,l.actor_generation,UNIX_TIMESTAMP(l.issued_at)*1000 issued_at_ms,
     e.event_id,e.event_kind,UNIX_TIMESTAMP(e.created_at)*1000 terminal_at_ms,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.reason')) reason,
+    JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_retirement_reason')) retirement_reason,
     JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
     JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests,
     JSON_EXTRACT(b.payload_json,'$.character_location') before_location,
@@ -80,10 +81,14 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
       const outcome = prefix && ["completed", "failed"].includes(row.state) && row.event_id && row.event_kind === expectedKind
         ? row.state as "completed" | "failed" : null;
       const reason = outcome && typeof row.reason === "string" && /^[a-z0-9_]{1,64}$/.test(row.reason) ? row.reason : null;
+      const retirementReason = outcome === "failed" && row.adapter === "quest" && reason === "native_lease_retired" &&
+        ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible"]
+          .includes(row.retirement_reason) ? String(row.retirement_reason) : null;
       return { execution_id: row.lease_id, adapter: row.adapter, target_id: Number(row.target_id),
         lease_state: row.state, issued_at_ms: Number(row.issued_at_ms),
         same_session_as_trigger: trigger ? row.boot_id === trigger.bootId && Number(row.actor_generation) === trigger.generation : null,
-        native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason } : null,
+        native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason,
+          retirement_reason: retirementReason } : null,
         quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null,
         reward_travel: outcome && row.adapter === "quest" ? questRewardTravel(row.before_quests, row.after_quests,
           row.before_location, row.after_location, Number(row.target_id)) : null };

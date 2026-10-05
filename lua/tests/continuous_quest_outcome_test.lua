@@ -3,6 +3,7 @@ local now=1000
 os.time=function()return now end
 os.getenv=function(k)if k=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end end
 local drive,phase,queued,throws,reads,generation,events,commands
+local retirementDetail
 local id='11111111-1111-4111-8111-111111111111'
 local activity='22222222-2222-4222-8222-222222222222'
 local p={}
@@ -13,7 +14,7 @@ function p:ReadOwnedQuestExecution(command)
     reads=reads+1
     assert(command=='acquire '..id..' 44 0 999000')
     if throws then error('unavailable')end
-    return phase
+    return phase,retirementDetail
 end
 function GetPlayersInWorld()return {p}end
 function CreateLuaEvent(fn)drive=fn end
@@ -27,6 +28,7 @@ dofile('lua/scripts/13_continuous_quest_execution.lua')
 local E=AI_MMO.continuous_quest_execution
 local function reset(value)
     phase,queued,throws,reads,generation,events,commands=value,true,false,0,7,{},{}
+    retirementDetail=nil
     E.active[1]={lease_id=id,activity_id=activity,activity_version=3,target_id=44,
         expires_at_ms=999000,soul_id=8,generation=7,accept_quest=true}
 end
@@ -69,6 +71,19 @@ reset('retired');generation=8;drive()
 assert(reads==0 and #events==0 and E.active[1],'changed body cannot report early retirement')
 reset('retired');throws=true;drive()
 assert(reads==1 and #events==0 and E.active[1],'failed status read is not native retirement')
+for _,detail in ipairs({'clock_regressed','lease_expired','quest_changed','group_changed','owner_changed','native_ineligible'}) do
+    reset('retired');retirementDetail=detail;queued=false;drive()
+    assert(events[1].native_retirement_reason==detail and E.active[1])
+    retirementDetail='owner_changed';phase='admitted';queued=true;drive()
+    assert(events[2].native_retirement_reason==detail,'retry cannot rewrite exact native retirement evidence')
+end
+for _,detail in ipairs({'unknown','none','revoked','private text',false,123,{}}) do
+    reset('retired');retirementDetail=detail;drive()
+    assert(events[1].native_retirement_reason==nil,'unknown or malformed details are not invented causes')
+end
+reset('admitted');now=1000;retirementDetail='native_ineligible';drive()
+assert(events[1].native_retirement_reason==nil,'detail without native retirement phase is not evidence')
+now=998
 -- Fairness is independent of table iteration; one read per tick, no replay.
 reset('admitted')
 local p2=setmetatable({},{__index=p});function p2:GetGUIDLow()return 2 end

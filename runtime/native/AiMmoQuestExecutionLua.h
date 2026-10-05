@@ -36,6 +36,9 @@ inline int ReadOwnedQuestExecution(lua_State* L, Player* p)
     { lua_pushnil(L); return 1; }
     // No Active(), Admit(), command dispatch or lease renewal on a read.
     ALE::Push(L, ai->questActivity.Observe(*request));
-    return 1;
+    // Additional return preserves the existing phase-only API. Reading never
+    // reevaluates or retires authority and exposes no peer or mutable pointer.
+    ALE::Push(L, ai->questActivity.ObserveRetirementReason(*request));
+    return 2;
 }
 }

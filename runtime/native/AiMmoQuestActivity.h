@@ -38,6 +38,7 @@ inline bool LoadReady(uint64_t last,uint64_t p95,uint64_t limit)
 class Lease
 {
     std::map<std::string,Request> seen;
+    std::map<std::string,char const*> retirementReasons;
     std::set<std::string> revoked;
     std::optional<Request> current;
     uint64_t admitted=0;
@@ -53,6 +54,17 @@ public:
             prior->second.expires!=r.expires || prior->second.acquire!=r.acquire) return "unobserved";
         if(revoked.count(r.commitment)) return "revoked";
         return current && current->commitment==r.commitment ? "admitted" : "retired";
+    }
+    // Exact-request, read-only diagnostic. First retirement remains frozen;
+    // this is not an eligibility detail, progress receipt or retry permission.
+    char const* ObserveRetirementReason(Request const& r) const
+    {
+        std::string const phase=Observe(r);
+        if(phase=="unobserved") return "unknown";
+        if(phase=="revoked") return "revoked";
+        if(phase=="admitted") return "none";
+        auto reason=retirementReasons.find(r.commitment);
+        return reason==retirementReasons.end() ? "unknown" : reason->second;
     }
     // Tombstone the exact request even if its admission packet is still queued.
     // Cancelling an old request must never retire a different current owner.
@@ -74,6 +86,7 @@ public:
         auto prior=seen.find(owner);
         if(prior==seen.end() || prior->second.quest!=quest || prior->second.group!=group ||
             now<prior->second.expires || (current && current->commitment!=owner)) return false;
+        retirementReasons.emplace(owner,"lease_expired");
         current.reset();
         return true;
     }
@@ -92,7 +105,13 @@ public:
     {
         if(!current) return false;
         if(!eligible||now<admitted||now>=current->expires||quest!=current->quest||group!=current->group||owner!=current->commitment)
-        {current.reset();return false;}
+        {
+            char const* reason=now<admitted ? "clock_regressed" : now>=current->expires ? "lease_expired" :
+                quest!=current->quest ? "quest_changed" : group!=current->group ? "group_changed" :
+                owner!=current->commitment ? "owner_changed" : "native_ineligible";
+            retirementReasons.emplace(current->commitment,reason);
+            current.reset();return false;
+        }
         return true;
     }
 };

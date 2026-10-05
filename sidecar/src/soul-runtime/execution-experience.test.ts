@@ -86,3 +86,18 @@ test("completed recovery survives a new session as historical evidence only", as
   expect(value.same_session_as_trigger).toBe(false);
   expect(value.quest_progress).toBeNull();
 });
+
+test("only correlated failed quest retirement exposes bounded native diagnostic cause", async () => {
+  for (const detail of ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible"]) {
+    const observed = { ...row(), reason: "native_lease_retired", retirement_reason: detail };
+    for (const [change, allowed] of [[{}, true], [{ event_id: null }, false],
+      [{ reason: "lease_expired" }, false], [{ state: "expired" }, false],
+      [{ state: "completed", event_kind: "quest.completed" }, false],
+      [{ adapter: "leave_instance", event_kind: "recovery.failed" }, false],
+      [{ retirement_reason: "private text" }, false], [{ retirement_reason: null }, false]] as const) {
+      const db = { execute: async () => [[{ ...observed, ...change }], []] };
+      const value = (await readExecutionExperience(db as never, 7)).attempts[0]!;
+      expect(value.native_outcome?.retirement_reason ?? null).toBe(allowed ? detail : null);
+    }
+  }
+});
