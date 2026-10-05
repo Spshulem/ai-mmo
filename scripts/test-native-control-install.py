@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory(prefix='aimmo-native-arrival-install-') as dire
     target.write_text('#include "AiMmoInstanceExitNative.h"\n'
                       'void Update() {\n    if (AiMmoInstanceExit::Drive(this)) return;\n}\n'
                       'bool PlayerbotAI::QuestActivityEligible()\n{\n'
+                      '    if (bot && bot->soulDuel.Active()) return false;\n'
                       '    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() ||\n}\n')
     for name in (auction_name, arrival_name):
         content = (patches / name).read_text()
@@ -61,5 +62,6 @@ with tempfile.TemporaryDirectory(prefix='aimmo-native-arrival-install-') as dire
         subprocess.run(['git', 'apply', '--unidiff-zero', str(patch)], cwd=work, check=True)
     installed = target.read_text()
     assert installed.count('AiMmoPartyDeparture::Drive(this)') == 1
+    assert installed.count('if (bot && bot->soulDuel.Active()) return false;') == 1
     assert installed.index('AiMmoPartyDeparture::Drive(this)') < installed.index('AiMmoAuctionTravel::Drive(this)')
 print('Fresh auction prerequisite and party arrival binding order PASS')
