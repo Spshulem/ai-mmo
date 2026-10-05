@@ -307,6 +307,12 @@ local function snapshot(player,candidate,boot)
     end
     local reviewSlot=math.floor(os.time()/interval)
     local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(player) or nil
+    local encounter=E.dungeon_encounter_observation(player,candidate.observe_dungeon)
+    local coordinator=AI_MMO.continuous_dungeon_encounter
+    if encounter and coordinator and type(coordinator.observe_group)=='function'
+        and coordinator.observe_group(player,candidate.soul_id,boot,encounter) then
+        E.snapshots[key]=os.time();return true
+    end
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
         'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..interval..':'..reviewSlot,
         {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recovery,
@@ -314,7 +320,7 @@ local function snapshot(player,candidate,boot)
             gathering_observations=E.gathering_observations(player,candidate.observe_gathering),
             dungeon_observation=E.dungeon_observation(player,candidate.observe_dungeon),
             dungeon_instance_observation=E.dungeon_instance_observation(player,candidate.observe_dungeon),
-            dungeon_encounter_observation=E.dungeon_encounter_observation(player,candidate.observe_dungeon),
+            dungeon_encounter_observation=encounter,
             party_departure=candidate.observe_party_departure==true and AI_MMO.continuous_party_departure
                 and AI_MMO.continuous_party_departure.observe(player,candidate.soul_id,boot) or nil,
             duel_observations=candidate.observe_duel==true and AI_MMO.continuous_duel

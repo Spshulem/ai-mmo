@@ -5,7 +5,8 @@ import { buildDungeonEncounterOffer, DungeonEncounterObservationSchema } from ".
 /** Query only the actual native five-body roster. An offer is a suggestion for
  * five independent Luna decisions, never a lease or encounter permission. */
 export async function hydrateDungeonEncounterOffer(db: Pick<Pool,"query">, event: SoulLifeEvent,
-  characterGuid: number, cohort: ReadonlySet<number>, enabled: boolean, nowMs = Date.now()) {
+  characterGuid: number, cohort: ReadonlySet<number>, enabled: boolean, nowMs = Date.now(),
+  coordinated?: readonly SoulLifeEvent[]) {
   const own = DungeonEncounterObservationSchema.safeParse(event.payload.dungeon_encounter_observation);
   if (!enabled || cohort.size !== 100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0) ||
       !cohort.has(event.soul_id) || !own.success || own.data.instance.character_guid !== characterGuid ||
@@ -34,6 +35,13 @@ export async function hydrateDungeonEncounterOffer(db: Pick<Pool,"query">, event
   const candidates=[];
   for (const row of rows) {
     const soulId=Number(row.soul_id), body=Number(row.character_guid);
+    if (coordinated) {
+      const incoming=coordinated.find(e=>e.soul_id===soulId);
+      if (coordinated.length!==5 || !incoming || row.event_id &&
+          (Number(row.occurred_at_ms)>incoming.occurred_at_ms ||
+          Number(row.occurred_at_ms)===incoming.occurred_at_ms && Number(row.observed_at_ms)>incoming.observed_at_ms)) return null;
+      candidates.push({event:incoming,characterGuid:body});continue;
+    }
     if (soulId===event.soul_id) {
       // Never replace a later persisted own read with an older incoming read.
       if (row.event_id && (Number(row.occurred_at_ms)>event.occurred_at_ms ||

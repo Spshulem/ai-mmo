@@ -9,6 +9,7 @@ local function copy(value)local r={};for k,v in pairs(value)do r[k]=type(v)=='ta
 local boot=uuid(999);local actors,gets={},{}
 local reads,lookups,binds,submits,claims=0,0,0,0,0
 local claimCb,input,failBind,replaceTarget
+local observationInput,observationCb,observations= nil,nil,0
 local candidate={encounter_id=uuid(90),expires_at_ms=1100000,native_execution_observed=false,members={}}
 for i=1,5 do
     local o={instance={character_guid=100+i,actor_generation=0,native_generation=20+i,dungeon_id=6,map_id=36,
@@ -35,9 +36,35 @@ AI_MMO={native_sessions={boot_id=boot,ready=true},continuous_dungeon={bodies={}}
         local row=copy(p.o);if replaceTarget==p.guid then row.target.guid='f130000284000065'end;return row end},
     sidecar_get_async=function(path,_,cb)gets[path]=cb;return true end,
     sidecar_post_async=function(path,body,_,cb)
+        if path=='/soul/life/dungeon-encounters/observations' then
+            observations=observations+1;observationInput=body;observationCb=cb;return true
+        end
         assert(path=='/soul/life/dungeon-encounters/native-dispatch')
         claims=claims+1;input=body;claimCb=cb;return true end}
 dofile('lua/scripts/12_continuous_dungeon_encounter.lua');local E=AI_MMO.continuous_dungeon_encounter
+AI_MMO.continuous_recovery={observe=function(p)return {map_id=36,instance_id=44,generation=p.epoch,
+    native_generation=p.o.instance.native_generation,home_map_id=0,in_dungeon=true,grouped=true,can_return_home=false,at_home=false}end}
+local own=copy(actors[101].o);own.instance.member_character_guids[5]=201
+local priorLookups=lookups;assert(not E.observe_group(actors[101],1,boot,own) and lookups==priorLookups,
+    'first-offer sampler rejects entire outside roster before peer lookup')
+own=copy(actors[101].o)
+assert(E.observe_group(actors[101],1,boot,own) and observations==1 and claims==0 and submits==0,
+    'first five own reads create only independent observation delivery')
+for i,e in ipairs(observationInput.events)do
+    assert(e.soul_id==i and e.actor_soul_id==i and e.actor_generation==0 and e.dedupe_key=='encounter-observation:'..e.event_id
+        and e.payload.recovery.generation==0 and e.payload.recovery.native_generation==20+i
+        and e.payload.dungeon_encounter_observation.instance.character_guid==100+i
+        and e.payload.available_adapters==nil and e.payload.dungeon_encounter_offer==nil)
+end
+observationCb(202,{execution_available=false});observationCb(202,{})
+assert(E.pending==0 and submits==0 and claims==0,'observation HTTP response never grants native authority')
+assert(not E.observe_group(actors[102],2,boot,actors[102].o),'same actual group is bounded across five due reviews')
+E.observationNext={};local priorRecovery=AI_MMO.continuous_recovery.observe
+AI_MMO.continuous_recovery.observe=function(p)if p.guid==105 then return nil end;return priorRecovery(p)end
+assert(not E.observe_group(actors[101],1,boot,own) and observations==1,'missing actual recovery rejects all-five batch')
+AI_MMO.continuous_recovery.observe=priorRecovery;E.observationNext={}
+assert(E.observe_group(actors[101],1,boot,own));for _,fn in ipairs(timers)do fn()end
+assert(E.pending==0 and not E.observe_group(actors[101],1,boot,own),'lost observation delivery is not retried or consented')
 E.drive();assert(gets['/soul/life/dungeon-encounters/candidates?boot_id='..boot],'production candidate polling is connected')
 local bad=copy(candidate);bad.members[5].observation.instance.character_guid=201
 local before=lookups;assert(not E.observe_candidate(bad,boot) and lookups==before,'entire outside cohort roster rejected before any read')

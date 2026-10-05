@@ -33,6 +33,7 @@ import { DungeonEncounterClaimSchema, DungeonEncounterClaimError, claimDungeonEn
   DungeonEncounterNativeDispatchSchema,dispatchDungeonEncounterFromNative,listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
 import { DungeonEncounterConsumeSchema, DungeonEncounterCurrentSchema, consumeDungeonEncounterOwner, currentDungeonEncounter, listPendingDungeonEncounterDispatches } from "./dungeon-encounter-current.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
+import { DungeonEncounterObservationBatchSchema, ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
   return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
@@ -87,7 +88,8 @@ export interface ContinuousLifeWorker {
  * revalidated later when an execution lease is acquired. The Lua event is not
  * allowed to mint executor targets or capabilities itself.
  */
-export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof SoulLifeEventSchema>) {
+export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">, event: z.infer<typeof SoulLifeEventSchema>,
+  coordinated?: readonly z.infer<typeof SoulLifeEventSchema>[]) {
   if (event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
       !["quest.accepted", "quest.completed", "quest.snapshot", "quest.execution.failed", "recovery.completed", "recovery.failed", "gathering.completed", "gathering.failed"].includes(event.kind) ||
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
@@ -168,7 +170,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null;
   const encounterOffer = body && encounterObservation ? await hydrateDungeonEncounterOffer(db,
     {...event,payload:{...event.payload,dungeon_encounter_observation:encounterObservation}},
-    Number(body.character_guid),duelCohort,process.env.AI_MMO_SOUL_DUNGEON_ENABLED === "1") : null;
+    Number(body.character_guid),duelCohort,process.env.AI_MMO_SOUL_DUNGEON_ENABLED === "1",Date.now(),coordinated) : null;
   const duels=[];
   if (process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1' && duelCohort.has(event.soul_id) && body &&
       Array.isArray(event.payload.duel_observations)) {
@@ -350,6 +352,17 @@ export function startContinuousLifeWorker(
 
 export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer = completeStructured) {
   const route = new Hono();
+  route.post("/dungeon-encounters/observations",zValidator("json",DungeonEncounterObservationBatchSchema),async c=>{
+    try {
+      const result=await ingestDungeonEncounterObservationBatch(getDb(),c.req.valid("json"),
+        gatheringObservationCohort(jevConfig()),process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1",hydrateNativeQuestTargets);
+      return c.json(result,202);
+    } catch(error) {
+      if(error instanceof LifeEventConflictError)return c.json({error:error.code},409);
+      if(error instanceof LifeClaimError)return c.json({error:error.code},409);
+      throw error;
+    }
+  });
   route.post("/events", zValidator("json", SoulLifeEventSchema), async (c) => {
     try {
       const db = getDb();

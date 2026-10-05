@@ -9,6 +9,8 @@ import { claimDungeonEncounter, commitDungeonEncounterDispatch,dispatchDungeonEn
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches } from "./dungeon-encounter-current.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
+import { ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
+import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five real MySQL authority",()=>{
   const schema=`ai_mmo_encounter_test_${crypto.randomUUID().replaceAll("-","")}`,boot=crypto.randomUUID();
@@ -30,7 +32,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       if(key==="query")return(sql:string,args:any[])=>target.query(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
       if(key==="getConnection")return async()=>{
         const c=await target.getConnection();return new Proxy(c,{get(connection,k){
-          if(k==="execute")return(sql:string,args:any[])=>connection.execute(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
+          if(k==="execute"||k==="query")return(sql:string,args:any[])=>connection[k](sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
           const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
         }});
       };
@@ -41,7 +43,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     if(db)await db.end();if(admin){if(created&&/^ai_mmo_encounter_test_[a-f0-9]{32}$/.test(schema))
       await admin.query(`DROP DATABASE \`${schema}\``);await admin.end();}
   },30000);
-  async function approved(){
+  async function approved(createApprovals=true){
     const souls=Array.from({length:5},()=>++nextSoul),bodies=souls.map(n=>n+100),now=Date.now();
     const store=new ContinuousLifeStore(fixture);
     const observations=souls.map((soul,i)=>({instance:{character_guid:bodies[i],actor_generation:7,
@@ -71,8 +73,10 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
           scope:{objective:"Native target only",target_ids:[644],participant_soul_ids:souls.filter(n=>n!==soul),
             item_id:null,quantity:null,max_price_copper:null,constraints:dungeonEncounterConstraints(offer)},review_after_ms:5000,expires_after_ms:60000},
         attention:{routine_event_kinds:[],review_after_ms:5000},rationale:"Own independent consent",evidence:[event.event_id]});
-      await store.ingest(event);const claim=await store.claim("encounter-fixture",soul);
-      expect((await store.commit(claim!,decision,{model:"gpt-5.6-luna"})).committed).toBe(true);
+      if(createApprovals) {
+        await store.ingest(event);const claim=await store.claim("encounter-fixture",soul);
+        expect((await store.commit(claim!,decision,{model:"gpt-5.6-luna"})).committed).toBe(true);
+      }
       events.push(event);decisions.push(decision);
     }
     return {events,decisions,store,input:{boot_id:boot,fresh_event_ids:events.map(e=>e.event_id)},offer};
@@ -89,6 +93,35 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       };const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
     }});};const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
   }}) as Pool;}
+  test("first coordinated observations deliver five independent inboxes atomically, never approvals or leases",async()=>{
+    const f=await approved(false);
+    const now=Math.floor(Date.now()/120000)*120000+20000;
+    const events=f.events.map(e=>{const id=crypto.randomUUID(),o=e.payload.dungeon_encounter_observation as any;
+      return {...e,event_id:id,dedupe_key:`encounter-observation:${id}`,occurred_at_ms:now,observed_at_ms:now,
+        payload:{dungeon_encounter_observation:o,recovery:{map_id:36,instance_id:44,generation:7,
+          native_generation:o.instance.native_generation,home_map_id:0,in_dungeon:true,grouped:true,can_return_home:false,at_home:false}}};});
+    const hydrate=async(c:any,e:any,all:any)=>{const offer=await hydrateDungeonEncounterOffer(c,e,
+      e.payload.dungeon_encounter_observation.instance.character_guid,cohort,true,now,all);
+      return {...e,payload:{...e.payload,dungeon_encounter_offer:offer,available_adapters:offer?["dungeon_encounter"]:[]}};};
+    let inserts=0;
+    const broken=new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
+      const c=await target.getConnection();return new Proxy(c,{get(connection,k){if(k==="execute")return(sql:string,args:any[])=>{
+        if(sql.includes("INSERT INTO soul_event_inbox")&&++inserts===5)throw new Error("synthetic fifth inbox failure");
+        return connection.execute(sql,args);};const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;}});
+    };const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;}}) as Pool;
+    const input={boot_id:boot,events:events.slice().reverse()};
+    await expect(ingestDungeonEncounterObservationBatch(broken,input,cohort,true,hydrate,now)).rejects.toThrow("synthetic fifth inbox failure");
+    const [before]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?)",[events.map(e=>e.event_id)]);
+    expect(Number(before[0].n)).toBe(0);
+    const result=await ingestDungeonEncounterObservationBatch(fixture,input,cohort,true,hydrate,now);
+    expect(result.execution_available).toBe(false);expect(result.observations).toHaveLength(5);
+    const [inbox]=await db.query<any[]>("SELECT soul_id,state FROM soul_event_inbox WHERE event_id IN (?) ORDER BY soul_id",[events.map(e=>e.event_id)]);
+    expect(inbox.map(r=>Number(r.soul_id))).toEqual(events.map(e=>e.soul_id));expect(inbox).toHaveLength(5);
+    const [plans]=await db.query<any[]>("SELECT activity_id FROM soul_activity_plan WHERE soul_id IN (?)",[events.map(e=>e.soul_id)]);
+    expect(plans).toHaveLength(0);
+    const [leases]=await db.query<any[]>("SELECT lease_id FROM soul_activity_execution_lease WHERE soul_id IN (?)",[events.map(e=>e.soul_id)]);
+    expect(leases).toHaveLength(0);
+  });
   test("reversed concurrent claims share immutable leases; dispatch is exact and one-shot",async()=>{
     const f=await approved();const [a,b]=await Promise.all([claimDungeonEncounter(fixture,f.input,cohort),
       claimDungeonEncounter(fixture,{...f.input,fresh_event_ids:[...f.input.fresh_event_ids].reverse()},cohort)]);

@@ -174,6 +174,70 @@ local function sameObservation(a,b)
     end
     return true -- distance may change; exact native reader still requires LOS/range
 end
+-- Bootstrap independent offers from an ALREADY existing actual native group.
+-- No roster creation, shared consent, native dispatch or gameplay occurs here.
+function E.observe_group(player,soul,boot,own)
+    local C,N,Q,R=AI_MMO.chat_runtime,AI_MMO.native_sessions,AI_MMO.continuous_quest_execution,AI_MMO.continuous_recovery
+    if not enabled() or not C or not N or not N.ready or N.boot_id~=boot or not Q or not R
+        or type(R.observe)~='function' or E.pending>=20 or type(own)~='table' or type(own.instance)~='table'
+        or type(own.target)~='table' or not selected[player:GetGUIDLow()]
+        or AI_MMO.cached_playerbot_soul(player)~=soul or own.instance.character_guid~=player:GetGUIDLow()
+        or own.instance.actor_generation~=C.generation(player) then return false end
+    local roster=own.instance.member_character_guids
+    if type(roster)~='table' or #roster~=5 then return false end
+    -- Validate every selected body before resolving any peer or taking a read.
+    local contains=false
+    for i,guid in ipairs(roster)do
+        local D=AI_MMO.continuous_dungeon
+        if not integer(guid,4294967295) or not selected[guid] or i>1 and guid<=roster[i-1]
+            or E.bodies[guid] or D and D.bodies and D.bodies[guid] then return false end
+        contains=contains or guid==player:GetGUIDLow()
+    end
+    if not contains then return false end
+    local key=boot..':'..own.instance.instance_id..':'..own.instance.group_guid..':'..table.concat(roster,',')
+    E.observationNext=E.observationNext or {}
+    if (E.observationNext[key] or 0)>os.time() then return false end
+    -- Bounded per boot/group. Never repeatedly submit after uncertain delivery.
+    E.observationCount=E.observationCount or 0
+    if E.observationCount>=12800 then return false end
+    E.observationNext[key]=os.time()+120;E.observationCount=E.observationCount+1
+    local events,souls={},{}
+    for i,guid in ipairs(roster)do
+        local p=GetPlayerByGUID(guid);local id=eventId()
+        local s=p and AI_MMO.cached_playerbot_soul(p)
+        if not p or not id or not integer(s,9007199254740991) or souls[s] then return false end
+        local ok,row,recovery=pcall(function()
+            if p:BindSoulDungeonEncounterActor(boot,C.generation(p))~=true then return end
+            return Q.dungeon_encounter_observation(p,true,own.target.guid),R.observe(p)
+        end)
+        if not ok or type(row)~='table' or type(row.instance)~='table' or type(row.target)~='table'
+            or type(recovery)~='table' or recovery.generation~=C.generation(p)
+            or recovery.native_generation~=row.instance.native_generation or recovery.map_id~=36
+            or recovery.instance_id~=row.instance.instance_id or recovery.in_dungeon~=true or recovery.grouped~=true
+            or row.instance.character_guid~=guid or row.instance.actor_generation~=C.generation(p) then return false end
+        for _,k in ipairs({'dungeon_id','map_id','instance_id','group_guid','actor_phase_mask'})do
+            if row.instance[k]~=own.instance[k] then return false end
+        end
+        if type(row.instance.member_character_guids)~='table' or #row.instance.member_character_guids~=5 then return false end
+        for j=1,5 do if row.instance.member_character_guids[j]~=roster[j] then return false end end
+        for _,k in ipairs({'guid','entry','phase_mask'})do if row.target[k]~=own.target[k] then return false end end
+        local now=os.time()*1000;souls[s]=true
+        events[i]={event_id=id,soul_id=s,source={kind='native',identity='worldserver.quest',boot_id=boot},
+            dedupe_key='encounter-observation:'..id,kind='quest.snapshot',actor_soul_id=s,actor_generation=C.generation(p),
+            occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
+            payload={recovery=recovery,dungeon_encounter_observation=row}}
+    end
+    E.pending=E.pending+1;local finished=false
+    local function done()
+        if finished then return end;finished=true;E.pending=E.pending-1
+        -- No HTTP response grants authority or submits a native mailbox.
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/observations',
+        {boot_id=boot,events=events},nil,done)
+    if not ok or not queued then done();return false end
+    CreateLuaEvent(done,8000,1)
+    return true
+end
 function E.observe_candidate(candidate,boot)
     local C,N,Q=AI_MMO.chat_runtime,AI_MMO.native_sessions,AI_MMO.continuous_quest_execution
     if not enabled() or not C or not N or not N.ready or N.boot_id~=boot or not Q
