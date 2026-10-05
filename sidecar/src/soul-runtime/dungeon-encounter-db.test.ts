@@ -95,8 +95,12 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       };const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
     }});};const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
   }}) as Pool;}
-  test("own native encounter boundary settles atomically, binds action and reassesses without peer wins",async()=>{
-    const f=await approved(),run=await claimDungeonEncounter(fixture,f.input,cohort);
+  async function terminalFixture(){
+    const f=await approved();
+    // Run last: these extra fixture rows must not change earlier zero-marker
+    // assertions. This independent fixture still uses exactly 100 soul IDs.
+    const cohort=new Set(Array.from({length:100},(_,i)=>f.events[0]!.soul_id+i));
+    const run=await claimDungeonEncounter(fixture,f.input,cohort);
     const dispatch=await commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id);
     const encoded=encodeDungeonEncounter(dispatch),input={boot_id:boot,encounter_id:run.encounter_id,
       dispatch_id:encoded.dispatch_id,lease_ids:run.bindings.map(b=>b.lease_id)};
@@ -137,7 +141,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(claim?.event.payload.dungeon_encounter_receipt).toMatchObject({gameplay_completion_observed:false});
     const again={...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()};
     await expect(f.store.ingest(again)).rejects.toThrow("dungeon_encounter_terminal_conflict");
-  });
+  }
   test("first coordinated observations deliver five independent inboxes atomically, never approvals or leases",async()=>{
     const f=await approved(false);
     const batchCohort=new Set(Array.from({length:100},(_,i)=>1001+i));
@@ -405,4 +409,5 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(true);
     }finally{keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
   });
+  test("own native encounter boundary settles atomically, binds action and reassesses without peer wins",terminalFixture);
 });
