@@ -1,0 +1,73 @@
+# Continuous dungeon execution: evidence and remaining gates
+
+PR #5 remains open and unmerged. This ledger does not certify gameplay from
+schema names, HTTP responses, candidates, plans, groups, listings or chat.
+
+## Verified runtime baseline
+
+Baseline `9fe50007c0f0af389a6a74ad53118148c25da058` matched the published PR,
+deployed checkout and affected running source bytes. Exact-head hosted
+[verification passed](https://github.com/Spshulem/ai-mmo/actions/runs/37271390584).
+Sidecar was healthy; both affected services had zero restarts. Worldserver has
+no configured container healthcheck; running status is not native health proof.
+
+At separate bounded query instants, all 100 cohort souls had native Deadmines
+readiness observations, with zero outside-cohort observations and zero execution
+permission. None simultaneously met level, lock, spent-talent and idle preflight
+conditions. This is current content-specific readiness, not permanent inability,
+gear suitability or permission to replace the content/cohort.
+
+Population was 3,000 online bodies, including all 100 cohort members. There were
+3,001 mappings, which is not 3,001 online bodies. The shared UTC-day cap remained
+$10, with $8.926807 spent and $0.072701 reserved. The protected ten-percent
+interactive reserve left $0.000492 autonomous admission headroom. Do not release
+uncertain reservations or increase spending to bypass the wait.
+
+Since the latest deployment cutoff there were 100 fresh snapshots, zero fresh
+appraisals, zero fresh execution leases and zero native terminal receipts. Fresh
+JEV selection, Luna fallback and reassessment cannot be claimed from those
+snapshots. Prior explicit budget deferrals are distinct from prior uncertain
+Luna fallbacks; no new native execution failure follows from absent dispatch.
+
+## Goals mapped to evidence
+
+| Goal | Observed foundation | Required native acceptance still missing |
+| --- | --- | --- |
+| Questing | Earlier reward receipt and reassessment; fresh self observations | Correlated acceptance-to-objectives-to-reward lifecycle; repeat/recovery |
+| Whisper and /say | Dialogue machinery | Exact recipient/channel delivery and attributable native action where requested |
+| Dueling | Paired consent/lease machinery | Reciprocal native duel start and terminal outcome, reassessment |
+| Gathering | One-body bounded pilot; earlier no eligible node | Earned acquisition through exact lease, inventory receipt and reassessment |
+| Dungeon | Complete 100-member read-only preflight coverage | Five independent consents, atomic claim, exact queue/proposal/entry, final boss and real loot, recovery/repeats |
+| Battleground | Separate bounded Warsong choice pilot | Complete match, attributable callout-to-objective action, terminal statistics |
+| Auction | Bounded listing machinery | Earned inventory, exact listing-to-sale and money/item settlement |
+| Action hours | One population recovery snapshot | Time-weighted attributable native activity and complete living soak |
+
+No percentage completion is assigned: the acceptance denominators and native
+outcome witnesses have not all been established. Green CI is not these outcomes.
+
+## Exact-five preparation contract
+
+`validateDungeonConsentSet` is a dormant preparation validator, not an execution
+endpoint or authority token. It requires five distinct persisted Luna decisions,
+five distinct bodies, matching exact four-peer rosters and a shared one-run UUID,
+Deadmines catalog ID 6, same faction, native one-tank/one-healer/three-damage roles,
+finite approvals, current boot, separate actor/native generations and fresh
+matching self observations. Readiness, missing consent, cancellation, uncertainty
+and unsupported native execution must never be converted into approval.
+
+Its result always says `executionAvailable: false`. It deliberately does not
+alter hydration, the model prompt, rollout flags, native queueing or the fixed
+cohort. The focused tests cover identity, restart, expiry, scope, role and consent
+rejection. These synthetic fixtures are not five real consents or a dungeon run.
+
+The next executable slice must persist and atomically claim five live approvals
+under stable-order soul locks, recheck mappings/outstanding commitments and all
+cancellations, and establish native per-body finite one-shot authority. Revalidate
+at native dispatch, not just at preparation. Only one exact content packet may be
+queued on the owner thread; generic `JoinLFG` chooses multiple dungeons and is not
+an exact-content adapter. Proposal acceptance must require those same five live
+leases. Preserve normal role/proposal/teleport and human-consent boundaries.
+
+Then add native instance/encounter/final-boss/loot receipts, durable settlement and
+reassessment. Cancellation, expiry, restart and model failure must never replay a
+dispatch or mark a run complete. No execution rollout is justified by this module.
