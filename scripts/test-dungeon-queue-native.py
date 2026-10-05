@@ -18,7 +18,7 @@ struct WorldPacket {
  unsigned opcode; std::vector<uint8> bytes;
  explicit WorldPacket(unsigned opcode):opcode(opcode){}
  template<class T> WorldPacket& operator<<(T value) {
-  for(unsigned i=0;i<sizeof(T);++i)bytes.push_back(uint8(uint64_t(value)>>(8*i)));return *this;
+  for(unsigned i=0;i<sizeof(T);++i){bytes.push_back(uint8(uint64_t(value)>>(8*i)));}return *this;
  }
  WorldPacket& operator<<(std::string const& value){bytes.insert(bytes.end(),value.begin(),value.end());bytes.push_back(0);return *this;}
 };
@@ -68,7 +68,7 @@ using namespace AiMmoDungeonAuthority;
 std::string Id(unsigned n){auto s=std::to_string(n);return "00000000-0000-4000-8000-"+std::string(12-s.size(),'0')+s;}
 Request Fixture(unsigned serial=0){Request r;r.run=Id(100+serial);r.dispatch=Id(200+serial);r.boot=Id(3);
  r.body=10;r.dungeon=6;r.map=36;r.expires=AiMmoContinuousDuel::Now()+200000;
- for(unsigned i=0;i<5;++i)r.roster[i]={10+i,i==0?2u:i==1?4u:8u,50+i,Id(1000+serial*5+i)};return r;}
+ for(unsigned i=0;i<5;++i){r.roster[i]={10+i,i==0?2u:i==1?4u:8u,50+i,Id(1000+serial*5+i)};}return r;}
 int main(){
  std::string cohort;for(unsigned i=1;i<=100;i++){if(i>1)cohort+=",";cohort+=std::to_string(i);}
  setenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS",cohort.c_str(),1);setenv("AI_MMO_SOUL_DUNGEON_ENABLED","1",1);
@@ -86,7 +86,7 @@ int main(){
  for(unsigned mode=0;mode<2;++mode){Player denied;auto req=Fixture(10+mode);
   assert(denied.soulDungeon.Admit(req,AiMmoContinuousDuel::Now(),10,50,req.boot,true,selected));
   auto result=QueuePreparation(&denied,req,[](auto const&,auto){return true;},[&](auto const&,auto const&){
-   if(mode==1)denied.fault=4;return mode==1;});
+   if(mode==1){denied.fault=4;}return mode==1;});
   assert(std::string(result)==(mode==0?"native_dungeon_reservation_unavailable":"native_dungeon_queue_denied"));assert(denied.session.packets.empty());
  }
  Player success;auto req=Fixture(20);assert(success.soulDungeon.Admit(req,AiMmoContinuousDuel::Now(),10,50,req.boot,true,selected));
