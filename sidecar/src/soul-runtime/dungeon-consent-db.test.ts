@@ -144,9 +144,12 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     await new ContinuousLifeStore(fixture).ingest(changed);
     await expect(commitDungeonDispatch(fixture, { ...input, fresh_event_ids: [...input.fresh_event_ids.slice(0, 4), changed.event_id] }, cohort)).rejects.toThrow();
     await expect(commitDungeonDispatch(fixture, input, cohort)).rejects.toThrow(); // Old sample remains under 5s, but is known stale.
-    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?", [f.decisions[4].activity.activity_id]);
-    await expect(commitDungeonDispatch(fixture, input, cohort)).rejects.toThrow();
     expect(await states(f)).toEqual(Array(5).fill("issued"));
+    // Isolate cancellation from the already-known identity contradiction.
+    const g = await approvedRun(), other = await claimDungeonRun(fixture, g.input, cohort);
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?", [g.decisions[4].activity.activity_id]);
+    await expect(commitDungeonDispatch(fixture, { ...g.input, run_constraint: other.run_constraint }, cohort)).rejects.toThrow();
+    expect(await states(g)).toEqual(Array(5).fill("issued"));
   });
   test("fifth dispatch marker failure leaves all five leases issued with zero partial dispatch records", async () => {
     const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort); let count = 0;
@@ -175,7 +178,9 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     const g = await approvedRun(), other = await claimDungeonRun(fixture, g.input, cohort);
     await db.query("UPDATE soul_activity_execution_lease SET expires_at=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE lease_id=?", [other.bindings[0]!.lease_id]);
     await expect(claimDungeonRun(fixture, g.input, cohort)).rejects.toThrow();
+    await expect(commitDungeonDispatch(fixture, { ...g.input, run_constraint: other.run_constraint }, cohort)).rejects.toThrow();
     await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [crypto.randomUUID()]);
     await expect(claimDungeonRun(fixture, g.input, cohort)).rejects.toThrow();
+    await expect(commitDungeonDispatch(fixture, { ...g.input, run_constraint: other.run_constraint }, cohort)).rejects.toThrow();
   });
 });
