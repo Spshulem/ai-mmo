@@ -66,7 +66,7 @@ local function resolve(ref,soul,generation,boot)
 end
 function D.claim(actor,peer,soul,peerSoul,boot)
     local C=AI_MMO.chat_runtime
-    local a=D.observe(actor,peer,soul,peerSoul,boot),b=D.observe(peer,actor,peerSoul,soul,boot)
+    local a,b=D.observe(actor,peer,soul,peerSoul,boot),D.observe(peer,actor,peerSoul,soul,boot)
     if not a or not b or not C then return false end
     if a.soul_id>b.soul_id then a,b=b,a;actor,peer=peer,actor;soul,peerSoul=peerSoul,soul end
     local refs={C.capture(actor),C.capture(peer)}
