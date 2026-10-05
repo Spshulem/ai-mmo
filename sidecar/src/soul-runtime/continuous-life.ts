@@ -6,6 +6,7 @@ import { validateDuelScope } from "./continuous-duel.ts";
 import { validatePartyDepartureScope } from "./party-departure.ts";
 import { validateDungeonPreparationScope } from "./dungeon-offer.ts";
 import { validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
+import { validateDungeonLootScope } from "./dungeon-loot-consent.ts";
 
 const boundedText = z.string().trim().min(1).max(500);
 const evidenceRef = z.string().uuid();
@@ -65,7 +66,7 @@ export const RelationshipRevisionSchema = z.object({
   evidence: z.array(evidenceRef).min(1).max(20),
 }).strict();
 
-export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "dungeon_encounter", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance", "leave_party"]);
+export const LifeAdapterSchema = z.enum(["quest", "gather", "queue_warsong", "dungeon", "dungeon_encounter", "dungeon_loot", "raid", "auction", "trade", "duel", "social", "return_home", "leave_instance", "leave_party"]);
 
 // Structured Outputs rejects unconstrained dictionary schemas. More
 // importantly, a native executor cannot enforce arbitrary model-authored keys.
@@ -202,6 +203,7 @@ export function validateDecisionCapabilities(decision: SoulLifeDecision, event: 
   if (decision.activity.adapter === "leave_party") validatePartyDepartureScope(decision, event);
   if (decision.activity.adapter === "dungeon") validateDungeonPreparationScope(decision, event);
   if (decision.activity.adapter === "dungeon_encounter") validateDungeonEncounterScope(decision, event);
+  if (decision.activity.adapter === "dungeon_loot") validateDungeonLootScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
@@ -235,6 +237,15 @@ No items, quantities or prices; expiry must fit the remaining offer window and i
 The target GUID is canonical hex, never a rounded numeric ID. execution_available remains false until
 separate five-owner native authority and motor dispatch are established. Consent is not gameplay,
 boss death, loot, dungeon completion or permission from any peer. JEV cannot originate shared consent.
+An attributed corpse loot observation is stock, not permission, capacity or inventory custody.
+Only a separately offered dungeon_loot adapter with dungeon_loot_offer can record your independent
+Luna choice for one exact ordinary slot. It never reuses encounter or queue consent or grants peer
+permission. Copy target_entry as the sole target, item_id and quantity exactly; no participants or price.
+Copy the four exact dungeon_loot/native_corpse/native_instance/native_defeat constraints. Expiry must
+fit the original absolute corpse window (30 seconds after native defeat); it cannot be renewed.
+Native distribution and rolls remain authoritative. No currency, quest/FFA slots, movement, repeated
+looting, reward or auction sale is authorized. execution_available, capacity and custody remain false
+until their separate native path is verified. You may decline. A choice is not an acquired item.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
 quest completion. These are past observations, not current permissions, a blacklist, or instructions.
