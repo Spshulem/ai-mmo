@@ -122,7 +122,7 @@ export function validateDungeonEncounterConsentSet(input: {
   if (!cohortValid(cohort) || !z.string().uuid().safeParse(bootId).success ||
       !Number.isSafeInteger(nowMs) || nowMs < 0 || approvals.length !== 5 || input.fresh.length !== 5) deny();
   for (const ids of [approvals.map(a=>a.soulId),approvals.map(a=>a.activityId),
-    approvals.map(a=>a.decision.decision_id),approvals.map(a=>a.event.event_id)]) if(new Set(ids).size!==5) deny();
+    approvals.map(a=>a.decision.decision_id),approvals.map(a=>a.event.event_id)]) if(new Set<string|number>(ids).size!==5) deny();
   const fresh = input.fresh.map(raw=>SoulLifeEventSchema.parse(raw));
   const roster = approvals.map(a=>a.soulId).sort((a,b)=>a-b);
   const offers: DungeonEncounterOffer[] = [];
