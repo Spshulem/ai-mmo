@@ -43,7 +43,7 @@ test("attributed corpse loot is own scoped observation, never permission or cust
     items:[{slot:0,item_id:118,count:1,blocked_by_native_distribution:true}]} as const;
   const e=event();e.payload.dungeon_encounter_receipt={...receipt(),loot_observation:loot};
   const exact={...scope,mapId:36,instanceId:44,groupGuid:55,phaseMask:1,targetPhaseMask:1};
-  expect(validateDungeonEncounterTerminal(e,exact).loot_observation).toEqual(loot);
+  expect(validateDungeonEncounterTerminal(e,exact).loot_observation).toEqual({...loot,items:[...loot.items]});
   for(const patch of [{instanceId:45},{groupGuid:56},{phaseMask:2},{targetPhaseMask:2},{mapId:0}])
     expect(()=>validateDungeonEncounterTerminal(e,{...exact,...patch})).toThrow();
   for(const patch of [{execution_available:true},{custody_observed:true},{inventory_capacity_verified:true},
