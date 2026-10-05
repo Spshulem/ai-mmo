@@ -31,11 +31,13 @@ struct Session {bool bot=true;Player* player=nullptr;int calls=0;bool IsBot(){re
 struct Motor {bool active=false;bool Active(){return active;}};
 struct Epoch {uint64 value=7;uint64 Generation(){return value;}};
 struct PlayerbotAI;
+struct Map {bool dungeon=false;bool IsDungeon(){return dungeon;}};
 struct Player {
  Guid id;Group* party=&group;Session session;PlayerbotAI* ai=nullptr;
  bool alive=true,combat=false,casting=false,moving=false,teleport=false,online=true,bg=false,queue=false,flight=false;
  void* duel=nullptr;Motor soulDuel,soulGathering;Epoch soulChatAuthority;
- unsigned map=189,instance=88,phase=1;
+ unsigned map=189,instance=88,phase=1;Map nativeMap;
+ Map* GetMap(){return &nativeMap;}
  Guid GetGUID(){return id;}Group* GetGroup(){return party;}Session* GetSession(){return &session;}
  bool IsInWorld(){return online;}bool IsAlive(){return alive;}bool IsInCombat(){return combat;}
  bool IsNonMeleeSpellCast(bool){return casting;}bool isMoving(){return moving;}
@@ -83,7 +85,7 @@ int main() {
  auto const& receipt=ais[0].partyDeparture;assert(receipt.phase=="completed"&&receipt.ownRemoved&&receipt.peersRetained);
  assert(receipt.membersAfter==4&&group.members.size()==4&&players[1].party==&group&&players[0].session.calls==1);
  assert(!Execute(&players[0],request(),1001));assert(players[0].session.calls==1);
- for(unsigned fault=0;fault<16;fault++) {
+ for(unsigned fault=0;fault<17;fault++) {
   reset();auto r=request();
   if(fault==0)players[0].combat=true;
   if(fault==1)players[0].casting=true;
@@ -101,6 +103,7 @@ int main() {
   if(fault==13)r.group=56;
   if(fault==14)r.members=4;
   if(fault==15)r.boot="00000000-0000-4000-8000-000000000003";
+  if(fault==16)players[0].nativeMap.dungeon=true;
   assert(!Execute(&players[0],r,1000));assert(players[0].session.calls==0&&group.members.size()==5);
  }
  reset();group.members.resize(2);assert(!Ready(&players[0]));assert(!Execute(&players[0],request(),1000));

@@ -28,9 +28,13 @@ inline bool Ready(Player* p)
         p->IsInCombat() || p->IsNonMeleeSpellCast(false) || p->isMoving() || p->duel || p->soulDuel.Active() ||
         p->soulGathering.Active() || p->GetLootGUID() || p->GetTradeData() || p->IsInFlight() ||
         p->IsBeingTeleported() || p->InBattleground() || p->InBattlegroundQueue() ||
-        !group || group->GetMembersCount() < 3 || group->GetMembersCount() > 40 ||
+        !group || p->GetMap()->IsDungeon() || group->GetMembersCount() < 3 || group->GetMembersCount() > 40 ||
         ai->instanceExit.Active() || ai->auctionTravel.Active() || ai->rendezvousTarget || ai->reagentTravel.valid ||
         std::holds_alternative<NewRpgInfo::DoQuest>(ai->rpgInfo.data) || !AiMmoInstanceExit::LoadReady()) return false;
+    // Native LFG self-leave teleports dungeon occupants to the entry point;
+    // ordinary instance departure can also schedule homebind evacuation.
+    // A self-membership-only lease authorizes neither travel side effect.
+    // Reject before the opcode, not after an irreversible failed receipt.
     auto state = sLFGMgr->GetState(p->GetGUID());
     if (state != lfg::LFG_STATE_NONE && state != lfg::LFG_STATE_DUNGEON && state != lfg::LFG_STATE_FINISHED_DUNGEON) return false;
     // Never abandon a live human's group or an ongoing fight. Offline members
