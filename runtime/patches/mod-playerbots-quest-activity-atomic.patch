@@ -1,12 +1,14 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -4634,5 +4634,2 @@
+@@ -4634,7 +4634,4 @@
 -    auto const* selected = std::get_if<NewRpgInfo::DoQuest>(&rpgInfo.data);
 -    if (!selected || selected->commitmentId.empty() ||
 -        bot->GetQuestStatus(selected->questId) != QUEST_STATUS_INCOMPLETE) return false;
      Group* group = bot->GetGroup();
-     if (!group || group->GetMembersCount() != 2 || group->isRaidGroup() || group->isLFGGroup() ||
+     // A continuous-soul lease may temporarily activate one otherwise-idle
+     // solo bot. Group commitments retain the exact two-member allowlist.
+     if (!group) return std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED") &&
 @@ -4672,2 +4672,4 @@
 -    bool const eligible = owned && !questControl.Revoked(owned->commitmentId) && QuestActivityEligible();
 +    bool const eligible = owned && !owned->commitmentId.empty() &&
