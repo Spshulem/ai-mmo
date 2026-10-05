@@ -35,6 +35,8 @@ assert 'p->soulEncounterMail.ApproachCurrent' in scope
 assert 'p->GetMotionMaster()->Clear(false);p->StopMoving();p->soulEncounterMail.FinishApproach();' in scope
 cast=(root/'runtime/native/AiMmoDungeonEncounterCastNative.h').read_text()
 spell=(root/'runtime/native/AiMmoDungeonEncounterSpell.h').read_text()
+assert 'if(!e.IsEffect())continue;' in spell
+assert 'SPELL_EFFECT_NONE' not in spell
 assert 'new Spell(p,info,TRIGGERED_NONE)' in cast
 assert cast.index('BindSoulDungeonCastAction')<cast.index('spell->prepare(&targets)')
 for required in ['HasSpell(info->Id)','IsInSpec(p->GetActiveSpec())','SPELL_EFFECT_HEAL','SPELL_EFFECT_SCHOOL_DAMAGE',

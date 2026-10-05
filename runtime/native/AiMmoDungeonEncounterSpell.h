@@ -17,7 +17,7 @@ inline bool DirectLearnedSpell(Player* p,SpellInfo const* info,bool heal)
         !it->second->IsInSpec(p->GetActiveSpec()))return false;
     bool useful=false;
     for(auto const& e:info->Effects){
-        if(e.Effect==SPELL_EFFECT_NONE)continue;
+        if(!e.IsEffect())continue;
         if(e.Effect!=(heal?SPELL_EFFECT_HEAL:SPELL_EFFECT_SCHOOL_DAMAGE)||e.TargetB.GetTarget()!=TARGET_NONE)return false;
         auto target=e.TargetA.GetTarget();
         if(target!=(heal?TARGET_UNIT_TARGET_ALLY:TARGET_UNIT_TARGET_ENEMY)&&target!=TARGET_UNIT_TARGET_ANY)return false;
