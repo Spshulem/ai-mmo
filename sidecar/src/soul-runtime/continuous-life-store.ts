@@ -6,6 +6,8 @@ import { RecoveryObservationSchema } from "./recovery.ts";
 import { GatheringObservationSchema, sameGatheringNode, validateGatheringTerminal, type GatheringObservation } from "./gathering.ts";
 import { settlePartyDeparture } from "./party-departure-store.ts";
 import { isDungeonPreparationTerminal } from "./dungeon-preparation-terminal.ts";
+import { isDungeonEncounterTerminal } from "./dungeon-encounter-terminal.ts";
+import { lockDungeonEncounterTerminalRuntime,settleDungeonEncounterTerminal } from "./dungeon-encounter-terminal-store.ts";
 import { lockDungeonPreparationRuntime,settleDungeonPreparationTerminal } from "./dungeon-preparation-terminal-store.ts";
 import { isContinuousDuelTerminal, lockDuelTerminalPair, settleDuelTerminal } from "./continuous-duel-store.ts";
 import {
@@ -224,6 +226,7 @@ export class ContinuousLifeStore {
       if (!transaction) await connection.beginTransaction();
       const duelPair = isContinuousDuelTerminal(event) ? await lockDuelTerminalPair(connection,event) : null;
       if(isDungeonPreparationTerminal(event))await lockDungeonPreparationRuntime(connection,event);
+      if(isDungeonEncounterTerminal(event))await lockDungeonEncounterTerminalRuntime(connection,event);
       const [souls] = await connection.execute<RowDataPacket[]>("SELECT id FROM soul WHERE id=?", [event.soul_id]);
       if (!souls[0]) throw new LifeClaimError("inbox_unavailable");
       const life = await ensureLifeState(connection, event.soul_id);
@@ -282,6 +285,7 @@ export class ContinuousLifeStore {
       if (["party.departed","party.departure.failed"].includes(event.kind)) await settlePartyDeparture(connection,event);
       if (duelPair) await settleDuelTerminal(connection,event,duelPair);
       if(isDungeonPreparationTerminal(event))await settleDungeonPreparationTerminal(connection,event);
+      if(isDungeonEncounterTerminal(event))await settleDungeonEncounterTerminal(connection,event);
       if (event.source.kind === "native" && event.authority === "observed" &&
           ["quest.completed", "quest.execution.failed", "recovery.completed", "recovery.failed", "gathering.completed", "gathering.failed"].includes(event.kind) &&
           event.actor_soul_id === event.soul_id && event.actor_generation !== null) {

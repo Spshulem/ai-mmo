@@ -111,5 +111,22 @@ assert(acks==oldAcks,'timed out callbacks cannot acknowledge')
 
 t=fixture(8);assert(E.accept(t));now=now+101;E.drive();assert(active()==0,'finite lease expires without renewal')
 flag='0';assert(not E.accept(fixture(9)));E.drive()
+-- Only an actual copied native witness can enqueue an ended boundary. Failed
+-- peer reads remain failure facts, never five inferred defeats or dungeon wins.
+flag='1';local emitted={}
+AI_MMO.soul_progress={enqueue_native_event=function(p,soul,kind,key,payload,at)
+    emitted[#emitted+1]={soul=soul,kind=kind,key=key,payload=payload,at=at};return true
+end}
+t=fixture(10);assert(E.accept(t))
+local r=receipts[101];r.phase='failed';r.reason='native_encounter_readiness_changed';r.observed_at_ms=now*1000
+r.target_defeat_observed=true;r.defeat_evidence_source='native_unit_kill_action';r.defeat_action_id=uuid(1234)
+r.defeat_spell_id=0;r.defeat_observed_at_ms=now*1000;r.defeat_target_guid='f130000284000064';r.defeat_target_entry=644
+E.drive();assert(active()==0 and #emitted==1)
+assert(emitted[1].kind=='dungeon.encounter.ended' and emitted[1].payload.dungeon_encounter_receipt.gameplay_completion_observed==false)
+for guid,row in pairs(receipts)do if guid~=101 then row.phase='cancelled';row.reason='native_cancelled';row.observed_at_ms=now*1000 end end
+E.drive();assert(#emitted==5)
+for i=2,5 do assert(emitted[i].kind=='dungeon.encounter.failed' and emitted[i].payload.dungeon_encounter_receipt.defeat==nil)end
+E.drive();assert(#emitted==5,'immutable native event enqueued once, transport owns retries')
+assert(E.retired[t.encounter_id]==nil,'all five own boundaries release the retained run')
 assert(type(E.attack)=='nil' and type(E.complete)=='nil','no combat or completion API')
 print('Encounter consumption: exact five reserved owners, zero epoch, one-shot DB acknowledgment, scope/restart/replay/uncertainty fencing PASS; not gameplay proof')

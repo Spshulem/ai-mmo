@@ -95,6 +95,49 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       };const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
     }});};const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;
   }}) as Pool;}
+  test("own native encounter boundary settles atomically, binds action and reassesses without peer wins",async()=>{
+    const f=await approved(),run=await claimDungeonEncounter(fixture,f.input,cohort);
+    const dispatch=await commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id);
+    const encoded=encodeDungeonEncounter(dispatch),input={boot_id:boot,encounter_id:run.encounter_id,
+      dispatch_id:encoded.dispatch_id,lease_ids:run.bindings.map(b=>b.lease_id)};
+    for(const m of encoded.members)await consumeDungeonEncounterOwner(fixture,{...input,owner_soul_id:m.soul_id,
+      owner_lease_id:m.lease_id,wire:m.wire},cohort);
+    const own=encoded.members[0]!,b=run.bindings.find(b=>b.lease_id===own.lease_id)!,action=crypto.randomUUID();
+    await authorizeDungeonEncounterMeleeAction(fixture,{...input,owner_soul_id:own.soul_id,
+      owner_lease_id:own.lease_id,wire:own.wire,action_id:action},cohort);
+    const now=Date.now(),terminal=SoulLifeEventSchema.parse({event_id:crypto.randomUUID(),soul_id:own.soul_id,
+      source:{kind:"native",identity:"worldserver.quest",boot_id:boot},dedupe_key:crypto.randomUUID(),
+      kind:"dungeon.encounter.ended",actor_soul_id:own.soul_id,actor_generation:7,occurred_at_ms:now,
+      observed_at_ms:now,audience:"self",authority:"observed",payload_version:1,
+      payload:{execution_lease_id:own.lease_id,reason:"native_exact_target_defeated",dungeon_encounter_receipt:{
+        lease_id:own.lease_id,encounter_id:run.encounter_id,dispatch_id:encoded.dispatch_id,boot_id:boot,
+        character_guid:own.character_guid,native_generation:b.observation.instance.native_generation,actor_generation:7,
+        expires_at_ms:run.expires_at_ms,observed_at_ms:now,phase:"encounter_ended",reason:"native_exact_target_defeated",
+        evidence_source:"native_encounter_owner_bridge",gameplay_completion_observed:false,
+        defeat:{action_id:action,spell_id:0,target_guid:b.observation.target.guid,target_entry:b.observation.target.entry,
+          observed_at_ms:now,evidence_source:"native_unit_kill_action"}}}});
+    const bad=structuredClone(terminal);(bad.payload.dungeon_encounter_receipt as any).defeat.action_id=crypto.randomUUID();
+    await expect(f.store.ingest(bad)).rejects.toThrow("dungeon_encounter_terminal_action_mismatch");
+    expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
+    const broken=new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
+      const c=await target.getConnection();return new Proxy(c,{get(connection,k){
+        if(k==="execute")return(sql:string,args:any[])=>{if(sql.includes("INSERT INTO soul_event_inbox"))
+          throw new Error("terminal_fixture_inbox_failure");return connection.execute(sql,args);};
+        const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
+      }});};const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;}}) as Pool;
+    await expect(new ContinuousLifeStore(broken).ingest(terminal)).rejects.toThrow("terminal_fixture_inbox_failure");
+    expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
+    expect((await f.store.ingest(terminal)).duplicate).toBe(false);
+    expect((await f.store.ingest(terminal)).duplicate).toBe(true);
+    expect(await states(f)).toEqual(["failed","acknowledged","acknowledged","acknowledged","acknowledged"]);
+    const [[plan]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_plan WHERE activity_id=?",[b.activity_id]);
+    expect(plan).toMatchObject({state:"suspended",terminal_event_id:terminal.event_id});
+    const claim=await f.store.claim("encounter-terminal-fixture",own.soul_id);
+    expect(claim?.event.event_id).toBe(terminal.event_id);
+    expect(claim?.event.payload.dungeon_encounter_receipt).toMatchObject({gameplay_completion_observed:false});
+    const again={...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()};
+    await expect(f.store.ingest(again)).rejects.toThrow("dungeon_encounter_terminal_conflict");
+  });
   test("first coordinated observations deliver five independent inboxes atomically, never approvals or leases",async()=>{
     const f=await approved(false);
     const batchCohort=new Set(Array.from({length:100},(_,i)=>1001+i));

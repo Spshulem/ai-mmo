@@ -1,7 +1,7 @@
 -- Persisted dispatch -> five own native reservations -> one-shot DB consumes.
 -- A separately gated finite action transports one exact native swing ticket;
 -- Lua never attacks, moves, loots, caches current=true permits or emits wins.
-local E={active={},bodies={},seen={},seenCount=0,claimSeen={},claimCount=0,pending=0,nextPoll=0,nextDrive=0}
+local E={active={},retired={},bodies={},seen={},seenCount=0,claimSeen={},claimCount=0,pending=0,nextPoll=0,nextDrive=0}
 AI_MMO.continuous_dungeon_encounter=E
 local selected,count={},0
 for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]+') do
@@ -83,11 +83,62 @@ end
 local function stop(run)
     if E.active[run.id]~=run then return end
     E.active[run.id]=nil
+    run.retireAt=os.time()+30;E.retired[run.id]=run
     for i,m in ipairs(run.members)do
         local p=resolve(run,i)
         if p then pcall(function()p:CancelSoulDungeonEncounter(m.lease_id)end)end
         if E.bodies[m.character_guid]==run then E.bodies[m.character_guid]=nil end
     end
+end
+-- Capture only copied own native facts. Existing event delivery retains the
+-- immutable envelope for retry; timeout/HTTP/cancellation never invent a fact.
+local terminalReasons={denied={native_encounter_admission_denied=true},cancelled={native_cancelled=true},
+    expired={encounter_lease_expired=true},failed={native_encounter_scope_changed=true,
+        native_encounter_replay_unavailable=true,native_encounter_replay_uncertain=true,
+        native_encounter_readiness_changed=true,native_encounter_consume_denied=true,native_encounter_path_unavailable=true}}
+local function collectTerminals(run)
+    run.terminals=run.terminals or {};run.delivered=run.delivered or {}
+    local boundary,delivered=false,0
+    for i,m in ipairs(run.members)do
+        local p=resolve(run,i)
+        if p and not run.terminals[i] then
+            local ok,r=pcall(function()return p:ReadSoulDungeonEncounter(m.lease_id)end)
+            if ok and type(r)=='table' and r.boot_id==run.boot and r.encounter_id==run.id and r.dispatch_id==run.dispatch
+                and r.lease_id==m.lease_id and r.character_guid==m.character_guid and r.native_generation==m.native_generation
+                and r.actor_generation==m.actor_generation and r.expires_at_ms==run.expires
+                and r.evidence_source=='native_encounter_owner_bridge' and r.gameplay_completion_observed==false then
+                local phase,reason,at,defeat=r.phase,r.reason,r.observed_at_ms,nil
+                local f=split(m.wire,'|',15)
+                if r.target_defeat_observed==true and r.defeat_evidence_source=='native_unit_kill_action'
+                    and uuid(r.defeat_action_id) and integer(r.defeat_spell_id,4294967295,true)
+                    and integer(r.defeat_observed_at_ms,9007199254740991) and r.defeat_observed_at_ms<run.expires
+                    and f and r.defeat_target_guid==f[13] and r.defeat_target_entry==tonumber(f[12]) then
+                    phase,reason,at='encounter_ended','native_exact_target_defeated',r.defeat_observed_at_ms
+                    defeat={action_id=r.defeat_action_id,spell_id=r.defeat_spell_id,target_guid=r.defeat_target_guid,
+                        target_entry=r.defeat_target_entry,observed_at_ms=at,evidence_source=r.defeat_evidence_source}
+                end
+                if integer(at,9007199254740991) and (defeat or terminalReasons[phase] and terminalReasons[phase][reason]) then
+                    -- Absent defeat evidence stays absent, never fabricated.
+                    local receipt={lease_id=m.lease_id,encounter_id=run.id,dispatch_id=run.dispatch,boot_id=run.boot,
+                            character_guid=m.character_guid,native_generation=m.native_generation,actor_generation=m.actor_generation,
+                            expires_at_ms=run.expires,observed_at_ms=at,phase=phase,reason=reason,
+                            evidence_source=r.evidence_source,gameplay_completion_observed=false,defeat=defeat}
+                    run.terminals[i]={execution_lease_id=m.lease_id,reason=reason,dungeon_encounter_receipt=receipt,
+                        available_adapters={}}
+                    boundary=true
+                end
+            end
+        end
+        local payload,R=run.terminals[i],AI_MMO.soul_progress
+        if p and payload and not run.delivered[i] and R and type(R.enqueue_native_event)=='function' then
+            local kind=payload.dungeon_encounter_receipt.phase=='encounter_ended' and 'dungeon.encounter.ended' or 'dungeon.encounter.failed'
+            local ok,sent=pcall(R.enqueue_native_event,p,m.soul_id,kind,'dungeon:encounter:'..m.lease_id..':terminal',
+                payload,payload.dungeon_encounter_receipt.observed_at_ms)
+            if ok and sent==true then run.delivered[i]=true end
+        end
+        if run.delivered[i] then delivered=delivered+1 end
+    end
+    return boundary,delivered
 end
 function E.accept(t)
     local C=AI_MMO.chat_runtime
@@ -360,8 +411,13 @@ local function motor(run,i,native)
     CreateLuaEvent(function()done(0,nil)end,3000,1)
 end
 function E.drive()
+    for id,run in pairs(E.retired)do
+        local _,delivered=collectTerminals(run)
+        if delivered==5 or os.time()>=run.retireAt then E.retired[id]=nil end
+    end
     for _,run in pairs(E.active)do
-        if not enabled() or os.time()*1000>=run.expires then stop(run)
+        local boundary=collectTerminals(run)
+        if boundary or not enabled() or os.time()*1000>=run.expires then stop(run)
         else
             local reserved,consumed,valid=0,0,true;local native={}
             for i,m in ipairs(run.members)do
