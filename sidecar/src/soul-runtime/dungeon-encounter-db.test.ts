@@ -44,7 +44,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       await admin.query(`DROP DATABASE \`${schema}\``);await admin.end();}
   },30000);
   async function approved(createApprovals=true){
-    const souls=Array.from({length:5},()=>++nextSoul),bodies=souls.map(n=>n+100),now=Date.now();
+    const souls=Array.from({length:5},(_,i)=>createApprovals?++nextSoul:1001+i),bodies=souls.map(n=>n+100),now=Date.now();
     const store=new ContinuousLifeStore(fixture);
     const observations=souls.map((soul,i)=>({instance:{character_guid:bodies[i],actor_generation:7,
       native_generation:22+i,dungeon_id:6,map_id:36,instance_id:44,group_guid:55,actor_phase_mask:1,
@@ -95,13 +95,14 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
   }}) as Pool;}
   test("first coordinated observations deliver five independent inboxes atomically, never approvals or leases",async()=>{
     const f=await approved(false);
+    const batchCohort=new Set(Array.from({length:100},(_,i)=>1001+i));
     const now=Math.floor(Date.now()/120000)*120000+20000;
     const events=f.events.map(e=>{const id=crypto.randomUUID(),o=e.payload.dungeon_encounter_observation as any;
       return {...e,event_id:id,dedupe_key:`encounter-observation:${id}`,occurred_at_ms:now,observed_at_ms:now,
         payload:{dungeon_encounter_observation:o,recovery:{map_id:36,instance_id:44,generation:7,
           native_generation:o.instance.native_generation,home_map_id:0,in_dungeon:true,grouped:true,can_return_home:false,at_home:false}}};});
     const hydrate=async(c:any,e:any,all:any)=>{const offer=await hydrateDungeonEncounterOffer(c,e,
-      e.payload.dungeon_encounter_observation.instance.character_guid,cohort,true,now,all);
+      e.payload.dungeon_encounter_observation.instance.character_guid,batchCohort,true,now,all);
       return {...e,payload:{...e.payload,dungeon_encounter_offer:offer,available_adapters:offer?["dungeon_encounter"]:[]}};};
     let inserts=0;
     const broken=new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
@@ -110,10 +111,10 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
         return connection.execute(sql,args);};const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;}});
     };const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;}}) as Pool;
     const input={boot_id:boot,events:events.slice().reverse()};
-    await expect(ingestDungeonEncounterObservationBatch(broken,input,cohort,true,hydrate,now)).rejects.toThrow("synthetic fifth inbox failure");
+    await expect(ingestDungeonEncounterObservationBatch(broken,input,batchCohort,true,hydrate,now)).rejects.toThrow("synthetic fifth inbox failure");
     const [before]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?)",[events.map(e=>e.event_id)]);
     expect(Number(before[0].n)).toBe(0);
-    const result=await ingestDungeonEncounterObservationBatch(fixture,input,cohort,true,hydrate,now);
+    const result=await ingestDungeonEncounterObservationBatch(fixture,input,batchCohort,true,hydrate,now);
     expect(result.execution_available).toBe(false);expect(result.observations).toHaveLength(5);
     const [inbox]=await db.query<any[]>("SELECT soul_id,state FROM soul_event_inbox WHERE event_id IN (?) ORDER BY soul_id",[events.map(e=>e.event_id)]);
     expect(inbox.map(r=>Number(r.soul_id))).toEqual(events.map(e=>e.soul_id));expect(inbox).toHaveLength(5);
