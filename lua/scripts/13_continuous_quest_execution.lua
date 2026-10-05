@@ -250,8 +250,10 @@ function E.dungeon_instance_observation(player,enabled)
     return row
 end
 
-function E.dungeon_encounter_observation(player,enabled)
+function E.dungeon_encounter_observation(player,enabled,expectedGuid)
     if enabled~=true or type(player.ReadSoulDungeonEncounterObservation)~='function' then return nil end
+    if expectedGuid~=nil and (type(expectedGuid)~='string' or #expectedGuid~=16
+        or not expectedGuid:match('^[0-9a-f]+$') or expectedGuid=='0000000000000000') then return nil end
     local own=E.dungeon_instance_observation(player,true)
     if not own or own.alive~=true or own.in_combat~=false
         or (own.native_role~='tank' and own.native_role~='healer' and own.native_role~='damage') then return nil end
@@ -274,11 +276,12 @@ function E.dungeon_encounter_observation(player,enabled)
                 and integer(target.entry,1,4294967295) and integer(target.phase_mask,1,4294967295)
                 and type(target.distance_yards)=='number' and target.distance_yards>=0 and target.distance_yards<=60
                 and target.alive==true and target.hostile==true and target.attackable==true
-                and target.evidence_source=='native_dungeon_hostile_creature' then
+                and target.evidence_source=='native_dungeon_hostile_creature'
+                and (expectedGuid==nil or target.guid==expectedGuid) then
                 instance.actor_generation=own.actor_generation
                 eligible=eligible+1
                 if not chosen or target.guid<chosen.target.guid then chosen=row end
-                if eligible>=4 then break end
+                if expectedGuid~=nil or eligible>=4 then break end
             end
         end
         return chosen

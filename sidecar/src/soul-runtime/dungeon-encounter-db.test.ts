@@ -4,7 +4,8 @@ import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
 import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dungeon-encounter-consent.ts";
-import { claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
+import { claimDungeonEncounter, commitDungeonEncounterDispatch,dispatchDungeonEncounterFromNative,
+  listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches } from "./dungeon-encounter-current.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
@@ -26,6 +27,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     await db.query("CREATE TABLE encounter_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)");
     await db.query("INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)",[boot,Date.now()]);
     fixture=new Proxy(db,{get(target,key){
+      if(key==="query")return(sql:string,args:any[])=>target.query(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
       if(key==="getConnection")return async()=>{
         const c=await target.getConnection();return new Proxy(c,{get(connection,k){
           if(k==="execute")return(sql:string,args:any[])=>connection.execute(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
@@ -176,13 +178,38 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     const post=(name:string,input:unknown)=>app.request(`/dungeon-encounters/${name}`,{method:"POST",
       headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
     try{
-    const f=await approved(),claimed=await post("claim",f.input);
-    expect(claimed.status).toBe(200);const run=await claimed.json() as Awaited<ReturnType<typeof claimDungeonEncounter>>;
-    const input={boot_id:boot,encounter_id:run.encounter_id,dispatch_id:crypto.randomUUID() as string,lease_ids:run.bindings.map(b=>b.lease_id)};
-    expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
-    const dispatched=await post("dispatch",{...f.input,encounter_id:run.encounter_id});
+    const f=await approved();
+    const candidates=await listDungeonEncounterCandidates(fixture,boot,cohort);
+    expect(candidates.find(c=>c.encounter_id===f.offer.encounter_id)?.members).toEqual(f.offer.members);
+    expect(await listDungeonEncounterCandidates(fixture,crypto.randomUUID(),cohort)).toEqual([]);
+    expect(await listDungeonEncounterCandidates(fixture,boot,new Set([...cohort].slice(1)))).toEqual([]);
+    const nativeInput={boot_id:boot,encounter_id:f.offer.encounter_id,events:f.events.map(e=>{
+      const now=Date.now(),event_id=crypto.randomUUID();return {...e,event_id,dedupe_key:`encounter-readiness:${event_id}`,
+        occurred_at_ms:now,observed_at_ms:now,payload:{dungeon_encounter_observation:structuredClone(e.payload.dungeon_encounter_observation)}};
+    })};
+    for(const change of ["target","generation","stale","extra","encounter"]){
+      const bad=structuredClone(nativeInput),e=bad.events[4]!,o=e.payload.dungeon_encounter_observation as any;
+      if(change==="target")o.target.guid="f130000284000065";
+      if(change==="generation")o.instance.native_generation++;
+      if(change==="stale"){e.occurred_at_ms-=10000;e.observed_at_ms-=10000;}
+      if(change==="extra")Object.assign(e.payload,{consent:true});
+      if(change==="encounter")bad.encounter_id=crypto.randomUUID();
+      expect((await post("native-dispatch",bad)).status).toBe(409);expect(await states(f)).toEqual([]);
+    }
+    await expect(dispatchDungeonEncounterFromNative(brokenAt("dungeon.encounter.claimed"),nativeInput,cohort)).rejects.toThrow();
+    const [[persisted]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?)",[nativeInput.events.map(e=>e.event_id)]);
+    expect(Number(persisted.n)).toBe(0);expect(await states(f)).toEqual([]);
+    const dispatched=await post("native-dispatch",nativeInput);
     expect(dispatched.status).toBe(200);const encoded=await dispatched.json() as ReturnType<typeof encodeDungeonEncounter>;
-    input.dispatch_id=encoded.dispatch_id;
+    const [[marker]]=await db.query<any[]>("SELECT detail_json FROM soul_activity_event WHERE event_type='dungeon.encounter.claimed' AND soul_id=?",[f.events[0]!.soul_id]);
+    const detail=typeof marker.detail_json==="string"?JSON.parse(marker.detail_json):marker.detail_json;
+    const run=JSON.parse(detail.run_json) as Awaited<ReturnType<typeof claimDungeonEncounter>>;
+    const input={boot_id:boot,encounter_id:run.encounter_id,dispatch_id:encoded.dispatch_id,lease_ids:run.bindings.map(b=>b.lease_id)};
+    expect((await post("native-dispatch",nativeInput)).status).toBe(409);
+    expect((await listDungeonEncounterCandidates(fixture,boot,cohort)).some(c=>c.encounter_id===run.encounter_id)).toBe(false);
+    const [[observations]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?)",[nativeInput.events.map(e=>e.event_id)]);
+    const [[inbox]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_event_inbox WHERE event_id IN (?)",[nativeInput.events.map(e=>e.event_id)]);
+    expect(Number(observations.n)).toBe(5);expect(Number(inbox.n)).toBe(0);
     expect((await post("dispatch",{...f.input,encounter_id:run.encounter_id})).status).toBe(409);
     const owner=encoded.members[0]!;
     const own={...input,owner_soul_id:owner.soul_id,owner_lease_id:owner.lease_id,wire:owner.wire};

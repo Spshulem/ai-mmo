@@ -12,7 +12,11 @@ test("encounter transport requires internal auth, default-off hybrid fixed cohor
   const claim={boot_id:crypto.randomUUID(),fresh_event_ids:Array.from({length:5},()=>crypto.randomUUID())};
   const current={boot_id:claim.boot_id,encounter_id:crypto.randomUUID(),dispatch_id:crypto.randomUUID(),lease_ids:claim.fresh_event_ids};
   const bodies={claim,dispatch:{...claim,encounter_id:current.encounter_id},
-    consume:{...current,owner_soul_id:1,owner_lease_id:current.lease_ids[0],wire:"enc1"},current};
+    consume:{...current,owner_soul_id:1,owner_lease_id:current.lease_ids[0],wire:"enc1"},current,
+    "native-dispatch":{boot_id:claim.boot_id,encounter_id:current.encounter_id,events:claim.fresh_event_ids.map((event_id,i)=>({
+      event_id,soul_id:i+1,source:{kind:"native",identity:"worldserver.quest",boot_id:claim.boot_id},dedupe_key:`encounter-readiness:${event_id}`,
+      kind:"quest.snapshot",actor_soul_id:i+1,actor_generation:0,occurred_at_ms:1,observed_at_ms:1,audience:"self",authority:"observed",
+      payload_version:1,payload:{dungeon_encounter_observation:{}}}))}};
   const post=(name:string,body:unknown,auth=true)=>app.request(`/soul/life/dungeon-encounters/${name}`,{
     method:"POST",headers:{"Content-Type":"application/json",...(auth?{Authorization:"Bearer synthetic-encounter-test-token"}:{})},body:JSON.stringify(body)});
   try{
@@ -20,8 +24,12 @@ test("encounter transport requires internal auth, default-off hybrid fixed cohor
     delete process.env.AI_MMO_SOUL_DUNGEON_ENABLED;
     const pickup=()=>app.request(`/soul/life/dungeon-encounters/dispatches?boot_id=${claim.boot_id}`,
       {headers:{Authorization:"Bearer synthetic-encounter-test-token"}});
+    const candidates=()=>app.request(`/soul/life/dungeon-encounters/candidates?boot_id=${claim.boot_id}`,
+      {headers:{Authorization:"Bearer synthetic-encounter-test-token"}});
     expect((await app.request(`/soul/life/dungeon-encounters/dispatches?boot_id=${claim.boot_id}`)).status).toBe(401);
     expect(await (await pickup()).json()).toEqual({boot_id:claim.boot_id,dispatches:[]});
+    expect((await app.request(`/soul/life/dungeon-encounters/candidates?boot_id=${claim.boot_id}`)).status).toBe(401);
+    expect(await (await candidates()).json()).toEqual({boot_id:claim.boot_id,candidates:[]});
     for(const [name,body] of Object.entries(bodies)){
       expect((await post(name,body,false)).status).toBe(401);
       const r=await post(name,body);
@@ -39,6 +47,7 @@ test("encounter transport requires internal auth, default-off hybrid fixed cohor
       {mode:"hybrid",ids:Array.from({length:99},(_,i)=>i+1)},{mode:"hybrid",ids:Array(100).fill(1)}]){
       process.env.SOUL_JEV_MODE=config.mode;process.env.SOUL_JEV_COHORT=config.ids.join(",");
       expect(await (await pickup()).json()).toEqual({boot_id:claim.boot_id,dispatches:[]});
+      expect(await (await candidates()).json()).toEqual({boot_id:claim.boot_id,candidates:[]});
       for(const [name,body] of Object.entries(bodies)){
         const r=await post(name,body);
         if(name==="current")expect(await r.json()).toMatchObject({current:false});else expect(r.status).toBe(404);

@@ -1,6 +1,6 @@
 -- Persisted dispatch -> five own native reservations -> one-shot DB consumes.
 -- This bridge never attacks, moves, loots, grants a motor permit or emits wins.
-local E={active={},bodies={},seen={},seenCount=0,nextPoll=0,nextDrive=0}
+local E={active={},bodies={},seen={},seenCount=0,claimSeen={},claimCount=0,pending=0,nextPoll=0,nextDrive=0}
 AI_MMO.continuous_dungeon_encounter=E
 local selected,count={},0
 for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]+') do
@@ -154,6 +154,93 @@ local function current(run)
     if not ok or not queued then done(0,nil)end
     CreateLuaEvent(function()done(0,nil)end,8000,1)
 end
+local function eventId()
+    local file=io.open('/proc/sys/kernel/random/uuid','r');if not file then return end
+    local value=file:read('*l');file:close();if uuid(value) then return value end
+end
+local function sameObservation(a,b)
+    if type(a)~='table' or type(b)~='table' or type(a.instance)~='table' or type(b.instance)~='table'
+        or type(a.target)~='table' or type(b.target)~='table' then return false end
+    for _,key in ipairs({'character_guid','actor_generation','native_generation','dungeon_id','map_id','instance_id',
+        'group_guid','actor_phase_mask','native_role','alive','in_combat','evidence_source',
+        'encounter_authority_available','gameplay_completion_observed'})do
+        if a.instance[key]~=b.instance[key] then return false end
+    end
+    if type(a.instance.member_character_guids)~='table' or type(b.instance.member_character_guids)~='table'
+        or #a.instance.member_character_guids~=5 or #b.instance.member_character_guids~=5 then return false end
+    for i=1,5 do if a.instance.member_character_guids[i]~=b.instance.member_character_guids[i] then return false end end
+    for _,key in ipairs({'guid','entry','phase_mask','alive','hostile','attackable','evidence_source'})do
+        if a.target[key]~=b.target[key] then return false end
+    end
+    return true -- distance may change; exact native reader still requires LOS/range
+end
+function E.observe_candidate(candidate,boot)
+    local C,N,Q=AI_MMO.chat_runtime,AI_MMO.native_sessions,AI_MMO.continuous_quest_execution
+    if not enabled() or not C or not N or not N.ready or N.boot_id~=boot or not Q
+        or type(Q.dungeon_encounter_observation)~='function' or E.pending>=20 or E.claimCount>=12800
+        or type(candidate)~='table' or not uuid(candidate.encounter_id) or E.claimSeen[candidate.encounter_id]
+        or E.seen[candidate.encounter_id] or candidate.native_execution_observed~=false
+        or not integer(candidate.expires_at_ms,9007199254740991) or candidate.expires_at_ms<=os.time()*1000
+        or candidate.expires_at_ms-os.time()*1000>121000 or type(candidate.members)~='table' or #candidate.members~=5 then return false end
+    -- Reject the complete roster before any GetPlayerByGUID/native read. A
+    -- candidate is only a hint for five independent exact own observations.
+    local souls,bodies={},{ }
+    for _,m in ipairs(candidate.members)do
+        local o=type(m)=='table' and m.observation;local own=type(o)=='table' and o.instance
+        local D=AI_MMO.continuous_dungeon
+        if type(m)~='table' or not integer(m.soul_id,9007199254740991) or souls[m.soul_id] or type(own)~='table'
+            or not integer(own.character_guid,4294967295) or not selected[own.character_guid]
+            or bodies[own.character_guid] or E.bodies[own.character_guid] or D and D.bodies and D.bodies[own.character_guid]
+            or type(o.target)~='table' or type(o.target.guid)~='string' then return false end
+        souls[m.soul_id]=true;bodies[own.character_guid]=true
+    end
+    local events={}
+    for i,m in ipairs(candidate.members)do
+        local expected=m.observation;local p=GetPlayerByGUID(expected.instance.character_guid)
+        if not p or C.generation(p)~=expected.instance.actor_generation or AI_MMO.cached_playerbot_soul(p)~=m.soul_id then return false end
+        local ok,row=pcall(function()
+            if p:BindSoulDungeonEncounterActor(boot,C.generation(p))~=true then return end
+            return Q.dungeon_encounter_observation(p,true,expected.target.guid)
+        end)
+        if not ok or not sameObservation(row,expected) then return false end
+        local id=eventId();if not id then return false end
+        local now=os.time()*1000
+        events[i]={event_id=id,soul_id=m.soul_id,source={kind='native',identity='worldserver.quest',boot_id=boot},
+            dedupe_key='encounter-readiness:'..id,kind='quest.snapshot',actor_soul_id=m.soul_id,
+            actor_generation=C.generation(p),occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',
+            payload_version=1,payload={dungeon_encounter_observation=row}}
+    end
+    E.claimSeen[candidate.encounter_id]=true;E.claimCount=E.claimCount+1;E.pending=E.pending+1
+    local finished=false
+    local function done(status,raw)
+        if finished then return end;finished=true;E.pending=E.pending-1
+        if not enabled() or N.boot_id~=boot then return end
+        local ok,t=pcall(AI_MMO.production_decode,raw)
+        if status~=200 or not ok or type(t)~='table' or t.encounter_id~=candidate.encounter_id
+            or t.expires_at_ms~=candidate.expires_at_ms then return end
+        E.accept(t) -- no retained Player, caller consent, renewal or native win
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/native-dispatch',
+        {boot_id=boot,encounter_id=candidate.encounter_id,events=events},nil,done)
+    if not ok or not queued then done(0,nil)end
+    CreateLuaEvent(function()done(0,nil)end,8000,1)
+    return true
+end
+local function pollCandidates()
+    local N=AI_MMO.native_sessions
+    if E.candidatePollPending or E.pending>0 or not enabled() or not N or not N.ready then return end
+    local boot=N.boot_id;E.candidatePollPending=true;local finished=false
+    local function done(status,raw)
+        if finished then return end;finished=true;E.candidatePollPending=false
+        local ok,r=pcall(AI_MMO.production_decode,raw)
+        if status~=200 or not ok or type(r)~='table' or r.boot_id~=boot or type(r.candidates)~='table'
+            or #r.candidates>10 or not enabled() or N.boot_id~=boot then return end
+        for _,candidate in ipairs(r.candidates)do if E.observe_candidate(candidate,boot) then break end end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_get_async,'/soul/life/dungeon-encounters/candidates?boot_id='..boot,nil,done)
+    if not ok or not queued then done(0,nil)end
+    CreateLuaEvent(function()done(0,nil)end,8000,1)
+end
 local function poll()
     local N=AI_MMO.native_sessions
     if E.pollPending or not enabled() or not N or not N.ready then return end
@@ -192,7 +279,7 @@ function E.drive()
             elseif consumed==5 then current(run)end
         end
     end
-    if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll()end
+    if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll();pollCandidates()end
 end
 if type(RegisterServerEvent)=='function' then
     RegisterServerEvent(13,function()

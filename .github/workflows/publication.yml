@@ -131,6 +131,7 @@ jobs:
           lua5.2 lua/tests/continuous_duel_test.lua
           lua5.2 lua/tests/continuous_dungeon_test.lua
           lua5.2 lua/tests/continuous_dungeon_encounter_test.lua
+          lua5.2 lua/tests/continuous_dungeon_encounter_coordination_test.lua
           lua5.2 lua/tests/continuous_dungeon_coordination_test.lua
           lua5.2 lua/tests/party_departure_delivery_test.lua
           lua5.2 lua/tests/continuous_life_quest_bridge_test.lua

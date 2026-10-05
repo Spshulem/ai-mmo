@@ -1,0 +1,90 @@
+local now=1000;os.time=function()return now end
+local flag='1';local ids={};for i=101,200 do ids[#ids+1]=tostring(i)end
+os.getenv=function(key)if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS'then return table.concat(ids,',')end;return flag end
+local function uuid(n)return string.format('00000000-0000-4000-8000-%012d',n)end
+local serial=1000;io.open=function(path)assert(path=='/proc/sys/kernel/random/uuid');return{
+    read=function()serial=serial+1;return uuid(serial)end,close=function()end}end
+local timers={};function CreateLuaEvent(fn)timers[#timers+1]=fn end;function RegisterServerEvent()end
+local function copy(value)local r={};for k,v in pairs(value)do r[k]=type(v)=='table' and copy(v) or v end;return r end
+local boot=uuid(999);local actors,gets={},{}
+local reads,lookups,binds,submits,claims=0,0,0,0,0
+local claimCb,input,failBind,replaceTarget
+local candidate={encounter_id=uuid(90),expires_at_ms=1100000,native_execution_observed=false,members={}}
+for i=1,5 do
+    local o={instance={character_guid=100+i,actor_generation=0,native_generation=20+i,dungeon_id=6,map_id=36,
+        instance_id=44,group_guid=55,actor_phase_mask=1,native_role=i==1 and 'tank' or i==2 and 'healer' or 'damage',
+        member_character_guids={101,102,103,104,105},alive=true,in_combat=false,encounter_authority_available=false,
+        gameplay_completion_observed=false,evidence_source='native_dungeon_instance_membership'},
+        target={guid='f130000284000064',entry=644,phase_mask=1,distance_yards=12,alive=true,hostile=true,attackable=true,
+            evidence_source='native_dungeon_hostile_creature'}}
+    candidate.members[i]={soul_id=i,observation=copy(o)}
+    local p={guid=100+i,soul=i,epoch=0,o=o};actors[p.guid]=p
+    function p:GetGUIDLow()return self.guid end
+    function p:BindSoulDungeonEncounterActor(b,epoch)binds=binds+1;assert(b==boot and epoch==self.epoch);return failBind~=self.guid end
+    function p:SubmitSoulDungeonEncounter(wire)submits=submits+1;assert(type(wire)=='string');return true end
+    function p:ReadSoulDungeonEncounter()return nil end
+    function p:CancelSoulDungeonEncounter()return true end
+end
+function GetPlayerByGUID(guid)assert(guid>=101 and guid<=200,'outside cohort body lookup');lookups=lookups+1;return actors[guid]end
+AI_MMO={native_sessions={boot_id=boot,ready=true},continuous_dungeon={bodies={}},
+    chat_runtime={generation=function(p)return p.epoch end,capture=function(p)return {guid=p.guid,epoch=p.epoch}end,
+        resolve=function(ref)local p=actors[ref.guid];if p.epoch==ref.epoch then return p end end},
+    cached_playerbot_soul=function(p)return p.soul end,production_decode=function(raw)return raw end,
+    continuous_quest_execution={dungeon_encounter_observation=function(p,enabled,guid)
+        reads=reads+1;assert(enabled==true and guid==p.o.target.guid,'read only independently approved exact target')
+        local row=copy(p.o);if replaceTarget==p.guid then row.target.guid='f130000284000065'end;return row end},
+    sidecar_get_async=function(path,_,cb)gets[path]=cb;return true end,
+    sidecar_post_async=function(path,body,_,cb)
+        assert(path=='/soul/life/dungeon-encounters/native-dispatch')
+        claims=claims+1;input=body;claimCb=cb;return true end}
+dofile('lua/scripts/12_continuous_dungeon_encounter.lua');local E=AI_MMO.continuous_dungeon_encounter
+E.drive();assert(gets['/soul/life/dungeon-encounters/candidates?boot_id='..boot],'production candidate polling is connected')
+local bad=copy(candidate);bad.members[5].observation.instance.character_guid=201
+local before=lookups;assert(not E.observe_candidate(bad,boot) and lookups==before,'entire outside cohort roster rejected before any read')
+bad=copy(candidate);bad.members[5]=false;assert(not E.observe_candidate(bad,boot),'malformed member denies without throwing')
+bad=copy(candidate);bad.members[5].soul_id=4;assert(not E.observe_candidate(bad,boot),'duplicate own identity rejected')
+bad=copy(candidate);bad.members[5].observation.instance.actor_generation=1
+assert(not E.observe_candidate(bad,boot) and claims==0,'own epoch replacement denies all-five claim')
+replaceTarget=105;assert(not E.observe_candidate(candidate,boot) and claims==0,'new actual native target cannot extend old consent');replaceTarget=nil
+failBind=103;assert(not E.observe_candidate(candidate,boot) and claims==0,'native lifetime binder failure denies claim');failBind=nil
+-- Native distance may change without changing consent identity; normal own
+-- LOS/range/alive checks are still performed by the real native reader.
+candidate.members[1].observation.target.distance_yards=13
+gets['/soul/life/dungeon-encounters/candidates?boot_id='..boot](200,{boot_id=boot,candidates={candidate}})
+assert(claims==1 and E.pending==1 and submits==0,'five actual reads precede a single atomic native dispatch request')
+for i,e in ipairs(input.events)do
+    assert(e.soul_id==i and e.actor_generation==0 and e.kind=='quest.snapshot' and e.audience=='self'
+        and e.authority=='observed' and e.source.boot_id==boot and e.dedupe_key=='encounter-readiness:'..e.event_id
+        and e.occurred_at_ms==now*1000 and e.payload.dungeon_encounter_observation.target.guid=='f130000284000064'
+        and e.payload.available_adapters==nil and e.payload.consent==nil)
+end
+local function transport(c)
+    local roster={};for i=1,5 do roster[i]=(100+i)..':'..(20+i)..':0:'..(i==1 and 2 or i==2 and 4 or 8)..':'..uuid(100+i)end
+    local t={boot_id=boot,encounter_id=c.encounter_id,dispatch_id=uuid(990),expires_at_ms=c.expires_at_ms,
+        native_execution_observed=false,evidence_source='persisted_dungeon_encounter_dispatch',members={}}
+    for i=1,5 do t.members[i]={soul_id=i,character_guid=100+i,lease_id=uuid(100+i),wire=table.concat({
+        'enc1',boot,t.encounter_id,t.dispatch_id,100+i,6,36,44,55,1,1,644,'f130000284000064',t.expires_at_ms,table.concat(roster,';')},'|')}end
+    return t
+end
+local t=transport(candidate);claimCb(200,t);claimCb(200,t)
+assert(E.pending==0 and submits==5 and E.active[candidate.encounter_id],'exact persisted response reaches each native mailbox once')
+assert(not E.observe_candidate(candidate,boot),'no repeated atomic dispatch request')
+E.drive();assert(not E.active[candidate.encounter_id],'missing actual native reservation cannot become consumption')
+
+candidate.encounter_id=uuid(91);assert(E.observe_candidate(candidate,boot));local oldCb=claimCb
+for _,fn in ipairs(timers)do fn()end
+assert(E.pending==0 and submits==5);oldCb(200,transport(candidate));assert(submits==5,'lost response timeout cannot resurrect native submission')
+assert(not E.observe_candidate(candidate,boot),'uncertain dispatch is not reissued')
+-- A separately authenticated read-back of the same unconsumed persisted
+-- dispatch can recover a lost HTTP response, not replay consumed native work.
+assert(E.accept(transport(candidate)) and submits==10,'persisted unconsumed pickup recovers lost dispatch response')
+E.drive();assert(not E.active[candidate.encounter_id])
+
+candidate.encounter_id=uuid(92);assert(E.observe_candidate(candidate,boot));AI_MMO.native_sessions.boot_id=uuid(888)
+claimCb(200,transport(candidate));assert(E.pending==0 and submits==10,'restart before acknowledgment denies old boot')
+AI_MMO.native_sessions.boot_id=boot
+candidate.encounter_id=uuid(93);assert(E.observe_candidate(candidate,boot));local wrong=transport(candidate);wrong.expires_at_ms=wrong.expires_at_ms+1
+claimCb(200,wrong);assert(submits==10,'response cannot extend approved finite expiry')
+flag='0';assert(not E.observe_candidate(candidate,boot))
+assert(type(E.attack)=='nil' and type(E.complete)=='nil','automatic claims remain separate from gameplay permission')
+print('Automatic encounter coordination: fixed exact-five own reads, independent epoch, atomic dispatch, bounded polling, uncertainty/restart/replay fencing PASS; not combat proof')

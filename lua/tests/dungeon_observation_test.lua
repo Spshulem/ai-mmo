@@ -50,6 +50,10 @@ local result=encounter(player,true)
 assert(result.target.guid=='f130000284000060' and targetReads==4,'stable hex choice from at most four eligible reads')
 assert(result.instance.actor_generation==7 and result.instance.native_generation==22,'both own generations are retained')
 assert(result.instance.encounter_authority_available==false and result.instance.gameplay_completion_observed==false,'no target-derived authority or success')
+targetReads=0
+assert(encounter(player,true,'f130000284000063').target.guid=='f130000284000063' and targetReads==1,'approved exact target overrides unrelated lexicographic choice')
+local priorReads=targetReads
+assert(encounter(player,true,'F130000284000064')==nil and targetReads==priorReads,'malformed expected target never scans')
 for _,patch in ipairs({{guid=644},{guid='0000000000000000'},{guid='F130000284000064'},{guid='f13000028400064'},
     {distance_yards=61},{alive=false},{hostile=false},{attackable=false},{evidence_source='peer_claim'}}) do
     player.ReadSoulDungeonEncounterObservation=function(_,index)
