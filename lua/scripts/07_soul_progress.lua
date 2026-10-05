@@ -97,15 +97,22 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
     local now=os.time()*1000
     local occurred=now
     if nativeOccurred~=nil then
-        -- Only a real party terminal receipt supplies sub-second native time.
+        -- Only a real adapter terminal receipt supplies sub-second native time.
         -- Keep the receipt's instant within its originating finite lease;
         -- a rounded Lua second must not precede the native transition.
-        if kind~='party.departed' or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
-            or nativeOccurred<0 or nativeOccurred>now+999 or type(payload.party_departure_receipt)~='table'
-            or payload.party_departure_receipt.departed_at_ms~=nativeOccurred then return false end
+        local party=kind=='party.departed' and type(payload.party_departure_receipt)=='table'
+            and payload.party_departure_receipt.departed_at_ms==nativeOccurred
+        local duel=(kind=='duel.completed' or kind=='duel.failed') and type(payload.duel_receipt)=='table'
+            and type(payload.peer_duel_receipt)=='table' and payload.duel_receipt.ended_at_ms==nativeOccurred
+            and payload.peer_duel_receipt.ended_at_ms==nativeOccurred
+        if not (party or duel) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+            or nativeOccurred<0 or nativeOccurred>now+999 then return false end
         occurred=nativeOccurred;now=math.max(now,occurred)
     end
     if kind=='quest.snapshot' and type(payload.party_departure)=='table' then payload.party_departure.observed_at_ms=now end
+    if kind=='quest.snapshot' and type(payload.duel_observations)=='table' then
+        for _,row in ipairs(payload.duel_observations) do row.observed_at_ms=now end
+    end
     LIFE_QUEUE[#LIFE_QUEUE+1]={kind=kind,attempts=0,nextAt=0,body={
         event_id=event,soul_id=soul,source={kind='native',identity='worldserver.quest',boot_id=boot},
         dedupe_key=dedupe,kind=kind,actor_soul_id=soul,actor_generation=actor.generation,

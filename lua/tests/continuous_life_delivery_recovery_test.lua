@@ -44,4 +44,13 @@ for attempt=1,10 do
 end
 now=now+65;world[13]()
 assert(#sent==13,'retry exhaustion must remain terminal')
+local precise=now*1000+123
+assert(not AI_MMO.soul_progress.enqueue_native_event(player,42,'duel.completed','duel-invalid',
+    {duel_receipt={ended_at_ms=precise},peer_duel_receipt={ended_at_ms=precise-1}},precise),
+    'one-sided terminal timestamps cannot claim precise native occurrence')
+assert(AI_MMO.soul_progress.enqueue_native_event(player,42,'duel.completed','duel-terminal',
+    {duel_receipt={ended_at_ms=precise},peer_duel_receipt={ended_at_ms=precise}},precise))
+now=now+1;world[13]()
+assert(#sent==14 and sent[14].body.occurred_at_ms==precise and sent[14].body.observed_at_ms==precise,
+    'durable outbox must preserve the exact shared native duel-end instant')
 print('World-driven native event delivery, exact retry, late callback and exhaustion PASS')

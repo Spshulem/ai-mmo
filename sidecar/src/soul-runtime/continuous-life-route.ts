@@ -21,6 +21,8 @@ import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 import { GatheringObservationSchema } from "./gathering.ts";
 import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./party-departure.ts";
 import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureClaimError } from "./party-departure-store.ts";
+import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts";
+import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
   return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
@@ -51,6 +53,7 @@ const questExecutionCandidatesSchema = z.object({ boot_id: z.string().uuid() }).
 const partyClaimSchema = z.object({ soul_id:z.number().int().positive(),boot_id:z.string().uuid(),
   character_guid:z.number().int().positive(),actor_generation:z.number().int().nonnegative(),
   party_departure:PartyDepartureObservationSchema }).strict();
+const duelClaimSchema=z.object({boot_id:z.string().uuid(),observations:z.tuple([DuelPeerObservationSchema,DuelPeerObservationSchema])}).strict();
 
 type Infer = typeof completeStructured;
 
@@ -134,6 +137,20 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
   const party = process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringObservationCohort(jevConfig()).has(event.soul_id)
     ? partyDepartureOpportunity(event) : null;
   const departure = party && body && party.character_guid === Number(body.character_guid) ? party : null;
+  const duelCohort=gatheringObservationCohort(jevConfig());
+  const duels=[];
+  if (process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1' && duelCohort.has(event.soul_id) && body &&
+      Array.isArray(event.payload.duel_observations)) {
+    for (const raw of event.payload.duel_observations.slice(0,4)) {
+      const parsed=DuelPeerObservationSchema.safeParse(raw);
+      const peer=parsed.success ? duelOpportunity(event,parsed.data.peer_character_guid) : null;
+      if (!peer || !duelCohort.has(peer.peer_soul_id) || peer.character_guid!==Number(body.character_guid)) continue;
+      const [mapped]=await db.execute<RowDataPacket[]>(`SELECT p.character_guid FROM soul_playerbot p
+        JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+        WHERE p.soul_id=? AND p.character_guid=? LIMIT 1`,[peer.peer_soul_id,peer.peer_character_guid]);
+      if (mapped[0]) duels.push(peer);
+    }
+  }
   return SoulLifeEventSchema.parse({
     ...event,
     payload: {
@@ -150,6 +167,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         distance_is_lower_bound_not_path_length: true },
       gathering_observations: gathering,
       party_departure: departure,
+      duel_observations:duels,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
         objectives: String(row.objectives ?? "").slice(0, 800),
         quest_level: Number(row.quest_level ?? 0),
@@ -165,7 +183,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       })),
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
         ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : []),
-        ...(departure ? ["leave_party"] : [])],
+        ...(departure ? ["leave_party"] : []),...(duels.length ? ["duel"] : [])],
     },
   });
 }
@@ -313,6 +331,15 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     }
   });
   for (const dispatch of [false,true]) {
+    route.post(dispatch?'/duel-pairs/dispatch':'/duel-pairs/claim',
+      zValidator('json',dispatch?duelClaimSchema.extend({pair_id:z.string().uuid()}):duelClaimSchema),async c=>{
+        const input=c.req.valid('json'),cohort=gatheringObservationCohort(jevConfig());
+        if(process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED!=='1' || cohort.size!==100) return c.json({error:'duel_pair_unavailable'},404);
+        try {return c.json(dispatch?await authorizeDuelPairDispatch(getDb(),input as typeof input & {pair_id:string},cohort)
+          :await claimDuelPair(getDb(),input,cohort));}
+        catch(error){if(error instanceof DuelClaimError || error instanceof z.ZodError ||
+          error instanceof Error && error.message.startsWith('duel_')) return c.json({error:'duel_pair_unavailable'},409);throw error;}
+      });
     route.post(dispatch ? "/party-departures/dispatch" : "/party-departures/claim",
       zValidator("json", dispatch ? partyClaimSchema.extend({lease_id:z.string().uuid()}) : partyClaimSchema), async c => {
         const input = c.req.valid("json"), cohort = gatheringObservationCohort(jevConfig());
@@ -329,6 +356,11 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
         }
       });
   }
+  route.get('/duel-pairs/candidates',zValidator('query',questExecutionCandidatesSchema),async c=>{
+    const bootId=c.req.valid('query').boot_id,cohort=gatheringObservationCohort(jevConfig());
+    return c.json({boot_id:bootId,...(process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1'
+      ? await listDuelPairs(getDb(),bootId,cohort) : {candidates:[],revocations:[]})});
+  });
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;
     const store = new ContinuousLifeStore(getDb());
@@ -346,6 +378,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       bootstrap_candidates: (await nearbyQuestHints(getDb(), bootstrapCandidates)).map(candidate => ({
         ...candidate, observe_gathering: gatheringCohort.has(candidate.soul_id),
         observe_party_departure: process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringCohort.has(candidate.soul_id),
+        observe_duel:process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1' && gatheringCohort.has(candidate.soul_id),
       })) });
   });
   return route;

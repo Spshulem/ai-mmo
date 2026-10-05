@@ -18,6 +18,37 @@ export interface DuelPairLease {
   pair_id: string;
   bindings: [DuelExecutionBinding, DuelExecutionBinding];
 }
+export async function listDuelPairs(db:Pool,bootId:string,cohort:ReadonlySet<number>) {
+  if (cohort.size!==100) return {candidates:[],revocations:[]};
+  const ids=[...cohort];
+  const [candidates]=await db.query<RowDataPacket[]>(`SELECT a.soul_id,p.character_guid,e.actor_generation,
+    b.soul_id peer_soul_id,peer.character_guid peer_character_guid,be.actor_generation peer_actor_generation
+    FROM soul_activity_plan a JOIN soul_life_state life ON life.active_activity_id=a.activity_id AND life.soul_id=a.soul_id
+    JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.state='committed' AND d.model='gpt-5.6-luna'
+    JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_boot_id=?
+    JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN soul_activity_plan b ON b.soul_id=JSON_EXTRACT(a.scope_json,'$.participant_soul_ids[0]')
+    JOIN soul_life_state blife ON blife.active_activity_id=b.activity_id AND blife.soul_id=b.soul_id
+    JOIN soul_life_decision bd ON bd.decision_id=b.parent_decision_id AND bd.state='committed' AND bd.model='gpt-5.6-luna'
+    JOIN soul_life_event be ON be.event_id=bd.trigger_event_id AND be.source_boot_id=?
+    JOIN soul_playerbot peer ON peer.soul_id=b.soul_id JOIN acore_characters.characters pc ON pc.guid=peer.character_guid AND pc.online=1
+    WHERE a.adapter='duel' AND b.adapter='duel' AND a.state='approved' AND b.state='approved'
+      AND a.expires_at>NOW(3) AND b.expires_at>NOW(3) AND a.soul_id<b.soul_id
+      AND JSON_EXTRACT(a.scope_json,'$.target_ids[0]')=peer.character_guid
+      AND JSON_EXTRACT(b.scope_json,'$.target_ids[0]')=p.character_guid
+      AND JSON_EXTRACT(b.scope_json,'$.participant_soul_ids[0]')=a.soul_id
+      AND a.soul_id IN (?) AND b.soul_id IN (?) ORDER BY a.created_at,a.soul_id LIMIT 10`,[bootId,bootId,ids,ids]);
+  const [revocations]=await db.query<RowDataPacket[]>(`SELECT l.lease_id,l.soul_id,l.character_guid,l.actor_generation,e.payload_json
+    FROM soul_activity_execution_lease l JOIN soul_activity_plan a ON a.activity_id=l.activity_id AND a.version=l.activity_version
+    JOIN soul_life_decision d ON d.decision_id=l.decision_id JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
+    JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
+    WHERE l.adapter='duel' AND l.boot_id=? AND l.soul_id IN (?) AND l.state IN ('issued','acknowledged')
+      AND l.expires_at>NOW(3) AND a.state IN ('cancelled','suspended') ORDER BY l.issued_at LIMIT 20`,[bootId,ids]);
+  return {candidates:candidates.map(row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,Number(v)]))),
+    revocations:revocations.map(row=>({lease_id:String(row.lease_id),soul_id:Number(row.soul_id),character_guid:Number(row.character_guid),
+      actor_generation:Number(row.actor_generation),native_generation:decode(row.payload_json)?.duel_observations?.[0]?.native_generation}))};
+}
 const decode = (value: unknown): any => typeof value === "string" ? JSON.parse(value) : value;
 function unavailable(): never { throw new DuelClaimError(); }
 

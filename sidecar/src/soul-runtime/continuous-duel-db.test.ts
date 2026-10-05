@@ -2,7 +2,7 @@ import "../test-env.ts";
 import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
-import { claimDuelPair, authorizeDuelPairDispatch } from "./continuous-duel-store.ts";
+import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs } from "./continuous-duel-store.ts";
 import { type DuelPeerObservation } from "./continuous-duel.ts";
 import { type DuelPairLease } from "./continuous-duel-store.ts";
 
@@ -141,6 +141,8 @@ describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real
   });
   test('opposite-order concurrent claims bind one immutable pair and two finite leases; dispatch is bilateral and one-shot',async()=>{
     const f=await approvedPair(),input=fresh(f);
+    const candidates=await listDuelPairs(fixture,boot,cohort);
+    expect(candidates.candidates.some(row=>row.soul_id===input.observations[0].soul_id && row.peer_soul_id===input.observations[1].soul_id)).toBe(true);
     const reverse={...input,observations:[input.observations[1],input.observations[0]] as [DuelPeerObservation,DuelPeerObservation]};
     const [a,b]=await Promise.all([claimDuelPair(fixture,input,cohort),claimDuelPair(fixture,reverse,cohort)]);
     expect(a).toEqual(b);expect(a.bindings[0].soulId).toBeLessThan(a.bindings[1].soulId);
@@ -149,6 +151,7 @@ describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real
     expect(a.bindings[0].peerLeaseId).toBe(a.bindings[1].leaseId);
     const [[count]]=await db.query<any[]>('SELECT COUNT(*) n FROM soul_activity_execution_lease WHERE activity_id IN (?,?)',f.decisions.map(d=>d.activity.activity_id));
     expect(Number(count.n)).toBe(2);
+    expect((await listDuelPairs(fixture,boot,cohort)).candidates.some(row=>row.soul_id===input.observations[0].soul_id)).toBe(false);
     const dispatch={...fresh(f),pair_id:a.pair_id};
     const results=await Promise.allSettled([authorizeDuelPairDispatch(fixture,dispatch,cohort),authorizeDuelPairDispatch(fixture,dispatch,cohort)]);
     expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);expect(results.filter(r=>r.status==='rejected')).toHaveLength(1);
@@ -175,6 +178,7 @@ describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real
     expect(states.map(row=>row.state)).toEqual(['issued','issued']);
     const [[count]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_event WHERE event_type='duel.pair.dispatch_authorized' AND soul_id IN (?,?)",f.input.observations.map(o=>o.soul_id));
     expect(Number(count.n)).toBe(0);
+    expect((await listDuelPairs(fixture,boot,cohort)).revocations.some(row=>row.lease_id===pair.bindings[1].leaseId)).toBe(true);
   });
   test('freshness, fixed cohort, generation, pair identity, original expiry and boot fence all deny changed authority',async()=>{
     const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
