@@ -196,6 +196,43 @@ describe("soul judgment routing", () => {
     (c.event.payload.eligible_quests as any)[0].progress_source = "native_eligibility_observation";
     expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.quest_44).toBeDefined();
   });
+
+  const gatheringNode=()=>({node_guid:91,spawn_id:92,entry:93,map_id:0,phase_mask:1,actor_phase_mask:1,
+    native_generation:1,skill_id:182,required_skill:1,skill_value:75,spell_id:2366,distance_yards:12,
+    execution_available:true,inventory_capacity_verified:false,evidence_source:"native_gathering_node"});
+  test("JEV can choose only an enabled exact solo resource under retained motivation",async()=>{
+    const c=idleClaim();c.event.payload.available_adapters=["gather"];
+    c.event.payload.gathering_observations=[gatheringNode()];
+    const proposal=lifeJudgment(c,crypto.randomUUID(),crypto.randomUUID())!;
+    expect(Object.keys(proposal.candidates)).toEqual(["wait","reflect","gather_92"]);
+    const selected=proposal.candidates.gather_92!.value!;
+    expect(selected).toMatchObject({disposition:"commit",motivation:{change:"retain"},speech:null,
+      relationships:[],activity:{adapter:"gather",expires_after_ms:120000,
+        scope:{target_ids:[92],participant_soul_ids:[],item_id:null,quantity:null,max_price_copper:null}}});
+    expect(()=>validateDecisionCapabilities(selected,c.event)).not.toThrow();
+    expect(()=>validateDecisionForEvent(selected,c.event)).not.toThrow();
+    expect(proposal.comparable(selected)).toBe("gather_92");
+    expect(proposal.comparable({...selected,activity:{...selected.activity!,scope:{...selected.activity!.scope,target_ids:[99]}}})).toBe("reflect");
+    const answer=output();answer.answers.action.choice="gather_92";
+    answer.answers.action.probabilities={wait:0.01,reflect:0.01,gather_92:0.98};
+    expect((await judge(proposal,async()=>answer,config))!.value?.activity?.adapter).toBe("gather");
+    answer.answers.action.confidence=0.8;
+    expect((await judge(proposal,async()=>answer,config))!.value).toBeNull();
+  });
+  test("resource candidates preserve rollout, exact native generation/map, skill and active-plan fences",()=>{
+    for(const change of [{execution_available:false},{native_generation:2},{map_id:1},
+      {skill_value:0},{spell_id:2575},{distance_yards:81}]){
+      const c=idleClaim();c.event.payload.available_adapters=["gather"];
+      c.event.payload.gathering_observations=[{...gatheringNode(),...change}];
+      expect(lifeJudgment(c,crypto.randomUUID(),crypto.randomUUID())?.candidates.gather_92).toBeUndefined();
+    }
+    const c=idleClaim();c.event.payload.gathering_observations=[gatheringNode()];
+    expect(lifeJudgment(c,crypto.randomUUID(),crypto.randomUUID())?.candidates.gather_92).toBeUndefined();
+    c.event.payload.available_adapters=["gather"];c.event.payload.gathering_observations=[gatheringNode(),gatheringNode()];
+    expect(lifeJudgment(c,crypto.randomUUID(),crypto.randomUUID())).toBeNull();
+    c.event.payload.gathering_observations=[gatheringNode()];c.awareness.current_activity=claim().awareness.current_activity;
+    expect(Object.keys(lifeJudgment(c,crypto.randomUUID(),crypto.randomUUID())!.candidates)).toEqual(["continue","cancel","reflect"]);
+  });
   test("confidence, revision, reflection, shadow and zero outside sampling gates also fence new quest choices", async () => {
     const c = idleClaim(); const candidate = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
     const answer = (): JevResponse => ({ ...output(), answers: {

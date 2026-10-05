@@ -8,6 +8,7 @@ import type { LifeClaim } from "./continuous-life-store.ts";
 import type { AuthorityRequest, Choice } from "./authority.ts";
 import { z } from "zod";
 import { RecoveryObservationSchema } from "./recovery.ts";
+import { GatheringObservationSchema } from "./gathering.ts";
 import { lifeDigest, offeredLifeAdapters } from "./continuous-life.ts";
 
 export interface JudgmentInput<T> {
@@ -134,6 +135,26 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
           id: q.id, title: q.title, stage: q.stage })} if it fits existing motivations.`, value: decision };
       }
     }
+    if (offeredLifeAdapters(event).includes("gather")) {
+      const nodes=z.array(GatheringObservationSchema).max(4).safeParse(event.payload.gathering_observations ?? []);
+      if (!nodes.success || new Set(nodes.data.map(n=>n.spawn_id)).size!==nodes.data.length) return null;
+      for (const node of nodes.data) {
+        if (!node.execution_available || node.native_generation!==body.data.native_generation ||
+            node.map_id!==body.data.map_id) continue;
+        const decision=base("commit");
+        decision.activity={activity_id:activityId,adapter:"gather",
+          purpose:"Gather one observed resource using the soul's retained motivations.",
+          scope:{objective:`Gather from observed resource spawn ${node.spawn_id} with normal native mechanics.`,
+            target_ids:[node.spawn_id],participant_soul_ids:[],item_id:null,quantity:null,max_price_copper:null,
+            constraints:["native_path_required","exact_observed_resource","earned_inventory_only"]},
+          review_after_ms:60_000,expires_after_ms:120_000};
+        decision.attention.review_after_ms=60_000;
+        candidates[`gather_${node.spawn_id}`]={description:`Choose only this observed resource ${JSON.stringify({
+          spawn_id:node.spawn_id,entry:node.entry,skill_id:node.skill_id,required_skill:node.required_skill,
+          skill_value:node.skill_value,distance_yards:node.distance_yards,inventory_capacity_verified:false
+        })} if gathering fits existing motivations. Native checks still determine path, capacity and acquisition.`,value:decision};
+      }
+    }
   }
   const quests = Array.isArray(event.payload.eligible_quests) ? event.payload.eligible_quests : [];
   const compactQuests = quests.slice(0, 20).filter(quest => quest && typeof quest === "object").map(quest => ({
@@ -160,7 +181,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       execution_experience: awareness.execution_experience, player_profile: awareness.player_profile },
     character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown. objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection radius, not a live creature, phase match, verified path or permission. Null nearest_known_spawn_yards means no persisted nearby spawn is known; a null hint leaves item, object, scripted and acquisition routes unknown. Use actual progress and execution history, never infer completion from hints.",
     execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change.",
-    ...(!continuing ? { quest_choice_semantics: "Each offered quest choice attempts exactly one observed solo quest for at most five minutes with normal native mechanics and pathfinding. No teleport, peer consent, group authority or guaranteed readiness/path/completion is supplied. Select wait only deliberately under retained motivations; request Luna reflection for dialogue, other offered adapters, unavailable alternatives, changed motivations or missing decision-critical facts." } : {}) }, candidates,
+    ...(!continuing ? { quest_choice_semantics: "Each offered quest or gathering choice attempts exactly one observed solo target for at most five minutes with normal native mechanics and pathfinding. Gathering capacity and acquisition are unproven until native custody receipts. No teleport, peer consent, group authority or guaranteed readiness/path/completion is supplied. Select wait only deliberately under retained motivations; request Luna reflection for dialogue, other offered adapters, unavailable alternatives, changed motivations or missing decision-critical facts." } : {}) }, candidates,
     comparable: value => {
       if (value.motivation.change !== "retain" || value.relationships.length || value.speech) return "reflect";
       if (!continuing && value.disposition === "commit" && value.activity) {

@@ -4,6 +4,7 @@ import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore, LifeEventConflictError } from "./continuous-life-store.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
 import { lifeJudgment } from "./judgment.ts";
+import { JEV_MODEL } from "../jev.ts";
 import { createDuelRoute } from "./duel.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
@@ -369,10 +370,20 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       payload: { gathering_observations: [gatheringNode], available_adapters: ["gather"] } };
     await store.ingest(observation);
     const claim = await store.claim("gathering-fixture", 5);
-    const plan = { ...decision(observation.event_id), activity: { ...decision(observation.event_id).activity!, adapter: "gather" as const,
-      scope: { objective: "Harvest one nearby native resource.", target_ids: [15], participant_soul_ids: [], item_id: null,
-        quantity: null, max_price_copper: null, constraints: [] } } };
-    await store.commit(claim!, plan);
+    // Initial motivation belongs to Luna. Only a later fresh solo opportunity
+    // can be selected by JEV, through the same actual transaction/lease path.
+    await store.commit(claim!,decision(observation.event_id,"wait"),{model:"gpt-5.6-luna"});
+    const fresh={...observation,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:Date.now(),observed_at_ms:Date.now(),payload:{...observation.payload,
+        recovery:{map_id:0,instance_id:0,generation:1,native_generation:7,home_map_id:0,
+          in_dungeon:false,grouped:false,can_return_home:false,at_home:true},
+        quest_execution_constraints:{lease_window_ms:300000,reward_route_same_map_only:true,
+          native_path_required:true,recovery_teleport_allowed:false}}};
+    await store.ingest(fresh);
+    const freshClaim=await store.claim("gathering-jev-fixture",5);
+    const plan=lifeJudgment(freshClaim!,crypto.randomUUID(),crypto.randomUUID())!.candidates.gather_15!.value!;
+    expect(plan.motivation.change).toBe("retain");
+    expect((await store.commit(freshClaim!,plan,{model:JEV_MODEL})).committed).toBe(true);
     const input = { soul_id: 5, character_guid: 105, actor_generation: 1, boot_id: runtime.boot_id, gathering: gatheringNode };
     await expect(store.claimQuestExecution({ ...input, gathering: { ...gatheringNode, native_generation: 8 } })).rejects.toThrow("execution_target_stale");
     const lease = await store.claimQuestExecution(input);
