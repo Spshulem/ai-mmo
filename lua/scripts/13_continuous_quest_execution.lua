@@ -408,7 +408,6 @@ local function expireOne()
                 elseif generation(player)==lease.generation then
                     E.active[guid]=lease
                 end
-            end
             elseif now>=lease.expires_at_ms then E.active[guid]=nil end
     end
 end
