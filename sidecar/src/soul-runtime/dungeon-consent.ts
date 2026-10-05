@@ -1,5 +1,5 @@
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
-import { validateDecisionForEvent, type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
+import { SoulLifeEventSchema, validateDecisionForEvent, type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
 
 /** Preparation contract only. This does not offer an adapter, issue a lease,
  * enqueue packets or establish gear/route suitability. The eventual atomic
@@ -33,13 +33,14 @@ export function validateDungeonConsentSet(input: {
     approvals.map(a => a.decision.decision_id), approvals.map(a => a.event.event_id)]) {
     if (new Set<string | number>(values).size !== 5) deny("independent_consent_required");
   }
-  const current = fresh.map(raw => DungeonObservationSchema.parse(raw));
+  const freshEvents = fresh.map(raw => SoulLifeEventSchema.parse(raw));
+  const current = freshEvents.map(event => DungeonObservationSchema.parse(event.payload.dungeon_observation));
   if (new Set(current.map(row => row.character_guid)).size !== 5) deny("distinct_bodies_required");
   const roster = approvals.map(a => a.soulId).sort((a, b) => a - b);
   let team: number | undefined, run: string | undefined;
   const roles = { tank: 0, healer: 0, damage: 0, unknown: 0 };
   for (let i = 0; i < 5; i++) {
-    const approval = approvals[i]!, row = current[i]!, event = approval.event;
+    const approval = approvals[i]!, row = current[i]!, event = approval.event, latest = freshEvents[i]!;
     if (!cohort.has(approval.soulId) || approval.model !== "gpt-5.6-luna" || approval.state !== "approved" ||
         approval.decision.disposition !== "commit" || approval.soulId !== event.soul_id ||
         approval.activityId !== approval.decision.activity?.activity_id ||
@@ -63,7 +64,12 @@ export function validateDungeonConsentSet(input: {
     const origin = DungeonObservationSchema.parse(event.payload.dungeon_observation);
     if (!Number.isSafeInteger(approval.committedAtMs) || !Number.isSafeInteger(approval.expiresAtMs) ||
         event.occurred_at_ms > event.observed_at_ms || event.observed_at_ms > approval.committedAtMs ||
-        approval.committedAtMs > nowMs || nowMs - event.occurred_at_ms > 5_000 ||
+        approval.committedAtMs > nowMs ||
+        latest.source.kind !== "native" || latest.source.identity !== "worldserver.quest" ||
+        latest.source.boot_id !== bootId || latest.authority !== "observed" || latest.audience !== "self" ||
+        latest.kind !== "quest.snapshot" || latest.soul_id !== approval.soulId || latest.actor_soul_id !== approval.soulId ||
+        latest.actor_generation !== row.actor_generation || latest.observed_at_ms > nowMs ||
+        nowMs - latest.occurred_at_ms > 5_000 || latest.occurred_at_ms < event.occurred_at_ms ||
         approval.expiresAtMs <= nowMs || approval.expiresAtMs > approval.committedAtMs + activity.expires_after_ms ||
         (Object.keys(origin) as (keyof typeof origin)[]).some(key => origin[key] !== row[key])) deny("approval_stale");
     // Only the timestamped native event supplies provenance for the fresh

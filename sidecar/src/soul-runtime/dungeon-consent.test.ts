@@ -29,7 +29,8 @@ function fixture() {
     return { soulId, activityId, activityVersion: 1, decision, event, model: "gpt-5.6-luna",
       state: "approved", committedAtMs: nowMs - 50, expiresAtMs: nowMs + 10000 };
   });
-  return { nowMs, bootId, approvals, fresh, cohort: new Set(Array.from({ length: 100 }, (_, i) => i + 1)) };
+  return { nowMs, bootId, approvals, fresh: approvals.map(a => structuredClone(a.event)),
+    cohort: new Set(Array.from({ length: 100 }, (_, i) => i + 1)) };
 }
 
 test("five distinct Luna preparations, separate generations and native roles never grant execution", () => {
@@ -86,10 +87,10 @@ test("native eligibility and body/actor/authority identity remain independent ha
     { native_generation: 0 }, { level_in_catalog_range: false, level: 80 }, { native_lock_present: true },
     { idle_for_lfg: false }, { talent_points: 0 }, { native_role: "unknown" }, { native_role: "tank" },
     { team_id: 1 }, { execution_available: true }]) {
-    const f = fixture(); Object.assign(f.fresh[2]!, patch);
+    const f = fixture(); Object.assign(f.fresh[2]!.payload.dungeon_observation as object, patch);
     expect(() => validateDungeonConsentSet(f)).toThrow();
     // Matching origin does not make genuinely ineligible native facts valid.
-    f.approvals[2]!.event.payload.dungeon_observation = f.fresh[2];
+    f.approvals[2]!.event.payload.dungeon_observation = f.fresh[2]!.payload.dungeon_observation;
     if (!["character_guid", "actor_generation", "native_generation"].some(key => key in patch) || "native_generation" in patch && patch.native_generation === 0)
       expect(() => validateDungeonConsentSet(f)).toThrow();
   }
@@ -98,6 +99,20 @@ test("native eligibility and body/actor/authority identity remain independent ha
     const f = fixture(); Object.assign(f.approvals[2]!.event, patch);
     expect(() => validateDungeonConsentSet(f)).toThrow();
   }
-  const f = fixture(); f.fresh[1]!.character_guid = f.fresh[0]!.character_guid;
+  const f = fixture();
+  (f.fresh[1]!.payload.dungeon_observation as any).character_guid = (f.fresh[0]!.payload.dungeon_observation as any).character_guid;
   expect(() => validateDungeonConsentSet(f)).toThrow();
+});
+
+test("approval age is distinct from fresh native revalidation, allowing independent model latency", () => {
+  const f = fixture(); f.nowMs += 6000;
+  for (const event of f.fresh) {
+    event.occurred_at_ms = f.nowMs - 1; event.observed_at_ms = f.nowMs;
+  }
+  expect(validateDungeonConsentSet(f).executionAvailable).toBe(false);
+  for (const patch of [{ observed_at_ms: f.nowMs + 1 }, { actor_generation: 8 },
+    { audience: "public" }, { source: { kind: "native", identity: "worldserver.quest", boot_id: crypto.randomUUID() } }]) {
+    const changed = structuredClone(f); Object.assign(changed.fresh[0]!, patch);
+    expect(() => validateDungeonConsentSet(changed)).toThrow();
+  }
 });
