@@ -7,7 +7,7 @@ const observed = { character_guid: 10, actor_generation: 2, native_generation: 2
   level: 20, minimum_level: 15, maximum_level: 25, team_id: 0, talent_points: 11, native_role: "tank",
   level_in_catalog_range: true, native_lock_present: false, idle_for_lfg: true,
   execution_available: false, evidence_source: "native_lfg_readiness" };
-const instance={character_guid:10,actor_generation:2,native_generation:22,dungeon_id:6,map_id:36,
+const instance:NonNullable<ReturnType<typeof bindDungeonInstanceObservation>>={character_guid:10,actor_generation:2,native_generation:22,dungeon_id:6,map_id:36,
   instance_id:44,group_guid:55,actor_phase_mask:1,member_character_guids:[10,11,12,13,14],native_role:"tank",
   alive:true,in_combat:false,encounter_authority_available:false,gameplay_completion_observed:false,
   evidence_source:"native_dungeon_instance_membership"};
