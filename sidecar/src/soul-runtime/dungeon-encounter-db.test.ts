@@ -8,7 +8,7 @@ import { claimDungeonEncounter, commitDungeonEncounterDispatch,dispatchDungeonEn
   listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches,
-  authorizeDungeonEncounterMeleeAction } from "./dungeon-encounter-current.ts";
+  authorizeDungeonEncounterMeleeAction,authorizeDungeonEncounterApproachAction } from "./dungeon-encounter-current.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
@@ -300,6 +300,19 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     const healer=encoded.members.find(m=>m.wire.split("|")[14]!.split(";").find(r=>r.split(":")[0]===String(m.character_guid))?.split(":")[3]==="4")!;
     await expect(authorizeDungeonEncounterMeleeAction(fixture,{...input,owner_soul_id:healer.soul_id,
       owner_lease_id:healer.lease_id,wire:healer.wire,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
+    // Healer legitimately approaches but receives no melee permission. An
+    // action ID cannot switch kind after an uncertain response/service restart.
+    const approachInput={...input,owner_soul_id:healer.soul_id,owner_lease_id:healer.lease_id,
+      wire:healer.wire,action_id:crypto.randomUUID()};
+    const approachRace=await Promise.allSettled([authorizeDungeonEncounterApproachAction(fixture,approachInput,cohort),
+      authorizeDungeonEncounterApproachAction(fixture,{...approachInput,lease_ids:[...input.lease_ids].reverse()},cohort)]);
+    expect(approachRace.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+    expect(approachRace.filter(r=>r.status==="rejected")).toHaveLength(1);
+    const approach=(approachRace.find(r=>r.status==="fulfilled") as PromiseFulfilledResult<any>).value;
+    expect(approach.native_execution_observed).toBe(false);expect(approach.wire).toBe(healer.wire);
+    expect(approach.expires_at_ms).toBeLessThanOrEqual(Date.now()+2000);
+    await expect(authorizeDungeonEncounterApproachAction(fixture,actionInput,cohort)).rejects.toThrow();
+    await expect(authorizeDungeonEncounterApproachAction(fixture,approachInput,cohort)).rejects.toThrow();
     // Legitimate combat snapshots need not repeat idle-only target admission.
     const prior=f.events[4]!,combat=structuredClone(prior);
     combat.event_id=crypto.randomUUID();combat.dedupe_key=crypto.randomUUID();
@@ -320,6 +333,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       if(change==="restart")await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()]);
       expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
       await expect(authorizeDungeonEncounterMeleeAction(fixture,{...own,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
+      await expect(authorizeDungeonEncounterApproachAction(fixture,{...own,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
       expect(await (await post("current",input)).json()).toMatchObject({current:false,native_execution_observed:false});
       // Restore isolated synthetic fixture fields between independent cases.
       await db.query("UPDATE soul_activity_plan SET state='active',scope_json=? WHERE activity_id=?",[JSON.stringify(f.decisions[4]!.activity!.scope),b.activity_id]);

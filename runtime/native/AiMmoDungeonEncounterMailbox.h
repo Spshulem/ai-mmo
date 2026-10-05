@@ -22,6 +22,7 @@ private:
     std::set<std::string> runs,dispatches,leases;
     std::set<std::string> actionIds;
     std::optional<MeleeAction> melee;
+    std::optional<MeleeAction> approach;
     bool guarded=false;
     static bool Terminal(std::string const& phase)
     { return phase=="denied"||phase=="cancelled"||phase=="expired"||phase=="failed"; }
@@ -42,7 +43,8 @@ public:
         if(!current||!Exact(current->request,exact)||current->phase!="consumed"||current->cancel||!Bound(exact)||
             !own||(own->role!=2&&own->role!=8)||!AiMmoSoulAuthority::ValidId(id)||expires<=now||
             expires>exact.expires||expires-now>2000||actionIds.size()>=12800||actionIds.count(id)||
-            (melee&&(!melee->spent||melee->executing)&&melee->expires>now))return false;
+            (approach&&(approach->executing||(!approach->spent&&approach->expires>now)))||
+            (melee&&(melee->executing||(!melee->spent&&melee->expires>now))))return false;
         actionIds.insert(id);melee=MeleeAction{id,expires};return true;
     }
     std::optional<MeleeAction> ReadMelee(){std::lock_guard<std::mutex> lock(mutex);return melee;}
@@ -64,6 +66,41 @@ public:
             current->phase=="consumed"&&!current->cancel&&Bound(exact)&&Exact(current->request,exact)&&gate.Allows(exact,now);
     }
     void FinishMelee(){std::lock_guard<std::mutex> lock(mutex);if(melee)melee->executing=false;}
+    bool SubmitApproach(Request const& exact,std::string const& id,uint64_t expires,uint64_t now)
+    {
+        std::lock_guard<std::mutex> lock(mutex);auto* own=Owner(exact);
+        if(!current||!Exact(current->request,exact)||current->phase!="consumed"||current->cancel||!Bound(exact)||
+            !own||(own->role!=2&&own->role!=4&&own->role!=8)||!AiMmoSoulAuthority::ValidId(id)||expires<=now||
+            expires>exact.expires||expires-now>2000||actionIds.size()>=12800||actionIds.count(id)||
+            (melee&&(melee->executing||(!melee->spent&&melee->expires>now)))||
+            (approach&&(approach->executing||(!approach->spent&&approach->expires>now))))return false;
+        actionIds.insert(id);approach=MeleeAction{id,expires};return true;
+    }
+    std::optional<MeleeAction> ReadApproach(){std::lock_guard<std::mutex> lock(mutex);return approach;}
+    bool BeginApproach(Request const& exact,Snapshot const& s,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!current||!ledger||!approach||approach->spent||approach->executing||now>=approach->expires||
+            current->phase!="consumed"||current->cancel||!Bound(exact)||!Exact(current->request,exact))return false;
+        approach->spent=true;
+        if(!ledger->Allows(exact,s,now)||!gate.Allows(exact,now))return false;
+        approach->executing=true;return true;
+    }
+    bool ApproachCurrent(Request const& exact,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return current&&approach&&approach->executing&&approach->spent&&now<approach->expires&&
+            current->phase=="consumed"&&!current->cancel&&Bound(exact)&&Exact(current->request,exact)&&gate.Allows(exact,now);
+    }
+    void FinishApproach(){std::lock_guard<std::mutex> lock(mutex);if(approach)approach->executing=false;}
+    template<class Withdraw>
+    void FailApproach(Request const& exact,uint64_t now,Withdraw withdraw)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!current||!Exact(current->request,exact)||!approach||!approach->executing)return;
+        approach->executing=false;current->phase="failed";current->reason="native_encounter_path_unavailable";
+        current->observed=now;if(ledger)ledger->Revoke(ledgerRequest);withdraw(exact);
+    }
     // Trusted runtime publishes its actual Lua epoch independently of dispatch.
     // It cannot move either lifetime backwards within one native boot.
     template<class Withdraw>

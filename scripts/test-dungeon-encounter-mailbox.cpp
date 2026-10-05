@@ -30,6 +30,41 @@ struct Fixture{
     void ConsumeAll(){for(unsigned i=0;i<5;++i){assert(Submit(i));Advance(i);assert(Ack(i));Advance(i);}}
 };
 int main(){
+    // Separate finite path ticket: all five consumed owners, current native
+    // scope, no overlapping motor, no cross-kind replay or expiry replacement.
+    {Fixture f;auto r=RequestFor(1);assert(!f.mail[1]->SubmitApproach(r,Id(60),12000,10000));
+     f.ConsumeAll();assert(!f.mail[1]->SubmitApproach(r,Id(60),12001,10000));
+     assert(f.mail[1]->SubmitApproach(r,Id(60),12000,10000));
+     assert(!f.mail[1]->ApproachCurrent(r,10000,f.gate));
+     assert(f.mail[1]->BeginApproach(r,SnapshotFor(r),10000,f.gate));
+     assert(f.mail[1]->ApproachCurrent(r,10000,f.gate));
+     assert(!f.mail[1]->BeginApproach(r,SnapshotFor(r),10000,f.gate));
+     auto changed=r;changed.targetGuid++;assert(!f.mail[1]->ApproachCurrent(changed,10000,f.gate));
+     assert(!f.mail[1]->ApproachCurrent(r,12000,f.gate));
+     assert(!f.mail[1]->SubmitApproach(r,Id(61),14000,12000)); // old running spline must stop first
+     f.mail[1]->FinishApproach();assert(!f.mail[1]->ApproachCurrent(r,10000,f.gate));
+     assert(!f.mail[1]->SubmitApproach(r,Id(60),12000,10000));}
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(0);
+     assert(f.mail[0]->SubmitApproach(r,Id(60),12000,10000));
+     assert(!f.mail[0]->SubmitMelee(r,Id(61),12000,10000));
+     assert(f.mail[0]->BeginApproach(r,SnapshotFor(r),10000,f.gate));
+     assert(!f.mail[0]->MeleeImpact(r,10000,f.gate));
+     assert(f.mail[4]->Cancel(RequestFor(4),26,[&](Request const& v){f.gate.Withdraw(v);}));
+     assert(!f.mail[0]->ApproachCurrent(r,10000,f.gate));f.mail[0]->FinishApproach();
+     assert(!f.mail[0]->SubmitMelee(r,Id(60),12000,10000));}
+    for(unsigned fault=0;fault<4;++fault){Fixture f;f.ConsumeAll();auto r=RequestFor(0);
+     assert(f.mail[0]->SubmitApproach(r,Id(60),12000,10000));auto s=SnapshotFor(r);
+     switch(fault){case 0:s.nativeGeneration++;break;case 1:s.targetPhase++;break;
+         case 2:s.roster[4]++;break;case 3:s.ready=false;break;}
+     assert(!f.mail[0]->BeginApproach(r,s,10000,f.gate));assert(f.mail[0]->ReadApproach()->spent);
+     assert(!f.mail[0]->BeginApproach(r,SnapshotFor(r),10000,f.gate));}
+    // No native navigation is a failure, not a looping authorization request.
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(0);
+     assert(f.mail[0]->SubmitApproach(r,Id(60),12000,10000));
+     assert(f.mail[0]->BeginApproach(r,SnapshotFor(r),10000,f.gate));
+     f.mail[0]->FailApproach(r,10001,[&](Request const& v){f.gate.Withdraw(v);});
+     assert(f.mail[0]->Read()->phase=="failed");assert(f.mail[0]->Read()->reason=="native_encounter_path_unavailable");
+     assert(!f.mail[0]->ReadApproach()->executing);assert(!f.gate.Allows(RequestFor(4),10001));}
     // A DB-current response alone never opens the impact gate. Each native
     // owner requires consumed ledger currency and one exact finite action.
     {Fixture f;auto r=RequestFor(0);assert(!f.mail[0]->SubmitMelee(r,Id(50),12000,10000));

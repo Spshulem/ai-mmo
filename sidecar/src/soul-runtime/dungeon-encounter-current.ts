@@ -16,6 +16,7 @@ export const DungeonEncounterConsumeSchema=DungeonEncounterCurrentSchema.extend(
 const ConsumeSchema=DungeonEncounterConsumeSchema;
 export type DungeonEncounterConsume=z.infer<typeof ConsumeSchema>;
 export const DungeonEncounterMeleeActionSchema=DungeonEncounterConsumeSchema.extend({action_id:uuid}).strict();
+export const DungeonEncounterApproachActionSchema=DungeonEncounterMeleeActionSchema;
 const deny=():never=>{throw new DungeonEncounterClaimError();};
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
 const validCohort=(cohort:ReadonlySet<number>)=>cohort.size===100&&[...cohort].every(id=>Number.isSafeInteger(id)&&id>0);
@@ -198,6 +199,12 @@ export async function currentDungeonEncounter(db:Pool,raw:DungeonEncounterCurren
 /** One finite base-weapon action, not a renewable encounter permit. All five
  * independent approvals and consumes are checked under cancellation locks. */
 export async function authorizeDungeonEncounterMeleeAction(db:Pool,raw:unknown,cohort:ReadonlySet<number>){
+  return authorizeDungeonEncounterAction(db,raw,cohort,"melee");
+}
+export async function authorizeDungeonEncounterApproachAction(db:Pool,raw:unknown,cohort:ReadonlySet<number>){
+  return authorizeDungeonEncounterAction(db,raw,cohort,"approach");
+}
+async function authorizeDungeonEncounterAction(db:Pool,raw:unknown,cohort:ReadonlySet<number>,kind:"melee"|"approach"){
   const input=DungeonEncounterMeleeActionSchema.parse(raw);if(!validCohort(cohort))deny();
   const c=await db.getConnection();
   try {
@@ -207,7 +214,7 @@ export async function authorizeDungeonEncounterMeleeAction(db:Pool,raw:unknown,c
     // The canonical transport binds role as well as exact owner/lease/target.
     const roster=owner!.wire.split("|")[14]!.split(";");
     const role=roster.find(m=>m.split(":")[0]===String(owner!.character_guid))?.split(":")[3];
-    if(role!=="2"&&role!=="8")deny();
+    if(role!=="2"&&role!=="8"&&(kind!=="approach"||role!=="4"))deny();
     for(const member of current.members){
       const [markers]=await c.execute<RowDataPacket[]>(`SELECT detail_json FROM soul_activity_event
         WHERE event_type='dungeon.encounter.owner_consumed' AND correlation_id=? AND soul_id=? FOR UPDATE`,
@@ -215,14 +222,15 @@ export async function authorizeDungeonEncounterMeleeAction(db:Pool,raw:unknown,c
       if(markers.length!==1||lifeDigest(decode(markers[0]!.detail_json))!==lifeDigest(consumedDetail(input,member.wire)))deny();
     }
     const [prior]=await c.execute<RowDataPacket[]>(`SELECT event_id FROM soul_activity_event
-      WHERE event_type='dungeon.encounter.melee_authorized' AND correlation_id=? FOR UPDATE`,[input.action_id]);
+      WHERE event_type IN ('dungeon.encounter.melee_authorized','dungeon.encounter.approach_authorized')
+      AND correlation_id=? FOR UPDATE`,[input.action_id]);
     const [count]=await c.execute<RowDataPacket[]>(`SELECT COUNT(*) n FROM soul_activity_event
-      WHERE event_type='dungeon.encounter.melee_authorized' AND soul_id=?
-      AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.owner_lease_id'))=?`,[owner!.soul_id,owner!.lease_id]);
+      WHERE event_type=? AND soul_id=?
+      AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.owner_lease_id'))=?`,[`dungeon.encounter.${kind}_authorized`,owner!.soul_id,owner!.lease_id]);
     if(prior.length||Number(count[0]?.n)>=128)deny();
     const expires=Math.min(current.expires_at_ms,Date.now()+2000);
-    if(!await recordSoulActivity(c,{eventType:"dungeon.encounter.melee_authorized",source:"coordination",
-      soulId:owner!.soul_id,correlationId:input.action_id,summary:"One finite native melee action authorized; execution unobserved.",
+    if(!await recordSoulActivity(c,{eventType:kind==="melee"?"dungeon.encounter.melee_authorized":"dungeon.encounter.approach_authorized",source:"coordination",
+      soulId:owner!.soul_id,correlationId:input.action_id,summary:`One finite native ${kind} action authorized; execution unobserved.`,
       detail:{...consumedDetail(input,owner!.wire),action_id:input.action_id,owner_lease_id:owner!.lease_id,
         expires_at_ms:expires,native_execution_observed:false}}))deny();
     await c.commit();

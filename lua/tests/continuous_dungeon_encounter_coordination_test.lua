@@ -144,5 +144,30 @@ for i,r in ipairs(meleeRequests)do
 end
 assert(#meleeSubmits==4,'finite action values submitted exactly once');E.drive()
 assert(#meleeRequests==4,'pending native action cannot receive another ticket')
+-- Out-of-range owners, including the healer, request separate approach values.
+-- Late/duplicate callbacks cannot replay a movement or authorize a swing.
+local approachRequests,approachCbs,approachSubmits={},{},0
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+    if path=='/soul/life/dungeon-encounters/current' then
+        cb(200,{boot_id=boot,encounter_id=body.encounter_id,dispatch_id=body.dispatch_id,current=true,native_execution_observed=false});return true
+    end
+    assert(path=='/soul/life/dungeon-encounters/approach-action');approachRequests[#approachRequests+1]=body
+    approachCbs[#approachCbs+1]=cb;return true
+end
+for i,m in ipairs(motorTransport.members)do
+    local p=actors[m.character_guid];local oldRead=p.ReadSoulDungeonEncounter;p.actionPending=false
+    function p:ReadSoulDungeonEncounter(lease)
+        local r=oldRead(self,lease);r.melee_ready=false;r.approach_needed=true;r.approach_action_pending=self.approachPending==true;return r
+    end
+    function p:SubmitSoulDungeonApproachAction(wire,id,expires)
+        assert(wire==m.wire and expires==now*1000+2000);approachSubmits=approachSubmits+1;self.approachPending=true;return true
+    end
+end
+E.drive();assert(#approachRequests==5 and approachSubmits==0)
+for i,r in ipairs(approachRequests)do
+    approachCbs[i](200,{action_id=r.action_id,owner_lease_id=r.owner_lease_id,wire=r.wire,
+        expires_at_ms=now*1000+2000,native_execution_observed=false});approachCbs[i](200,{})
+end
+assert(approachSubmits==5);E.drive();assert(#approachRequests==5 and #meleeRequests==4)
 assert(type(E.attack)=='nil' and type(E.complete)=='nil','automatic claims remain separate from gameplay permission')
 print('Automatic encounter coordination: fixed exact-five own reads, independent epoch, atomic dispatch, bounded polling, uncertainty/restart/replay fencing PASS; not combat proof')

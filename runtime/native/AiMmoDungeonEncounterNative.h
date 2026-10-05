@@ -5,6 +5,9 @@
 #include "AiMmoDungeonRole.h"
 #include "Group.h"
 #include "Creature.h"
+#include "AiMmoDungeonEncounterImpact.h"
+#include "PathGenerator.h"
+#include "MoveSplineInit.h"
 
 namespace AiMmoDungeonEncounterAuthority
 {
@@ -65,6 +68,23 @@ inline bool Pulse(PlayerbotAI* ai)
         p->soulEncounterMail.Advance(snapshot,AiMmoContinuousDuel::Now(),NativeGate(),AiMmoContinuousDuel::Selected,
             [](Request const& r,Member const& own){return ReserveEncounterOnce(r,own,AiMmoContinuousDuel::Now(),AiMmoContinuousDuel::Selected);});
         auto* target=p->GetMap()?p->GetMap()->GetCreature(ObjectGuid(view->request.targetGuid)):nullptr;
+        UpdateApproachMovement(p);
+        if(MotorEnabled()&&target&&!ApproachReached(p,target,view->request)&&
+            !p->HasUnitState(UNIT_STATE_NOT_MOVE)&&
+            p->soulEncounterMail.BeginApproach(view->request,snapshot,AiMmoContinuousDuel::Now(),NativeGate())){
+            p->GetMotionMaster()->Clear(false);p->StopMoving();
+            // Use actual navigation only, never a forced/direct fallback, fly,
+            // speed override, or teleport. A new ticket is needed after 2s.
+            PathGenerator path(p);
+            if(path.CalculatePath(target->GetPositionX(),target->GetPositionY(),target->GetPositionZ(),false)&&
+                path.GetPathType()==PATHFIND_NORMAL&&path.GetPath().size()>=2){
+                UpdateApproachMovement(p);
+                if(p->soulEncounterMail.ApproachCurrent(view->request,AiMmoContinuousDuel::Now(),NativeGate())){
+                    Movement::MoveSplineInit move(p);move.MovebyPath(path.GetPath());move.SetWalk(false);move.Launch();
+                }
+            }else p->soulEncounterMail.FailApproach(view->request,AiMmoContinuousDuel::Now(),
+                [](Request const& r){NativeGate().Withdraw(r);});
+        }
         if(MotorEnabled()&&target&&p->IsWithinMeleeRange(target)&&p->isAttackReady(BASE_ATTACK)&&
             p->soulEncounterMail.BeginMelee(view->request,snapshot,AiMmoContinuousDuel::Now(),NativeGate())){
             // Native weapons, timers, hit/miss/armor and damage remain genuine.
@@ -81,7 +101,7 @@ inline bool Pulse(PlayerbotAI* ai)
     // Do not fall through to an unrestricted AI combat strategy while waiting
     // for consent, after expiration or with no encounter permit. No teleport,
     // loot, role/spec initialization or group eviction starts here. Combat is
-    // limited to the one separately ticketed synchronous base swing above.
+    // limited to separately ticketed path movement and one base swing above.
     return Enabled()&&!ai->IsRealPlayer()&&!ai->HasRealPlayerMaster()&&
         p->GetMap()&&p->GetMap()->IsDungeon()&&p->GetMapId()==36;
 }

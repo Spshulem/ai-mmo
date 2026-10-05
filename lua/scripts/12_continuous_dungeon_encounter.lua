@@ -321,10 +321,13 @@ local function poll()
     if not ok or not queued then done(0,nil)end
     CreateLuaEvent(function()done(0,nil)end,8000,1)
 end
-local function melee(run,i,native)
+local function motor(run,i,native)
     local m=run.members[i]
-    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1' or m.role==4 or native.melee_ready~=true
-        or native.melee_action_pending==true or run.meleePending and run.meleePending[i] then return end
+    local kind=native.approach_needed==true and 'approach' or 'melee'
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1'
+        or kind=='melee' and (m.role==4 or native.melee_ready~=true)
+        or native.approach_action_pending==true or native.melee_action_pending==true
+        or run.meleePending and run.meleePending[i] then return end
     local id=eventId();if not id then return end
     local request=input(run);request.owner_soul_id=m.soul_id;request.owner_lease_id=m.lease_id
     request.wire=m.wire;request.action_id=id
@@ -337,10 +340,13 @@ local function melee(run,i,native)
             or r.wire~=m.wire or r.native_execution_observed~=false or not p or not enabled()
             or not integer(r.expires_at_ms,9007199254740991) or r.expires_at_ms<=os.time()*1000
             or r.expires_at_ms>run.expires or r.expires_at_ms-os.time()*1000>3000 then stop(run);return end
-        local queued,value=pcall(function()return p:SubmitSoulDungeonMeleeAction(m.wire,id,r.expires_at_ms)end)
+        local queued,value=pcall(function()
+            if kind=='approach' then return p:SubmitSoulDungeonApproachAction(m.wire,id,r.expires_at_ms)end
+            return p:SubmitSoulDungeonMeleeAction(m.wire,id,r.expires_at_ms)
+        end)
         if not queued or value~=true then stop(run)end
     end
-    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/melee-action',request,nil,done)
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/'..kind..'-action',request,nil,done)
     if not ok or not queued then done(0,nil)end
     CreateLuaEvent(function()done(0,nil)end,3000,1)
 end
@@ -367,7 +373,7 @@ function E.drive()
                 for i=1,5 do if E.active[run.id]~=run then break end;consume(run,i)end
             elseif consumed==5 then
                 current(run)
-                for i=1,5 do if E.active[run.id]~=run then break end;melee(run,i,native[i])end
+                for i=1,5 do if E.active[run.id]~=run then break end;motor(run,i,native[i])end
             end
         end
     end

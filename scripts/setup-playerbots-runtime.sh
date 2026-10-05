@@ -487,6 +487,10 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonEncounter", &LuaPlayer::ReadSoulDungeonEncounter }'
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-melee.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonMeleeAction", &LuaPlayer::SubmitSoulDungeonMeleeAction }'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-approach.patch" --unidiff-zero \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::UpdateApproachMovement(this);'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-approach.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonApproachAction", &LuaPlayer::SubmitSoulDungeonApproachAction }'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-continuous-duel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair }'
 # Party departure binds immediately before the auction motor; install that

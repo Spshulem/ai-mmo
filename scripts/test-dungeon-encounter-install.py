@@ -20,6 +20,14 @@ assert 'p->soulEncounterMail.BeginMelee' in native
 assert 'p->AttackerStateUpdate(target,BASE_ATTACK)' in native
 assert 'p->AttackStop();' in native
 assert 'AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED' in native
+assert 'path.GetPathType()==PATHFIND_NORMAL' in native
+assert 'p->soulEncounterMail.BeginApproach' in native
+assert 'move.MovebyPath(path.GetPath())' in native
+approach=(root/'runtime/patches/azerothcore-dungeon-encounter-approach.patch').read_text()
+assert 'UpdateApproachMovement(this);\n     UpdateSplineMovement(p_time);' in approach
+scope=(root/'runtime/native/AiMmoDungeonEncounterImpact.h').read_text()
+assert 'p->soulEncounterMail.ApproachCurrent' in scope
+assert 'p->GetMotionMaster()->Clear(false);p->StopMoving();p->soulEncounterMail.FinishApproach();' in scope
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
                  'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',
