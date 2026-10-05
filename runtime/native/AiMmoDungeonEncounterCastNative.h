@@ -42,7 +42,7 @@ inline std::optional<Mailbox::CastOffer> ObserveCastOffer(Player* p,Request cons
         auto* info=sSpellMgr->GetSpellInfo(known.first);
         if(!DirectLearnedSpell(p,info,heal)||p->HasSpellCooldown(known.first)||
             !p->IsWithinLOSInMap(recipient)||p->GetDistance(recipient)>info->GetMaxRange(heal,p)||
-            info->CalcPowerCost(p,info->GetSchoolMask())>int32(p->GetPower(info->PowerType)))continue;
+            info->CalcPowerCost(p,info->GetSchoolMask())>int32(p->GetPower(Powers(info->PowerType))))continue;
         if(known.first>chosen)chosen=known.first;
     }
     if(!chosen)return {};
