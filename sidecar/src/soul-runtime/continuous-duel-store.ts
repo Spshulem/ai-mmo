@@ -1,11 +1,11 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { recordSoulActivity } from "../activity.ts";
-import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest } from "./continuous-life.ts";
+import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeEvent } from "./continuous-life.ts";
 import { DuelPeerObservationSchema, validateDuelPair, type DuelApproval, type DuelPeerObservation } from "./continuous-duel.ts";
-import type { DuelExecutionBinding } from "./continuous-duel-receipt.ts";
+import { validateDuelTerminal, type DuelExecutionBinding } from "./continuous-duel-receipt.ts";
 
-// Dormant until the authenticated native bridge and settlement consumer are
-// verified. This store issues permission, never reports gameplay completion.
+// No native offering or dispatcher is wired yet. Claim/authorization issue
+// permission only; settlement requires bilateral native proof, not HTTP.
 export class DuelClaimError extends Error {
   readonly code = "duel_pair_unavailable";
   constructor() { super("duel_pair_unavailable"); }
@@ -175,4 +175,82 @@ export async function authorizeDuelPairDispatch(db: Pool, input: DuelPairClaim &
     await connection.commit(); return prior.pair;
   } catch(error) { await connection.rollback(); throw error; }
   finally { connection.release(); }
+}
+
+export function isContinuousDuelTerminal(event: SoulLifeEvent) {
+  return event.source.identity==='worldserver.quest' && ['duel.completed','duel.failed'].includes(event.kind);
+}
+
+/** Before ingest takes its actor life lock, take BOTH original life locks in
+ * stable order. Never infer the peer to lock from caller-authored receipt scope.
+ * The two actors still submit separate self events and get separate appraisals.
+ */
+export async function lockDuelTerminalPair(connection: PoolConnection, event: SoulLifeEvent): Promise<DuelPairLease> {
+  const [markers]=await connection.execute<RowDataPacket[]>(`SELECT detail_json FROM soul_activity_event
+    WHERE event_type='duel.pair.claimed' AND correlation_id=? AND soul_id=?`,[String(event.payload.execution_lease_id??''),event.soul_id]);
+  if (markers.length!==1) unavailable();
+  const pair=decode(decode(markers[0]!.detail_json).pair_json) as DuelPairLease;
+  if (!pair || !Array.isArray(pair.bindings) || pair.bindings.length!==2 ||
+      pair.bindings.some(b=>!Number.isSafeInteger(b.soulId) || b.soulId<=0 || b.pairId!==pair.pair_id) ||
+      pair.bindings[0].soulId>=pair.bindings[1].soulId ||
+      !pair.bindings.some(b=>b.soulId===event.soul_id && b.leaseId===event.payload.execution_lease_id)) unavailable();
+  const [runtime]=await connection.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
+  if (runtime[0]?.boot_id!==event.source.boot_id) unavailable();
+  for (const binding of pair.bindings) {
+    const [life]=await connection.execute<RowDataPacket[]>("SELECT soul_id FROM soul_life_state WHERE soul_id=? FOR UPDATE",[binding.soulId]);
+    if (!life[0]) unavailable();
+  }
+  return pair;
+}
+
+/** Existing event + inbox transaction owns commit. Only the event's own actor
+ * is settled, never the peer on that actor's behalf. Late authentic pre-expiry
+ * results survive the ordinary expiry sweep, but not a boot/body replacement.
+ */
+export async function settleDuelTerminal(connection: PoolConnection, event: SoulLifeEvent, pair: DuelPairLease) {
+  const leases:RowDataPacket[]=[];
+  for (const binding of pair.bindings) {
+    const [rows]=await connection.execute<RowDataPacket[]>(`SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,
+      UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,p.character_guid mapped_guid,a.state plan_state,a.scope_json,
+      a.parent_decision_id,d.result_json,e.payload_json,e.source_boot_id,e.actor_generation original_generation
+      FROM soul_activity_execution_lease l JOIN soul_activity_plan a ON a.activity_id=l.activity_id AND a.version=l.activity_version
+      JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.state='committed'
+      JOIN soul_life_event e ON e.event_id=d.trigger_event_id JOIN soul_playerbot p ON p.soul_id=l.soul_id
+      WHERE l.lease_id=? AND l.adapter='duel' FOR UPDATE`,[binding.leaseId]);
+    const row=rows[0];
+    const observation=row ? decode(row.payload_json)?.duel_observations?.find((o:any)=>o.peer_character_guid===binding.peerCharacterGuid) : null;
+    if (!row || !observation || !DuelPeerObservationSchema.safeParse(observation).success ||
+        !matches(binding,row,observation) || Number(row.mapped_guid)!==binding.characterGuid ||
+        row.boot_id!==event.source.boot_id || row.source_boot_id!==event.source.boot_id ||
+        Number(row.original_generation)!==binding.actorGeneration || row.decision_id!==row.parent_decision_id ||
+        !['acknowledged','expired','completed','failed'].includes(String(row.state))) unavailable();
+    const decision=SoulLifeDecisionSchema.parse(decode(row.result_json));
+    if (!decision.activity || decision.activity.activity_id!==binding.activityId || decision.decision_id!==row.decision_id ||
+        lifeDigest(decision.activity.scope)!==lifeDigest(decode(row.scope_json))) unavailable();
+    if (event.kind==='duel.completed' && !['active','failed','completed'].includes(String(row.plan_state))) unavailable();
+    const [markers]=await connection.execute<RowDataPacket[]>(`SELECT detail_json,UNIX_TIMESTAMP(occurred_at)*1000 authorized_ms
+      FROM soul_activity_event WHERE event_type='duel.pair.dispatch_authorized' AND correlation_id=? AND soul_id=?`,[binding.leaseId,binding.soulId]);
+    if (markers.length!==1 || decode(markers[0]!.detail_json).pair_id!==pair.pair_id) unavailable();
+    binding.dispatchAuthorizedAtMs=Number(markers[0]!.authorized_ms);
+    leases.push(row);
+  }
+  const index=pair.bindings[0].soulId===event.soul_id?0:1;
+  const receipts=validateDuelTerminal({event,bindings:[pair.bindings[index]!,pair.bindings[1-index]!],nowMs:Date.now()});
+  for (let i=0;i<2;i++) {
+    const existing=leases[i]!;
+    if (existing.terminal_event_id) {
+      const [terminal]=await connection.execute<RowDataPacket[]>("SELECT event_kind,payload_json FROM soul_life_event WHERE event_id=? FOR UPDATE",[existing.terminal_event_id]);
+      if (terminal[0]?.event_kind!==event.kind ||
+          lifeDigest(decode(terminal[0]?.payload_json)?.duel_receipt)!==lifeDigest(receipts[i===index?0:1])) unavailable();
+    }
+  }
+  const binding=pair.bindings[index]!,row=leases[index]!;
+  if (row.terminal_event_id===event.event_id) return;
+  const state=event.kind==='duel.completed'?'completed':'failed';
+  const [updated]=await connection.execute<any>(`UPDATE soul_activity_execution_lease SET state=?,terminal_event_id=?
+    WHERE lease_id=? AND state IN ('acknowledged','expired') AND terminal_event_id IS NULL`,[state,event.event_id,binding.leaseId]);
+  if (updated.affectedRows!==1) unavailable();
+  await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
+    WHERE activity_id=? AND version=? AND state IN ('active','failed')`,[state,event.event_id,binding.activityId,binding.activityVersion]);
+  await connection.execute("UPDATE soul_life_state SET active_activity_id=NULL WHERE soul_id=? AND active_activity_id=?",[binding.soulId,binding.activityId]);
 }

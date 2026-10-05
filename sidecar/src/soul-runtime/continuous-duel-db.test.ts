@@ -4,6 +4,7 @@ import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { claimDuelPair, authorizeDuelPairDispatch } from "./continuous-duel-store.ts";
 import { type DuelPeerObservation } from "./continuous-duel.ts";
+import { type DuelPairLease } from "./continuous-duel-store.ts";
 
 describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real MySQL paired authority',()=>{
   const schema=`ai_mmo_duel_test_${crypto.randomUUID().replaceAll('-','')}`,boot=crypto.randomUUID();
@@ -66,6 +67,78 @@ describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real
   function fresh(f:Awaited<ReturnType<typeof approvedPair>>) {
     return {...f.input,observations:f.input.observations.map(o=>({...o,observed_at_ms:Date.now()})) as [DuelPeerObservation,DuelPeerObservation]};
   }
+  function terminals(pair:DuelPairLease,ended=Date.now()) {
+    const requested=Math.max(...pair.bindings.map(b=>b.dispatchAuthorizedAtMs));
+    const receipts=pair.bindings.map(b=>({pair_id:b.pairId,boot_id:b.bootId,lease_id:b.leaseId,peer_lease_id:b.peerLeaseId,
+      character_guid:b.characterGuid,peer_character_guid:b.peerCharacterGuid,native_generation:b.nativeGeneration,
+      peer_native_generation:b.peerNativeGeneration,map_id:b.mapId,actor_phase_mask:b.actorPhaseMask,peer_phase_mask:b.peerPhaseMask,
+      expires_at_ms:b.expiresAtMs,admitted_at_ms:b.dispatchAuthorizedAtMs,requested_at_ms:requested,started_at_ms:requested,
+      ended_at_ms:ended,phase:'completed',reason:'native_duel_damage_win',end_type:1,
+      winner_character_guid:pair.bindings[0].characterGuid,arbiter_guid:'42',native_damage_finish:true,evidence_source:'native_duel_lifecycle'}));
+    return pair.bindings.map((b,i)=>({event_id:crypto.randomUUID(),soul_id:b.soulId,
+      source:{kind:'native',identity:'worldserver.quest',boot_id:b.bootId},dedupe_key:crypto.randomUUID(),kind:'duel.completed',
+      actor_soul_id:b.soulId,actor_generation:b.actorGeneration,occurred_at_ms:ended,observed_at_ms:ended,
+      authority:'observed',audience:'self',payload_version:1,payload:{execution_lease_id:b.leaseId,
+        activity_id:b.activityId,activity_version:b.activityVersion,duel_receipt:receipts[i],peer_duel_receipt:receipts[1-i]}}));
+  }
+  test('bilateral native receipts settle only each actual actor event; both independent reassessments and replay are atomic',async()=>{
+    const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
+    const authorized=await authorizeDuelPairDispatch(fixture,{...fresh(f),pair_id:pair.pair_id},cohort);
+    const events=terminals(authorized),store=new ContinuousLifeStore(fixture);
+    await store.ingest(events[0]);
+    const [one]=await db.query<any[]>('SELECT soul_id,state FROM soul_activity_execution_lease WHERE activity_id IN (?,?) ORDER BY soul_id',f.decisions.map(d=>d.activity.activity_id));
+    expect(one.map(row=>row.state)).toEqual(['completed','acknowledged']);
+    await store.ingest(events[1]);expect((await store.ingest(events[0])).duplicate).toBe(true);
+    for(let i=0;i<2;i++) {
+      const b=pair.bindings[i]!,reflection=await store.claim('duel-reassessment',b.soulId);
+      expect(reflection?.event.event_id).toBe(events[i]!.event_id);
+      const eventId=events[i]!.event_id;
+      expect((await store.commit(reflection!,{...f.decisions[i]!,decision_id:crypto.randomUUID(),disposition:'wait',activity:null,
+        motivation:{change:'retain',evidence:[eventId]},evidence:[eventId]},{model:'gpt-5.6-luna'})).committed).toBe(true);
+    }
+    const [states]=await db.query<any[]>('SELECT state FROM soul_activity_execution_lease WHERE activity_id IN (?,?)',f.decisions.map(d=>d.activity.activity_id));
+    expect(states.map(row=>row.state)).toEqual(['completed','completed']);
+  });
+  test('invalid reciprocal proof and failed inbox insert roll back terminal state; simultaneous actor events do not deadlock',async()=>{
+    const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
+    const authorized=await authorizeDuelPairDispatch(fixture,{...fresh(f),pair_id:pair.pair_id},cohort),events=terminals(authorized);
+    const invalid=structuredClone(events[0]!);invalid.payload.peer_duel_receipt!.native_damage_finish=false;
+    const store=new ContinuousLifeStore(fixture);await expect(store.ingest(invalid)).rejects.toThrow();
+    const broken=new Proxy(fixture,{get(target,key){
+      if(key==='getConnection')return async()=>{const c=await target.getConnection();return new Proxy(c,{get(connection,k){
+        if(k==='execute')return(sql:string,args:any[])=>{if(sql.includes('INSERT INTO soul_event_inbox'))throw new Error('fixture inbox failure');return connection.execute(sql,args);};
+        const v=Reflect.get(connection,k);return typeof v==='function'?v.bind(connection):v;}});};
+      const v=Reflect.get(target,key);return typeof v==='function'?v.bind(target):v;}}) as Pool;
+    await expect(new ContinuousLifeStore(broken).ingest(events[0])).rejects.toThrow();
+    const [states]=await db.query<any[]>('SELECT state FROM soul_activity_execution_lease WHERE activity_id IN (?,?)',f.decisions.map(d=>d.activity.activity_id));
+    expect(states.map(row=>row.state)).toEqual(['acknowledged','acknowledged']);
+    await Promise.all(events.map(event=>store.ingest(event)));
+    const [[count]]=await db.query<any[]>('SELECT COUNT(*) n FROM soul_event_inbox WHERE event_id IN (?,?)',events.map(event=>event.event_id));
+    expect(Number(count.n)).toBe(2);
+  });
+  test('a new observed life generation fences original duel leases without fabricating a terminal outcome',async()=>{
+    const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
+    const authorized=await authorizeDuelPairDispatch(fixture,{...fresh(f),pair_id:pair.pair_id},cohort),events=terminals(authorized);
+    const store=new ContinuousLifeStore(fixture),b=pair.bindings[0]!,now=Date.now();
+    await store.ingest({event_id:crypto.randomUUID(),soul_id:b.soulId,source:{kind:'native',identity:'worldserver.quest',boot_id:boot},
+      dedupe_key:crypto.randomUUID(),kind:'quest.snapshot',actor_soul_id:b.soulId,actor_generation:b.actorGeneration+1,
+      occurred_at_ms:now,observed_at_ms:now,audience:'self',authority:'observed',payload_version:1,payload:{available_adapters:[]}});
+    await expect(store.ingest(events[0])).rejects.toThrow();
+    const [[state]]=await db.query<any[]>('SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?',[b.leaseId]);
+    expect(state).toEqual({state:'indeterminate',terminal_event_id:null});
+  });
+  test('contradictory terminal proof from the second actor cannot contradict the first native ledger',async()=>{
+    const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
+    const authorized=await authorizeDuelPairDispatch(fixture,{...fresh(f),pair_id:pair.pair_id},cohort),events=terminals(authorized);
+    const store=new ContinuousLifeStore(fixture);await store.ingest(events[0]);
+    const changed=structuredClone(events[1]!);
+    changed.payload.duel_receipt!.winner_character_guid=pair.bindings[1].characterGuid;
+    changed.payload.peer_duel_receipt!.winner_character_guid=pair.bindings[1].characterGuid;
+    await expect(store.ingest(changed)).rejects.toThrow();
+    const [[state]]=await db.query<any[]>('SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?',[pair.bindings[1].leaseId]);
+    expect(state).toEqual({state:'acknowledged',terminal_event_id:null});
+    await store.ingest(events[1]);
+  });
   test('opposite-order concurrent claims bind one immutable pair and two finite leases; dispatch is bilateral and one-shot',async()=>{
     const f=await approvedPair(),input=fresh(f);
     const reverse={...input,observations:[input.observations[1],input.observations[0]] as [DuelPeerObservation,DuelPeerObservation]};
