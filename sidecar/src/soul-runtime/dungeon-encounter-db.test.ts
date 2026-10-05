@@ -7,6 +7,7 @@ import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dung
 import { claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { consumeDungeonEncounterOwner,currentDungeonEncounter } from "./dungeon-encounter-current.ts";
+import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five real MySQL authority",()=>{
   const schema=`ai_mmo_encounter_test_${crypto.randomUUID().replaceAll("-","")}`,boot=crypto.randomUUID();
@@ -169,12 +170,21 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(await states(f)).toEqual(["issued"]);
   });
   test("durable five-owner consumes are concurrent one-shot, current across service recreation, and revocable",async()=>{
-    const f=await approved(),run=await claimDungeonEncounter(fixture,f.input,cohort);
+    const keys=["AI_MMO_SOUL_DUNGEON_ENABLED","SOUL_JEV_MODE","SOUL_JEV_COHORT"],old=keys.map(k=>process.env[k]);
+    process.env.AI_MMO_SOUL_DUNGEON_ENABLED="1";process.env.SOUL_JEV_MODE="hybrid";process.env.SOUL_JEV_COHORT=[...cohort].join(",");
+    const app=createContinuousLifeRoute(()=>fixture);
+    const post=(name:string,input:unknown)=>app.request(`/dungeon-encounters/${name}`,{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+    try{
+    const f=await approved(),claimed=await post("claim",f.input);
+    expect(claimed.status).toBe(200);const run=await claimed.json() as Awaited<ReturnType<typeof claimDungeonEncounter>>;
     const input={boot_id:boot,encounter_id:run.encounter_id,dispatch_id:crypto.randomUUID() as string,lease_ids:run.bindings.map(b=>b.lease_id)};
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
-    const committed=await commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id);
-    input.dispatch_id=committed.dispatch_id;
-    const encoded=encodeDungeonEncounter(committed),owner=encoded.members[0]!;
+    const dispatched=await post("dispatch",{...f.input,encounter_id:run.encounter_id});
+    expect(dispatched.status).toBe(200);const encoded=await dispatched.json() as ReturnType<typeof encodeDungeonEncounter>;
+    input.dispatch_id=encoded.dispatch_id;
+    expect((await post("dispatch",{...f.input,encounter_id:run.encounter_id})).status).toBe(409);
+    const owner=encoded.members[0]!;
     const own={...input,owner_soul_id:owner.soul_id,owner_lease_id:owner.lease_id,wire:owner.wire};
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
     for(const patch of [{dispatch_id:crypto.randomUUID()},{encounter_id:crypto.randomUUID()},{boot_id:crypto.randomUUID()},
@@ -198,12 +208,14 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(race.filter(r=>r.status==="rejected")).toHaveLength(1);
     for(const member of encoded.members.slice(1)){
       expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
-      expect((await consumeDungeonEncounterOwner(fixture,{...input,owner_soul_id:member.soul_id,
-        owner_lease_id:member.lease_id,wire:member.wire},cohort)).native_execution_observed).toBe(false);
+      const consumed=await post("consume",{...input,owner_soul_id:member.soul_id,owner_lease_id:member.lease_id,wire:member.wire});
+      expect(consumed.status).toBe(200);expect(await consumed.json()).toEqual({consumed:true,native_execution_observed:false});
     }
     expect(await currentDungeonEncounter(fixture,{...input,lease_ids:[...input.lease_ids].reverse()},cohort)).toBe(true);
     // Stateless route/service recreation cannot reset the durable database marker.
     await expect(consumeDungeonEncounterOwner(fixture,own,cohort)).rejects.toThrow();
+    expect((await post("consume",own)).status).toBe(409);
+    expect(await (await post("current",input)).json()).toMatchObject({current:true,native_execution_observed:false});
     const [[markers]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_event WHERE event_type='dungeon.encounter.owner_consumed'");
     expect(Number(markers.n)).toBe(5);
     // Legitimate combat snapshots need not repeat idle-only target admission.
@@ -225,6 +237,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       if(change==="missing")await db.query("UPDATE soul_life_event SET payload_json='{}' WHERE event_id=?",[combat.event_id]);
       if(change==="restart")await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()]);
       expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
+      expect(await (await post("current",input)).json()).toMatchObject({current:false,native_execution_observed:false});
       // Restore isolated synthetic fixture fields between independent cases.
       await db.query("UPDATE soul_activity_plan SET state='active',scope_json=? WHERE activity_id=?",[JSON.stringify(f.decisions[4]!.activity!.scope),b.activity_id]);
       await db.query("UPDATE soul_activity_execution_lease SET state='acknowledged',expires_at=FROM_UNIXTIME(?/1000) WHERE lease_id=?",[run.expires_at_ms,b.lease_id]);
@@ -234,5 +247,6 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[boot]);
     }
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(true);
+    }finally{keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
   });
 });

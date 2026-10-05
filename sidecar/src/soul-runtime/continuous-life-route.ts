@@ -29,6 +29,9 @@ import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch, currentDungeonPreparation, DungeonClaimError } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
+import { DungeonEncounterClaimSchema, DungeonEncounterClaimError, claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
+import { DungeonEncounterConsumeSchema, DungeonEncounterCurrentSchema, consumeDungeonEncounterOwner, currentDungeonEncounter } from "./dungeon-encounter-current.ts";
+import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
   return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
@@ -68,6 +71,7 @@ const dungeonNativeClaimSchema=z.object({boot_id:z.string().uuid(),run_constrain
   events:z.array(SoulLifeEventSchema).length(5).refine(events=>new Set(events.map(e=>e.event_id)).size===5)}).strict();
 const dungeonCurrentSchema=z.object({boot_id:z.string().uuid(),run_id:z.string().uuid(),dispatch_id:z.string().uuid(),
   lease_ids:z.array(z.string().uuid()).length(5).refine(ids=>new Set(ids).size===5)}).strict();
+const encounterDispatchSchema=DungeonEncounterClaimSchema.extend({encounter_id:z.string().uuid()}).strict();
 
 type Infer = typeof completeStructured;
 
@@ -452,6 +456,44 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     return c.json({boot_id:input.boot_id,run_id:input.run_id,dispatch_id:input.dispatch_id,
       current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1" && cohort.size===100
         ? await currentDungeonPreparation(getDb(),input,cohort) : false});
+  });
+  // Authenticated internal transport only (index.ts). These endpoints expose
+  // durable consent, never a native motor permit. The rollout remains off;
+  // each native owner must reserve replay, consume once and synchronously
+  // validate its exact scope and all-five freshness before every action.
+  route.post("/dungeon-encounters/claim",zValidator("json",DungeonEncounterClaimSchema),async c=>{
+    const cohort=gatheringObservationCohort(jevConfig());
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+      return c.json({error:"dungeon_encounter_unavailable"},404);
+    try{return c.json(await claimDungeonEncounter(getDb(),c.req.valid("json"),cohort));}
+    catch(error){if(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError)
+      return c.json({error:"dungeon_encounter_unavailable"},409);throw error;}
+  });
+  route.post("/dungeon-encounters/dispatch",zValidator("json",encounterDispatchSchema),async c=>{
+    const cohort=gatheringObservationCohort(jevConfig());
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+      return c.json({error:"dungeon_encounter_unavailable"},404);
+    const {encounter_id,...input}=c.req.valid("json");
+    try{return c.json(encodeDungeonEncounter(await commitDungeonEncounterDispatch(getDb(),input,cohort,encounter_id)));}
+    catch(error){if(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError||
+      error instanceof Error&&error.message==="dungeon_encounter_transport_unavailable")
+      return c.json({error:"dungeon_encounter_unavailable"},409);throw error;}
+  });
+  route.post("/dungeon-encounters/consume",zValidator("json",DungeonEncounterConsumeSchema),async c=>{
+    const cohort=gatheringObservationCohort(jevConfig());
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+      return c.json({error:"dungeon_encounter_unavailable"},404);
+    try{return c.json(await consumeDungeonEncounterOwner(getDb(),c.req.valid("json"),cohort));}
+    catch(error){if(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError||
+      error instanceof Error&&error.message==="dungeon_encounter_transport_unavailable")
+      return c.json({error:"dungeon_encounter_unavailable"},409);throw error;}
+  });
+  route.post("/dungeon-encounters/current",zValidator("json",DungeonEncounterCurrentSchema),async c=>{
+    const input=c.req.valid("json"),cohort=gatheringObservationCohort(jevConfig());
+    return c.json({boot_id:input.boot_id,encounter_id:input.encounter_id,dispatch_id:input.dispatch_id,
+      // Explicitly not named execution_available: this is DB consent currency.
+      current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
+        ?await currentDungeonEncounter(getDb(),input,cohort):false,native_execution_observed:false});
   });
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;

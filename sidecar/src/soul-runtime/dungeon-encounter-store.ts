@@ -7,8 +7,9 @@ import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, DungeonEnc
   validateDungeonEncounterConsentSet } from "./dungeon-encounter-consent.ts";
 
 const uuid=z.string().uuid(), integer=z.number().int().safe().positive();
-const ClaimSchema=z.object({boot_id:uuid,fresh_event_ids:z.array(uuid).length(5)
+export const DungeonEncounterClaimSchema=z.object({boot_id:uuid,fresh_event_ids:z.array(uuid).length(5)
   .refine(ids=>new Set(ids).size===5)}).strict();
+const ClaimSchema=DungeonEncounterClaimSchema;
 export type DungeonEncounterClaim=z.infer<typeof ClaimSchema>;
 export const DungeonEncounterRunSchema=z.object({boot_id:uuid,encounter_id:uuid,
   execution_available:z.literal(false),expires_at_ms:integer,

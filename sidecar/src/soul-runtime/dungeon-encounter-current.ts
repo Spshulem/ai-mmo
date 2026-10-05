@@ -11,8 +11,9 @@ const uuid=z.string().uuid();
 export const DungeonEncounterCurrentSchema=z.object({boot_id:uuid,encounter_id:uuid,dispatch_id:uuid,
   lease_ids:z.array(uuid).length(5).refine(ids=>new Set(ids).size===5)}).strict();
 export type DungeonEncounterCurrent=z.infer<typeof DungeonEncounterCurrentSchema>;
-const ConsumeSchema=DungeonEncounterCurrentSchema.extend({owner_soul_id:z.number().int().safe().positive(),
+export const DungeonEncounterConsumeSchema=DungeonEncounterCurrentSchema.extend({owner_soul_id:z.number().int().safe().positive(),
   owner_lease_id:uuid,wire:z.string().min(1).max(2048)}).strict();
+const ConsumeSchema=DungeonEncounterConsumeSchema;
 export type DungeonEncounterConsume=z.infer<typeof ConsumeSchema>;
 const deny=():never=>{throw new DungeonEncounterClaimError();};
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
