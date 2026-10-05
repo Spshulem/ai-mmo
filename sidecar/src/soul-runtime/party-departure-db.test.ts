@@ -177,7 +177,7 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
       motivation:{change:'retain',evidence:[active[0]!.event.event_id]},evidence:[active[0]!.event.event_id]},
       {model:'gpt-5.6-luna'})).rejects.toThrow('claim_not_current');
     const h=await approved(),snapshot=fresh(h.event);await h.store.ingest(snapshot);
-    const human={...fresh(h.event),source:{kind:'human',identity:'synthetic-fixture',boot_id:null},
+    const human={...fresh(h.event),source:{kind:'human',identity:'synthetic-fixture',boot_id:boot},
       kind:'chat.received',actor_soul_id:null,actor_generation:null,audience:'private',payload:{text:'Synthetic greeting.'}};
     await h.store.ingest(human);
     expect(await new ContinuousLifeStore(fixture).claim('native-only',h.input.soul_id,ids)).toBeNull();
