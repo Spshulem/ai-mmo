@@ -94,7 +94,7 @@ describe("soul judgment routing", () => {
       progress: [{ kind: "item", current: 19, required: 20 }] });
     expect(JSON.stringify(compact)).not.toContain("Collect nearby supplies");
   });
-  test("new quests and recovery plans require Luna even when JEV sees their native facts", () => {
+  test("active plans are never replaced by typed quest choices; unbound idle snapshots require Luna", () => {
     const c = claim();
     (c.event.payload.eligible_quests as Record<string, unknown>[])[0]!.stage = "ready_for_turn_in";
     const judgment = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
@@ -139,6 +139,81 @@ describe("soul judgment routing", () => {
     expect(unsaved.candidates.continue!.value!.activity).toBeNull();
     c.event.source.kind = "human";
     expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
+  });
+  const idleClaim = () => {
+    const c = claim(); c.awareness.current_activity = null;
+    c.event.payload.recovery = { map_id: 0, instance_id: 0, generation: 1, home_map_id: 0,
+      native_generation: 1, in_dungeon: false, grouped: false, can_return_home: false, at_home: true };
+    c.event.payload.quest_execution_constraints = { lease_window_ms: 300_000,
+      reward_route_same_map_only: true, native_path_required: true, recovery_teleport_allowed: false };
+    c.event.payload.eligible_quests = [{ id: 44, title: "Observed supplies", stage: "objectives_incomplete",
+      progress_source: "persisted_quest_log", quest_level: 15, progress: [] }];
+    return c;
+  };
+  test("motivated idle souls get only exact observed solo quest choices, wait and Luna escalation", () => {
+    const c = idleClaim(); c.event.payload.available_adapters = ["quest", "duel", "dungeon", "gather"];
+    const result = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    expect(Object.keys(result.candidates)).toEqual(["wait", "reflect", "quest_44"]);
+    const selected = result.candidates.quest_44!.value!;
+    expect(selected).toMatchObject({ disposition: "commit", motivation: { change: "retain" },
+      relationships: [], speech: null, activity: { adapter: "quest", expires_after_ms: 300_000,
+        scope: { target_ids: [44], participant_soul_ids: [], item_id: null, quantity: null, max_price_copper: null } } });
+    expect(() => validateDecisionCapabilities(selected, c.event)).not.toThrow();
+    expect(() => validateDecisionForEvent(selected, c.event)).not.toThrow();
+    expect(result.comparable(selected)).toBe("quest_44");
+    expect(result.comparable({ ...selected, activity: { ...selected.activity!, expires_after_ms: 600_000 } })).toBe("reflect");
+    expect(result.candidates.wait!.value!.activity).toBeNull();
+    expect(result.candidates.reflect!.value).toBeNull();
+  });
+  test("new typed quests require fresh bound outdoor evidence and existing self-assessment", () => {
+    for (const invalid of ["initial", "assessment", "human", "group", "generation", "instance", "grouped",
+      "old", "old_occurrence", "future", "constraints", "duplicate", "malformed_active", "expired_active", "unknown_native", "instance_id"] ) {
+      const c = idleClaim();
+      if (invalid === "initial") c.expected_motivation_version = 0;
+      if (invalid === "assessment") c.awareness.self_assessment_required = true;
+      if (invalid === "human") c.event.source.kind = "human";
+      if (invalid === "group") c.event.audience = "group";
+      if (invalid === "generation") (c.event.payload.recovery as any).generation = 2;
+      if (invalid === "instance") (c.event.payload.recovery as any).in_dungeon = true;
+      if (invalid === "grouped") (c.event.payload.recovery as any).grouped = true;
+      if (invalid === "old") c.event.observed_at_ms = Date.now() - 300_001;
+      if (invalid === "old_occurrence") c.event.occurred_at_ms = Date.now() - 300_001;
+      if (invalid === "future") c.event.observed_at_ms = Date.now() + 60_000;
+      if (invalid === "constraints") (c.event.payload.quest_execution_constraints as any).recovery_teleport_allowed = true;
+      if (invalid === "duplicate") c.event.payload.eligible_target_ids = [44, 44];
+      if (invalid === "malformed_active") c.awareness.current_activity = false;
+      if (invalid === "expired_active") c.awareness.current_activity = { activity_id: crypto.randomUUID(), state: "expired" };
+      if (invalid === "unknown_native") (c.event.payload.recovery as any).native_generation = 0;
+      if (invalid === "instance_id") (c.event.payload.recovery as any).instance_id = 77;
+      expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
+    }
+    const c = idleClaim();
+    c.event.payload.eligible_target_ids = [45];
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.quest_44).toBeUndefined();
+    c.event.payload.eligible_target_ids = [44];
+    (c.event.payload.eligible_quests as any)[0].stage = "available_to_accept";
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.quest_44).toBeUndefined();
+    (c.event.payload.eligible_quests as any)[0].progress_source = "native_eligibility_observation";
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!.candidates.quest_44).toBeDefined();
+  });
+  test("confidence, revision, reflection, shadow and zero outside sampling gates also fence new quest choices", async () => {
+    const c = idleClaim(); const candidate = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
+    const answer = (): JevResponse => ({ ...output(), answers: {
+      action: { type: "choice", choice: "quest_44", confidence: 0.99,
+        probabilities: { quest_44: 0.99, wait: 0.005, reflect: 0.005 } },
+      revise: { type: "noul", noul: 0.01 }, reflect: { type: "noul", noul: 0.01 } } });
+    expect((await judge(candidate, async () => answer(), config))!.value?.activity?.scope.target_ids).toEqual([44]);
+    for (const variant of ["uncertain", "revision", "reflection", "unoffered"]) {
+      const value = answer();
+      if (variant === "uncertain") value.answers.action.confidence = 0.89;
+      if (variant === "revision") value.answers.revise.noul = 0.11;
+      if (variant === "reflection") value.answers.reflect.noul = 0.11;
+      if (variant === "unoffered") value.answers.action.choice = "quest_999";
+      expect((await judge(candidate, async () => value, config))!.value).toBeNull();
+    }
+    expect((await judge(candidate, async () => answer(), { ...config, mode: "shadow" }))!.value).toBeNull();
+    expect(await judge(candidate, async () => { throw new Error("outside sampling forbidden"); },
+      { ...config, cohort: [], samplePercent: 0 })).toBeNull();
   });
   test("activity consent has no canned chat; human messages require speech", () => {
     const q: AuthorityRequest = { decision_id: crypto.randomUUID(), character_guid: 1, player_guid: 1,

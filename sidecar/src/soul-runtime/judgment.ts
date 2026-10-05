@@ -6,6 +6,9 @@ import { modelUsageDetail } from "../model-usage.ts";
 import { type SoulLifeDecision } from "./continuous-life.ts";
 import type { LifeClaim } from "./continuous-life-store.ts";
 import type { AuthorityRequest, Choice } from "./authority.ts";
+import { z } from "zod";
+import { RecoveryObservationSchema } from "./recovery.ts";
+import { lifeDigest, offeredLifeAdapters } from "./continuous-life.ts";
 
 export interface JudgmentInput<T> {
   soulId: number; decisionId: string; path: "life" | "authority";
@@ -68,25 +71,67 @@ export async function recordJudgment<T>(db: Pick<Pool, "execute">, input: Judgme
       path: input.path, committed, reasoning_latency_ms: reasoningLatencyMs } });
 }
 
-export function lifeJudgment(claim: LifeClaim, decisionId: string, _activityId: string): JudgmentInput<SoulLifeDecision> | null {
+export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: string): JudgmentInput<SoulLifeDecision> | null {
   const { event, awareness } = claim;
   if (claim.expected_motivation_version === 0 || !awareness.motivation || awareness.self_assessment_required === true ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" || event.authority !== "observed" ||
       event.actor_soul_id !== event.soul_id || event.audience !== "self" ||
       !["quest.snapshot", "quest.accepted"].includes(event.kind)) return null;
   const active = awareness.current_activity as { activity_id?: unknown; state?: unknown; expires_at?: unknown } | null;
-  if (!active || typeof active.activity_id !== "string" ||
-      !["approved", "active"].includes(String(active.state)) ||
-      !active.expires_at || new Date(String(active.expires_at)).getTime() <= Date.now()) return null;
+  const continuing = active && typeof active.activity_id === "string" &&
+    ["approved", "active"].includes(String(active.state)) &&
+    active.expires_at && new Date(String(active.expires_at)).getTime() > Date.now();
+  // An unreconciled/expired/malformed activity is not permission to replace it.
+  if (active != null && !continuing) return null;
   const base = (disposition: SoulLifeDecision["disposition"]): SoulLifeDecision => ({ decision_id: decisionId, disposition,
     motivation: { change: "retain", evidence: [event.event_id] }, relationships: [], activity: null, speech: null,
     attention: { routine_event_kinds: [], review_after_ms: 60_000 },
     rationale: "Typed model selected a bounded candidate from current native evidence; motivation retained.", evidence: [event.event_id] });
-  const candidates: JudgmentInput<SoulLifeDecision>["candidates"] = {
+  const candidates: JudgmentInput<SoulLifeDecision>["candidates"] = continuing ? {
     continue: { description: "Continue only the existing approved activity within its original scope and expiry.", value: base("continue") },
     cancel: { description: "Stop the existing activity and its exact native authority; reconsider when new evidence arrives.", value: base("cancel") },
     reflect: { description: "Ask Luna to reconsider goals, dialogue, or a new plan outside the existing activity.", value: null },
+  } : {
+    wait: { description: "Wait without starting an activity because the offered tasks do not fit existing motivations or obligations.", value: {
+      ...base("wait"), attention: { routine_event_kinds: [], review_after_ms: 120_000 } } },
+    reflect: { description: "Ask Luna for dialogue, reflection, a different activity or a plan outside these exact solo quest choices.", value: null },
   };
+  if (!continuing) {
+    const body = RecoveryObservationSchema.safeParse(event.payload.recovery);
+    const constraints = event.payload.quest_execution_constraints as Record<string, unknown> | undefined;
+    if (event.kind !== "quest.snapshot" || event.actor_generation === null || !body.success ||
+        body.data.generation !== event.actor_generation || body.data.native_generation <= 0 ||
+        body.data.grouped || body.data.in_dungeon || body.data.instance_id !== 0 ||
+        event.observed_at_ms > Date.now() || Date.now() - event.observed_at_ms > 300_000 ||
+        event.occurred_at_ms > event.observed_at_ms || Date.now() - event.occurred_at_ms > 300_000 ||
+        constraints?.lease_window_ms !== 300_000 || constraints.reward_route_same_map_only !== true ||
+        constraints.native_path_required !== true || constraints.recovery_teleport_allowed !== false) return null;
+    if (offeredLifeAdapters(event).includes("quest")) {
+      const targets = z.array(z.number().int().safe().positive().max(0xffffffff)).max(20)
+        .safeParse(event.payload.eligible_target_ids);
+      const options = z.array(z.object({ id: z.number().int().safe().positive().max(0xffffffff),
+        title: z.string().trim().min(1).max(200),
+        stage: z.enum(["available_to_accept", "objectives_incomplete", "ready_for_turn_in"]),
+        progress_source: z.enum(["native_eligibility_observation", "persisted_quest_log"]),
+      }).passthrough()).max(20).safeParse(event.payload.eligible_quests);
+      if (!targets.success || !options.success || new Set(targets.data).size !== targets.data.length ||
+          new Set(options.data.map(q => q.id)).size !== options.data.length) return null;
+      for (const q of options.data) {
+        if (!targets.data.includes(q.id) || q.progress_source !== (q.stage === "available_to_accept"
+          ? "native_eligibility_observation" : "persisted_quest_log")) continue;
+        const decision = base("commit");
+        decision.activity = { activity_id: activityId, adapter: "quest",
+          purpose: "Pursue one observed solo quest using the soul's retained motivations.",
+          scope: { objective: `Work on observed quest ${q.id} with normal native mechanics.`, target_ids: [q.id],
+            participant_soul_ids: [], item_id: null, quantity: null, max_price_copper: null,
+            constraints: ["native_path_required", "same_map_reward_route", "no_recovery_teleport"] },
+          review_after_ms: 120_000, expires_after_ms: 300_000 };
+        decision.attention.review_after_ms = 120_000;
+        candidates[`quest_${q.id}`] = { description: `Choose only this observed solo quest ${JSON.stringify({
+          id: q.id, title: q.title, stage: q.stage })} if it fits existing motivations.`, value: decision };
+      }
+    }
+  }
   const quests = Array.isArray(event.payload.eligible_quests) ? event.payload.eligible_quests : [];
   const compactQuests = quests.slice(0, 20).filter(quest => quest && typeof quest === "object").map(quest => ({
     id: quest.id, stage: quest.stage, quest_level: quest.quest_level,
@@ -104,13 +149,24 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, _activityId: 
         gathering_observations: event.payload.gathering_observations,
         gathering_execution_receipt: event.payload.gathering_execution_receipt,
         character_location: event.payload.character_location,
+        ...(!continuing ? { available_adapters: event.payload.available_adapters,
+          recovery: event.payload.recovery, duel_observations: event.payload.duel_observations,
+          party_departure: event.payload.party_departure } : {}),
         quest_execution_constraints: event.payload.quest_execution_constraints } },
     awareness: { motivation: awareness.motivation, current_activity: active,
       execution_experience: awareness.execution_experience, player_profile: awareness.player_profile },
     character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown. objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection radius, not a live creature, phase match, verified path or permission. Null nearest_known_spawn_yards means no persisted nearby spawn is known; a null hint leaves item, object, scripted and acquisition routes unknown. Use actual progress and execution history, never infer completion from hints.",
-    execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change." }, candidates,
-    comparable: value => value.motivation.change !== "retain" || value.relationships.length || value.speech ? "reflect"
-      : value.activity || !["continue", "cancel"].includes(value.disposition) ? "reflect" : value.disposition };
+    execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change.",
+    ...(!continuing ? { quest_choice_semantics: "Each offered quest choice attempts exactly one observed solo quest for at most five minutes with normal native mechanics and pathfinding. No teleport, peer consent, group authority or guaranteed readiness/path/completion is supplied. Select wait only deliberately under retained motivations; request Luna reflection for dialogue, other offered adapters, unavailable alternatives, changed motivations or missing decision-critical facts." } : {}) }, candidates,
+    comparable: value => {
+      if (value.motivation.change !== "retain" || value.relationships.length || value.speech) return "reflect";
+      if (!continuing && value.disposition === "commit" && value.activity) {
+        return Object.entries(candidates).find(([, candidate]) => candidate.value?.activity &&
+          lifeDigest(candidate.value.activity) === lifeDigest(value.activity))?.[0] ?? "reflect";
+      }
+      return value.activity || !(continuing ? ["continue", "cancel"] : ["wait"]).includes(value.disposition)
+        ? "reflect" : value.disposition;
+    } };
 }
 
 export function authorityJudgment(q: AuthorityRequest, soulId: number, state: unknown): JudgmentInput<Choice> | null {

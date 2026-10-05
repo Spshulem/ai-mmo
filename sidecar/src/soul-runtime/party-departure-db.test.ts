@@ -3,6 +3,7 @@ import {beforeAll,afterAll,describe,test,expect} from "bun:test";
 import mysql,{type Pool} from "mysql2/promise";
 import {ContinuousLifeStore} from "./continuous-life-store.ts";
 import {claimPartyDeparture,authorizePartyDepartureDispatch} from "./party-departure-store.ts";
+import {lifeJudgment} from "./judgment.ts";
 
 describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real MySQL lifecycle',()=>{
   const schema=`ai_mmo_party_test_${crypto.randomUUID().replaceAll('-','')}`,boot=crypto.randomUUID();
@@ -19,8 +20,10 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     for(const name of ['040_continuous_soul_lives.sql','041_continuous_soul_execution_leases.sql','042_continuous_soul_runtime_indexes.sql'])
       await db.query((await Bun.file(new URL(`../../../sql/ai_mmo/${name}`,import.meta.url)).text()).replace('USE ai_mmo;',`USE \`${schema}\`;`));
     await db.query('CREATE TABLE party_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)');
+    await db.query('CREATE TABLE party_fixture_queststatus(guid BIGINT,quest BIGINT,status INT,PRIMARY KEY(guid,quest))');
     await db.query('INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)',[boot,Date.now()]);
-    const rewrite=(sql:string)=>sql.replaceAll('acore_characters.characters','party_fixture_characters');
+    const rewrite=(sql:string)=>sql.replaceAll('acore_characters.characters','party_fixture_characters')
+      .replaceAll('acore_characters.character_queststatus','party_fixture_queststatus');
     fixture=new Proxy(db,{get(target,key){
       if(key==='execute')return(sql:string,args:any[])=>target.execute(rewrite(sql),args);
       if(key==='getConnection')return async()=>{
@@ -88,6 +91,32 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[lease.activity_id]);
     await expect(authorizePartyDepartureDispatch(fixture,{...f.input,lease_id:lease.lease_id},cohort)).rejects.toThrow();
     const [[row]]=await db.query<any[]>('SELECT state FROM soul_activity_execution_lease WHERE lease_id=?',[lease.lease_id]);expect(row.state).toBe('issued');
+  });
+  test('retained-motivation typed solo quest commits through real life locks to one finite lease without peer consent',async()=>{
+    const f=await approved();
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[f.decision.activity.activity_id]);
+    await db.query('UPDATE soul_life_state SET active_activity_id=NULL,state_version=state_version+1 WHERE soul_id=?',[f.input.soul_id]);
+    await db.query('INSERT INTO party_fixture_queststatus VALUES(?,44,3)',[f.input.character_guid]);
+    const observed={...f.event,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),occurred_at_ms:Date.now(),observed_at_ms:Date.now(),
+      payload:{eligible_target_ids:[44],available_adapters:['quest'],
+        eligible_quests:[{id:44,title:'Fixture supplies',stage:'objectives_incomplete',progress_source:'persisted_quest_log'}],
+        recovery:{map_id:0,instance_id:0,generation:7,home_map_id:0,native_generation:9,in_dungeon:false,grouped:false,can_return_home:false,at_home:true},
+        quest_execution_constraints:{lease_window_ms:300000,reward_route_same_map_only:true,native_path_required:true,recovery_teleport_allowed:false}}};
+    await f.store.ingest(observed);const claim=(await f.store.claim('typed-quest',f.input.soul_id))!;
+    const selected=lifeJudgment(claim,crypto.randomUUID(),crypto.randomUUID())!.candidates.quest_44!.value!;
+    expect((await f.store.commit(claim,selected,{model:'jev-1.13.0'})).committed).toBe(true);
+    const input={soul_id:f.input.soul_id,boot_id:boot,character_guid:f.input.character_guid,actor_generation:7};
+    await expect(f.store.claimQuestExecution({...input,actor_generation:8})).rejects.toThrow();
+    await expect(f.store.claimQuestExecution({...input,character_guid:999999})).rejects.toThrow();
+    const lease=await f.store.claimQuestExecution(input);
+    expect(lease).toMatchObject({activity_id:selected.activity!.activity_id,target_id:44,adapter:'quest',accept_quest:false});
+    expect(lease.expires_at_ms-Date.now()).toBeLessThanOrEqual(300000);
+    await expect(f.store.claimQuestExecution(input)).rejects.toThrow();
+    const [[count]]=await db.query<any[]>('SELECT COUNT(*) n FROM soul_activity_execution_lease WHERE activity_id=?',[lease.activity_id]);
+    expect(Number(count.n)).toBe(1);
+    const [[plan]]=await db.query<any[]>('SELECT scope_json,state FROM soul_activity_plan WHERE activity_id=?',[lease.activity_id]);
+    expect(plan.state).toBe('active');
+    expect((typeof plan.scope_json==='string'?JSON.parse(plan.scope_json):plan.scope_json).participant_soul_ids).toEqual([]);
   });
   test('expired/restarted leases are not reissued or dispatched',async()=>{
     const f=await approved(),lease=await claimPartyDeparture(fixture,f.input,cohort);
