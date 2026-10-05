@@ -418,6 +418,12 @@ apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/pat
   "src/Ai/Base/Actions/AcceptDuelAction.cpp" 'if (bot->soulDuel.Active() || (AiMmoContinuousDuel::Enabled() &&'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-continuous-duel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair }'
+# Party departure binds immediately before the auction motor; install that
+# exact prerequisite first on a clean runtime as well as an upgraded one.
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravel.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionTravel.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionTravelNative.h"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-auction-travel.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoAuctionTravel::Drive(this)) return;'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoPartyDeparture.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoPartyDeparture.h"
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-party-departure-entry-observation.patch" \
   "src/server/game/Entities/Player/Player.h" 'bool HasEntryPointTaxiPath() const'
@@ -433,11 +439,7 @@ apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patche
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-recovery.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestExecutionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoQuestExecutionLua.h"
-install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravel.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionTravel.h"
-install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionTravelNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionTravelLua.h"
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-auction-travel.patch" \
-  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoAuctionTravel::Drive(this)) return;'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-revocation.patch" \
