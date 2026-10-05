@@ -1,0 +1,124 @@
+import "../test-env.ts";
+import { beforeAll, afterAll, describe, test, expect } from "bun:test";
+import mysql, { type Pool } from "mysql2/promise";
+import { ContinuousLifeStore } from "./continuous-life-store.ts";
+import { claimDungeonRun } from "./dungeon-consent-store.ts";
+
+describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
+  const schema = `ai_mmo_dungeon_test_${crypto.randomUUID().replaceAll("-", "")}`, boot = crypto.randomUUID();
+  const cohort = new Set(Array.from({ length: 100 }, (_, i) => i + 1));
+  let admin: Pool, db: Pool, fixture: Pool, created = false, nextSoul = 0;
+  beforeAll(async () => {
+    const config = { host: process.env.MYSQL_HOST ?? "127.0.0.1", port: Number(process.env.MYSQL_PORT ?? 3306),
+      user: process.env.MYSQL_USER ?? "root", password: process.env.MYSQL_PASSWORD, connectionLimit: 8, multipleStatements: true };
+    admin = mysql.createPool(config); await admin.query(`CREATE DATABASE \`${schema}\``); created = true;
+    db = mysql.createPool({ ...config, database: schema });
+    for (const table of ["soul", "soul_player_profile", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
+      "soul_native_runtime", "soul_native_actor_session", "soul_duel_commitment", "memory", "soul_activity_event"])
+      await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
+    for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql", "042_continuous_soul_runtime_indexes.sql"])
+      await db.query((await Bun.file(new URL(`../../../sql/ai_mmo/${name}`, import.meta.url)).text()).replace("USE ai_mmo;", `USE \`${schema}\`;`));
+    await db.query("CREATE TABLE dungeon_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)");
+    await db.query("INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)", [boot, Date.now()]);
+    fixture = new Proxy(db, { get(target, key) {
+      if (key === "getConnection") return async () => {
+        const c = await target.getConnection(); return new Proxy(c, { get(connection, k) {
+          if (k === "execute") return (sql: string, args: any[]) => connection.execute(sql.replaceAll("acore_characters.characters", "dungeon_fixture_characters"), args);
+          const value = Reflect.get(connection, k); return typeof value === "function" ? value.bind(connection) : value;
+        } });
+      };
+      const value = Reflect.get(target, key); return typeof value === "function" ? value.bind(target) : value;
+    } }) as Pool;
+  }, 30000);
+  afterAll(async () => {
+    if (db) await db.end();
+    if (admin) { if (created && /^ai_mmo_dungeon_test_[a-f0-9]{32}$/.test(schema)) await admin.query(`DROP DATABASE \`${schema}\``); await admin.end(); }
+  }, 30000);
+  async function approvedRun(model = "gpt-5.6-luna") {
+    const souls = Array.from({ length: 5 }, () => ++nextSoul), run = `dungeon_run:${crypto.randomUUID()}`;
+    const store = new ContinuousLifeStore(fixture), events: any[] = [], decisions: any[] = [];
+    for (let i = 0; i < 5; i++) {
+      const soul = souls[i]!, now = Date.now();
+      await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+        VALUES(?,?,1,'DungeonFixture','{}','alliance','fixture')`, [soul, soul]);
+      await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(?,?,1,1,1,20)", [soul, soul + 100]);
+      await db.query("INSERT INTO dungeon_fixture_characters VALUES(?,1)", [soul + 100]);
+      const observation = { character_guid: soul + 100, actor_generation: 7, native_generation: 22 + i,
+        dungeon_id: 6, dungeon_map_id: 36, level: 20, minimum_level: 15, maximum_level: 25, team_id: 0,
+        talent_points: 11, native_role: ["tank", "healer", "damage", "damage", "damage"][i],
+        level_in_catalog_range: true, native_lock_present: false, idle_for_lfg: true,
+        execution_available: false, evidence_source: "native_lfg_readiness" };
+      // Synthetic independent choices, NOT an enabled production offering.
+      const event = { event_id: crypto.randomUUID(), soul_id: soul, source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
+        dedupe_key: crypto.randomUUID(), kind: "quest.snapshot", actor_soul_id: soul, actor_generation: 7,
+        occurred_at_ms: now, observed_at_ms: now, audience: "self", authority: "observed", payload_version: 1,
+        payload: { dungeon_observation: observation, available_adapters: ["dungeon"] } };
+      const decision = { decision_id: crypto.randomUUID(), disposition: "commit", motivation: { change: "revise", evidence: [event.event_id],
+        state: { aspirations: [], concerns: [], preferences: [], uncertainties: [], summary: "Choose one bounded run independently." } },
+        relationships: [], speech: null, activity: { activity_id: crypto.randomUUID(), adapter: "dungeon", purpose: "One Deadmines attempt",
+          scope: { objective: "Exact one-run scope", target_ids: [6], participant_soul_ids: souls.filter(id => id !== soul),
+            item_id: null, quantity: null, max_price_copper: null, constraints: [run] }, review_after_ms: 5000, expires_after_ms: 300000 },
+        attention: { routine_event_kinds: [], review_after_ms: 5000 }, rationale: "My own choice", evidence: [event.event_id] };
+      await store.ingest(event); const claim = await store.claim("dungeon-fixture", soul);
+      expect((await store.commit(claim!, decision, { model: i === 4 ? model : "gpt-5.6-luna" })).committed).toBe(true);
+      events.push(event); decisions.push(decision);
+    }
+    return { events, decisions, input: { boot_id: boot, fresh_event_ids: events.map(e => e.event_id) } };
+  }
+  async function states(f: Awaited<ReturnType<typeof approvedRun>>) {
+    const [rows] = await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE activity_id IN (?) ORDER BY soul_id", [f.decisions.map(d => d.activity.activity_id)]);
+    return rows.map(row => row.state);
+  }
+  test("reversed concurrent rosters produce the same exact five immutable leases, never native permission", async () => {
+    const f = await approvedRun();
+    const [a, b] = await Promise.all([claimDungeonRun(fixture, f.input, cohort),
+      claimDungeonRun(fixture, { ...f.input, fresh_event_ids: f.input.fresh_event_ids.slice().reverse() }, cohort)]);
+    expect(a).toEqual(b); expect(a.execution_available).toBe(false); expect(a.bindings).toHaveLength(5);
+    expect(new Set(a.bindings.map(b => b.expires_at_ms)).size).toBe(1);
+    expect(a.bindings.map(b => b.soul_id)).toEqual(f.events.map(e => e.soul_id));
+    expect(await states(f)).toEqual(Array(5).fill("issued"));
+    expect(await claimDungeonRun(fixture, f.input, cohort)).toEqual(a);
+  });
+  test("missing consent, JEV, offline or remapped peer and cancellation deny the entire roster", async () => {
+    const jev = await approvedRun("jev"); await expect(claimDungeonRun(fixture, jev.input, cohort)).rejects.toThrow(); expect(await states(jev)).toEqual([]);
+    for (const mutation of ["offline", "remapped", "cancelled"]) {
+      const f = await approvedRun(), peer = f.events[4]!;
+      if (mutation === "offline") await db.query("UPDATE dungeon_fixture_characters SET online=0 WHERE guid=?", [peer.soul_id + 100]);
+      if (mutation === "remapped") await db.query("UPDATE soul_playerbot SET character_guid=9999 WHERE soul_id=?", [peer.soul_id]);
+      if (mutation === "cancelled") await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?", [f.decisions[4].activity.activity_id]);
+      await expect(claimDungeonRun(fixture, f.input, cohort)).rejects.toThrow(); expect(await states(f)).toEqual([]);
+    }
+    const f = await approvedRun(); await expect(claimDungeonRun(fixture, { ...f.input, fresh_event_ids: f.input.fresh_event_ids.slice(0, 4) }, cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual([]);
+  });
+  test("fifth lease or marker insertion failure rolls back every lease and plan activation", async () => {
+    for (const needle of ["INSERT INTO soul_activity_execution_lease", "INSERT INTO soul_activity_event"]) {
+      const f = await approvedRun(); let count = 0;
+      const broken = new Proxy(fixture, { get(target, key) {
+        if (key === "getConnection") return async () => {
+          const c = await target.getConnection(); return new Proxy(c, { get(connection, k) {
+            if (k === "execute") return (sql: string, args: any[]) => {
+              if (sql.includes(needle) && ++count === 5) throw new Error("synthetic fifth insert failure");
+              return connection.execute(sql, args);
+            };
+            const value = Reflect.get(connection, k); return typeof value === "function" ? value.bind(connection) : value;
+          } });
+        };
+        const value = Reflect.get(target, key); return typeof value === "function" ? value.bind(target) : value;
+      } }) as Pool;
+      await expect(claimDungeonRun(broken, f.input, cohort)).rejects.toThrow(); expect(await states(f)).toEqual([]);
+      const [plans] = await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id IN (?)", [f.decisions.map(d => d.activity.activity_id)]);
+      expect(plans.map(p => p.state)).toEqual(Array(5).fill("approved"));
+    }
+  });
+  test("expiry, restart and acknowledged attempts cannot be renewed or replayed", async () => {
+    const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort);
+    await db.query("UPDATE soul_activity_execution_lease SET state='acknowledged' WHERE lease_id=?", [run.bindings[0]!.lease_id]);
+    await expect(claimDungeonRun(fixture, f.input, cohort)).rejects.toThrow();
+    const g = await approvedRun(), other = await claimDungeonRun(fixture, g.input, cohort);
+    await db.query("UPDATE soul_activity_execution_lease SET expires_at=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE lease_id=?", [other.bindings[0]!.lease_id]);
+    await expect(claimDungeonRun(fixture, g.input, cohort)).rejects.toThrow();
+    await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [crypto.randomUUID()]);
+    await expect(claimDungeonRun(fixture, g.input, cohort)).rejects.toThrow();
+  });
+});

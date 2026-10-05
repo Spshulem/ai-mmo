@@ -60,9 +60,18 @@ alter hydration, the model prompt, rollout flags, native queueing or the fixed
 cohort. The focused tests cover identity, restart, expiry, scope, role and consent
 rejection. These synthetic fixtures are not five real consents or a dungeon run.
 
-The next executable slice must persist and atomically claim five live approvals
-under stable-order soul locks, recheck mappings/outstanding commitments and all
-cancellations, and establish native per-body finite one-shot authority. Revalidate
+`claimDungeonRun` now loads five persisted approvals and immutable native event IDs,
+locks all five life rows in stable order, rechecks active plans, online body mappings,
+scope and competing unexpired execution leases, and atomically inserts five leases
+and five matching run records. A retry returns the original leases and expiry;
+partial prior claims, cancellation, expiry, restart and acknowledged attempts deny
+the whole claim. Neither callers nor JEV can supply approval bodies or freshness
+timestamps. No public route invokes this internal transaction, and its result still
+says `execution_available: false`. Issued database leases are not native permission.
+
+The next executable slice must connect independent native offerings and persisted
+choices to this transaction, establish native per-body finite one-shot authority,
+and add an atomic five-participant one-shot dispatch commit. Revalidate
 at native dispatch, not just at preparation. Only one exact content packet may be
 queued on the owner thread; generic `JoinLFG` chooses multiple dungeons and is not
 an exact-content adapter. Proposal acceptance must require those same five live
