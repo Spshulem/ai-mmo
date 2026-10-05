@@ -151,4 +151,16 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       }finally{if(change==="restart")await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[boot]);}
     }
   });
+  test("fixed cohort and outstanding other-version leases cannot mint partial authority",async()=>{
+    const f=await approved();
+    await expect(claimDungeonEncounter(fixture,f.input,new Set([...cohort].slice(1)))).rejects.toThrow();
+    await expect(claimDungeonEncounter(fixture,f.input,new Set([...cohort].filter(n=>n!==f.events[4]!.soul_id).concat(101)))).rejects.toThrow();
+    const d=f.decisions[4]!,e=f.events[4]!;
+    await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
+      soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
+      VALUES(?,?,2,?,?,'dungeon_encounter',644,?,?,7,'issued',TIMESTAMPADD(SECOND,60,NOW(3)))`,
+    [crypto.randomUUID(),d.activity!.activity_id,d.decision_id,e.soul_id,boot,e.soul_id+100]);
+    await expect(claimDungeonEncounter(fixture,f.input,cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual(["issued"]);
+  });
 });

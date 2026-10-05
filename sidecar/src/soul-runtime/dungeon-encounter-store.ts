@@ -3,7 +3,7 @@ import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { recordSoulActivity } from "../activity.ts";
 import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema, type SoulLifeEvent } from "./continuous-life.ts";
 import type { DungeonConsent } from "./dungeon-consent.ts";
-import { dungeonEncounterIdentity, DungeonEncounterObservationSchema,
+import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, DungeonEncounterOfferSchema,
   validateDungeonEncounterConsentSet } from "./dungeon-encounter-consent.ts";
 
 const uuid=z.string().uuid(), integer=z.number().int().safe().positive();
@@ -16,7 +16,10 @@ export const DungeonEncounterRunSchema=z.object({boot_id:uuid,encounter_id:uuid,
     decision_id:uuid,observation:DungeonEncounterObservationSchema}).strict()).length(5),
 }).strict().refine(run=>run.bindings.every((b,i,a)=>i===0||b.soul_id>a[i-1]!.soul_id) &&
   new Set(run.bindings.map(b=>b.lease_id)).size===5 && new Set(run.bindings.map(b=>b.activity_id)).size===5 &&
-  new Set(run.bindings.map(b=>b.decision_id)).size===5);
+  new Set(run.bindings.map(b=>b.decision_id)).size===5 && DungeonEncounterOfferSchema.safeParse({
+    encounter_id:run.encounter_id,boot_id:run.boot_id,window_start_ms:run.expires_at_ms-120000,
+    expires_at_ms:run.expires_at_ms,members:run.bindings.map(b=>({soul_id:b.soul_id,observation:b.observation})),
+    execution_available:false,evidence_source:"persisted_native_encounter_roster"}).success);
 export type DungeonEncounterRun=z.infer<typeof DungeonEncounterRunSchema>;
 export class DungeonEncounterClaimError extends Error {
   constructor(){super("dungeon_encounter_unavailable");}
@@ -82,7 +85,7 @@ async function lockedSet(c:PoolConnection,input:DungeonEncounterClaim,cohort:Rea
     [e.soul_id,activities[i],Number(row!.version)]);if(other.length)deny();
     approvals.push({soulId:e.soul_id,activityId:String(row!.activity_id),activityVersion:Number(row!.version),
       event:eventFrom(row!),decision,model:String(row!.model),state:"approved",committedAtMs:Number(row!.committed_ms),
-      expiresAtMs:Math.min(Number(row!.expiry_ms),Number(row!.committed_ms)+decision.activity.expires_after_ms)});
+      expiresAtMs:Math.min(Number(row!.expiry_ms),Number(row!.committed_ms)+decision.activity!.expires_after_ms)});
     plans.push(row!);
   }
   return {fresh,approvals,plans,bound:validateDungeonEncounterConsentSet({approvals,fresh,cohort,
