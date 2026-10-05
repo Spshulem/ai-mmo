@@ -41,7 +41,7 @@ end
 reset('admitted');throws=true;drive()
 assert(events[1].reason=='lease_expired' and events[1].native_admission_status=='unknown')
 reset('unobserved');generation=8;drive()
-assert(reads==0 and #events==0,'new login cannot supply evidence for a prior body')
+assert(reads==0 and #events==0 and #commands==0,'new login cannot supply evidence or be fenced for a prior body')
 reset('admitted');queued=false;drive()
 assert(E.active[1] and #events==1,'outbox rejection must not drop the only terminal receipt')
 phase='retired';queued=true;drive()
@@ -50,6 +50,42 @@ assert(events[2].native_admission_status=='admitted','fencing cannot rewrite fro
 assert(events[1].reason==events[2].reason)
 drive();assert(#events==2,'accepted receipt is delivered once without command replay')
 print('Quest native admission outcomes and outbox retry PASS')
+
+-- Native retirement is final before the deadline; unknown admission is not.
+now=998
+for _,value in ipairs({'admitted','unobserved','unexpected'}) do
+    reset(value);drive()
+    assert(reads==1 and #events==0 and E.active[1] and #commands==0)
+end
+reset('retired');drive()
+assert(reads==1 and #events==1 and not E.active[1])
+assert(events[1].reason=='native_lease_retired' and events[1].evidence_source=='native_execution_retirement')
+reset('retired');queued=false;drive()
+assert(E.active[1] and #events==1)
+phase='admitted';queued=true;drive()
+assert(not E.active[1] and #events==2 and events[2].native_admission_status=='retired')
+assert(events[2].evidence_source=='native_execution_retirement')
+reset('retired');generation=8;drive()
+assert(reads==0 and #events==0 and E.active[1],'changed body cannot report early retirement')
+reset('retired');throws=true;drive()
+assert(reads==1 and #events==0 and E.active[1],'failed status read is not native retirement')
+-- Fairness is independent of table iteration; one read per tick, no replay.
+reset('admitted')
+local p2=setmetatable({},{__index=p});function p2:GetGUIDLow()return 2 end
+local p3=setmetatable({},{__index=p});function p3:GetGUIDLow()return 3 end
+function GetPlayersInWorld()return {p,p2,p3}end
+local visited={}
+for _,actor in ipairs({p,p2,p3}) do
+    function actor:ReadOwnedQuestExecution()reads=reads+1;visited[#visited+1]=self:GetGUIDLow();return 'admitted'end
+    E.active[actor:GetGUIDLow()]={lease_id=id,activity_id=activity,activity_version=3,target_id=44,
+        expires_at_ms=999000,soul_id=8,generation=7,accept_quest=true}
+end
+E.statusCursor=0
+for _=1,3 do drive()end
+assert(reads==3 and visited[1]==1 and visited[2]==2 and visited[3]==3 and #events==0)
+E.active={};function GetPlayersInWorld()return {p}end
+now=1000
+print('Bounded early native retirement, fair reads, exact body and durable outbox PASS')
 
 -- Revocation is a native operation on an exact lease, not another model choice
 -- or a generic reset. A successful receipt never means quest completion.

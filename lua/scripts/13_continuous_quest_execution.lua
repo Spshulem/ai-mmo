@@ -348,10 +348,33 @@ end
 
 local function expireOne()
     local now=os.time()*1000
+    local selectedGuid,selectedLease
     for guid,lease in pairs(E.active) do
-        if now>=lease.expires_at_ms then
-            E.active[guid]=nil;local player=resolveGuid(guid)
+        if lease.failure_source or now>=lease.expires_at_ms then
+            selectedGuid,selectedLease=guid,lease;break
+        end
+    end
+    if not selectedLease then
+        -- One exact native read per tick, with stable fairness across actors.
+        -- Unknown/queued admission must never become an early failure.
+        local firstGuid,firstLease
+        for guid,lease in pairs(E.active) do
+            if not firstGuid or guid<firstGuid then firstGuid,firstLease=guid,lease end
+            if guid>(E.statusCursor or 0) and (not selectedGuid or guid<selectedGuid) then
+                selectedGuid,selectedLease=guid,lease
+            end
+        end
+        if not selectedLease then selectedGuid,selectedLease=firstGuid,firstLease end
+        if selectedGuid then E.statusCursor=selectedGuid end
+    end
+    if selectedLease then
+            local guid,lease=selectedGuid,selectedLease
+            local player=resolveGuid(guid)
             if player then
+                if generation(player)~=lease.generation then
+                    if now>=lease.expires_at_ms then E.active[guid]=nil end
+                    return -- Never fence or report a prior body's lease on a new login.
+                end
                 -- Read before fencing, which can retire native admission. A
                 -- sent self-whisper alone never proves that Playerbots took it.
                 local admission='unknown'
@@ -361,9 +384,13 @@ local function expireOne()
                         ' 0 '..lease.expires_at_ms)
                     if ok and (status=='admitted' or status=='retired' or status=='unobserved') then admission=status end
                 end
+                if not lease.failure_source and now<lease.expires_at_ms and admission~='retired' then return end
+                E.active[guid]=nil
                 -- Freeze evidence across outbox retries; fencing must not
                 -- change the recorded reason on the next attempt.
                 lease.admission_status=lease.admission_status or admission
+                lease.failure_source=lease.failure_source or (now<lease.expires_at_ms
+                    and 'native_execution_retirement' or 'native_execution_deadline')
                 local reason=lease.admission_status=='unobserved' and 'native_admission_unobserved'
                     or lease.admission_status=='retired' and 'native_lease_retired' or 'lease_expired'
                 E.fenced[guid]=nil;disable(player,generation(player))
@@ -376,14 +403,13 @@ local function expireOne()
                             activity_version=lease.activity_version,quest_id=lease.target_id,
                             outcome='failed',reason=reason,native_admission_status=lease.admission_status,
                             eligible_target_ids={},available_adapters={},
-                            evidence_source='native_execution_deadline'})
+                            evidence_source=lease.failure_source})
                     if not ok or not queued then E.active[guid]=lease end
                 elseif generation(player)==lease.generation then
                     E.active[guid]=lease
                 end
             end
-            return
-        end
+            elseif now>=lease.expires_at_ms then E.active[guid]=nil end
     end
 end
 
