@@ -130,6 +130,7 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoGathering.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReplay.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonReplay.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuelReceipt.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuelReceipt.h"
 apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-soul-authority.patch" \
   "src/server/game/Entities/Player/Player.h" "AiMmoSoulAuthority::Ledger soulChatAuthority;"
@@ -397,6 +398,9 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-gat
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonObservationLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonObservationLua.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonObservation", &LuaPlayer::ReadSoulDungeonObservation }'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonQueue.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonQueue.h"
+apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-queue-helper.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonQueue.h"'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoMeetingSite.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoMeetingSite.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoRecoveryLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoRecoveryLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoInstanceExit.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoInstanceExit.h"

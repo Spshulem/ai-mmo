@@ -95,6 +95,26 @@ fail closed. The ledger does not read or mutate peer Player objects, queue packe
 approve proposals or grant instance/encounter authority. It has no Lua entrypoint
 and does not change the existing read-only `execution_available=false` boundary.
 
+The native replay helper now durably reserves per-body run/dispatch identities
+and globally unique lease identities using exclusive files in an owned,
+non-shared-writable directory. File and directory synchronization must succeed
+before admission may lead to queueing. Symlinks and uncertain partial reservations
+deny; created markers are never removed to enable a retry. Real filesystem tests
+cover reopen/restart, concurrent processes and every marker durability step.
+
+The internal `QueuePreparation` helper compiles against the native implementation
+and queues exactly one `CMSG_LFG_JOIN` entry for Deadmines through the normal
+session packet queue. It verifies actual body, generation, boot, native role,
+level/catalog/locks and idle/protected state, requires a trusted all-five native
+authorization callback, consumes durable one-shot authority, then rechecks expiry,
+readiness and that same gate after filesystem synchronization. It never seeds
+talents, changes strategies or mutates peer Players. Packet-fixture tests prove
+the single-entry bytes and denial/replay behavior, not native matchmaking success.
+No Lua method is registered and no all-five authorization implementation or live
+dispatcher invokes it. The dungeon rollout flag remains off; observation-only
+execution availability remains false. Queue, proposal, entry, encounters and loot
+remain separate required gates.
+
 Then add native instance/encounter/final-boss/loot receipts, durable settlement and
 reassessment. Cancellation, expiry, restart and model failure must never replay a
 dispatch or mark a run complete. No execution rollout is justified by this module.

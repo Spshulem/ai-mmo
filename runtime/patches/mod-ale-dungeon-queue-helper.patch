@@ -1,0 +1,6 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -28,1 +28,2 @@
+ #include "AiMmoDungeonObservationLua.h"
++#include "AiMmoDungeonQueue.h"
