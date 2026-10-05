@@ -66,7 +66,9 @@ struct Player{
  ObjectGuid GetLootGUID(){return lootGuid;}Map* GetMap(){return &map;}Group* GetGroup(){return &group;}
  bool isAllowedToLoot(Creature*){return allowed;}float GetDistance(Creature*){return distance;}
  bool IsWithinLOSInMap(Creature*){return los;}void StopMoving(){}Motion* GetMotionMaster(){return &motion;}
- void SendLoot(ObjectGuid target,int){++openings;if(openingDenied)return;lootGuid=target;
+ void SendLoot(ObjectGuid target,int){++openings;
+  if(openingDenied)return;
+  lootGuid=target;
   map.corpse.loot.loot_type=LOOT_CORPSE;if(distributionBlocked)map.corpse.loot.items[0].is_blocked=true;
   if(epochChanged)soulEncounterMail.actor->actorGeneration++;}
  void Store(uint8 lootSlot){auto* item=&map.corpse.loot.items[lootSlot];Stored storage;Stored* newitem=capacity?&storage:nullptr;
