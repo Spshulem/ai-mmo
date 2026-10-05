@@ -4,6 +4,7 @@ import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeE
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { validateDungeonConsentSet, type DungeonConsent } from "./dungeon-consent.ts";
 import { DungeonNativeRoleSchema, encodeDungeonPreparation, type DungeonNativeRole } from "./dungeon-native-transport.ts";
+import { DungeonPreparationOfferSchema, validateDungeonPreparationScope } from "./dungeon-offer.ts";
 
 // Internal preparation only: this does not offer a gameplay adapter or certify
 // native permission. The gated producer transports persisted bindings only.
@@ -40,13 +41,17 @@ function eventFrom(row: RowDataPacket): SoulLifeEvent {
     payload_version: Number(row.payload_version), payload: decode(row.payload_json) });
 }
 
-async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, cohort: ReadonlySet<number>, forDispatch = false) {
+async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, cohort: ReadonlySet<number>, forDispatch = false,
+  nativeEvents?: readonly SoulLifeEvent[]) {
   if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       input.fresh_event_ids.length !== 5 || new Set(input.fresh_event_ids).size !== 5) deny();
   const [runtime] = await connection.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
   if (runtime[0]?.boot_id !== input.boot_id) deny();
   const fresh: SoulLifeEvent[] = [];
-  for (const id of input.fresh_event_ids) {
+  if (nativeEvents) {
+    if(nativeEvents.length!==5 || nativeEvents.some((e,i)=>e.event_id!==input.fresh_event_ids[i])) deny();
+    fresh.push(...nativeEvents);
+  } else for (const id of input.fresh_event_ids) {
     const [rows] = await connection.execute<RowDataPacket[]>("SELECT * FROM soul_life_event WHERE event_id=?", [id]);
     if (!rows[0]) deny();
     fresh.push(eventFrom(rows[0]!));
@@ -65,13 +70,13 @@ async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, coh
   const approvals: DungeonConsent[] = [], plans: RowDataPacket[] = [];
   for (let i = 0; i < 5; i++) {
     const event = fresh[i]!, observation = DungeonObservationSchema.parse(event.payload.dungeon_observation);
-    if (forDispatch) {
+    if (forDispatch || nativeEvents) {
       // Freshness alone cannot bless a known older body/readiness sample.
       // Locking reads see events committed after this transaction's first
       // snapshot, including same-actor-epoch native lifetime changes.
       const [contradictions] = await connection.execute<RowDataPacket[]>(`SELECT event_id FROM soul_life_event
         WHERE source_kind='native' AND source_identity='worldserver.quest' AND source_boot_id=?
-          AND event_kind='quest.snapshot' AND actor_soul_id=? AND audience='self' AND authority='observed'
+          AND event_kind IN ('quest.snapshot','dungeon.preparation.snapshot') AND actor_soul_id=? AND audience='self' AND authority='observed'
           AND occurred_at_ms>=? AND observed_at_ms>=?
           AND (actor_generation<>? OR NOT(JSON_EXTRACT(payload_json,'$.dungeon_observation') <=> CAST(? AS JSON)))
         LIMIT 1 FOR UPDATE`, [input.boot_id, event.soul_id, event.occurred_at_ms, event.observed_at_ms,
@@ -106,14 +111,33 @@ async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, coh
     bootId: input.boot_id, nowMs: Date.now() }) };
 }
 
-/** Atomic immutable five-lease preparation. No API caller can supply approvals
- * or freshness timestamps: both come from persisted native/decision records. */
+/** Atomic immutable five-lease preparation. Approvals are exclusively durable
+ * Luna records. The authenticated native producer can persist current self
+ * reads in this same transaction, never caller-authored consent or permission. */
 async function dungeonTransaction(db: Pool, input: DungeonRunClaim, cohort: ReadonlySet<number>,
-  dispatchConstraint?: string): Promise<{ run: DungeonRunLease; dispatchId?: string }> {
+  dispatchConstraint?: string, nativeInput?: {events:readonly SoulLifeEvent[];run_constraint:string}): Promise<{ run: DungeonRunLease; dispatchId?: string }> {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-    const locked = await lockedSet(connection, input, cohort, dispatchConstraint !== undefined), prior: RowDataPacket[] = [];
+    const locked = await lockedSet(connection, input, cohort, dispatchConstraint !== undefined,nativeInput?.events), prior: RowDataPacket[] = [];
+    if(nativeInput) {
+      if(nativeInput.run_constraint!==locked.bound.runConstraint) deny();
+      // The exact five native reads are observations, not appraisal work or
+      // consent. Persist them atomically with the claim; a fifth insert failure
+      // rolls back every observation and lease. No model invocation/inbox here.
+      for(const event of locked.fresh) {
+        const [old]=await connection.execute<RowDataPacket[]>(`SELECT * FROM soul_life_event WHERE event_id=? OR
+          (source_kind='native' AND source_identity='worldserver.quest' AND source_boot_id=? AND dedupe_key=?) FOR UPDATE`,
+        [event.event_id,input.boot_id,event.dedupe_key]);
+        if(old.length) {if(old.length!==1 || lifeDigest(eventFrom(old[0]!))!==lifeDigest(event)) deny();continue;}
+        await connection.execute(`INSERT INTO soul_life_event(event_id,source_kind,source_identity,source_boot_id,dedupe_key,
+          event_kind,actor_soul_id,actor_generation,occurred_at_ms,observed_at_ms,audience,authority,
+          payload_version,payload_hash,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [event.event_id,event.source.kind,event.source.identity,event.source.boot_id,event.dedupe_key,event.kind,
+          event.actor_soul_id,event.actor_generation,event.occurred_at_ms,event.observed_at_ms,event.audience,event.authority,
+          event.payload_version,lifeDigest(event.payload),JSON.stringify(event.payload)]);
+      }
+    }
     for (const approval of locked.approvals) {
       const [rows] = await connection.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(expires_at)*1000 expiry_ms
         FROM soul_activity_execution_lease WHERE activity_id=? AND activity_version=? FOR UPDATE`,
@@ -194,6 +218,54 @@ async function dungeonTransaction(db: Pool, input: DungeonRunClaim, cohort: Read
 
 export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: ReadonlySet<number>): Promise<DungeonRunLease> {
   return (await dungeonTransaction(db, input, cohort)).run;
+}
+
+export async function claimDungeonRunFromNative(db:Pool,input:{boot_id:string;run_constraint:string;events:readonly unknown[]},
+  cohort:ReadonlySet<number>):Promise<DungeonRunLease> {
+  const events=input.events.map(raw=>SoulLifeEventSchema.parse(raw));
+  if(events.length!==5 || events.some(e=>e.source.kind!=="native" || e.source.identity!=="worldserver.quest" ||
+    e.source.boot_id!==input.boot_id || e.kind!=="dungeon.preparation.snapshot" || e.authority!=="observed" ||
+    e.audience!=="self" || e.actor_soul_id!==e.soul_id || e.payload_version!==1 ||
+    e.dedupe_key!==`dungeon-readiness:${e.event_id}` || Object.keys(e.payload).length!==1 ||
+    !Object.hasOwn(e.payload,"dungeon_observation"))) deny();
+  return (await dungeonTransaction(db,{boot_id:input.boot_id,fresh_event_ids:events.map(e=>e.event_id)},cohort,
+    undefined,{events,run_constraint:input.run_constraint})).run;
+}
+
+/** Discovery only. Current exact persisted independent approvals supply every
+ * member; no persona, ranking, caller roster or partial plan grants consent. */
+export async function listDungeonPreparations(db:Pool,bootId:string,cohort:ReadonlySet<number>) {
+  if(cohort.size!==100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0)) return [];
+  const [rows]=await db.query<RowDataPacket[]>(`SELECT e.*,a.activity_id,a.version,a.scope_json,a.parent_decision_id,
+    d.result_json,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid
+    FROM soul_life_state s JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id AND a.soul_id=s.soul_id
+    JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.soul_id=a.soul_id
+    JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+    JOIN soul_playerbot p ON p.soul_id=a.soul_id
+    JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=e.source_boot_id
+    WHERE a.soul_id IN (?) AND a.adapter='dungeon' AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
+      AND d.state='committed' AND d.model='gpt-5.6-luna' AND e.source_boot_id=?
+      AND NOT EXISTS(SELECT 1 FROM soul_activity_execution_lease l WHERE l.activity_id=a.activity_id
+        AND l.activity_version=a.version AND (l.state<>'issued' OR l.expires_at<=NOW(3)))
+    ORDER BY a.soul_id LIMIT 100`,[[...cohort],bootId]);
+  const groups=new Map<string,{offer:ReturnType<typeof DungeonPreparationOfferSchema.parse>;souls:Set<number>}>();
+  for(const row of rows) try {
+    const event=eventFrom(row), decision=SoulLifeDecisionSchema.parse(decode(row.result_json));
+    if(!cohort.has(event.soul_id) || decision.decision_id!==row.parent_decision_id ||
+      decision.disposition!=="commit" || decision.activity?.activity_id!==row.activity_id ||
+      lifeDigest(decision.activity.scope)!==lifeDigest(decode(row.scope_json))) continue;
+    const offer=validateDungeonPreparationScope(decision,event,Number(row.committed_ms));
+    const own=offer.members.find(m=>m.soul_id===event.soul_id);
+    if(!own || own.observation.character_guid!==Number(row.character_guid) || offer.expires_at_ms<=Date.now() ||
+      offer.members.some(m=>!cohort.has(m.soul_id))) continue;
+    const group=groups.get(offer.run_id) ?? {offer,souls:new Set<number>()};
+    if(lifeDigest(group.offer)!==lifeDigest(offer)) continue;
+    group.souls.add(event.soul_id);groups.set(offer.run_id,group);
+  }catch{/* Corrupt/incomplete metadata is not a candidate or permission. */}
+  return [...groups.values()].filter(g=>g.souls.size===5 && g.offer.members.every(m=>g.souls.has(m.soul_id)))
+    .slice(0,10).map(g=>({run_id:g.offer.run_id,members:g.offer.members,expires_at_ms:g.offer.expires_at_ms,
+      native_execution_observed:false as const}));
 }
 
 /** Irreversible all-five database commit, NOT a native execution permit.

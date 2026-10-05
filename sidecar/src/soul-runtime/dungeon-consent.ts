@@ -69,7 +69,7 @@ export function validateDungeonConsentSet(input: {
         approval.committedAtMs > nowMs ||
         latest.source.kind !== "native" || latest.source.identity !== "worldserver.quest" ||
         latest.source.boot_id !== bootId || latest.authority !== "observed" || latest.audience !== "self" ||
-        latest.kind !== "quest.snapshot" || latest.soul_id !== approval.soulId || latest.actor_soul_id !== approval.soulId ||
+        !["quest.snapshot","dungeon.preparation.snapshot"].includes(latest.kind) || latest.soul_id !== approval.soulId || latest.actor_soul_id !== approval.soulId ||
         latest.actor_generation !== row.actor_generation || latest.observed_at_ms > nowMs ||
         nowMs - latest.occurred_at_ms > 5_000 || latest.occurred_at_ms < event.occurred_at_ms ||
         approval.expiresAtMs <= nowMs || approval.expiresAtMs > approval.committedAtMs + activity.expires_after_ms ||

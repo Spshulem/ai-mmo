@@ -2,7 +2,7 @@ import "../test-env.ts";
 import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
-import { claimDungeonRun, commitDungeonDispatch } from "./dungeon-consent-store.ts";
+import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
@@ -91,7 +91,34 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       expect(await hydrateDungeonPreparationOffer(fixture,f.events[1],f.events[1].soul_id+100,cohort,true,now)).toEqual(offered);
     }else expect(offered).toBeNull();
     expect(await states(f)).toEqual([]);
-    await claimDungeonRun(fixture,f.input,cohort);
+    const candidates=await listDungeonPreparations(fixture,boot,cohort);
+    expect(candidates).toHaveLength(1);expect(candidates[0]?.run_id).toBe(f.decisions[0].activity.scope.constraints[0].slice(12));
+    expect(candidates[0]?.native_execution_observed).toBe(false);
+    const fresh=f.events.map(e=>({...structuredClone(e),event_id:crypto.randomUUID(),kind:"dungeon.preparation.snapshot",
+      occurred_at_ms:Date.now(),observed_at_ms:Date.now(),payload:{dungeon_observation:e.payload.dungeon_observation}}));
+    for(const e of fresh)e.dedupe_key=`dungeon-readiness:${e.event_id}`;
+    const nativeInput={boot_id:boot,run_constraint:f.decisions[0].activity.scope.constraints[0],events:fresh};
+    for(const patch of [{events:fresh.slice(0,4)},{run_constraint:`dungeon_run:${crypto.randomUUID()}`},
+      {events:fresh.map((e,i)=>i===4?{...e,occurred_at_ms:Date.now()-6000,observed_at_ms:Date.now()-6000}:e)},
+      {events:fresh.map((e,i)=>i===4?{...e,payload:{...e.payload,consent:true}}:e)}]){
+      await expect(claimDungeonRunFromNative(fixture,{...nativeInput,...patch},cohort)).rejects.toThrow();
+      expect(await states(f)).toEqual([]);
+    }
+    let inserts=0;
+    const broken=new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
+      const c=await target.getConnection();return new Proxy(c,{get(connection,k){
+        if(k==="execute")return(sql:string,args:any[])=>{if(sql.includes("INSERT INTO soul_life_event")&&++inserts===5)
+          throw new Error("synthetic fifth native observation insert failure");return connection.execute(sql,args);};
+        const v=Reflect.get(connection,k);return typeof v==="function"?v.bind(connection):v;}});};
+      const v=Reflect.get(target,key);return typeof v==="function"?v.bind(target):v;}}) as Pool;
+    await expect(claimDungeonRunFromNative(broken,nativeInput,cohort)).rejects.toThrow();
+    const [[rolledBack]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?)",[fresh.map(e=>e.event_id)]);
+    expect(Number(rolledBack.n)).toBe(0);expect(await states(f)).toEqual([]);
+    const run=await claimDungeonRunFromNative(fixture,nativeInput,cohort);
+    expect(await claimDungeonRunFromNative(fixture,nativeInput,cohort)).toEqual(run);
+    const [[observed]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?)",[fresh.map(e=>e.event_id)]);
+    const [[appraised]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_event_inbox WHERE event_id IN (?)",[fresh.map(e=>e.event_id)]);
+    expect(Number(observed.n)).toBe(5);expect(Number(appraised.n)).toBe(0);
     const store=new ContinuousLifeStore(fixture), changed=structuredClone(f.events[0]);
     changed.event_id=crypto.randomUUID();changed.dedupe_key=crypto.randomUUID();changed.actor_generation++;
     changed.occurred_at_ms=Date.now();changed.observed_at_ms=changed.occurred_at_ms;

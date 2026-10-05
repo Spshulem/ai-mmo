@@ -11,6 +11,13 @@ test("preparation endpoints stay default-off/cohort-only and reject caller-autho
   try {
     process.env.SOUL_JEV_MODE="hybrid";process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(",");
     delete process.env.AI_MMO_SOUL_DUNGEON_ENABLED;
+    const empty=await app.request(`/dungeon-preparations/candidates?boot_id=${body.boot_id}`);
+    expect((await empty.json() as any).candidates).toEqual([]);
+    const native={boot_id:body.boot_id,run_constraint:`dungeon_run:${crypto.randomUUID()}`,
+      events:Array.from({length:5},(_,i)=>({event_id:crypto.randomUUID(),soul_id:i+1,source:{kind:"native",identity:"worldserver.quest",boot_id:body.boot_id},
+        dedupe_key:crypto.randomUUID(),kind:"dungeon.preparation.snapshot",actor_soul_id:i+1,actor_generation:7,
+        occurred_at_ms:Date.now(),observed_at_ms:Date.now(),audience:"self",authority:"observed",payload_version:1,payload:{}}))};
+    expect((await post("/dungeon-preparations/native-claim",native)).status).toBe(404);
     expect((await post("/dungeon-preparations/claim",body)).status).toBe(404);
     expect((await post("/dungeon-preparations/dispatch",{...body,run_constraint:`dungeon_run:${crypto.randomUUID()}`})).status).toBe(404);
     const disabled=await post("/dungeon-preparations/current",{boot_id:body.boot_id,run_id:crypto.randomUUID(),
@@ -22,6 +29,8 @@ test("preparation endpoints stay default-off/cohort-only and reject caller-autho
     expect((await post("/dungeon-preparations/claim",{...body,fresh_event_ids:Array(5).fill(body.fresh_event_ids[0])})).status).toBe(400);
     expect((await post("/dungeon-preparations/dispatch",{...body,run_constraint:`dungeon_run:${crypto.randomUUID()}`,role_mask:2})).status).toBe(400);
     process.env.SOUL_JEV_MODE="shadow";
+    expect((await (await app.request(`/dungeon-preparations/candidates?boot_id=${body.boot_id}`)).json() as any).candidates).toEqual([]);
+    expect((await post("/dungeon-preparations/native-claim",native)).status).toBe(404);
     expect((await post("/dungeon-preparations/claim",body)).status).toBe(404);
     process.env.SOUL_JEV_MODE="hybrid";process.env.SOUL_JEV_COHORT=Array.from({length:99},(_,i)=>i+1).join(",");
     expect((await post("/dungeon-preparations/claim",body)).status).toBe(404);
