@@ -14,7 +14,7 @@ test("bounded preparation history never claims a dungeon completion",async()=>{
   const receipt={lease_id:id,run_id:id,dispatch_id:id,boot_id:id,character_guid:101,native_generation:22,
     expires_at_ms:3000,observed_at_ms:2000,queued_at_ms:1500,phase:"preparation_ended",
     reason:"formed_group_or_instance_observed",evidence_source:"native_dungeon_preparation",gameplay_completion_observed:false};
-  const observed={...row(),lease_id:id,boot_id:id,adapter:"dungeon",target_id:6,state:"cancelled",
+  const observed={...row(),lease_id:id,boot_id:id,adapter:"dungeon",target_id:6,state:"failed",
     event_kind:"dungeon.preparation.ended",preparation_receipt:receipt};
   for(const [change,allowed] of [[{},true],[{event_id:null},false],[{state:"completed"},false],
     [{event_kind:"dungeon.completed"},false],[{preparation_receipt:{...receipt,gameplay_completion_observed:true}},false],

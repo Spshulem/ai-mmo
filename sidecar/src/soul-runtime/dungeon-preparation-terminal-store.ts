@@ -51,7 +51,7 @@ export async function settleDungeonPreparationTerminal(connection:PoolConnection
   const stopped=receipt.phase==="preparation_ended" || receipt.phase==="cancelled";
   const [updated]=await connection.execute<any>(`UPDATE soul_activity_execution_lease SET state=?,terminal_event_id=?
     WHERE lease_id=? AND state IN ('acknowledged','expired') AND terminal_event_id IS NULL`,
-  [stopped?"cancelled":"failed",event.event_id,row.lease_id]);
+  ["failed",event.event_id,row.lease_id]);
   if(updated.affectedRows!==1)throw new Error("dungeon_preparation_terminal_conflict");
   await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
     WHERE activity_id=? AND version=? AND terminal_event_id IS NULL`,[stopped?"suspended":"failed",event.event_id,row.activity_id,row.activity_version]);

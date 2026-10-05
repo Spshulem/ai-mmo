@@ -90,9 +90,9 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
       const receipt = DungeonPreparationReceiptSchema.safeParse(parsed(row.preparation_receipt));
       const preparation = row.adapter === "dungeon" && row.event_id && receipt.success &&
         receipt.data.lease_id === row.lease_id && receipt.data.boot_id === row.boot_id &&
-        ((row.state === "cancelled" && row.event_kind === "dungeon.preparation.ended" && receipt.data.phase === "preparation_ended") ||
+        ((row.state === "failed" && row.event_kind === "dungeon.preparation.ended" && receipt.data.phase === "preparation_ended") ||
          (row.event_kind === "dungeon.preparation.failed" &&
-          (row.state === "cancelled" && receipt.data.phase === "cancelled" ||
+          (row.state === "failed" && receipt.data.phase === "cancelled" ||
            row.state === "failed" && ["denied", "expired", "failed"].includes(receipt.data.phase))))
         ? { event_id: row.event_id, phase: receipt.data.phase, reason: receipt.data.reason,
             observed_at_ms: receipt.data.observed_at_ms, queued_at_ms: receipt.data.queued_at_ms,

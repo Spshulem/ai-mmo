@@ -219,7 +219,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
     expect((await store.ingest(terminal)).duplicate).toBe(false);
     expect((await store.ingest(terminal)).duplicate).toBe(true);
-    expect(await states(f)).toEqual(["cancelled",...Array(4).fill("acknowledged")]);
+    expect(await states(f)).toEqual(["failed",...Array(4).fill("acknowledged")]);
     const [plans]=await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id=?",[member.activity_id]);
     expect(plans[0].state).toBe("suspended");
     await expect(store.ingest({...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()})).rejects.toThrow();
