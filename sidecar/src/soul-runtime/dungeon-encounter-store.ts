@@ -162,5 +162,7 @@ export async function claimDungeonEncounter(db:Pool,input:DungeonEncounterClaim,
   return (await transaction(db,input,cohort)).run;
 }
 export async function commitDungeonEncounterDispatch(db:Pool,input:DungeonEncounterClaim,cohort:ReadonlySet<number>,encounterId:string){
-  return transaction(db,input,cohort,encounterId);
+  const result=await transaction(db,input,cohort,encounterId);
+  if(!result.dispatch_id)deny();
+  return {...result,dispatch_id:result.dispatch_id!};
 }

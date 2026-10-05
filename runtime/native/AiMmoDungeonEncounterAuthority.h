@@ -22,7 +22,7 @@ struct Member
 struct Request
 {
     std::string run, dispatch, boot;
-    uint32_t body = 0, dungeon = 0, map = 0, instance = 0, group = 0, phase = 0, targetEntry = 0;
+    uint32_t body = 0, dungeon = 0, map = 0, instance = 0, group = 0, phase = 0, targetPhase = 0, targetEntry = 0;
     uint64_t targetGuid = 0, expires = 0;
     std::array<Member, 5> roster{};
 };
@@ -30,7 +30,7 @@ inline bool SameEncounter(Request const& a, Request const& b)
 {
     return a.run == b.run && a.dispatch == b.dispatch && a.boot == b.boot && a.dungeon == b.dungeon &&
         a.map == b.map && a.instance == b.instance && a.group == b.group && a.phase == b.phase &&
-        a.targetEntry == b.targetEntry && a.targetGuid == b.targetGuid && a.expires == b.expires && a.roster == b.roster;
+        a.targetPhase == b.targetPhase && a.targetEntry == b.targetEntry && a.targetGuid == b.targetGuid && a.expires == b.expires && a.roster == b.roster;
 }
 inline bool Exact(Request const& a, Request const& b) { return a.body == b.body && SameEncounter(a, b); }
 template<class Selected>
@@ -38,7 +38,7 @@ bool Valid(Request const& r, uint64_t now, Selected selected)
 {
     if (!AiMmoSoulAuthority::ValidId(r.run) || !AiMmoSoulAuthority::ValidId(r.dispatch) ||
         !AiMmoSoulAuthority::ValidId(r.boot) || !r.body || r.dungeon != 6 || r.map != 36 ||
-        !r.instance || !r.group || !r.phase || !r.targetEntry || !r.targetGuid ||
+        !r.instance || !r.group || !r.phase || !r.targetPhase || !(r.phase & r.targetPhase) || !r.targetEntry || !r.targetGuid ||
         r.expires <= now || r.expires - now > 120000) return false;
     std::set<std::string> leases;
     uint32_t previous = 0;
@@ -59,7 +59,7 @@ bool Valid(Request const& r, uint64_t now, Selected selected)
 // Never publish another Player's snapshot or retain object pointers here.
 struct Snapshot
 {
-    uint32_t body = 0, role = 0, map = 0, instance = 0, group = 0, phase = 0, targetEntry = 0;
+    uint32_t body = 0, role = 0, map = 0, instance = 0, group = 0, phase = 0, targetPhase = 0, targetEntry = 0;
     uint64_t nativeGeneration = 0, actorGeneration = 0, targetGuid = 0;
     std::string boot;
     std::array<uint32_t, 5> roster{};
@@ -68,7 +68,7 @@ struct Snapshot
 inline bool Matches(Request const& r, Snapshot const& s)
 {
     if (!s.ready || s.body != r.body || s.boot != r.boot || s.map != r.map || s.instance != r.instance ||
-        s.group != r.group || s.phase != r.phase || s.targetEntry != r.targetEntry || s.targetGuid != r.targetGuid)
+        s.group != r.group || s.phase != r.phase || s.targetPhase != r.targetPhase || s.targetEntry != r.targetEntry || s.targetGuid != r.targetGuid)
         return false;
     bool owner = false;
     for (unsigned i = 0; i < 5; ++i)
