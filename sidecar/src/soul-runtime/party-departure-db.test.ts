@@ -125,7 +125,10 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
       await db.query('INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(?,?,1,1,1,20)',[soul,soul+100]);
       await db.query('INSERT INTO party_fixture_characters VALUES(?,1)',[soul+100]);
     }
-    const ids=[...cohort],page=await f.store.listQuestBootstrapCandidates(boot,ids);
+    // Last selector member must remain eligible; the final binding belongs
+    // to the pending-inbox boot guard, not to this actor's cohort predicate.
+    const ids=[...cohort].filter(id=>id!==f.input.soul_id);ids.push(f.input.soul_id);
+    const page=await f.store.listQuestBootstrapCandidates(boot,ids);
     expect(page[0]?.soul_id).toBe(f.input.soul_id);
     expect(page[0]?.due_cohort_review).toBe(true);
     expect(page.filter(row=>row.soul_id>=71).every(row=>row.due_cohort_review===undefined)).toBe(true);

@@ -458,7 +458,7 @@ export class ContinuousLifeStore {
             AND pe.source_boot_id=?
         )
       ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
-      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, bootId, bootId, ...reviewIds]);
+      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, bootId, ...reviewIds, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       ...(reviewIds.includes(Number(row.soul_id)) && [-1, 1].includes(Number(row.bootstrap_priority)) && Number(row.review_due) === 1
         ? { due_cohort_review: true as const } : {}) }))

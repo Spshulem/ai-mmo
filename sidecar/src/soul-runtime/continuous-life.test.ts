@@ -357,7 +357,8 @@ describe("continuous soul life contracts", () => {
     expect(query).toContain("AND (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3)) THEN -1");
     expect(query).toContain("SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a");
     expect(query).toContain("snapshot.event_id IS NULL OR (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))");
-    expect(parameters).toEqual([7, 9, 7, 9, 7, 9, ...Array(4).fill("00000000-0000-4000-8000-000000000010"), 7, 9]);
+    expect(parameters).toEqual([7, 9, 7, 9, 7, 9, ...Array(3).fill("00000000-0000-4000-8000-000000000010"), 7, 9,
+      "00000000-0000-4000-8000-000000000010"]);
   });
 
   test("only due previously observed fixed-cohort candidates receive the shorter review cadence", async () => {
