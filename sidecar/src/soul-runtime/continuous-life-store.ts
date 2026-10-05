@@ -399,6 +399,8 @@ export class ContinuousLifeStore {
     // Retirement removes stale decision evidence, not observation history.
     // Otherwise low-ID actors whose snapshots expire monopolize each page
     // while the rest of the population never reaches its first appraisal.
+    // Due fixed-cohort reassessment must precede the wider population's first
+    // observations, or thousands of unseen bodies starve living cohort reviews.
     const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid,
@@ -406,7 +408,8 @@ export class ContinuousLifeStore {
         WHERE first_snapshot.source_kind='native' AND first_snapshot.source_identity='worldserver.quest'
           AND first_snapshot.source_boot_id=r.boot_id AND first_snapshot.event_kind='quest.snapshot'
           AND first_snapshot.actor_soul_id=p.soul_id) THEN 0
-        WHEN current_plan.soul_id IS NOT NULL THEN 1 ELSE 2 END bootstrap_priority,
+        WHEN ${reviewSet} THEN 1
+        WHEN current_plan.soul_id IS NOT NULL THEN 2 ELSE 3 END bootstrap_priority,
       (SELECT MAX(observed.observed_at_ms) FROM soul_life_event observed
        WHERE observed.source_kind='native' AND observed.source_identity='worldserver.quest'
          AND observed.source_boot_id=r.boot_id AND observed.event_kind='quest.snapshot'
@@ -445,7 +448,7 @@ export class ContinuousLifeStore {
             AND pe.source_boot_id=?
         )
       ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
-      [...reviewIds, bootId, bootId, bootId, bootId, ...reviewIds]);
+      [...reviewIds, ...reviewIds, bootId, bootId, bootId, bootId, ...reviewIds]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0);

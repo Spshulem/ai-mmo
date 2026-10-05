@@ -98,4 +98,20 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     await expect(claimPartyDeparture(fixture,f.input,cohort)).rejects.toThrow();
     await db.query('UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1',[boot]);
   });
+  test('due cohort review outranks a full page of unobserved wider-population bodies',async()=>{
+    const f=await approved();
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[f.decision.activity.activity_id]);
+    await db.query('UPDATE soul_attention_schedule SET review_at=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE soul_id=?',[f.input.soul_id]);
+    for(let soul=1001;soul<=1021;soul++){
+      await db.query('INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(?,?,1,1,1,20)',[soul,soul+100]);
+      await db.query('INSERT INTO party_fixture_characters VALUES(?,1)',[soul+100]);
+    }
+    const wider=await f.store.listQuestBootstrapCandidates(boot);
+    expect(wider).toHaveLength(20);
+    expect(wider.some(row=>row.soul_id===f.input.soul_id)).toBe(false);
+    const prioritized=await f.store.listQuestBootstrapCandidates(boot,[f.input.soul_id]);
+    expect(prioritized[0]?.soul_id).toBe(f.input.soul_id);
+    await db.query('UPDATE soul_attention_schedule SET review_at=TIMESTAMPADD(HOUR,1,NOW(3)) WHERE soul_id=?',[f.input.soul_id]);
+    expect((await f.store.listQuestBootstrapCandidates(boot,[f.input.soul_id])).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
+  });
 });
