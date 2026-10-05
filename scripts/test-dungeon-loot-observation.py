@@ -27,7 +27,7 @@ void lua_pushboolean(lua_State* l,bool b){l->bit=b;}
 void lua_pushstring(lua_State*,char const*){}
 void lua_setfield(lua_State* l,int,char const* key){l->numbers[key]=l->number;l->bits[key]=l->bit;}
 void lua_rawseti(lua_State* l,int,int){++l->slots;}
-struct ObjectGuid {uint64_t value=0;explicit ObjectGuid(uint64_t n=0):value(n){}
+struct ObjectGuid {uint64_t value=0;ObjectGuid()=default;explicit ObjectGuid(uint64_t n):value(n){}
  uint32_t GetCounter()const{return uint32_t(value);}bool IsPlayer()const{return true;}bool IsEmpty()const{return value==0;}};
 namespace AiMmoDungeonEncounterAuthority {
 struct Member {uint32_t body=0;uint64_t nativeGeneration=22,actorGeneration=0;};
