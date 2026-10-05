@@ -32,7 +32,8 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       if(key==="query")return(sql:string,args:any[])=>target.query(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
       if(key==="getConnection")return async()=>{
         const c=await target.getConnection();return new Proxy(c,{get(connection,k){
-          if(k==="execute"||k==="query")return(sql:string,args:any[])=>connection[k](sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
+          if(k==="execute")return(sql:string,args:any[])=>connection.execute(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
+          if(k==="query")return(sql:string,args:any[])=>connection.query(sql.replaceAll("acore_characters.characters","encounter_fixture_characters"),args);
           const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;
         }});
       };
