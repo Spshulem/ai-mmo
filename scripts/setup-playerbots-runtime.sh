@@ -260,7 +260,7 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 # base activity patch or disturbing unrelated runtime changes.
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-single-buyer-upgrade.patch" \
   "src/Bot/PlayerbotAI.cpp" 'AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID")'
-apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-self-command.patch" \
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-self-command.patch" \
   "src/Bot/PlayerbotAI.cpp" "AiMmoReagentTravel::SelfCommand(fromPlayer == bot"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-reagent-priority.patch" \
   "src/Ai/Base/Strategy/TravelStrategy.cpp" "class AiMmoReagentTravelPriority : public Multiplier"

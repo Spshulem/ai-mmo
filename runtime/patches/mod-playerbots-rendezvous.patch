@@ -25,9 +25,7 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 +        }
 +        // Diagnostic snapshot only; never dispatch or advance meeting state here.
          std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
-@@ -1015,3 +1016,9 @@
- void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
- {
+@@ -1015,1 +1016,7 @@
 +    if (fromPlayer == bot && type == CHAT_MSG_WHISPER && !rendezvousTarget && AiMmoRendezvousAuthorized(this, text))
 +    {
 +        chatCommands.push_back(ChatCommandHolder(text, fromPlayer, type));

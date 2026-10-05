@@ -1,9 +1,7 @@
 diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 --- a/src/Bot/PlayerbotAI.cpp
 +++ b/src/Bot/PlayerbotAI.cpp
-@@ -1015,3 +1015,11 @@
- void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
- {
+@@ -1015,1 +1015,9 @@
 +    // Only native self-issued reagent travel bypasses human-owner security.
 +    // The action still parses exact numeric terms and checks native eligibility.
 +    if (bot && AiMmoReagentTravel::SelfCommand(fromPlayer == bot, type == CHAT_MSG_WHISPER, text))
