@@ -50,6 +50,7 @@ jobs:
           c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-encounter-mailbox.cpp -o /tmp/ai-mmo-encounter-mailbox-test
           /tmp/ai-mmo-encounter-mailbox-test
           python3 scripts/test-dungeon-encounter-install.py
+          python3 scripts/test-dungeon-loot-observation.py
           c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-encounter-replay.cpp -o /tmp/ai-mmo-encounter-replay-test
           /tmp/ai-mmo-encounter-replay-test
           python3 scripts/test-dungeon-authority-native.py
