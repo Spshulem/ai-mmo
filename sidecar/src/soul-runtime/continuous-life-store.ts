@@ -409,7 +409,9 @@ export class ContinuousLifeStore {
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
     const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT DISTINCT p.soul_id,p.character_guid,
       attention.review_at<=NOW(3) review_due,
-      CASE WHEN ${reviewSet} AND NOT EXISTS (SELECT 1 FROM soul_life_event first_snapshot
+      CASE WHEN ${reviewSet} AND current_plan.adapter IN ('quest','gather')
+          AND attention.review_at<=NOW(3) THEN -1
+        WHEN ${reviewSet} AND NOT EXISTS (SELECT 1 FROM soul_life_event first_snapshot
         WHERE first_snapshot.source_kind='native' AND first_snapshot.source_identity='worldserver.quest'
           AND first_snapshot.source_boot_id=r.boot_id AND first_snapshot.event_kind='quest.snapshot'
           AND first_snapshot.actor_soul_id=p.soul_id) THEN 0
@@ -453,9 +455,9 @@ export class ContinuousLifeStore {
             AND pe.source_boot_id=?
         )
       ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
-      [...reviewIds, ...reviewIds, bootId, bootId, bootId, bootId, ...reviewIds]);
+      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, bootId, bootId, ...reviewIds]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
-      ...(reviewIds.includes(Number(row.soul_id)) && Number(row.bootstrap_priority) === 1 && Number(row.review_due) === 1
+      ...(reviewIds.includes(Number(row.soul_id)) && [-1, 1].includes(Number(row.bootstrap_priority)) && Number(row.review_due) === 1
         ? { due_cohort_review: true as const } : {}) }))
       .filter((value) => Number.isInteger(value.soul_id) && value.soul_id > 0 &&
         Number.isInteger(value.character_guid) && value.character_guid > 0);

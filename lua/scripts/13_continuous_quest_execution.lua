@@ -292,16 +292,24 @@ local function poll()
         -- Execution and observation have separate bounded slots. A steady
         -- supply of approved plans must not starve due-review snapshots.
         local bootstrapCount=#result.bootstrap_candidates
+        local bootstrapCursor=E.bootstrapCursor
+        local snapshotsQueued=0
         for offset=1,bootstrapCount do
-            local index=(E.bootstrapCursor+offset-1)%bootstrapCount+1
+            local index=(bootstrapCursor+offset-1)%bootstrapCount+1
             local candidate=result.bootstrap_candidates[index]
             if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
                 and integer(candidate.character_guid,1,4294967295) then
                 local player=resolve(candidate)
-                if player and snapshot(player,candidate,boot) then E.bootstrapCursor=index;return end
+                if player and snapshot(player,candidate,boot) then
+                    E.bootstrapCursor=index;snapshotsQueued=snapshotsQueued+1
+                    -- A bounded due-cohort batch fits recurring observations
+                    -- inside native lease windows. Wider/initial sampling
+                    -- remains one per poll; no execution is replayed here.
+                    if candidate.due_cohort_review~=true or snapshotsQueued>=5 then return end
+                end
             end
         end
-        if bootstrapCount>0 then E.bootstrapCursor=(E.bootstrapCursor+1)%bootstrapCount end
+        if bootstrapCount>0 and snapshotsQueued==0 then E.bootstrapCursor=(E.bootstrapCursor+1)%bootstrapCount end
     end
     E.pendingFinish=done
     local ok,queued=pcall(AI_MMO.sidecar_request_async,'GET','/soul/life/quest-executions/candidates?boot_id='..boot,nil,nil,done)
