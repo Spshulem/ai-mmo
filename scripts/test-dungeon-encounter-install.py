@@ -2,6 +2,11 @@
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 setup=(root/'scripts/setup-playerbots-runtime.sh').read_text()
+completion=setup[setup.index('apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-spell-completion.patch"'):]
+completion=completion[:completion.index('\napply_once')]
+for marker in ['#include "AiMmoSpellCompletion.h"', 'ObserveAiMmoCompletion()',
+               'std::shared_ptr<AiMmoSpellCompletion> m_aiMmoCompletion;', 'm_aiMmoCompletion->Complete(ok);']:
+    assert marker in completion,marker
 for filename in ['AiMmoDungeonEncounterAuthority','AiMmoDungeonEncounterMailbox','AiMmoDungeonEncounterGate',
                  'AiMmoDungeonEncounterTransport','AiMmoDungeonEncounterReplay']:
     assert filename in setup

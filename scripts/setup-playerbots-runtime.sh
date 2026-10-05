@@ -150,7 +150,11 @@ apply_once_unidiff_zero "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-bo
   "apps/docker/Dockerfile" 'cmake --build . --config "$CTYPE" -j 8'
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-docker-runtime-curl.patch"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSpellCompletion.h" "$RUNTIME/src/server/game/Spells/AiMmoSpellCompletion.h"
-apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-spell-completion.patch"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-spell-completion.patch" \
+  "src/server/game/Spells/Spell.h" '#include "AiMmoSpellCompletion.h"' \
+  "src/server/game/Spells/Spell.h" 'std::shared_ptr<AiMmoSpellCompletion const> ObserveAiMmoCompletion()' \
+  "src/server/game/Spells/Spell.h" 'std::shared_ptr<AiMmoSpellCompletion> m_aiMmoCompletion;' \
+  "src/server/game/Spells/Spell.cpp" 'm_aiMmoCompletion->Complete(ok);'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoTradeCompletion.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoTradeCompletion.h"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-trade-completion.patch"
 apply_once "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-solo-fast-match.patch" \
