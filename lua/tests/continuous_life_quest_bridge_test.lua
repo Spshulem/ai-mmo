@@ -116,3 +116,44 @@ for _,change in ipairs({'timestamp','completion','source','kind','boot','body','
 end
 io.open=originalOpen
 print('Continuous-life real native quest/encounter receipt bridge and immutable transport retry PASS; not gameplay proof')
+
+-- A cold soul lookup is transport, not a later native reward occurrence. Use
+-- the real execution decorator: delayed mapping must not consume a replacement
+-- lease, read a later body, or move the reward into a different runtime boot.
+AI_MMO.chat_runtime.generation=function()return 7 end
+local fences=0
+function player:Whisper()fences=fences+1 end
+dofile('lua/scripts/13_continuous_quest_execution.lua')
+local E=AI_MMO.continuous_quest_execution
+local oldLease='88888888-8888-4888-8888-888888888888'
+local newLease='99999999-9999-4999-8999-999999999999'
+local activity='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+local originalBoot=AI_MMO.native_sessions.boot_id
+local rewardAt=clock*1000
+E.active[101]={target_id=9010,soul_id=42,generation=7,lease_id=oldLease,
+    activity_id=activity,activity_version=4,expires_at_ms=rewardAt+1000}
+local mapping
+AI_MMO.find_playerbot_soul_async=function(guid,cb)assert(guid==101);mapping=cb;return true end
+cachedSoul=nil
+handlers[54](54,player,9010)
+assert(mapping,'cold reward did not request soul mapping')
+E.active[101]={target_id=9010,soul_id=42,generation=7,lease_id=newLease,
+    activity_id=activity,activity_version=5,expires_at_ms=rewardAt+60000}
+local replacement=E.active[101]
+local replacementBoot='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+AI_MMO.native_sessions.boot_id=replacementBoot
+clock=clock+2
+function player:GetGUIDLow()error('prior body must not be accessed by a delayed mapping callback')end
+function player:GetLevel()error('prior body must not be accessed by a delayed mapping callback')end
+function player:GetXP()error('prior body must not be accessed by a delayed mapping callback')end
+mapping(42)
+timers[#timers]()
+local coldReward=deliveries[#deliveries].body
+assert(coldReward.payload.execution_lease_id==oldLease,'delayed mapping substituted the later execution lease')
+assert(coldReward.payload.activity_version==4 and E.active[101]==replacement,'delayed reward consumed a newer activity')
+assert(coldReward.source.boot_id==originalBoot and coldReward.occurred_at_ms==rewardAt,
+    'native reward boot/time must be frozen at the actual core callback')
+assert(coldReward.observed_at_ms>=coldReward.occurred_at_ms)
+assert(coldReward.actor_generation==7 and coldReward.payload.level==23 and coldReward.payload.xp==456)
+assert(fences==1,'only the originating native completion may fence its own execution')
+print('Cold-mapped native quest reward preserves original body/boot/time/lease and replacement activity PASS')

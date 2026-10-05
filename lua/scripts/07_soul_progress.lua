@@ -90,12 +90,13 @@ if type(RegisterServerEvent)=='function' then
     end)
 end
 local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
-    local boot=lifeBoot();local event=uuid()
+    local boot=actor.boot_id or lifeBoot();local event=uuid()
     if not boot or not event or #LIFE_QUEUE>=LIFE_QUEUE_MAX then
         print(string.format('[ai-mmo] continuous_life_event unavailable kind=%s queued=%d',kind,#LIFE_QUEUE));return false
     end
     local now=os.time()*1000
-    local occurred=now
+    local occurred=actor.occurred_at_ms or now
+    if type(occurred)~='number' or occurred~=math.floor(occurred) or occurred<0 or occurred>now+999 then return false end
     if nativeOccurred~=nil then
         -- Only a real adapter terminal receipt supplies sub-second native time.
         -- Keep the receipt's instant within its originating finite lease;
@@ -293,22 +294,24 @@ RegisterPlayerEvent(54,function(_,p,questId)
     if not AI_MMO.is_playerbot_session(p) then return end
     local ok,q=pcall(function()return type(questId)=='number' and questId or questId:GetId()end)
     if ok and type(q)=='number' and q>0 then
-        local actor={guid=p:GetGUIDLow(),generation=lifeGeneration(p),level=p:GetLevel(),xp=p:GetXP()}
+        local actor={guid=p:GetGUIDLow(),generation=lifeGeneration(p),level=p:GetLevel(),xp=p:GetXP(),
+            boot_id=lifeBoot(),occurred_at_ms=os.time()*1000}
+        local seen=R.seenQuests[actor.guid] or {}
+        for _,prior in ipairs(seen) do if prior==q then return end end
+        seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[actor.guid]=seen
+        R.rewards[actor.guid]=(R.rewards[actor.guid] or 0)+1
+        print(string.format('[ai-mmo] soul_task state=quest_completed bot=%d',actor.guid))
+        local payload={quest_id=q,level=actor.level,xp=actor.xp,eligible_target_ids={},available_adapters={},
+            outcome='completed',evidence_source='native_quest_reward'}
+        -- Resolve and retire only the lease present at the actual native hook.
+        -- A cold mapping callback transports copied evidence, never rereads a
+        -- Player or consumes a newer activity after expiry/login/replanning.
+        local execution=AI_MMO.continuous_quest_execution
+        if execution and type(execution.decorate_completion)=='function' then
+            pcall(execution.decorate_completion,p,q,payload)
+        end
         local function record(soul)
             if type(soul)~='number' or soul<=0 then return end
-            local seen=R.seenQuests[actor.guid] or {}
-            for _,prior in ipairs(seen) do if prior==q then return end end
-            seen[#seen+1]=q;if #seen>64 then table.remove(seen,1) end;R.seenQuests[actor.guid]=seen
-            R.rewards[actor.guid]=(R.rewards[actor.guid] or 0)+1
-            print(string.format('[ai-mmo] soul_task state=quest_completed bot=%d',actor.guid))
-            local payload={
-                quest_id=q,level=actor.level,xp=actor.xp,eligible_target_ids={},available_adapters={},
-                outcome='completed',evidence_source='native_quest_reward',
-            }
-            local execution=AI_MMO.continuous_quest_execution
-            if execution and type(execution.decorate_completion)=='function' then
-                pcall(execution.decorate_completion,p,q,payload)
-            end
             enqueueLifeEvent(actor,soul,'quest.completed',string.format('quest:%d:completed:soul:%d:generation:%d',q,soul,actor.generation),payload)
         end
         local soul=AI_MMO.cached_playerbot_soul(actor.guid)
