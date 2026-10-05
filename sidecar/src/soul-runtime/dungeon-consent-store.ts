@@ -106,7 +106,7 @@ export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: 
             Number(row.character_guid) !== fresh.character_guid || Number(row.actor_generation) !== fresh.actor_generation ||
             Number(row.target_id) !== 6 || Number(row.expiry_ms) <= Date.now() || Number(row.expiry_ms) > approval.expiresAtMs) deny();
         const [markers] = await connection.execute<RowDataPacket[]>(`SELECT detail_json FROM soul_activity_event
-          WHERE event_type='dungeon.run.claimed' AND correlation_id=? AND soul_id=?`, [row.lease_id, row.soul_id]);
+          WHERE event_type='dungeon.run.claimed' AND correlation_id=? AND soul_id=? FOR UPDATE`, [row.lease_id, row.soul_id]);
         if (markers.length !== 1) deny();
         const run = decode(decode(markers[0]!.detail_json).run_json) as DungeonRunLease;
         if (!run || run.execution_available !== false || run.run_constraint !== locked.bound.runConstraint ||
