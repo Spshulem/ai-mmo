@@ -37,7 +37,7 @@ inline Snapshot OwnSnapshot(Player* p,Request const& r,Mailbox::Actor const& act
     auto* victim=target->GetVictim();
     if(victim&&(!victim->GetGUID().IsPlayer()||!bodies.count(victim->GetGUID().GetCounter())))return s;
     auto* quest=std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);
-    if(ai->auctionTravel.Active()||ai->rendezvousTarget||ai->reagentTravel.valid||p->soulDuel.Active()||
+    if(ai->instanceExit.Active()||ai->auctionTravel.Active()||ai->rendezvousTarget||ai->reagentTravel.valid||p->soulDuel.Active()||
         p->soulGathering.Active()||(quest&&!quest->commitmentId.empty()))return s;
     s.body=p->GetGUID().GetCounter();s.nativeGeneration=p->soulChatAuthority.Generation();
     s.actorGeneration=actor.actorGeneration;s.boot=NativeBoot();s.role=AiMmoDungeonAuthority::SoulDungeonRoleReader(ai).Read();
@@ -59,6 +59,7 @@ inline bool Pulse(PlayerbotAI* ai)
     // Do not fall through to an unrestricted AI combat strategy while waiting
     // for consent, after expiration or with no encounter permit. No teleport,
     // loot, role/spec initialization, group eviction or combat starts here.
-    return Enabled()&&p->GetMap()&&p->GetMap()->IsDungeon()&&p->GetMapId()==36;
+    return Enabled()&&!ai->IsRealPlayer()&&!ai->HasRealPlayerMaster()&&
+        p->GetMap()&&p->GetMap()->IsDungeon()&&p->GetMapId()==36;
 }
 }

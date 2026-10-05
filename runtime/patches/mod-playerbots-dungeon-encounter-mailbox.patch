@@ -4,6 +4,6 @@ diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
 @@ -15,1 +15,2 @@
  #include "AiMmoDungeonMailboxNative.h"
 +#include "AiMmoDungeonEncounterNative.h"
-@@ -275,1 +276,2 @@
-     AiMmoDungeonAuthority::Pulse(this);
+@@ -300,1 +301,2 @@
+     if (AiMmoInstanceExit::Drive(this)) return;
 +    if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;
