@@ -11,6 +11,16 @@ assert 'SoulDungeonRoleReader(ai).Read()' in source
 assert 'sLFGDungeonStore.LookupEntry(6)' in source and 'dungeon->MapID != 36' in source
 assert 'GetLockedDungeons(p->GetGUID())' in source
 assert 'flag("execution_available", false)' in source
+instance = source.split('inline int ReadSoulDungeonInstanceObservation',1)[1]
+for required in ('p->GetMapId()!=36', '!p->GetInstanceId()', 'group->GetMembersCount()!=5',
+                 'group->GetMemberSlots()', 'member.guid.IsPlayer()',
+                 'AiMmoContinuousDuel::Selected(member.guid.GetCounter())',
+                 'roster.size()!=5', 'roster.count(p->GetGUID().GetCounter())',
+                 'number("instance_id",p->GetInstanceId())', 'number("group_guid",group->GetGUID().GetCounter())',
+                 'flag("encounter_authority_available",false)', 'flag("gameplay_completion_observed",false)'):
+    assert required in instance, required
+for forbidden in ('FindPlayer(', 'GetSource()', 'ObjectAccessor::', 'TeleportTo(', 'SetData(', 'SetBossState('):
+    assert forbidden not in instance, forbidden
 setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
 assert setup.index('mod-ale-gathering-observation.patch') < setup.index('mod-ale-dungeon-observation.patch')
 with tempfile.TemporaryDirectory(prefix='aimmo-dungeon-observation-install-') as directory:
@@ -24,4 +34,10 @@ with tempfile.TemporaryDirectory(prefix='aimmo-dungeon-observation-install-') as
     subprocess.run(['git', 'apply', str(patch)], cwd=work, check=True)
     assert target.read_text().count('&LuaPlayer::ReadSoulDungeonObservation') == 1
     subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)], cwd=work, check=True)
+    upgrade=root / 'runtime/patches/mod-ale-dungeon-instance-observation.patch'
+    subprocess.run(['git','apply','--check',str(upgrade)],cwd=work,check=True)
+    subprocess.run(['git','apply',str(upgrade)],cwd=work,check=True)
+    assert target.read_text().count('&LuaPlayer::ReadSoulDungeonInstanceObservation')==1
+    assert target.read_text().count('&LuaPlayer::ReadSoulDungeonObservation')==1
+    subprocess.run(['git','apply','--reverse','--check',str(upgrade)],cwd=work,check=True)
 print('Read-only native dungeon role/catalog/lock observation and install binding PASS')

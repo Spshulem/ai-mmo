@@ -403,6 +403,8 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonRole.h" "$RUNTIME/modul
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReadiness.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonReadiness.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonObservation", &LuaPlayer::ReadSoulDungeonObservation }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-instance-observation.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonInstanceObservation", &LuaPlayer::ReadSoulDungeonInstanceObservation }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonQueue.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonQueue.h"
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-queue-helper.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonQueue.h"'

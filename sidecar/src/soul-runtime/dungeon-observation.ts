@@ -18,3 +18,21 @@ export function bindDungeonObservation(raw: unknown, characterGuid: number, gene
   return parsed.success && parsed.data.character_guid === characterGuid && parsed.data.actor_generation === generation
     ? parsed.data : null;
 }
+
+const bodyId=z.number().int().safe().positive().max(0xffffffff);
+export const DungeonInstanceObservationSchema=z.object({
+  character_guid:bodyId,native_generation:z.number().int().safe().positive(),
+  actor_generation:z.number().int().safe().nonnegative(),dungeon_id:z.literal(6),map_id:z.literal(36),
+  instance_id:bodyId,group_guid:bodyId,actor_phase_mask:bodyId,
+  member_character_guids:z.array(bodyId).length(5),native_role:z.enum(["tank","healer","damage","unknown"]),
+  alive:z.boolean(),in_combat:z.boolean(),encounter_authority_available:z.literal(false),
+  gameplay_completion_observed:z.literal(false),evidence_source:z.literal("native_dungeon_instance_membership"),
+}).strict().refine(row=>row.member_character_guids.includes(row.character_guid) &&
+  row.member_character_guids.every((id,i,ids)=>i===0 || id>ids[i-1]!));
+
+/** Membership is an own observation, never peer consent/co-location or gameplay. */
+export function bindDungeonInstanceObservation(raw:unknown,characterGuid:number,generation:number,nativeGeneration:number,instanceId:number) {
+  const parsed=DungeonInstanceObservationSchema.safeParse(raw);
+  return parsed.success && parsed.data.character_guid===characterGuid && parsed.data.actor_generation===generation &&
+    parsed.data.native_generation===nativeGeneration && parsed.data.instance_id===instanceId ? parsed.data : null;
+}

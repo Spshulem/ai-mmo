@@ -1,5 +1,7 @@
 #pragma once
 #include "AiMmoDungeonRole.h"
+#include "Group.h"
+#include <set>
 
 namespace LuaPlayer
 {
@@ -49,6 +51,51 @@ inline int ReadSoulDungeonObservation(lua_State* L, Player* p)
     flag("native_lock_present", locked); flag("idle_for_lfg", idle);
     flag("execution_available", false);
     lua_pushstring(L, "native_lfg_readiness"); lua_setfield(L, -2, "evidence_source");
+    return 1;
+}
+
+// Own native instance facts only. Group membership is not independent consent,
+// peer co-location, encounter authority or a completed dungeon. No peer Player
+// lookup or retained pointers are needed to read the exact roster identities.
+inline int ReadSoulDungeonInstanceObservation(lua_State* L, Player* p)
+{
+    auto* ai = p ? GET_PLAYERBOT_AI(p) : nullptr;
+    auto* group = p ? p->GetGroup() : nullptr;
+    if (!ai || ai->IsRealPlayer() || ai->HasRealPlayerMaster() ||
+        !AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()) ||
+        !p->GetSession() || !p->GetSession()->IsBot() || !p->IsInWorld() ||
+        p->IsDuringRemoveFromWorld() || p->IsBeingTeleported() ||
+        !p->GetMap() || !p->GetMap()->IsDungeon() || p->GetMapId()!=36 || !p->GetInstanceId() ||
+        !group || !group->isLFGGroup() || group->isRaidGroup() || group->isBGGroup() ||
+        group->isBFGroup() || group->GetMembersCount()!=5 ||
+        sLFGMgr->GetDungeonMapId(group->GetGUID())!=36)
+    { lua_pushnil(L); return 1; }
+    std::set<uint32> roster;
+    for (auto const& member : group->GetMemberSlots()) {
+        if (!member.guid.IsPlayer() || !AiMmoContinuousDuel::Selected(member.guid.GetCounter()) ||
+            !roster.insert(member.guid.GetCounter()).second)
+        { lua_pushnil(L); return 1; }
+    }
+    if (roster.size()!=5 || !roster.count(p->GetGUID().GetCounter()) ||
+        !p->soulChatAuthority.Generation() || !p->GetPhaseMask())
+    { lua_pushnil(L); return 1; }
+    uint32 const role=SoulDungeonRoleReader(ai).Read();
+    char const* roleName=role==lfg::PLAYER_ROLE_TANK?"tank":role==lfg::PLAYER_ROLE_HEALER?"healer":
+        role==lfg::PLAYER_ROLE_DAMAGE?"damage":"unknown";
+    lua_newtable(L);
+    auto number=[L](char const* key,uint64 value){lua_pushnumber(L,value);lua_setfield(L,-2,key);};
+    auto flag=[L](char const* key,bool value){lua_pushboolean(L,value);lua_setfield(L,-2,key);};
+    number("character_guid",p->GetGUID().GetCounter());
+    number("native_generation",p->soulChatAuthority.Generation());
+    number("dungeon_id",6);number("map_id",36);number("instance_id",p->GetInstanceId());
+    number("group_guid",group->GetGUID().GetCounter());number("actor_phase_mask",p->GetPhaseMask());
+    lua_newtable(L);int index=1;
+    for (auto body:roster){lua_pushnumber(L,body);lua_rawseti(L,-2,index++);}
+    lua_setfield(L,-2,"member_character_guids");
+    lua_pushstring(L,roleName);lua_setfield(L,-2,"native_role");
+    flag("alive",p->IsAlive());flag("in_combat",p->IsInCombat());
+    flag("encounter_authority_available",false);flag("gameplay_completion_observed",false);
+    lua_pushstring(L,"native_dungeon_instance_membership");lua_setfield(L,-2,"evidence_source");
     return 1;
 }
 }

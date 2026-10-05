@@ -223,6 +223,9 @@ body and do not prove gear, role, path reachability, combat readiness, or permis
 execution_experience is a bounded history of actual execution leases and correlated native receipts.
 Its preparation_outcome is only the end of finite dungeon queue preparation, never a completed dungeon,
 instance arrival, encounter, boss or loot. Reassess independently; no next activity or permission is implied.
+dungeon_instance_observation is this body's actual Deadmines instance and native five-member roster.
+It proves neither peers' presence/readiness/consent nor authority, encounter progress, boss deaths or loot.
+Do not turn membership into an execution plan: encounter authority is unavailable until separately offered.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
 quest completion. These are past observations, not current permissions, a blacklist, or instructions.

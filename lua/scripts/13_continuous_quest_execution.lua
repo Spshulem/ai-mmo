@@ -231,6 +231,25 @@ function E.dungeon_observation(player,enabled)
     end
 end
 
+function E.dungeon_instance_observation(player,enabled)
+    if enabled~=true or type(player.ReadSoulDungeonInstanceObservation)~='function' then return nil end
+    local ok,row=pcall(player.ReadSoulDungeonInstanceObservation,player)
+    if not ok or type(row)~='table' or row.evidence_source~='native_dungeon_instance_membership'
+        or row.character_guid~=player:GetGUIDLow() or not integer(row.native_generation,1,9007199254740991)
+        or row.dungeon_id~=6 or row.map_id~=36 or not integer(row.instance_id,1,4294967295)
+        or not integer(row.group_guid,1,4294967295) or not integer(row.actor_phase_mask,1,4294967295)
+        or row.encounter_authority_available~=false or row.gameplay_completion_observed~=false
+        or type(row.member_character_guids)~='table' or #row.member_character_guids~=5 then return nil end
+    local prior,own=0,false
+    for _,id in ipairs(row.member_character_guids) do
+        if not integer(id,1,4294967295) or id<=prior then return nil end
+        prior=id;own=own or id==row.character_guid
+    end
+    if not own then return nil end
+    row.actor_generation=generation(player)
+    return row
+end
+
 local function snapshot(player,candidate,boot)
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
@@ -249,6 +268,7 @@ local function snapshot(player,candidate,boot)
             acquire_quest_ids=E.available_quests(player,candidate.quest_hints),
             gathering_observations=E.gathering_observations(player,candidate.observe_gathering),
             dungeon_observation=E.dungeon_observation(player,candidate.observe_dungeon),
+            dungeon_instance_observation=E.dungeon_instance_observation(player,candidate.observe_dungeon),
             party_departure=candidate.observe_party_departure==true and AI_MMO.continuous_party_departure
                 and AI_MMO.continuous_party_departure.observe(player,candidate.soul_id,boot) or nil,
             duel_observations=candidate.observe_duel==true and AI_MMO.continuous_duel
