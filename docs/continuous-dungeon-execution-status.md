@@ -69,9 +69,16 @@ the whole claim. Neither callers nor JEV can supply approval bodies or freshness
 timestamps. No public route invokes this internal transaction, and its result still
 says `execution_available: false`. Issued database leases are not native permission.
 
+`commitDungeonDispatch` adds an internal all-five one-shot database commit. It
+revalidates the same approvals, original run, five issued leases and current native
+facts under the same ordered locks, and rejects even a recent sample when a newer
+persisted observation contradicts its generation/readiness. Five acknowledgments
+and five matching dispatch records commit together; concurrent retry has one winner,
+and lost response cannot authorize replay. Its output still explicitly says native
+execution is unobserved; no route, queue packet or native permission is installed.
+
 The next executable slice must connect independent native offerings and persisted
-choices to this transaction, establish native per-body finite one-shot authority,
-and add an atomic five-participant one-shot dispatch commit. Revalidate
+choices to these transactions and establish native per-body finite one-shot authority. Revalidate
 at native dispatch, not just at preparation. Only one exact content packet may be
 queued on the owner thread; generic `JoinLFG` chooses multiple dungeons and is not
 an exact-content adapter. Proposal acceptance must require those same five live

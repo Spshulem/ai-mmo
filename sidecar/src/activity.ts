@@ -6,6 +6,7 @@ export const SOUL_ACTIVITY_TYPES = [
   "party.departure.dispatch_authorized",
   "duel.pair.claimed",
   "dungeon.run.claimed",
+  "dungeon.run.dispatch_committed",
   "duel.pair.dispatch_authorized",
   "conversation.player_turn",
   "conversation.soul_reply",

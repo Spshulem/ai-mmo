@@ -19,6 +19,12 @@ export interface DungeonRunLease {
 export class DungeonClaimError extends Error {
   constructor() { super("dungeon_run_unavailable"); }
 }
+export interface DungeonDispatchCommit {
+  dispatch_id: string;
+  boot_id: string;
+  run: DungeonRunLease;
+  native_execution_observed: false;
+}
 const deny = (): never => { throw new DungeonClaimError(); };
 const decode = (raw: unknown): any => typeof raw === "string" ? JSON.parse(raw) : raw;
 function eventFrom(row: RowDataPacket): SoulLifeEvent {
@@ -30,7 +36,7 @@ function eventFrom(row: RowDataPacket): SoulLifeEvent {
     payload_version: Number(row.payload_version), payload: decode(row.payload_json) });
 }
 
-async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, cohort: ReadonlySet<number>) {
+async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, cohort: ReadonlySet<number>, forDispatch = false) {
   if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       input.fresh_event_ids.length !== 5 || new Set(input.fresh_event_ids).size !== 5) deny();
   const [runtime] = await connection.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
@@ -55,6 +61,19 @@ async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, coh
   const approvals: DungeonConsent[] = [], plans: RowDataPacket[] = [];
   for (let i = 0; i < 5; i++) {
     const event = fresh[i]!, observation = DungeonObservationSchema.parse(event.payload.dungeon_observation);
+    if (forDispatch) {
+      // Freshness alone cannot bless a known older body/readiness sample.
+      // Locking reads see events committed after this transaction's first
+      // snapshot, including same-actor-epoch native lifetime changes.
+      const [contradictions] = await connection.execute<RowDataPacket[]>(`SELECT event_id FROM soul_life_event
+        WHERE source_kind='native' AND source_identity='worldserver.quest' AND source_boot_id=?
+          AND event_kind='quest.snapshot' AND actor_soul_id=? AND audience='self' AND authority='observed'
+          AND occurred_at_ms>=? AND observed_at_ms>=?
+          AND (actor_generation<>? OR NOT(JSON_EXTRACT(payload_json,'$.dungeon_observation') <=> CAST(? AS JSON)))
+        LIMIT 1 FOR UPDATE`, [input.boot_id, event.soul_id, event.occurred_at_ms, event.observed_at_ms,
+        event.actor_generation, JSON.stringify(observation)]);
+      if (contradictions.length) deny();
+    }
     const [rows] = await connection.execute<RowDataPacket[]>(`SELECT e.*,a.activity_id,a.version,a.state plan_state,
       a.scope_json,a.parent_decision_id,UNIX_TIMESTAMP(a.expires_at)*1000 expiry_ms,
       d.model,d.result_json,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid
@@ -85,11 +104,12 @@ async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, coh
 
 /** Atomic immutable five-lease preparation. No API caller can supply approvals
  * or freshness timestamps: both come from persisted native/decision records. */
-export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: ReadonlySet<number>): Promise<DungeonRunLease> {
+async function dungeonTransaction(db: Pool, input: DungeonRunClaim, cohort: ReadonlySet<number>,
+  dispatchConstraint?: string): Promise<{ run: DungeonRunLease; dispatchId?: string }> {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-    const locked = await lockedSet(connection, input, cohort), prior: RowDataPacket[] = [];
+    const locked = await lockedSet(connection, input, cohort, dispatchConstraint !== undefined), prior: RowDataPacket[] = [];
     for (const approval of locked.approvals) {
       const [rows] = await connection.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(expires_at)*1000 expiry_ms
         FROM soul_activity_execution_lease WHERE activity_id=? AND activity_version=? FOR UPDATE`,
@@ -119,8 +139,25 @@ export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: 
         runs.push(run);
       }
       if (runs.some(run => lifeDigest(run) !== lifeDigest(runs[0]))) deny();
-      await connection.commit(); return runs[0]!; // Never extend expiry or replay acknowledged dispatch.
+      const run = runs[0]!;
+      if (dispatchConstraint !== undefined) {
+        if (dispatchConstraint !== run.run_constraint) deny();
+        const dispatchId = crypto.randomUUID();
+        for (const binding of run.bindings) {
+          const [updated] = await connection.execute<any>(`UPDATE soul_activity_execution_lease SET state='acknowledged'
+            WHERE lease_id=? AND state='issued' AND expires_at>NOW(3)`, [binding.lease_id]);
+          if (updated.affectedRows !== 1) deny();
+          if (!await recordSoulActivity(connection, { eventType: "dungeon.run.dispatch_committed", source: "coordination",
+            soulId: binding.soul_id, correlationId: binding.lease_id,
+            summary: "One exact five-participant dispatch committed; native execution is not observed.",
+            detail: { dispatch_id: dispatchId, boot_id: input.boot_id, run_json: JSON.stringify(run), native_outcome_observed: false } })) deny();
+        }
+        await connection.commit(); return { run, dispatchId };
+      }
+      await connection.commit(); return { run }; // Never extend expiry or replay acknowledged dispatch.
     }
+    // A dispatch cannot invent missing claims or create partial permission.
+    if (dispatchConstraint !== undefined) deny();
     if (locked.plans.some(row => row.plan_state !== "approved")) deny();
     const run: DungeonRunLease = { run_constraint: locked.bound.runConstraint, execution_available: false, bindings: [] };
     for (let i = 0; i < 5; i++) {
@@ -143,7 +180,25 @@ export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: 
         summary: "Five independent consents bound; native dispatch and outcomes remain unobserved.",
         detail: { run_json: JSON.stringify(run), native_outcome_observed: false } })) deny();
     }
-    await connection.commit(); return run;
+    await connection.commit(); return { run };
   } catch (error) { await connection.rollback(); throw error; }
   finally { connection.release(); }
+}
+
+export async function claimDungeonRun(db: Pool, input: DungeonRunClaim, cohort: ReadonlySet<number>): Promise<DungeonRunLease> {
+  return (await dungeonTransaction(db, input, cohort)).run;
+}
+
+/** Irreversible all-five database commit, NOT a native execution permit.
+ * Rechecks persisted Luna consent, cancellation, mappings, fresh generations,
+ * original scope/expiry and all five issued leases under the claim's locks.
+ * Lost HTTP acknowledgment must not replay this commit or native packets.
+ * No public route/dispatcher consumes this until native gates are installed. */
+export async function commitDungeonDispatch(db: Pool, input: DungeonRunClaim & { run_constraint: string },
+  cohort: ReadonlySet<number>): Promise<DungeonDispatchCommit> {
+  // Reject an omitted constraint rather than accidentally performing a claim.
+  if (typeof input.run_constraint !== "string" || !input.run_constraint) deny();
+  const result = await dungeonTransaction(db, input, cohort, input.run_constraint);
+  if (!result.dispatchId) deny();
+  return { dispatch_id: result.dispatchId!, boot_id: input.boot_id, run: result.run, native_execution_observed: false };
 }

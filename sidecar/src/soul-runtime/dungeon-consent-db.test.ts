@@ -2,7 +2,7 @@ import "../test-env.ts";
 import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
-import { claimDungeonRun } from "./dungeon-consent-store.ts";
+import { claimDungeonRun, commitDungeonDispatch } from "./dungeon-consent-store.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
   const schema = `ai_mmo_dungeon_test_${crypto.randomUUID().replaceAll("-", "")}`, boot = crypto.randomUUID();
@@ -110,6 +110,63 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       const [plans] = await db.query<any[]>("SELECT state FROM soul_activity_plan WHERE activity_id IN (?)", [f.decisions.map(d => d.activity.activity_id)]);
       expect(plans.map(p => p.state)).toEqual(Array(5).fill("approved"));
     }
+  });
+  test("all-five dispatch is one-shot across opposite-order concurrency and cannot masquerade as native execution", async () => {
+    const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort);
+    const input = { ...f.input, run_constraint: run.run_constraint };
+    const results = await Promise.allSettled([commitDungeonDispatch(fixture, input, cohort),
+      commitDungeonDispatch(fixture, { ...input, fresh_event_ids: input.fresh_event_ids.slice().reverse() }, cohort)]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter(r => r.status === "rejected")).toHaveLength(1);
+    const success = results.find(r => r.status === "fulfilled")!;
+    if (success.status !== "fulfilled") throw new Error("missing dispatch");
+    expect(success.value.run).toEqual(run); expect(success.value.native_execution_observed).toBe(false);
+    expect(success.value.run.execution_available).toBe(false);
+    expect(await states(f)).toEqual(Array(5).fill("acknowledged"));
+    const [records] = await db.query<any[]>(`SELECT detail_json FROM soul_activity_event
+      WHERE event_type='dungeon.run.dispatch_committed' AND soul_id IN (?)`, [f.events.map(e => e.soul_id)]);
+    expect(records).toHaveLength(5);
+    const details = records.map(r => typeof r.detail_json === "string" ? JSON.parse(r.detail_json) : r.detail_json);
+    expect(new Set(details.map(d => d.dispatch_id)).size).toBe(1);
+    expect(details.every(d => d.native_outcome_observed === false && d.dispatch_id === success.value.dispatch_id)).toBe(true);
+    await expect(commitDungeonDispatch(fixture, input, cohort)).rejects.toThrow();
+    await expect(claimDungeonRun(fixture, f.input, cohort)).rejects.toThrow();
+  });
+  test("dispatch denies unclaimed, wrong-run, cancelled and freshly changed native identity", async () => {
+    const f = await approvedRun();
+    await expect(commitDungeonDispatch(fixture, { ...f.input, run_constraint: f.decisions[0].activity.scope.constraints[0] }, cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual([]);
+    const run = await claimDungeonRun(fixture, f.input, cohort), input = { ...f.input, run_constraint: run.run_constraint };
+    await expect(commitDungeonDispatch(fixture, { ...input, run_constraint: `dungeon_run:${crypto.randomUUID()}` }, cohort)).rejects.toThrow();
+    const changed = structuredClone(f.events[4]); changed.event_id = crypto.randomUUID(); changed.dedupe_key = crypto.randomUUID();
+    changed.payload.dungeon_observation.native_generation++;
+    changed.occurred_at_ms = Date.now(); changed.observed_at_ms = changed.occurred_at_ms;
+    await new ContinuousLifeStore(fixture).ingest(changed);
+    await expect(commitDungeonDispatch(fixture, { ...input, fresh_event_ids: [...input.fresh_event_ids.slice(0, 4), changed.event_id] }, cohort)).rejects.toThrow();
+    await expect(commitDungeonDispatch(fixture, input, cohort)).rejects.toThrow(); // Old sample remains under 5s, but is known stale.
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?", [f.decisions[4].activity.activity_id]);
+    await expect(commitDungeonDispatch(fixture, input, cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual(Array(5).fill("issued"));
+  });
+  test("fifth dispatch marker failure leaves all five leases issued with zero partial dispatch records", async () => {
+    const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort); let count = 0;
+    const broken = new Proxy(fixture, { get(target, key) {
+      if (key === "getConnection") return async () => {
+        const c = await target.getConnection(); return new Proxy(c, { get(connection, k) {
+          if (k === "execute") return (sql: string, args: any[]) => {
+            if (sql.includes("INSERT INTO soul_activity_event") && ++count === 5) throw new Error("synthetic fifth dispatch marker failure");
+            return connection.execute(sql, args);
+          };
+          const value = Reflect.get(connection, k); return typeof value === "function" ? value.bind(connection) : value;
+        } });
+      };
+      const value = Reflect.get(target, key); return typeof value === "function" ? value.bind(target) : value;
+    } }) as Pool;
+    await expect(commitDungeonDispatch(broken, { ...f.input, run_constraint: run.run_constraint }, cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual(Array(5).fill("issued"));
+    const [[records]] = await db.query<any[]>(`SELECT COUNT(*) n FROM soul_activity_event
+      WHERE event_type='dungeon.run.dispatch_committed' AND soul_id IN (?)`, [f.events.map(e => e.soul_id)]);
+    expect(Number(records.n)).toBe(0);
   });
   test("expiry, restart and acknowledged attempts cannot be renewed or replayed", async () => {
     const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort);
