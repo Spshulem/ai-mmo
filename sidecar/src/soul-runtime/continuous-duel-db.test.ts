@@ -24,6 +24,7 @@ describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real
     await db.query('INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)',[boot,Date.now()]);
     const rewrite=(sql:string)=>sql.replaceAll('acore_characters.characters','duel_fixture_characters');
     fixture=new Proxy(db,{get(target,key){
+      if(key==='query')return(sql:string,args:any[])=>target.query(rewrite(sql),args);
       if(key==='execute')return(sql:string,args:any[])=>target.execute(rewrite(sql),args);
       if(key==='getConnection')return async()=>{
         const connection=await target.getConnection();return new Proxy(connection,{get(c,k){
