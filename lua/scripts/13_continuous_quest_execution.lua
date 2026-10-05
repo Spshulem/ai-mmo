@@ -296,6 +296,12 @@ local function snapshot(player,candidate,boot)
     -- shorter observation interval. This never renews or replays a lease.
     local interval=candidate.due_cohort_review==true and 60 or 600
     if prior and os.time()-prior<interval then return false end
+    -- Publish the actual trusted Lua lifetime independently of any encounter
+    -- dispatch. Outside-cohort snapshots never call the native binding.
+    if candidate.observe_dungeon==true and type(player.BindSoulDungeonEncounterActor)=='function' then
+        local ok,bound=pcall(function() return player:BindSoulDungeonEncounterActor(boot,actorGeneration) end)
+        if not ok or bound~=true then return false end
+    end
     local reviewSlot=math.floor(os.time()/interval)
     local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(player) or nil
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',

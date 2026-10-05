@@ -6,6 +6,7 @@ local now=1000
 os.time=function() return now end
 local timers,players,observations={},{},{}
 local due=true
+local bindings,rejectBinding=0,false
 local boot='00000000-0000-4000-8000-000000000001'
 for id=1,20 do
     local player={id=id}
@@ -16,6 +17,10 @@ for id=1,20 do
     function player:InBattleground() return false end
     function player:GetGroup() return nil end
     function player:GetMap() return {IsDungeon=function() return false end} end
+    function player:BindSoulDungeonEncounterActor(actualBoot,epoch)
+        assert(actualBoot==boot and epoch==7,'native epoch binding is the actual own Lua lifetime')
+        bindings=bindings+1;return not rejectBinding or self.id~=3
+    end
     function player:Whisper(text)
         assert(not text:find(' activity ',1,true),'observation batching cannot dispatch a lease')
     end
@@ -30,7 +35,7 @@ AI_MMO={
     cached_playerbot_soul=function(player) return player.id end,
     sidecar_request_async=function(_,_,_,_,done)
         local rows={}
-        for id=1,20 do rows[#rows+1]='{"soul_id":'..id..',"character_guid":'..(100+id)..',"due_cohort_review":'..tostring(due)..'}' end
+        for id=1,20 do rows[#rows+1]='{"soul_id":'..id..',"character_guid":'..(100+id)..',"due_cohort_review":'..tostring(due)..',"observe_dungeon":'..tostring(due)..'}' end
         done(200,'{"boot_id":"'..boot..'","candidates":[],"bootstrap_candidates":['..table.concat(rows,',')..']}')
         return true
     end,
@@ -47,6 +52,7 @@ assert(#observations==5,'due-cohort throughput is bounded to five snapshots per 
 for i=1,5 do assert(observations[i].soul==i,'batch cursor must not skip actors while advancing') end
 for _,time in ipairs({1006,1012,1018}) do now=time;timers[1]() end
 assert(#observations==20,'a full twenty-actor due page should drain within the native window')
+assert(bindings==20,'every cohort self snapshot independently binds its actual epoch')
 for i=1,20 do assert(observations[i].soul==i,'due actors must not be skipped or sampled twice') end
 now=1024;timers[1]()
 assert(#observations==20,'batching cannot bypass per-actor sixty-second throttling')
@@ -54,5 +60,9 @@ due=false;now=1700;timers[1]()
 assert(#observations==21,'initial/wider sampling remains one snapshot per poll')
 now=1706;timers[1]()
 assert(#observations==22,'wider sampling must remain bounded even with a full page')
+assert(bindings==20,'outside-cohort observations cannot call the native encounter binding')
+due=true;rejectBinding=true;now=1900;timers[1]()
+assert(#observations==26,'failed native epoch binding cannot enqueue a self snapshot')
+for i=23,26 do assert(observations[i].soul~=3,'failed actor binding must fail closed') end
 os.getenv,os.time=oldEnv,oldTime
 print('Bounded due-cohort review throughput, cursor fairness and wider isolation PASS')

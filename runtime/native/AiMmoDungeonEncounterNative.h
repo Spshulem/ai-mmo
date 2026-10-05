@@ -1,0 +1,64 @@
+#pragma once
+#include "AiMmoDungeonEncounterMailbox.h"
+#include "AiMmoDungeonEncounterGate.h"
+#include "AiMmoDungeonEncounterReplay.h"
+#include "AiMmoDungeonRole.h"
+#include "Group.h"
+#include "Creature.h"
+
+namespace AiMmoDungeonEncounterAuthority
+{
+// All object reads occur on this Player's AI update thread. Only copied values
+// enter the shared gate; neither a peer Player nor a target pointer is retained.
+inline Snapshot OwnSnapshot(Player* p,Request const& r,Mailbox::Actor const& actor)
+{
+    Snapshot s;
+    auto* ai=p?GET_PLAYERBOT_AI(p):nullptr;auto* group=p?p->GetGroup():nullptr;
+    if(!Enabled()||!ai||ai->IsRealPlayer()||ai->HasRealPlayerMaster()||!p->GetSession()||
+        !p->GetSession()->IsBot()||p->GetSession()->isLogingOut()||!p->IsInWorld()||p->IsDuringRemoveFromWorld()||
+        !p->IsAlive()||p->IsInCombat()||p->IsNonMeleeSpellCast(false)||p->InBattleground()||p->InBattlegroundQueue()||
+        p->GetTradeData()||p->GetLootGUID()||p->IsInFlight()||p->IsBeingTeleported()||
+        !p->GetMap()||!p->GetMap()->IsDungeon()||p->GetMapId()!=36||!p->GetInstanceId()||
+        !group||!group->isLFGGroup()||group->isRaidGroup()||group->isBGGroup()||group->isBFGroup()||
+        group->GetMembersCount()!=5||sLFGMgr->GetDungeonMapId(group->GetGUID())!=36||
+        !AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter())||!AiMmoContinuousDuel::BootMatches(r.boot))return s;
+    std::set<uint32_t> bodies;
+    for(auto const& member:group->GetMemberSlots()){
+        if(!member.guid.IsPlayer()||!AiMmoContinuousDuel::Selected(member.guid.GetCounter())||
+            !bodies.insert(member.guid.GetCounter()).second)return s;
+    }
+    if(bodies.size()!=5||!bodies.count(p->GetGUID().GetCounter()))return s;
+    auto* target=p->GetMap()->GetCreature(ObjectGuid(r.targetGuid));
+    if(!target||!target->IsInWorld()||!target->IsAlive()||target->IsPet()||
+        !target->GetOwnerGUID().IsEmpty()||!target->GetCharmerGUID().IsEmpty()||target->GetMap()!=p->GetMap()||
+        !p->InSamePhase(target)||!p->IsHostileTo(target)||!p->IsValidAttackTarget(target)||
+        p->GetDistance(target)>60.0f||!p->IsWithinLOSInMap(target))return s;
+    // Do not acquire an encounter already fighting outside the exact roster.
+    auto* victim=target->GetVictim();
+    if(victim&&(!victim->GetGUID().IsPlayer()||!bodies.count(victim->GetGUID().GetCounter())))return s;
+    auto* quest=std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);
+    if(ai->auctionTravel.Active()||ai->rendezvousTarget||ai->reagentTravel.valid||p->soulDuel.Active()||
+        p->soulGathering.Active()||(quest&&!quest->commitmentId.empty()))return s;
+    s.body=p->GetGUID().GetCounter();s.nativeGeneration=p->soulChatAuthority.Generation();
+    s.actorGeneration=actor.actorGeneration;s.boot=NativeBoot();s.role=AiMmoDungeonAuthority::SoulDungeonRoleReader(ai).Read();
+    s.map=p->GetMapId();s.instance=p->GetInstanceId();s.group=group->GetGUID().GetCounter();
+    s.phase=p->GetPhaseMask();s.targetPhase=target->GetPhaseMask();s.targetEntry=target->GetEntry();
+    s.targetGuid=target->GetGUID().GetRawValue();std::copy(bodies.begin(),bodies.end(),s.roster.begin());s.ready=true;return s;
+}
+inline bool Pulse(PlayerbotAI* ai)
+{
+    Player* p=ai?ai->GetBot():nullptr;
+    if(!p||!AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()))return false;
+    auto view=p->soulEncounterMail.Read();auto actor=p->soulEncounterMail.ReadActor();
+    if(view&&actor){
+        auto snapshot=OwnSnapshot(p,view->request,*actor);
+        p->soulEncounterMail.Advance(snapshot,AiMmoContinuousDuel::Now(),NativeGate(),AiMmoContinuousDuel::Selected,
+            [](Request const& r,Member const& own){return ReserveEncounterOnce(r,own,AiMmoContinuousDuel::Now(),AiMmoContinuousDuel::Selected);});
+    }
+    // Once enabled, this pilot's first dungeon is exclusively owner-authorized.
+    // Do not fall through to an unrestricted AI combat strategy while waiting
+    // for consent, after expiration or with no encounter permit. No teleport,
+    // loot, role/spec initialization, group eviction or combat starts here.
+    return Enabled()&&p->GetMap()&&p->GetMap()->IsDungeon()&&p->GetMapId()==36;
+}
+}

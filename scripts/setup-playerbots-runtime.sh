@@ -131,6 +131,9 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/ser
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailbox.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonMailbox.h"
+for header in AiMmoDungeonEncounterAuthority AiMmoDungeonEncounterMailbox AiMmoDungeonEncounterGate AiMmoDungeonEncounterTransport AiMmoDungeonEncounterReplay; do
+  install -m 644 "$PROJECT_ROOT/runtime/native/$header.h" "$RUNTIME/src/server/game/Entities/Player/$header.h"
+done
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReplay.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonReplay.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonGate.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonGate.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonProposal.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonProposal.h"
@@ -445,6 +448,9 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-mailbox.patch" --unidiff-zero \
   "src/server/game/Entities/Player/Player.h" '#include "AiMmoDungeonMailbox.h"' \
   "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonAuthority::Mailbox soulDungeonMail;'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-mailbox.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" '#include "AiMmoDungeonEncounterMailbox.h"' \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonEncounterAuthority::Mailbox soulEncounterMail;'
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-proposal-gate.patch" --unidiff-zero \
   "src/server/game/DungeonFinding/LFGQueue.cpp" 'AiMmoDungeonAuthority::AllowProposal(proposal.queues.guids, proposal.dungeonId)' \
   "src/server/game/DungeonFinding/LFGMgr.cpp" 'AiMmoDungeonAuthority::AllowProposal(soulProposalBodies, proposal.dungeonId)'
@@ -462,6 +468,18 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailboxNative.h" "$RUNT
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-mailbox.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonMailboxNative.h"' \
   "src/Bot/PlayerbotAI.cpp" 'AiMmoDungeonAuthority::Pulse(this);'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoDungeonEncounterNative.h"
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
+  "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonEncounterNative.h"' \
+  "src/Bot/PlayerbotAI.cpp" 'if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonEncounterLua.h"
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-encounter-mailbox.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonEncounterLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "BindSoulDungeonEncounterActor", &LuaPlayer::BindSoulDungeonEncounterActor }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulDungeonEncounter", &LuaPlayer::SubmitSoulDungeonEncounter }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "AcknowledgeSoulDungeonEncounterConsume", &LuaPlayer::AcknowledgeSoulDungeonEncounterConsume }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "CancelSoulDungeonEncounter", &LuaPlayer::CancelSoulDungeonEncounter }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDungeonEncounter", &LuaPlayer::ReadSoulDungeonEncounter }'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-continuous-duel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulDuelPair", &LuaPlayer::ExecuteSoulDuelPair }'
 # Party departure binds immediately before the auction motor; install that
