@@ -239,7 +239,7 @@ async function authorizeDungeonEncounterAction(db:Pool,raw:unknown,cohort:Readon
       AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.owner_lease_id'))=?`,[`dungeon.encounter.${kind}_authorized`,owner!.soul_id,owner!.lease_id]);
     if(prior.length||Number(count[0]?.n)>=128)deny();
     const expires=Math.min(current.expires_at_ms,Date.now()+(cast?8000:2000));
-    const castBinding=cast?{spell_id:cast.spell_id,recipient_guid:cast.recipient_guid,heal:cast.heal}:{};
+    const castBinding:Record<string,string|number|boolean>=cast?{spell_id:cast.spell_id,recipient_guid:cast.recipient_guid,heal:cast.heal}:{};
     if(!await recordSoulActivity(c,{eventType:kind==="melee"?"dungeon.encounter.melee_authorized":kind==="cast"?"dungeon.encounter.cast_authorized":"dungeon.encounter.approach_authorized",source:"coordination",
       soulId:owner!.soul_id,correlationId:input.action_id,summary:`One finite native ${kind} action authorized; execution unobserved.`,
       detail:{...consumedDetail(input,owner!.wire),...castBinding,action_id:input.action_id,owner_lease_id:owner!.lease_id,
