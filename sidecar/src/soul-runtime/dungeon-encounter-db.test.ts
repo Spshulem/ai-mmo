@@ -170,7 +170,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
   });
   test("durable five-owner consumes are concurrent one-shot, current across service recreation, and revocable",async()=>{
     const f=await approved(),run=await claimDungeonEncounter(fixture,f.input,cohort);
-    const input={boot_id:boot,encounter_id:run.encounter_id,dispatch_id:crypto.randomUUID(),lease_ids:run.bindings.map(b=>b.lease_id)};
+    const input={boot_id:boot,encounter_id:run.encounter_id,dispatch_id:crypto.randomUUID() as string,lease_ids:run.bindings.map(b=>b.lease_id)};
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
     const committed=await commitDungeonEncounterDispatch(fixture,f.input,cohort,run.encounter_id);
     input.dispatch_id=committed.dispatch_id;

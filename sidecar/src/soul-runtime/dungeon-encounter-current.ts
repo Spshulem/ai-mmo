@@ -78,8 +78,8 @@ async function readCurrent(db:Pick<Pool,"execute">,input:DungeonEncounterCurrent
         committed.boot_id!==input.boot_id||committed.dispatch_id!==input.dispatch_id||
         lifeDigest(decode(committed.run_json))!==digest||(runDigest!==undefined&&runDigest!==digest))deny();
     runDigest=digest;
-    const b=run.bindings.find(b=>b.lease_id===row.lease_id);
-    if(!b||b.soul_id!==Number(row.soul_id)||b.activity_id!==row.activity_id||b.activity_version!==Number(row.activity_version)||
+    const b=run.bindings.find(b=>b.lease_id===row.lease_id)??deny();
+    if(b.soul_id!==Number(row.soul_id)||b.activity_id!==row.activity_id||b.activity_version!==Number(row.activity_version)||
         b.decision_id!==row.decision_id||b.observation.instance.character_guid!==Number(row.character_guid)||
         b.observation.instance.actor_generation!==Number(row.actor_generation)||b.observation.target.entry!==Number(row.target_id)||
         run.expires_at_ms!==Number(row.expiry_ms)||run.expires_at_ms>Number(row.plan_expiry_ms))deny();
