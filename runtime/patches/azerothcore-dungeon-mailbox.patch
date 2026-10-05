@@ -1,0 +1,9 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -44,1 +44,2 @@
+ #include "AiMmoDungeonAuthority.h"
++#include "AiMmoDungeonMailbox.h"
+@@ -1095,1 +1096,2 @@
+     AiMmoDungeonAuthority::Ledger soulDungeon;
++    AiMmoDungeonAuthority::Mailbox soulDungeonMail;

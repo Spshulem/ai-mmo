@@ -83,6 +83,7 @@ public:
     ~Ledger() { if (observer) observer->Withdraw(request); }
     bool ObserveWith(Observer& gate)
     {
+        if (observer == &gate) return true;
         if (observer || state != State::Idle || !usedRuns.empty()) return false;
         observer = &gate; return true;
     }

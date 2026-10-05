@@ -23,6 +23,8 @@ int main()
     std::array<std::unique_ptr<Ledger>,5> actors;
     for(unsigned i=0;i<5;++i){actors[i]=std::make_unique<Ledger>();assert(actors[i]->ObserveWith(gate));
         auto owner=r;owner.body=10+i;assert(actors[i]->Admit(owner,1000,10+i,50+i,r.boot,true,Selected));
+        assert(actors[i]->ObserveWith(gate));
+        Gate other(Selected);assert(!actors[i]->ObserveWith(other));
         assert(!gate.AllowsProposal(bodies,6,1000,r.boot));}
     assert(gate.Allows(r,1001));assert(!gate.Allows(r,6001));assert(!gate.Allows(r,999));
     for(unsigned i=0;i<5;++i){auto owner=r;owner.body=10+i;

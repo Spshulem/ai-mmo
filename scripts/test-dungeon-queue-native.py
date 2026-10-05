@@ -24,7 +24,8 @@ struct WorldPacket {
 };
 struct Guid { uint32 value; uint32 GetCounter()const{return value;} explicit operator bool()const{return value!=0;} };
 struct Session {
- bool bot=true; std::vector<std::unique_ptr<WorldPacket>> packets;
+ bool bot=true,loggingOut=false; std::vector<std::unique_ptr<WorldPacket>> packets;
+ bool isLogingOut()const{return loggingOut;}
  bool IsBot()const{return bot;} auto const& GetPacketQueue()const{return packets;}
  void QueuePacket(WorldPacket* packet){packets.emplace_back(packet);}
 };
@@ -42,6 +43,7 @@ struct Player {
  AiMmoDungeonAuthority::Ledger soulDungeon; Activity soulDuel,soulGathering;
  Guid GetGUID()const{return{body};} Session* GetSession(){return fault==1?nullptr:&session;}
  bool IsInWorld()const{return fault!=2;}unsigned GetTeamId()const{return team;}unsigned GetLevel()const{return level;}
+ bool IsDuringRemoveFromWorld()const{return fault==14;}
  bool IsAlive()const{return fault!=3;}bool IsInCombat()const{return fault==4;}bool IsNonMeleeSpellCast(bool)const{return fault==5;}
  bool GetGroup()const{return fault==6;}bool InBattleground()const{return fault==7;}bool InBattlegroundQueue()const{return fault==8;}
  bool GetTradeData()const{return fault==9;} Guid GetLootGUID()const{return{fault==10?1u:0u};}
@@ -49,12 +51,13 @@ struct Player {
  Map* GetMap(){return fault==13?nullptr:&map;}
 };
 #define GET_PLAYERBOT_AI(p) (&(p)->ai)
-namespace LuaPlayer {struct SoulDungeonRoleReader {AI* ai;explicit SoulDungeonRoleReader(AI* ai):ai(ai){}uint32 Read(){return ai->role;}};}
+namespace AiMmoDungeonAuthority {struct SoulDungeonRoleReader {AI* ai;explicit SoulDungeonRoleReader(AI* ai):ai(ai){}uint32 Read(){return ai->role;}};}
 namespace AiFactory {inline std::array<unsigned,3> GetPlayerSpecTabs(Player* p){return{{p->ai.talents,0,0}};}}
-namespace lfg {constexpr unsigned LFG_TYPE_DUNGEON=1,LFG_STATE_NONE=0;}
+namespace lfg {constexpr unsigned LFG_TYPE_DUNGEON=1,LFG_STATE_NONE=0,LFG_STATE_QUEUED=2,LFG_STATE_ROLECHECK=1,LFG_STATE_PROPOSAL=3;}
 struct CatalogEntry {unsigned MapID=36,Difficulty=0,TypeID=1,MinLevel=15,MaxLevel=25;} entry;
 struct Catalog {bool missing=false;CatalogEntry const* LookupEntry(unsigned id){return id==6&&!missing?&entry:nullptr;}}sLFGDungeonStore;
 struct Manager {bool locked=false,queued=false;
+ std::set<unsigned> selected;auto const& GetSelectedDungeons(Guid){return selected;}
  std::map<unsigned,unsigned> GetLockedDungeons(Guid){return locked?std::map<unsigned,unsigned>{{0x01000006,1}}:std::map<unsigned,unsigned>{};}
  unsigned GetState(Guid){return queued?1:0;}
 } manager;auto* sLFGMgr=&manager;
@@ -74,7 +77,8 @@ int main(){
  setenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS",cohort.c_str(),1);setenv("AI_MMO_SOUL_DUNGEON_ENABLED","1",1);
  assert(AiMmoContinuousDuel::BindBoot(Id(3)));auto selected=AiMmoContinuousDuel::Selected;
  Player p;auto r=Fixture();assert(ReadyForQueue(&p,r));assert(!ReadyForQueue(nullptr,r));
- for(unsigned fault=1;fault<=13;++fault){p.fault=fault;assert(!ReadyForQueue(&p,r));}p.fault=0;
+ for(unsigned fault=1;fault<=14;++fault){p.fault=fault;assert(!ReadyForQueue(&p,r));}p.fault=0;
+ p.session.loggingOut=true;assert(!ReadyForQueue(&p,r));p.session.loggingOut=false;
  auto gate=[&](Request const& exact,uint64_t){assert(exact==r);return true;};
  unsigned reserved=0;auto reserve=[&](auto const&,auto const&){++reserved;return true;};
  assert(std::string(QueuePreparation(&p,r,gate,reserve))=="native_dungeon_queue_denied");assert(reserved==0);
@@ -116,7 +120,8 @@ int main(){
 with tempfile.TemporaryDirectory(prefix='aimmo-dungeon-queue-') as directory:
     work = Path(directory)
     (work / 'AiMmoDungeonQueue.h').write_text((root / 'runtime/native/AiMmoDungeonQueue.h').read_text())
-    (work / 'AiMmoDungeonObservationLua.h').write_text(stub)
+    (work / 'AiMmoDungeonRole.h').write_text(stub)
+    (work / 'AiMmoDungeonReadiness.h').write_text((root / 'runtime/native/AiMmoDungeonReadiness.h').read_text())
     (work / 'WorldPacket.h').write_text('#pragma once\n')
     (work / 'Opcodes.h').write_text('#pragma once\n')
     (work / 'test.cpp').write_text(test)

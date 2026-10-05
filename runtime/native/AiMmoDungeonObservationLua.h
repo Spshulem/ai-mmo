@@ -1,22 +1,12 @@
 #pragma once
-#include "Playerbots.h"
-#include "AiFactory.h"
-#include "LfgActions.h"
-#include "LFGMgr.h"
-#include "DBCStores.h"
-#include "AiMmoContinuousDuel.h"
+#include "AiMmoDungeonRole.h"
 
 namespace LuaPlayer
 {
 // GetRoles reads the existing native spec. Never call JoinLFG here: that path
 // initializes untouched builds and submits packets, neither of which is an
 // observation. The existing fixed native cohort selector bounds these facts.
-class SoulDungeonRoleReader : public LfgJoinAction
-{
-public:
-    explicit SoulDungeonRoleReader(PlayerbotAI* ai) : LfgJoinAction(ai) {}
-    uint32 Read() { return GetRoles(); }
-};
+using SoulDungeonRoleReader = AiMmoDungeonAuthority::SoulDungeonRoleReader;
 inline int ReadSoulDungeonObservation(lua_State* L, Player* p)
 {
     auto* ai = p ? GET_PLAYERBOT_AI(p) : nullptr;
