@@ -30,7 +30,7 @@ import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError
 import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch, currentDungeonPreparation, DungeonClaimError } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
 import { DungeonEncounterClaimSchema, DungeonEncounterClaimError, claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
-import { DungeonEncounterConsumeSchema, DungeonEncounterCurrentSchema, consumeDungeonEncounterOwner, currentDungeonEncounter } from "./dungeon-encounter-current.ts";
+import { DungeonEncounterConsumeSchema, DungeonEncounterCurrentSchema, consumeDungeonEncounterOwner, currentDungeonEncounter, listPendingDungeonEncounterDispatches } from "./dungeon-encounter-current.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
@@ -461,6 +461,11 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   // durable consent, never a native motor permit. The rollout remains off;
   // each native owner must reserve replay, consume once and synchronously
   // validate its exact scope and all-five freshness before every action.
+  route.get("/dungeon-encounters/dispatches",zValidator("query",questExecutionCandidatesSchema),async c=>{
+    const bootId=c.req.valid("query").boot_id,cohort=gatheringObservationCohort(jevConfig());
+    return c.json({boot_id:bootId,dispatches:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
+      ?await listPendingDungeonEncounterDispatches(getDb(),bootId,cohort):[]});
+  });
   route.post("/dungeon-encounters/claim",zValidator("json",DungeonEncounterClaimSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
     if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)

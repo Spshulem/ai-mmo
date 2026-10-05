@@ -1,0 +1,201 @@
+-- Persisted dispatch -> five own native reservations -> one-shot DB consumes.
+-- This bridge never attacks, moves, loots, grants a motor permit or emits wins.
+local E={active={},bodies={},seen={},seenCount=0,nextPoll=0,nextDrive=0}
+AI_MMO.continuous_dungeon_encounter=E
+local selected,count={},0
+for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]+') do
+    local id=tonumber(token)
+    if not id or id<1 or id>4294967295 or id~=math.floor(id) or selected[id] then count=-1000;break end
+    selected[id]=true;count=count+1
+end
+local function enabled()
+    return count==100 and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
+        and os.getenv('AI_MMO_SOUL_DUNGEON_ENABLED')=='1'
+end
+local function integer(v,max,zero)
+    return type(v)=='number' and v>=(zero and 0 or 1) and v<=max and v==math.floor(v)
+end
+local function uuid(v)
+    return type(v)=='string' and #v==36 and v:match('^[0-9a-f]+%-[0-9a-f]+%-[0-9a-f]+%-[0-9a-f]+%-[0-9a-f]+$')~=nil
+        and v:sub(9,9)=='-' and v:sub(14,14)=='-' and v:sub(19,19)=='-' and v:sub(24,24)=='-'
+end
+local function split(value,separator,n)
+    if type(value)~='string' then return end
+    local result={};local from=1
+    while true do
+        local at=value:find(separator,from,true)
+        local part=value:sub(from,at and at-1 or #value)
+        if part=='' or #result>=n then return end
+        result[#result+1]=part
+        if not at then break end;from=at+1
+    end
+    if #result==n then return result end
+end
+local function decimal(text,max,zero)
+    if not text or #text>16 or not text:match('^%d+$') or (#text>1 and text:sub(1,1)=='0') then return end
+    local n=tonumber(text);if integer(n,max,zero) then return n end
+end
+local function decode(t)
+    local N=AI_MMO.native_sessions
+    if not enabled() or not N or not N.ready or type(t)~='table' or t.boot_id~=N.boot_id
+        or not uuid(t.boot_id) or not uuid(t.encounter_id) or not uuid(t.dispatch_id)
+        or t.native_execution_observed~=false or t.evidence_source~='persisted_dungeon_encounter_dispatch'
+        or not integer(t.expires_at_ms,9007199254740991) or t.expires_at_ms<=os.time()*1000
+        or t.expires_at_ms-os.time()*1000>121000 or type(t.members)~='table' or #t.members~=5 then return end
+    local run={boot=t.boot_id,id=t.encounter_id,dispatch=t.dispatch_id,expires=t.expires_at_ms,members={},refs={}}
+    local souls,leases,common,roster={},{},nil,nil
+    for i,m in ipairs(t.members) do
+        if type(m)~='table' or not integer(m.soul_id,9007199254740991) or souls[m.soul_id]
+            or not uuid(m.lease_id) or leases[m.lease_id] or not integer(m.character_guid,4294967295)
+            or not selected[m.character_guid] or E.bodies[m.character_guid]
+            or i>1 and m.character_guid<=run.members[i-1].character_guid
+            or type(m.wire)~='string' or #m.wire>2048 then return end
+        local f=split(m.wire,'|',15)
+        if not f or f[1]~='enc1' or f[2]~=run.boot or f[3]~=run.id or f[4]~=run.dispatch
+            or decimal(f[5],4294967295)~=m.character_guid or f[6]~='6' or f[7]~='36'
+            or decimal(f[14],9007199254740991)~=run.expires or #f[15]>1024
+            or #f[13]~=16 or not f[13]:match('^[0-9a-f]+$') or f[13]=='0000000000000000' then return end
+        for k=8,12 do if not decimal(f[k],4294967295) then return end end
+        f[5]='owner';local signature=table.concat(f,'|')
+        if common and signature~=common then return end;common=signature
+        roster=split(f[15],';',5);if not roster then return end
+        local own=split(roster[i],':',5)
+        if not own or decimal(own[1],4294967295)~=m.character_guid or own[5]~=m.lease_id
+            or not decimal(own[2],9007199254740991) or not decimal(own[3],9007199254740991,true)
+            or (own[4]~='2' and own[4]~='4' and own[4]~='8') then return end
+        souls[m.soul_id]=true;leases[m.lease_id]=true
+        run.members[i]={soul_id=m.soul_id,lease_id=m.lease_id,character_guid=m.character_guid,wire=m.wire,
+            native_generation=tonumber(own[2]),actor_generation=tonumber(own[3]),role=tonumber(own[4])}
+    end
+    local roles={[2]=0,[4]=0,[8]=0}
+    for _,m in ipairs(run.members)do roles[m.role]=roles[m.role]+1 end
+    if roles[2]~=1 or roles[4]~=1 or roles[8]~=3 then return end
+    return run
+end
+local function resolve(run,i)
+    local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
+    if not C or not N or not N.ready or N.boot_id~=run.boot then return end
+    local p=C.resolve(run.refs[i]);local m=run.members[i]
+    if p and p:GetGUIDLow()==m.character_guid and selected[m.character_guid]
+        and C.generation(p)==m.actor_generation and AI_MMO.cached_playerbot_soul(p)==m.soul_id then return p end
+end
+local function stop(run)
+    if E.active[run.id]~=run then return end
+    E.active[run.id]=nil
+    for i,m in ipairs(run.members)do
+        local p=resolve(run,i)
+        if p then pcall(function()p:CancelSoulDungeonEncounter(m.lease_id)end)end
+        if E.bodies[m.character_guid]==run then E.bodies[m.character_guid]=nil end
+    end
+end
+function E.accept(t)
+    local C=AI_MMO.chat_runtime
+    local run=decode(t)
+    if not run or not C or E.seen[run.id] or E.seenCount>=12800 then return false end
+    -- Validate all bodies before touching any mailbox; never read outside pilot.
+    for i,m in ipairs(run.members)do
+        local D=AI_MMO.continuous_dungeon
+        if D and D.bodies and D.bodies[m.character_guid] then return false end
+        local p=GetPlayerByGUID(m.character_guid)
+        if not p or C.generation(p)~=m.actor_generation or AI_MMO.cached_playerbot_soul(p)~=m.soul_id then return false end
+        run.refs[i]=C.capture(p);if not run.refs[i] then return false end
+    end
+    E.seen[run.id]=true;E.seenCount=E.seenCount+1;E.active[run.id]=run
+    for _,m in ipairs(run.members)do E.bodies[m.character_guid]=run end
+    for i,m in ipairs(run.members)do
+        local p=resolve(run,i)
+        local ok,value=pcall(function()
+            if not p or p:BindSoulDungeonEncounterActor(run.boot,AI_MMO.chat_runtime.generation(p))~=true then return false end
+            return p:SubmitSoulDungeonEncounter(m.wire)
+        end)
+        if not ok or value~=true then stop(run);return false end
+    end
+    return true -- enqueued values, not consumed, permitted or gameplay
+end
+local function input(run)
+    local ids={};for i,m in ipairs(run.members)do ids[i]=m.lease_id end
+    return {boot_id=run.boot,encounter_id=run.id,dispatch_id=run.dispatch,lease_ids=ids}
+end
+local function consume(run,i)
+    if run.consumeSent[i] then return end;run.consumeSent[i]=true
+    local m=run.members[i];local request=input(run)
+    request.owner_soul_id=m.soul_id;request.owner_lease_id=m.lease_id;request.wire=m.wire
+    local finished=false
+    local function done(status,raw)
+        if finished then return end;finished=true
+        if E.active[run.id]~=run then return end
+        local ok,result=pcall(AI_MMO.production_decode,raw)
+        local p=resolve(run,i)
+        if status~=200 or not ok or type(result)~='table' or result.consumed~=true
+            or result.native_execution_observed~=false or not p or not enabled() or os.time()*1000>=run.expires then
+            stop(run);return
+        end
+        -- Acknowledge exactly once, only on this resolved owner and original wire.
+        local sent,value=pcall(function()return p:AcknowledgeSoulDungeonEncounterConsume(m.wire,true)end)
+        if not sent or value~=true then stop(run)end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/consume',request,nil,done)
+    if not ok or not queued then done(0,nil)end
+    CreateLuaEvent(function()done(0,nil)end,8000,1)
+end
+local function current(run)
+    if run.checkPending or os.time()<(run.nextCheck or 0) then return end
+    run.checkPending=true;run.nextCheck=os.time()+2;local finished=false
+    local function done(status,raw)
+        if finished then return end;finished=true;run.checkPending=false
+        if E.active[run.id]~=run then return end
+        local ok,r=pcall(AI_MMO.production_decode,raw)
+        if status~=200 or not ok or type(r)~='table' or r.boot_id~=run.boot or r.encounter_id~=run.id
+            or r.dispatch_id~=run.dispatch or r.current~=true or r.native_execution_observed~=false
+            or not enabled() or os.time()*1000>=run.expires then stop(run)end
+        -- No cached current=true permit is stored or passed to any motor.
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/current',input(run),nil,done)
+    if not ok or not queued then done(0,nil)end
+    CreateLuaEvent(function()done(0,nil)end,8000,1)
+end
+local function poll()
+    local N=AI_MMO.native_sessions
+    if E.pollPending or not enabled() or not N or not N.ready then return end
+    local boot=N.boot_id;E.pollPending=true;local finished=false
+    local function done(status,raw)
+        if finished then return end;finished=true;E.pollPending=false
+        local ok,r=pcall(AI_MMO.production_decode,raw)
+        if status~=200 or not ok or type(r)~='table' or r.boot_id~=boot or type(r.dispatches)~='table'
+            or #r.dispatches>10 or not enabled() or N.boot_id~=boot then return end
+        for _,t in ipairs(r.dispatches)do E.accept(t)end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_get_async,'/soul/life/dungeon-encounters/dispatches?boot_id='..boot,nil,done)
+    if not ok or not queued then done(0,nil)end
+    CreateLuaEvent(function()done(0,nil)end,8000,1)
+end
+function E.drive()
+    for _,run in pairs(E.active)do
+        if not enabled() or os.time()*1000>=run.expires then stop(run)
+        else
+            local reserved,consumed,valid=0,0,true
+            for i,m in ipairs(run.members)do
+                local p=resolve(run,i)
+                local ok,r=pcall(function()return p and p:ReadSoulDungeonEncounter(m.lease_id)end)
+                if not ok or type(r)~='table' or r.boot_id~=run.boot or r.encounter_id~=run.id or r.dispatch_id~=run.dispatch
+                    or r.lease_id~=m.lease_id or r.character_guid~=m.character_guid or r.native_generation~=m.native_generation
+                    or r.actor_generation~=m.actor_generation or r.expires_at_ms~=run.expires
+                    or r.evidence_source~='native_encounter_owner_bridge' or r.gameplay_completion_observed~=false then valid=false;break end
+                if r.phase=='native_reserved' then reserved=reserved+1
+                elseif r.phase=='consumed' then consumed=consumed+1
+                elseif r.phase~='submitted' and r.phase~='database_acknowledged' then valid=false;break end
+            end
+            if not valid then stop(run)
+            elseif reserved==5 and not run.consumeSent then
+                run.consumeSent={}
+                for i=1,5 do if E.active[run.id]~=run then break end;consume(run,i)end
+            elseif consumed==5 then current(run)end
+        end
+    end
+    if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll()end
+end
+if type(RegisterServerEvent)=='function' then
+    RegisterServerEvent(13,function()
+        if os.time()<E.nextDrive then return end;E.nextDrive=os.time()+1;E.drive()
+    end)
+end

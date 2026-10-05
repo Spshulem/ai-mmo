@@ -18,6 +18,10 @@ test("encounter transport requires internal auth, default-off hybrid fixed cohor
   try{
     process.env.SOUL_JEV_MODE="hybrid";process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(",");
     delete process.env.AI_MMO_SOUL_DUNGEON_ENABLED;
+    const pickup=()=>app.request(`/soul/life/dungeon-encounters/dispatches?boot_id=${claim.boot_id}`,
+      {headers:{Authorization:"Bearer synthetic-encounter-test-token"}});
+    expect((await app.request(`/soul/life/dungeon-encounters/dispatches?boot_id=${claim.boot_id}`)).status).toBe(401);
+    expect(await (await pickup()).json()).toEqual({boot_id:claim.boot_id,dispatches:[]});
     for(const [name,body] of Object.entries(bodies)){
       expect((await post(name,body,false)).status).toBe(401);
       const r=await post(name,body);
@@ -34,6 +38,7 @@ test("encounter transport requires internal auth, default-off hybrid fixed cohor
     for(const config of [{mode:"shadow",ids:Array.from({length:100},(_,i)=>i+1)},
       {mode:"hybrid",ids:Array.from({length:99},(_,i)=>i+1)},{mode:"hybrid",ids:Array(100).fill(1)}]){
       process.env.SOUL_JEV_MODE=config.mode;process.env.SOUL_JEV_COHORT=config.ids.join(",");
+      expect(await (await pickup()).json()).toEqual({boot_id:claim.boot_id,dispatches:[]});
       for(const [name,body] of Object.entries(bodies)){
         const r=await post(name,body);
         if(name==="current")expect(await r.json()).toMatchObject({current:false});else expect(r.status).toBe(404);

@@ -6,7 +6,7 @@ import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.t
 import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dungeon-encounter-consent.ts";
 import { claimDungeonEncounter, commitDungeonEncounterDispatch } from "./dungeon-encounter-store.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
-import { consumeDungeonEncounterOwner,currentDungeonEncounter } from "./dungeon-encounter-current.ts";
+import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches } from "./dungeon-encounter-current.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five real MySQL authority",()=>{
@@ -202,10 +202,15 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     await expect(consumeDungeonEncounterOwner(broken,own,cohort)).rejects.toThrow();
     const [[before]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_event WHERE event_type='dungeon.encounter.owner_consumed'");
     expect(Number(before.n)).toBe(0);
+    const pickups=await listPendingDungeonEncounterDispatches(fixture,boot,cohort);
+    expect(pickups.find(t=>t.dispatch_id===encoded.dispatch_id)).toEqual(encoded);
+    expect(await listPendingDungeonEncounterDispatches(fixture,crypto.randomUUID(),cohort)).toEqual([]);
+    expect(await listPendingDungeonEncounterDispatches(fixture,boot,new Set([...cohort].slice(1)))).toEqual([]);
     const race=await Promise.allSettled([consumeDungeonEncounterOwner(fixture,own,cohort),
       consumeDungeonEncounterOwner(fixture,{...own,lease_ids:[...own.lease_ids].reverse()},cohort)]);
     expect(race.filter(r=>r.status==="fulfilled")).toHaveLength(1);
     expect(race.filter(r=>r.status==="rejected")).toHaveLength(1);
+    expect((await listPendingDungeonEncounterDispatches(fixture,boot,cohort)).some(t=>t.dispatch_id===encoded.dispatch_id)).toBe(false);
     for(const member of encoded.members.slice(1)){
       expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
       const consumed=await post("consume",{...input,owner_soul_id:member.soul_id,owner_lease_id:member.lease_id,wire:member.wire});

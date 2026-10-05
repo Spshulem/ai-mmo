@@ -115,6 +115,46 @@ async function readCurrent(db:Pick<Pool,"execute">,input:DungeonEncounterCurrent
 const consumedDetail=(input:DungeonEncounterCurrent,wire:string)=>({boot_id:input.boot_id,encounter_id:input.encounter_id,
   dispatch_id:input.dispatch_id,wire_hash:lifeDigest(wire),native_outcome_observed:false});
 
+/** Read-only pickup of persisted, unconsumed dispatches. This does not claim,
+ * approve, refresh a lease or resume a partially consumed run after restart.
+ * Lua still needs five real owner reservations before any DB consume. */
+export async function listPendingDungeonEncounterDispatches(db:Pool,bootId:string,cohort:ReadonlySet<number>){
+  const result:ReturnType<typeof encodeDungeonEncounter>[]=[];
+  if(!uuid.safeParse(bootId).success||!validCohort(cohort))return result;
+  const c=await db.getConnection();
+  try{
+    await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await c.beginTransaction();
+    const [rows]=await c.execute<RowDataPacket[]>(`SELECT x.detail_json FROM soul_activity_event x
+      JOIN soul_activity_execution_lease l ON l.lease_id=x.correlation_id AND l.soul_id=x.soul_id
+      JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
+      WHERE x.event_type='dungeon.encounter.dispatch_committed' AND l.boot_id=?
+        AND l.adapter='dungeon_encounter' AND l.state='acknowledged' AND l.expires_at>NOW(3)
+      ORDER BY x.occurred_at DESC,x.event_id DESC LIMIT 50`,[bootId]);
+    const seen=new Set<string>();
+    for(const row of rows){
+      if(result.length===10)break;
+      try{
+        const detail=decode(row.detail_json),dispatchId=uuid.parse(detail.dispatch_id);
+        if(seen.has(dispatchId))continue;seen.add(dispatchId);
+        const run=DungeonEncounterRunSchema.parse(decode(detail.run_json));
+        if(detail.boot_id!==bootId||run.boot_id!==bootId||detail.native_outcome_observed!==false)continue;
+        const input={boot_id:bootId,encounter_id:run.encounter_id,dispatch_id:dispatchId,
+          lease_ids:run.bindings.map(b=>b.lease_id)};
+        const placeholders=input.lease_ids.map(()=>"?").join(",");
+        const [consumed]=await c.execute<RowDataPacket[]>(`SELECT event_id FROM soul_activity_event
+          WHERE event_type='dungeon.encounter.owner_consumed' AND correlation_id IN (${placeholders}) LIMIT 1`,input.lease_ids);
+        if(consumed.length)continue; // uncertain/partial consumption is never replayed
+        result.push(await readCurrent(c,input,cohort));
+      }catch(error){
+        if(!(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError||
+          error instanceof SyntaxError||error instanceof Error&&error.message==="dungeon_encounter_transport_unavailable"))throw error;
+      }
+    }
+    await c.commit();return result;
+  }catch(error){await c.rollback();throw error;}finally{c.release();}
+}
+
 /** Acknowledged dispatch is not consumption. No response loss, process
  * restart, changed run/lease or concurrent request may consume this owner twice.
  * Native code must first reserve its local durable replay marker too. */
