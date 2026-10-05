@@ -24,6 +24,7 @@ import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureCla
 import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts";
 import { bindDungeonObservation,bindDungeonInstanceObservation } from "./dungeon-observation.ts";
 import { bindDungeonEncounterObservation } from "./dungeon-encounter-consent.ts";
+import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch, currentDungeonPreparation, DungeonClaimError } from "./dungeon-consent-store.ts";
@@ -156,6 +157,13 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
   const duelCohort=gatheringObservationCohort(jevConfig());
   const dungeonOffer = body ? await hydrateDungeonPreparationOffer(db,event,Number(body.character_guid),duelCohort,
     process.env.AI_MMO_SOUL_DUNGEON_ENABLED === "1") : null;
+  const encounterObservation = duelCohort.has(event.soul_id) && event.kind==="quest.snapshot" && body &&
+    observedBody.success && observedBody.data.in_dungeon && observedBody.data.grouped && observedBody.data.map_id===36
+    ? bindDungeonEncounterObservation(event.payload.dungeon_encounter_observation,Number(body.character_guid),
+      event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null;
+  const encounterOffer = body && encounterObservation ? await hydrateDungeonEncounterOffer(db,
+    {...event,payload:{...event.payload,dungeon_encounter_observation:encounterObservation}},
+    Number(body.character_guid),duelCohort,process.env.AI_MMO_SOUL_DUNGEON_ENABLED === "1") : null;
   const duels=[];
   if (process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1' && duelCohort.has(event.soul_id) && body &&
       Array.isArray(event.payload.duel_observations)) {
@@ -194,12 +202,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
             event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null,
       party_departure: departure,
       dungeon_preparation_offer: dungeonOffer,
-      dungeon_encounter_offer: null,
-      dungeon_encounter_observation: gatheringObservationCohort(jevConfig()).has(event.soul_id) &&
-        event.kind==="quest.snapshot" && body && observedBody.success && observedBody.data.in_dungeon &&
-        observedBody.data.grouped && observedBody.data.map_id===36
-        ? bindDungeonEncounterObservation(event.payload.dungeon_encounter_observation,Number(body.character_guid),
-          event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null,
+      dungeon_encounter_offer: encounterOffer,
+      dungeon_encounter_observation: encounterObservation,
       duel_observations:duels,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
         objectives: String(row.objectives ?? "").slice(0, 800),
@@ -217,7 +221,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       })),
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
         ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : []),
-        ...(departure ? ["leave_party"] : []),...(duels.length ? ["duel"] : []),...(dungeonOffer ? ["dungeon"] : [])],
+        ...(departure ? ["leave_party"] : []),...(duels.length ? ["duel"] : []),...(dungeonOffer ? ["dungeon"] : []),
+        ...(encounterOffer ? ["dungeon_encounter"] : [])],
     },
   });
 }

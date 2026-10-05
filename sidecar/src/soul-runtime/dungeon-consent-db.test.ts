@@ -6,6 +6,7 @@ import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, co
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
+import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
   const schema = `ai_mmo_dungeon_test_${crypto.randomUUID().replaceAll("-", "")}`, boot = crypto.randomUUID();
@@ -315,6 +316,36 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       const after=await post("/dungeon-preparations/current",currentInput);
       expect((await after.json() as any).current).toBe(false);
     } finally {keys.forEach((key,i)=>{if(old[i]===undefined)delete process.env[key];else process.env[key]=old[i];});}
+  });
+  test("encounter hydration uses latest persisted exact-five native reads without leases", async()=>{
+    const f=await approvedRun(), now=Date.now()+1, store=new ContinuousLifeStore(fixture);
+    const bodies=f.events.map(e=>e.soul_id+100);
+    const events=f.events.map((e,i)=>({...e,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:now,observed_at_ms:now,payload:{dungeon_encounter_observation:{
+        instance:{character_guid:bodies[i],actor_generation:7,native_generation:22+i,dungeon_id:6,map_id:36,
+          instance_id:44,group_guid:55,actor_phase_mask:1,member_character_guids:bodies,
+          native_role:["tank","healer","damage","damage","damage"][i],alive:true,in_combat:false,
+          encounter_authority_available:false,gameplay_completion_observed:false,evidence_source:"native_dungeon_instance_membership"},
+        target:{guid:"f130000284000064",entry:644,phase_mask:1,distance_yards:12,alive:true,hostile:true,
+          attackable:true,evidence_source:"native_dungeon_hostile_creature"}}}}));
+    for(const e of events) await store.ingest(e);
+    // Outstanding preparation cannot be silently replaced with encounter consent.
+    expect(await hydrateDungeonEncounterOffer(fixture,events[0],bodies[0],cohort,true,now)).toBeNull();
+    await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id IN (?)",
+      [f.decisions.map(d=>d.activity.activity_id)]);
+    const offer=await hydrateDungeonEncounterOffer(fixture,events[0],bodies[0],cohort,true,now);
+    if(now%120000<110000) {
+      expect(offer?.members.map(m=>m.soul_id)).toEqual(events.map(e=>e.soul_id));
+      expect(offer?.execution_available).toBe(false);
+    } else expect(offer).toBeNull();
+    expect(await states(f)).toEqual([]);
+    await db.query("UPDATE dungeon_fixture_characters SET online=0 WHERE guid=?",[bodies[4]]);
+    expect(await hydrateDungeonEncounterOffer(fixture,events[0],bodies[0],cohort,true,now)).toBeNull();
+    await db.query("UPDATE dungeon_fixture_characters SET online=1 WHERE guid=?",[bodies[4]]);
+    const changed={...events[4],event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:now+1,observed_at_ms:now+1,payload:{}};
+    await store.ingest(changed);
+    expect(await hydrateDungeonEncounterOffer(fixture,events[0],bodies[0],cohort,true,now+1)).toBeNull();
   });
   test("expiry, restart and acknowledged attempts cannot be renewed or replayed", async () => {
     const f = await approvedRun(), run = await claimDungeonRun(fixture, f.input, cohort);

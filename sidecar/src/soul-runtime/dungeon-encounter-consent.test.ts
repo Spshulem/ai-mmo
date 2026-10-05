@@ -4,6 +4,7 @@ import { buildDungeonEncounterOffer, dungeonEncounterConstraints, DungeonEncount
   DungeonEncounterOfferSchema, validateDungeonEncounterConsentSet, validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
 import type { DungeonConsent } from "./dungeon-consent.ts";
 import { lifeJudgment } from "./judgment.ts";
+import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 
 function fixture() {
   const nowMs=1_000_000, bootId=crypto.randomUUID();
@@ -38,6 +39,44 @@ function fixture() {
   return {nowMs,bootId,cohort,events,candidates,offer,approvals,fresh:structuredClone(events)};
 }
 const observation=(event:any)=>event.payload.dungeon_encounter_observation;
+
+test("server hydration is gated and reads only the exact mapped online native roster",async()=>{
+  const f=fixture(); let calls=0;
+  const rows=f.events.map((e,i)=>({soul_id:e.soul_id,character_guid:101+i,event_id:e.event_id,
+    source_boot_id:e.source.boot_id,actor_generation:e.actor_generation,occurred_at_ms:e.occurred_at_ms,
+    observed_at_ms:e.observed_at_ms,payload_json:JSON.stringify(e.payload)}));
+  const db={query:async(sql:string,args:unknown[])=>{
+    calls++; expect(sql).toContain("c.online=1"); expect(sql).toContain("r.boot_id=?");
+    expect(sql).toContain("p.character_guid IN (?)"); expect(sql).toContain("LIMIT 6");
+    expect(args[2]).toEqual([101,102,103,104,105]); expect(args[3]).toHaveLength(100);
+    return [rows,[]];
+  }} as never;
+  const hydrate=(enabled=true,event=f.events[0]!,cohort=f.cohort)=>
+    hydrateDungeonEncounterOffer(db,event,101,cohort,enabled,f.nowMs);
+  expect(await hydrate(false)).toBeNull();
+  expect(await hydrate(true,{...f.events[0]!,actor_generation:999})).toBeNull();
+  expect(await hydrate(true,{...f.events[0]!,soul_id:101,actor_soul_id:101})).toBeNull();
+  expect(await hydrate(true,f.events[0]!,new Set([1]))).toBeNull(); expect(calls).toBe(0);
+  expect(await hydrate()).toEqual(f.offer); expect(calls).toBe(1);
+  expect((await hydrate())?.execution_available).toBe(false);
+  rows[0]!.occurred_at_ms=f.nowMs; expect(await hydrate()).toBeNull();
+});
+test("hydration never repairs missing, stale, malformed or contradictory peer reads",async()=>{
+  for(const change of ["missing","malformed","stale","target","duplicate","remapped","offline"]) {
+    const f=fixture(); const rows=f.events.map((e,i)=>({soul_id:e.soul_id,character_guid:101+i,event_id:e.event_id,
+      source_boot_id:e.source.boot_id,actor_generation:e.actor_generation,occurred_at_ms:e.occurred_at_ms,
+      observed_at_ms:e.observed_at_ms,payload_json:JSON.stringify(e.payload)}));
+    if(change==="missing") rows[2]!.event_id="";
+    if(change==="malformed") rows[2]!.payload_json="{";
+    if(change==="stale") rows[2]!.occurred_at_ms-=10000;
+    if(change==="target") {const p=JSON.parse(rows[2]!.payload_json);p.dungeon_encounter_observation.target.guid="f130000284000065";rows[2]!.payload_json=JSON.stringify(p);}
+    if(change==="duplicate") rows[2]=rows[1]!;
+    if(change==="remapped") rows[2]!.character_guid=999;
+    if(change==="offline") rows.pop();
+    const db={query:async()=>[rows,[]]} as never;
+    expect(await hydrateDungeonEncounterOffer(db,f.events[0]!,101,f.cohort,true,f.nowMs)).toBeNull();
+  }
+});
 
 test("exact five owner-native target reads produce stable finite consent suggestions, not permission",()=>{
   const f=fixture(); expect(f.offer.execution_available).toBe(false);
