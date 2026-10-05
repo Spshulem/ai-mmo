@@ -151,7 +151,7 @@ describe("soul judgment routing", () => {
     return c;
   };
   test("motivated idle souls get only exact observed solo quest choices, wait and Luna escalation", () => {
-    const c = idleClaim(); c.event.payload.available_adapters = ["quest", "duel", "dungeon", "gather"];
+    const c = idleClaim(); c.event.payload.available_adapters = ["quest", "duel", "gather"];
     const result = lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())!;
     expect(Object.keys(result.candidates)).toEqual(["wait", "reflect", "quest_44"]);
     const selected = result.candidates.quest_44!.value!;

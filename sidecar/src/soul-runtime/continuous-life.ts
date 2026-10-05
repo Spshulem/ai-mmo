@@ -4,6 +4,7 @@ import { validateRecoveryScope } from "./recovery.ts";
 import { validateGatheringScope } from "./gathering.ts";
 import { validateDuelScope } from "./continuous-duel.ts";
 import { validatePartyDepartureScope } from "./party-departure.ts";
+import { validateDungeonPreparationScope } from "./dungeon-offer.ts";
 
 const boundedText = z.string().trim().min(1).max(500);
 const evidenceRef = z.string().uuid();
@@ -198,6 +199,7 @@ export function validateDecisionCapabilities(decision: SoulLifeDecision, event: 
   if (decision.activity.adapter === "gather") validateGatheringScope(decision, event);
   if (decision.activity.adapter === "duel") validateDuelScope(decision, event);
   if (decision.activity.adapter === "leave_party") validatePartyDepartureScope(decision, event);
+  if (decision.activity.adapter === "dungeon") validateDungeonPreparationScope(decision, event);
   if (decision.activity.adapter === "quest") {
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
@@ -239,6 +241,13 @@ Motivations may be revised only from cited evidence. Relationships are direction
 not executable authority. dungeon_observation is read-only native Deadmines catalog/role/lock/idle evidence.
 It is not dungeon queue permission, consent from peers, gear adequacy, a travel path, party entry,
 encounter progress or loot. execution_available is false; do not invent a dungeon activity from it.
+Only a server-hydrated dungeon_preparation_offer and offered dungeon adapter allow your own independent
+choice to prepare for its exact roster. Peers have not consented. You may decline or choose another activity.
+If you commit, target_ids is [6], participant_soul_ids is exactly the other four offered soul IDs,
+item_id, quantity and max_price_copper are null, and constraints is exactly ["dungeon_run:<offered run_id>"].
+expires_after_ms must fit before the offer's absolute expires_at_ms at decision time (at most 300 seconds).
+This permits only finite queue preparation, not instance travel, encounters, combat, bosses, loot or completion.
+Luna owns this independent choice; a roster, persona, JEV ranking or another player's plan is not your consent.
 A committed activity must use exactly one offered deterministic adapter with finite scope, review
 and expiry. Populate every scope field, using empty arrays and null when a bounded
 field does not apply. A quest activity must select exactly one eligible_target_id from the triggering

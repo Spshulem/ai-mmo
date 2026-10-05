@@ -23,6 +23,7 @@ import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./pa
 import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureClaimError } from "./party-departure-store.ts";
 import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts";
 import { bindDungeonObservation } from "./dungeon-observation.ts";
+import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 import { claimDungeonRun, commitDungeonDispatch, currentDungeonPreparation, DungeonClaimError } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
@@ -150,6 +151,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
     ? partyDepartureOpportunity(event) : null;
   const departure = party && body && party.character_guid === Number(body.character_guid) ? party : null;
   const duelCohort=gatheringObservationCohort(jevConfig());
+  const dungeonOffer = body ? await hydrateDungeonPreparationOffer(db,event,Number(body.character_guid),duelCohort,
+    process.env.AI_MMO_SOUL_DUNGEON_ENABLED === "1") : null;
   const duels=[];
   if (process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED==='1' && duelCohort.has(event.soul_id) && body &&
       Array.isArray(event.payload.duel_observations)) {
@@ -182,6 +185,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
         event.kind === "quest.snapshot" && body
         ? bindDungeonObservation(event.payload.dungeon_observation, Number(body.character_guid), event.actor_generation ?? -1) : null,
       party_departure: departure,
+      dungeon_preparation_offer: dungeonOffer,
       duel_observations:duels,
       eligible_quests: rows.map(row => ({ id: Number(row.quest), title: String(row.title ?? "").slice(0, 200),
         objectives: String(row.objectives ?? "").slice(0, 800),
@@ -199,7 +203,7 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
       })),
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
         ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : []),
-        ...(departure ? ["leave_party"] : []),...(duels.length ? ["duel"] : [])],
+        ...(departure ? ["leave_party"] : []),...(duels.length ? ["duel"] : []),...(dungeonOffer ? ["dungeon"] : [])],
     },
   });
 }

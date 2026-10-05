@@ -185,13 +185,13 @@ export class ContinuousLifeStore {
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-        WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
-        WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+        WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
         SET l.state=IF(l.boot_id=?,'expired','indeterminate')
         WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
@@ -257,7 +257,7 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET s.active_activity_id=NULL,s.state_version=s.state_version+1
-          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active')
+          WHERE s.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_execution_lease l
@@ -265,14 +265,14 @@ export class ContinuousLifeStore {
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET l.state='indeterminate'
-          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND l.state IN ('issued','acknowledged')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon') AND l.state IN ('issued','acknowledged')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
         await connection.execute(`UPDATE soul_activity_plan a
           JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
           JOIN soul_life_event e ON e.event_id=d.trigger_event_id
           SET a.state=IF(a.state='active','failed','expired')
-          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active')
+          WHERE a.soul_id=? AND a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon') AND a.state IN ('approved','active')
             AND (e.source_boot_id<>? OR e.actor_generation<>?)`, [event.soul_id,
           event.source.boot_id, event.actor_generation]);
       }

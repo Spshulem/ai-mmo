@@ -5,6 +5,7 @@ import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { claimDungeonRun, commitDungeonDispatch } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
+import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
   const schema = `ai_mmo_dungeon_test_${crypto.randomUUID().replaceAll("-", "")}`, boot = crypto.randomUUID();
@@ -39,7 +40,11 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
   }, 30000);
   async function approvedRun(model = "gpt-5.6-luna") {
     const souls = Array.from({ length: 5 }, () => ++nextSoul), run = `dungeon_run:${crypto.randomUUID()}`;
-    const store = new ContinuousLifeStore(fixture), events: any[] = [], decisions: any[] = [];
+    const store = new ContinuousLifeStore(fixture), events: any[] = [], decisions: any[] = [], started=Date.now();
+    const observations= souls.map((soul,i)=>({ character_guid:soul+100,actor_generation:7,native_generation:22+i,
+      dungeon_id:6,dungeon_map_id:36,level:20,minimum_level:15,maximum_level:25,team_id:0,talent_points:11,
+      native_role:["tank","healer","damage","damage","damage"][i],level_in_catalog_range:true,native_lock_present:false,
+      idle_for_lfg:true,execution_available:false,evidence_source:"native_lfg_readiness" }));
     for (let i = 0; i < 5; i++) {
       const soul = souls[i]!, now = Date.now();
       await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
@@ -55,12 +60,15 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       const event = { event_id: crypto.randomUUID(), soul_id: soul, source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
         dedupe_key: crypto.randomUUID(), kind: "quest.snapshot", actor_soul_id: soul, actor_generation: 7,
         occurred_at_ms: now, observed_at_ms: now, audience: "self", authority: "observed", payload_version: 1,
-        payload: { dungeon_observation: observation, available_adapters: ["dungeon"] } };
+        payload: { dungeon_observation: observation, available_adapters: ["dungeon"],dungeon_preparation_offer:{
+          run_id:run.slice(12),boot_id:boot,dungeon_id:6,dungeon_map_id:36,window_start_ms:started,
+          expires_at_ms:started+300000,members:observations.map((observation,j)=>({soul_id:souls[j],observation})),
+          preparation_available:true,execution_available:false,evidence_source:"persisted_native_roster" } } };
       const decision = { decision_id: crypto.randomUUID(), disposition: "commit", motivation: { change: "revise", evidence: [event.event_id],
         state: { aspirations: [], concerns: [], preferences: [], uncertainties: [], summary: "Choose one bounded run independently." } },
         relationships: [], speech: null, activity: { activity_id: crypto.randomUUID(), adapter: "dungeon", purpose: "One Deadmines attempt",
           scope: { objective: "Exact one-run scope", target_ids: [6], participant_soul_ids: souls.filter(id => id !== soul),
-            item_id: null, quantity: null, max_price_copper: null, constraints: [run] }, review_after_ms: 5000, expires_after_ms: 300000 },
+            item_id: null, quantity: null, max_price_copper: null, constraints: [run] }, review_after_ms: 5000, expires_after_ms: 240000 },
         attention: { routine_event_kinds: [], review_after_ms: 5000 }, rationale: "My own choice", evidence: [event.event_id] };
       await store.ingest(event); const claim = await store.claim("dungeon-fixture", soul);
       expect((await store.commit(claim!, decision, { model: i === 4 ? model : "gpt-5.6-luna" })).committed).toBe(true);
@@ -72,6 +80,28 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     const [rows] = await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE activity_id IN (?) ORDER BY soul_id", [f.decisions.map(d => d.activity.activity_id)]);
     return rows.map(row => row.state);
   }
+  test("persisted online readiness creates one shared offer without minting leases; changed epoch retires preparation",async()=>{
+    const f=await approvedRun(), now=Date.now();
+    const offered=await hydrateDungeonPreparationOffer(fixture,f.events[0],f.events[0].soul_id+100,cohort,true,now);
+    // Builder deliberately withholds offers during the last ten seconds of a
+    // window, when even the minimum decision lifetime cannot fit.
+    if(now%300000<290000){
+      expect(offered?.members.map(m=>m.soul_id)).toEqual(f.events.map(e=>e.soul_id));
+      expect(offered?.execution_available).toBe(false);
+      expect(await hydrateDungeonPreparationOffer(fixture,f.events[1],f.events[1].soul_id+100,cohort,true,now)).toEqual(offered);
+    }else expect(offered).toBeNull();
+    expect(await states(f)).toEqual([]);
+    await claimDungeonRun(fixture,f.input,cohort);
+    const store=new ContinuousLifeStore(fixture), changed=structuredClone(f.events[0]);
+    changed.event_id=crypto.randomUUID();changed.dedupe_key=crypto.randomUUID();changed.actor_generation++;
+    changed.occurred_at_ms=Date.now();changed.observed_at_ms=changed.occurred_at_ms;
+    await store.ingest(changed);
+    const [life]=await db.query<any[]>("SELECT active_activity_id FROM soul_life_state WHERE soul_id=?",[changed.soul_id]);
+    expect(life[0].active_activity_id).toBeNull();
+    const [leases]=await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE soul_id=?",[changed.soul_id]);
+    expect(leases.map(l=>l.state)).toEqual(["indeterminate"]);
+    await expect(commitDungeonDispatch(fixture,{...f.input,run_constraint:f.decisions[0].activity.scope.constraints[0]},cohort)).rejects.toThrow();
+  });
   test("reversed concurrent rosters produce the same exact five immutable leases, never native permission", async () => {
     const f = await approvedRun();
     const [a, b] = await Promise.all([claimDungeonRun(fixture, f.input, cohort),

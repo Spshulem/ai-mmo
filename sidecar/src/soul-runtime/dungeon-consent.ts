@@ -1,4 +1,5 @@
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
+import { validateDungeonPreparationScope } from "./dungeon-offer.ts";
 import { SoulLifeEventSchema, validateDecisionForEvent, type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
 
 /** Preparation contract only. This does not offer an adapter, issue a lease,
@@ -50,6 +51,7 @@ export function validateDungeonConsentSet(input: {
         event.audience !== "self" || event.actor_soul_id !== approval.soulId ||
         event.actor_generation !== row.actor_generation) deny("independent_consent_required");
     const decision = validateDecisionForEvent(approval.decision, event), activity = decision.activity!;
+    validateDungeonPreparationScope(decision,event,approval.committedAtMs);
     const scope = activity.scope;
     const peers = scope.participant_soul_ids.slice().sort((a, b) => a - b);
     const expected = roster.filter(id => id !== approval.soulId);

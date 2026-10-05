@@ -16,14 +16,17 @@ function fixture() {
       source: { kind: "native", identity: "worldserver.quest", boot_id: bootId }, dedupe_key: "fixture",
       kind: "quest.snapshot", actor_soul_id: soulId, actor_generation: 7,
       occurred_at_ms: nowMs - 100, observed_at_ms: nowMs - 99, audience: "self", authority: "observed",
-      payload_version: 1, payload: { dungeon_observation: { ...row } } });
+      payload_version: 1, payload: { dungeon_observation: { ...row }, dungeon_preparation_offer: {
+        run_id:run.slice(12),boot_id:bootId,dungeon_id:6,dungeon_map_id:36,window_start_ms:nowMs-100,
+        expires_at_ms:nowMs+299900,members:fresh.map((observation,j)=>({soul_id:j+1,observation})),
+        preparation_available:true,execution_available:false,evidence_source:"persisted_native_roster" } } });
     const decision = SoulLifeDecisionSchema.parse({ decision_id: crypto.randomUUID(), disposition: "commit",
       motivation: { change: "retain", evidence: [event.event_id] }, relationships: [], speech: null,
       activity: { activity_id: activityId, adapter: "dungeon", purpose: "Attempt one Deadmines run",
         scope: { objective: "Attempt this exact run", target_ids: [6],
           participant_soul_ids: [1, 2, 3, 4, 5].filter(id => id !== soulId),
           item_id: null, quantity: null, max_price_copper: null, constraints: [run] },
-        review_after_ms: 5000, expires_after_ms: 300000 },
+        review_after_ms: 5000, expires_after_ms: 240000 },
       attention: { routine_event_kinds: [], review_after_ms: 5000 }, rationale: "My own choice",
       evidence: [event.event_id] });
     return { soulId, activityId, activityVersion: 1, decision, event, model: "gpt-5.6-luna",
