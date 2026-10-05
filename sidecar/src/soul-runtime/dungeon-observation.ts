@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const DungeonObservationSchema = z.object({
   character_guid: z.number().int().positive(), native_generation: z.number().int().nonnegative(),
+  actor_generation: z.number().int().nonnegative(),
   dungeon_id: z.literal(6), dungeon_map_id: z.literal(36),
   level: z.number().int().min(1).max(80), minimum_level: z.number().int().min(1).max(80),
   maximum_level: z.number().int().min(1).max(80), team_id: z.union([z.literal(0), z.literal(1)]),
@@ -14,6 +15,6 @@ export const DungeonObservationSchema = z.object({
 /** Readiness facts never offer execution, consent, gear suitability or a path. */
 export function bindDungeonObservation(raw: unknown, characterGuid: number, generation: number) {
   const parsed = DungeonObservationSchema.safeParse(raw);
-  return parsed.success && parsed.data.character_guid === characterGuid && parsed.data.native_generation === generation
+  return parsed.success && parsed.data.character_guid === characterGuid && parsed.data.actor_generation === generation
     ? parsed.data : null;
 }

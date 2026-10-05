@@ -3,7 +3,7 @@ import { bindDungeonObservation } from "./dungeon-observation.ts";
 import { hydrateNativeQuestTargets } from "./continuous-life-route.ts";
 import { SoulLifeEventSchema, offeredLifeAdapters } from "./continuous-life.ts";
 
-const observed = { character_guid: 10, native_generation: 2, dungeon_id: 6, dungeon_map_id: 36,
+const observed = { character_guid: 10, actor_generation: 2, native_generation: 22, dungeon_id: 6, dungeon_map_id: 36,
   level: 20, minimum_level: 15, maximum_level: 25, team_id: 0, talent_points: 11, native_role: "tank",
   level_in_catalog_range: true, native_lock_present: false, idle_for_lfg: true,
   execution_available: false, evidence_source: "native_lfg_readiness" };
@@ -11,6 +11,8 @@ test("native dungeon observations remain bound to the exact body and generation"
   expect(bindDungeonObservation(observed, 10, 2)?.native_role).toBe("tank");
   expect(bindDungeonObservation(observed, 11, 2)).toBeNull();
   expect(bindDungeonObservation(observed, 10, 3)).toBeNull();
+  expect(bindDungeonObservation({ ...observed, native_generation: 23 }, 10, 2)?.native_generation).toBe(23);
+  expect(bindDungeonObservation({ ...observed, actor_generation: 3 }, 10, 2)).toBeNull();
 });
 test("hydration admits readiness only for the fixed cohort and never offers dungeon execution", async () => {
   const prior = { mode: process.env.SOUL_JEV_MODE, cohort: process.env.SOUL_JEV_COHORT };

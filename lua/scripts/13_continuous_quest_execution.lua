@@ -222,8 +222,13 @@ function E.dungeon_observation(player,enabled)
     if enabled~=true or type(player.ReadSoulDungeonObservation)~='function' then return nil end
     local ok,row=pcall(player.ReadSoulDungeonObservation,player)
     if ok and type(row)=='table' and row.evidence_source=='native_lfg_readiness'
-        and row.character_guid==player:GetGUIDLow() and row.native_generation==generation(player)
-        and row.execution_available==false then return row end
+        and row.character_guid==player:GetGUIDLow()
+        and integer(row.native_generation,0,9007199254740991) and row.execution_available==false then
+        -- Lua body epochs and native authority generations are independent.
+        -- Capture both; bind this observed event to its own Lua actor epoch.
+        row.actor_generation=generation(player)
+        return row
+    end
 end
 
 local function snapshot(player,candidate,boot)
