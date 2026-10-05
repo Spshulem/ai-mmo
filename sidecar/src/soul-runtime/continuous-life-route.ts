@@ -356,7 +356,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   route.post("/dungeon-encounters/melee-action",zValidator("json",DungeonEncounterMeleeActionSchema),async c=>{
     if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1")return c.json({error:"dungeon_encounter_unavailable"},409);
     try{return c.json(await authorizeDungeonEncounterMeleeAction(getDb(),c.req.valid("json"),gatheringObservationCohort(jevConfig())))}
-    catch(error){if(error instanceof DungeonEncounterClaimError)return c.json({error:error.code},409);throw error}
+    catch(error){if(error instanceof DungeonEncounterClaimError)return c.json({error:"dungeon_encounter_unavailable"},409);throw error}
   });
   route.post("/dungeon-encounters/observations",zValidator("json",DungeonEncounterObservationBatchSchema),async c=>{
     try {
