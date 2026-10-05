@@ -229,8 +229,8 @@ export async function listDungeonEncounterCandidates(db:Pool,bootId:string,cohor
   const now=Date.now();
   for(const row of rows)try{
     const event=eventFrom(row),decision=SoulLifeDecisionSchema.parse(decode(row.result_json));
-    if(!cohort.has(event.soul_id)||decision.disposition!=="commit"||decision.decision_id!==row.parent_decision_id||
-      decision.activity?.activity_id!==row.activity_id||lifeDigest(decision)!==row.result_hash||
+    if(!cohort.has(event.soul_id)||decision.disposition!=="commit"||!decision.activity||decision.decision_id!==row.parent_decision_id||
+      decision.activity.activity_id!==row.activity_id||lifeDigest(decision)!==row.result_hash||
       lifeDigest(decision.activity.scope)!==lifeDigest(decode(row.scope_json)))continue;
     const offer=validateDungeonEncounterScope(decision,event,Number(row.committed_ms));
     const own=offer.members.find(m=>m.soul_id===event.soul_id);
