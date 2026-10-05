@@ -95,6 +95,14 @@ inline int ReadSoulDungeonEncounter(lua_State* L,Player* p)
     string("evidence_source","native_encounter_owner_bridge");number("character_guid",own->body);
     number("native_generation",own->nativeGeneration);number("actor_generation",own->actorGeneration);
     number("expires_at_ms",view->request.expires);number("observed_at_ms",view->observed);
+    auto defeat=p->soulEncounterMail.ReadNativeDefeat();
+    lua_pushboolean(L,bool(defeat));lua_setfield(L,-2,"target_defeat_observed");
+    if(defeat){
+        string("defeat_evidence_source","native_unit_kill_action");string("defeat_action_id",defeat->action);
+        number("defeat_spell_id",defeat->spell);number("defeat_observed_at_ms",defeat->observed);
+        std::ostringstream hex;hex<<std::hex<<std::setfill('0')<<std::setw(16)<<defeat->request.targetGuid;
+        string("defeat_target_guid",hex.str());number("defeat_target_entry",defeat->request.targetEntry);
+    }
     auto action=p->soulEncounterMail.ReadMelee();
     if(action){string("melee_action_id",action->id);lua_pushboolean(L,!action->spent&&action->expires>AiMmoContinuousDuel::Now());lua_setfield(L,-2,"melee_action_pending");}
     auto* target=p->GetMap()?p->GetMap()->GetCreature(ObjectGuid(view->request.targetGuid)):nullptr;

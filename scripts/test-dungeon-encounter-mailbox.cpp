@@ -30,6 +30,30 @@ struct Fixture{
     void ConsumeAll(){for(unsigned i=0;i<5;++i){assert(Submit(i));Advance(i);assert(Ack(i));Advance(i);}}
 };
 int main(){
+    for(bool cast:{false,true})for(unsigned fault=0;fault<9;++fault){
+     Fixture f;f.ConsumeAll();auto r=RequestFor(0);auto& m=*f.mail[0];
+     if(cast){assert(m.SubmitCast(r,Id(90),686,r.targetGuid,false,18000,10000));
+      assert(m.BeginCast(r,SnapshotFor(r),10000,f.gate,true));
+      if(fault!=2)assert(m.BeginCastImpact(r,Id(90),686,r.targetGuid,10000,f.gate));
+     }else{assert(m.SubmitMelee(r,Id(90),12000,10000));
+      if(fault!=2)assert(m.BeginMelee(r,SnapshotFor(r),10000,f.gate));}
+     auto exact=r;auto id=Id(90);uint32_t spell=cast?686:0;uint64_t now=10000;
+     if(fault==1)id=Id(91);
+     if(fault==3)exact.targetGuid++;
+     if(fault==4)spell=cast?687:686;
+     if(fault==5){now=cast?18000:12000;for(unsigned i=0;i<5;++i)f.Advance(i,now);assert(f.gate.Allows(r,now));}
+     if(fault==6)assert(f.mail[4]->Cancel(RequestFor(4),26,[&](Request const& v){f.gate.Withdraw(v);}));
+     if(fault==7)assert(m.BindActor({r.boot,22,1},[&](Request const& v){f.gate.Withdraw(v);}));
+     assert(m.RecordNativeDefeat(exact,id,spell,fault!=8,now,f.gate)==(fault==0));
+     if(fault==0){auto receipt=m.ReadNativeDefeat();assert(receipt&&Exact(receipt->request,r)&&receipt->action==Id(90));
+      assert(m.Read()->phase=="consumed"); // No invented terminal settlement.
+      assert(!m.RecordNativeDefeat(r,Id(90),spell,true,10001,f.gate));
+      assert(m.BindActor({r.boot,22,1},[&](Request const& v){f.gate.Withdraw(v);}));assert(!m.ReadNativeDefeat());}
+    }
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(1);auto& m=*f.mail[1];
+     assert(m.SubmitCast(r,Id(90),2050,101,true,18000,10000));assert(m.BeginCast(r,SnapshotFor(r),10000,f.gate,true));
+     assert(m.BeginCastImpact(r,Id(90),2050,101,10000,f.gate));
+     assert(!m.RecordNativeDefeat(r,Id(90),2050,true,10000,f.gate));}
     for(bool heal:{false,true}){
      Fixture f;f.ConsumeAll();unsigned i=heal?1:0;auto r=RequestFor(i);uint64_t recipient=heal?101:r.targetGuid;
      assert(!f.mail[i]->SubmitCast(r,Id(70),2050,recipient,heal,18001,10000));

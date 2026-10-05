@@ -48,6 +48,17 @@ for required in ['HasSpell(info->Id)','IsInSpec(p->GetActiveSpec())','SPELL_EFFE
     assert required in spell,required
 assert 'GetSoulDungeonCastAction()==c->id' in cast
 assert 'UpdateCastAction(this)' in (root/'runtime/patches/azerothcore-dungeon-encounter-cast.patch').read_text()
+defeat=(root/'runtime/native/AiMmoDungeonEncounterDefeatNative.h').read_text()
+for required in ['!target->IsAlive()', 'victim->IsAlive()', 'CurrentEncounterScope(p,view->request)',
+                 'spell->GetSoulDungeonCastAction()!=cast->id', 'AllowsMeleeImpact(p,target)',
+                 'RecordNativeDefeat', 'AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED']:
+    assert required in defeat,required
+assert 'Unit::Kill(' not in defeat and 'setDeathState(' not in defeat
+assert 'ScopedNativeDefeat soulNativeDefeat(killer, victim, attackType, spellProto, spell);' in (root/'runtime/patches/azerothcore-dungeon-encounter-defeat.patch').read_text()
+assert 'azerothcore-dungeon-encounter-defeat.patch' in setup
+bridge=(root/'runtime/native/AiMmoDungeonEncounterLua.h').read_text()
+assert 'native_unit_kill_action' in bridge and 'target_defeat_observed' in bridge
+assert 'lua_pushboolean(L,false);lua_setfield(L,-2,"gameplay_completion_observed")' in bridge
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
                  'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',

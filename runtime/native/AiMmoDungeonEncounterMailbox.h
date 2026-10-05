@@ -18,6 +18,7 @@ public:
     struct CastAction { std::string id; uint64_t expires=0; uint32_t spell=0; uint64_t recipient=0;
         bool heal=false,executing=false,spent=false,effectExecuting=false;
         std::shared_ptr<AiMmoSpellCompletion const> completion; };
+    struct NativeDefeat { Request request; std::string action; uint32_t spell=0; uint64_t observed=0; };
 private:
     std::mutex mutex;
     std::optional<Actor> actor;
@@ -30,6 +31,7 @@ private:
     std::optional<MeleeAction> approach;
     std::optional<CastAction> cast;
     std::optional<CastOffer> castOffer;
+    std::optional<NativeDefeat> nativeDefeat;
     bool guarded=false;
     static bool Terminal(std::string const& phase)
     { return phase=="denied"||phase=="cancelled"||phase=="expired"||phase=="failed"; }
@@ -48,6 +50,26 @@ private:
             now<cast->expires&&current->phase=="consumed"&&!current->cancel&&Bound(exact)&&Exact(current->request,exact)&&gate.Allows(exact,now);
     }
 public:
+    // Called only by the real core death observer, never a Lua submission.
+    // This is one actor's attributed defeat evidence, NOT party completion,
+    // loot custody, a new permit, or settlement of any execution lease.
+    bool RecordNativeDefeat(Request const& exact,std::string const& id,uint32_t spell,bool observedDead,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!observedDead||nativeDefeat||!current||current->phase!="consumed"||current->cancel||!Bound(exact)||
+            !Exact(current->request,exact)||!AiMmoSoulAuthority::ValidId(id)||!gate.Allows(exact,now))return false;
+        bool swing=!spell&&melee&&melee->id==id&&melee->spent&&melee->executing&&now<melee->expires;
+        bool castImpact=spell&&cast&&!cast->heal&&cast->effectExecuting&&
+            CastCurrentLocked(exact,id,spell,exact.targetGuid,now,gate);
+        if(!swing&&!castImpact)return false;
+        nativeDefeat=NativeDefeat{exact,id,spell,now};return true;
+    }
+    std::optional<NativeDefeat> ReadNativeDefeat()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!nativeDefeat||!current||!Exact(current->request,nativeDefeat->request)||!Bound(nativeDefeat->request))return {};
+        return nativeDefeat;
+    }
     void SetGuarded(bool value){std::lock_guard<std::mutex> lock(mutex);guarded=value;}
     bool Guarded(){std::lock_guard<std::mutex> lock(mutex);return guarded;}
     bool SubmitMelee(Request const& exact,std::string const& id,uint64_t expires,uint64_t now)
@@ -172,6 +194,7 @@ public:
         bool changed=actor&&(actor->boot!=next.boot||actor->nativeGeneration!=next.nativeGeneration||
             actor->actorGeneration!=next.actorGeneration);
         if(changed&&current&&!Terminal(current->phase)){current->cancel=true;withdraw(current->request);}
+        if(changed)nativeDefeat.reset();
         actor=next;return true;
     }
     template<class Selected>
@@ -183,7 +206,7 @@ public:
         if(current&&Exact(current->request,r))return !current->cancel&&!Terminal(current->phase);
         if((current&&!Terminal(current->phase))||runs.size()>=128||runs.count(r.run)||dispatches.count(r.dispatch)||leases.count(own->lease))return false;
         runs.insert(r.run);dispatches.insert(r.dispatch);leases.insert(own->lease);
-        current=View{r};return true; // enqueue, never admission or consumption
+        nativeDefeat.reset();current=View{r};return true; // enqueue, never admission or consumption
     }
     template<class Withdraw>
     bool Acknowledge(Request const& exact,uint64_t generation,bool consumed,Withdraw withdraw)

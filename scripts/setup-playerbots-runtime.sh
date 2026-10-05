@@ -489,6 +489,10 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
   "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoDungeonEncounterAuthority::AllowsEncounterHeal(healer, victim)' \
   "src/server/game/Spells/Spell.cpp" 'ScopedCastImpact soulCastImpact' \
   "src/server/game/Spells/Spell.cpp" 'AiMmoDungeonEncounterAuthority::AllowsSpellCast(m_caster, m_spellInfo, m_soulDungeonCastAction'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterDefeatNative.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonEncounterDefeatNative.h"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-defeat.patch" --unidiff-zero \
+  "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoDungeonEncounterDefeatNative.h"' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'ScopedNativeDefeat soulNativeDefeat(killer, victim, attackType, spellProto, spell);'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonEncounterNative.h"' \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;'
