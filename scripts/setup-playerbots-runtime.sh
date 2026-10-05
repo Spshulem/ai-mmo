@@ -355,6 +355,9 @@ if ! grep -Fq "stable 1/4 cohort" \
 fi
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-tank-preserve-build.patch" \
   "src/Ai/Base/Actions/LfgActions.cpp" "Never reseed a build with existing talent points."
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-lfg-earned-cohort.patch" \
+  "src/Ai/Base/Actions/LfgActions.cpp" "Stored proposal: preserve earned cohort state." \
+  "src/Ai/Base/Actions/LfgActions.cpp" "Packet proposal: preserve earned cohort state."
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-cadence.patch" \
   "src/Ai/Base/Strategy/LfgStrategy.cpp" "persistent autonomous realm needs enough concurrent participants"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-autonomous-lfg-telemetry.patch" \

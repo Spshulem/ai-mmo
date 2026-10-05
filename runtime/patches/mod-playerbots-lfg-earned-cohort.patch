@@ -1,0 +1,25 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -277,5 +277,9 @@
+-        if (RandomPlayerbotMgr::instance().IsRandomBot(bot) && !bot->GetGroup())
++        // Stored proposal: preserve earned cohort state.
++        // Soul cohort acceptance must not mint money, repair or restock.
++        // Keep the ordinary proposal packet and core admission unchanged.
++        if (RandomPlayerbotMgr::instance().IsRandomBot(bot) && !bot->GetGroup() &&
++            !AiMmoContinuousDuel::Selected(bot->GetGUID().GetCounter()))
+         {
+             RandomPlayerbotMgr::instance().Refresh(bot);
+             botAI->ResetStrategies();
+         }
+@@ -312,5 +316,9 @@
+-            if (RandomPlayerbotMgr::instance().IsRandomBot(bot) && !bot->GetGroup())
++            // Packet proposal: preserve earned cohort state.
++            // Soul cohort acceptance must not mint money, repair or restock.
++            // Keep the ordinary proposal packet and core admission unchanged.
++            if (RandomPlayerbotMgr::instance().IsRandomBot(bot) && !bot->GetGroup() &&
++                !AiMmoContinuousDuel::Selected(bot->GetGUID().GetCounter()))
+             {
+                 RandomPlayerbotMgr::instance().Refresh(bot);
+                 botAI->ResetStrategies();
+             }

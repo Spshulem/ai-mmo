@@ -30,6 +30,7 @@ jobs:
       - name: Shell and publication checks
         run: |
           python3 scripts/test-lfg-preserve-build-install.py
+          python3 scripts/test-lfg-earned-cohort.py
           python3 scripts/test-native-control-install.py
           python3 scripts/test-dungeon-observation-native.py
           python3 scripts/test-community-chat-audit.py

@@ -80,3 +80,18 @@ leases. Preserve normal role/proposal/teleport and human-consent boundaries.
 Then add native instance/encounter/final-boss/loot receipts, durable settlement and
 reassessment. Cancellation, expiry, restart and model failure must never replay a
 dispatch or mark a run complete. No execution rollout is justified by this module.
+
+## Earned state at native proposal acceptance
+
+Both upstream proposal-acceptance branches invoke the random-bot refresh when
+the actor is not yet grouped. The inspected refresh repairs durability without
+charging, refills health/power and adds generated copper. Accepting a proposal
+therefore cannot establish earned economy/progression provenance on its own.
+
+The tracked earned-cohort patch skips that synthetic refresh and its associated
+strategy reset for the existing fixed hundred-body soul selector. It does not
+change queue/proposal packets, core matching, role checks, normal AI reset or
+outside-cohort random-bot behavior. Both branches have distinct installer markers
+so partial installation is rejected. Focused compiled tests cover both branches
+and cohort/random-bot/group combinations. This is a prerequisite repair, not proof
+of a completed dungeon or an earned sale.
