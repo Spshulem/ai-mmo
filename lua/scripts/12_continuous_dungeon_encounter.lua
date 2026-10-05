@@ -1,5 +1,6 @@
 -- Persisted dispatch -> five own native reservations -> one-shot DB consumes.
--- This bridge never attacks, moves, loots, grants a motor permit or emits wins.
+-- A separately gated finite action transports one exact native swing ticket;
+-- Lua never attacks, moves, loots, caches current=true permits or emits wins.
 local E={active={},bodies={},seen={},seenCount=0,claimSeen={},claimCount=0,pending=0,nextPoll=0,nextDrive=0}
 AI_MMO.continuous_dungeon_encounter=E
 local selected,count={},0
@@ -320,11 +321,34 @@ local function poll()
     if not ok or not queued then done(0,nil)end
     CreateLuaEvent(function()done(0,nil)end,8000,1)
 end
+local function melee(run,i,native)
+    local m=run.members[i]
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1' or m.role==4 or native.melee_ready~=true
+        or native.melee_action_pending==true or run.meleePending and run.meleePending[i] then return end
+    local id=eventId();if not id then return end
+    local request=input(run);request.owner_soul_id=m.soul_id;request.owner_lease_id=m.lease_id
+    request.wire=m.wire;request.action_id=id
+    run.meleePending=run.meleePending or {};run.meleePending[i]=true;local finished=false
+    local function done(status,raw)
+        if finished then return end;finished=true;run.meleePending[i]=nil
+        if E.active[run.id]~=run then return end
+        local ok,r=pcall(AI_MMO.production_decode,raw);local p=resolve(run,i)
+        if status~=200 or not ok or type(r)~='table' or r.action_id~=id or r.owner_lease_id~=m.lease_id
+            or r.wire~=m.wire or r.native_execution_observed~=false or not p or not enabled()
+            or not integer(r.expires_at_ms,9007199254740991) or r.expires_at_ms<=os.time()*1000
+            or r.expires_at_ms>run.expires or r.expires_at_ms-os.time()*1000>3000 then stop(run);return end
+        local queued,value=pcall(function()return p:SubmitSoulDungeonMeleeAction(m.wire,id,r.expires_at_ms)end)
+        if not queued or value~=true then stop(run)end
+    end
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/melee-action',request,nil,done)
+    if not ok or not queued then done(0,nil)end
+    CreateLuaEvent(function()done(0,nil)end,3000,1)
+end
 function E.drive()
     for _,run in pairs(E.active)do
         if not enabled() or os.time()*1000>=run.expires then stop(run)
         else
-            local reserved,consumed,valid=0,0,true
+            local reserved,consumed,valid=0,0,true;local native={}
             for i,m in ipairs(run.members)do
                 local p=resolve(run,i)
                 local ok,r=pcall(function()return p and p:ReadSoulDungeonEncounter(m.lease_id)end)
@@ -332,6 +356,7 @@ function E.drive()
                     or r.lease_id~=m.lease_id or r.character_guid~=m.character_guid or r.native_generation~=m.native_generation
                     or r.actor_generation~=m.actor_generation or r.expires_at_ms~=run.expires
                     or r.evidence_source~='native_encounter_owner_bridge' or r.gameplay_completion_observed~=false then valid=false;break end
+                native[i]=r
                 if r.phase=='native_reserved' then reserved=reserved+1
                 elseif r.phase=='consumed' then consumed=consumed+1
                 elseif r.phase~='submitted' and r.phase~='database_acknowledged' then valid=false;break end
@@ -340,7 +365,10 @@ function E.drive()
             elseif reserved==5 and not run.consumeSent then
                 run.consumeSent={}
                 for i=1,5 do if E.active[run.id]~=run then break end;consume(run,i)end
-            elseif consumed==5 then current(run)end
+            elseif consumed==5 then
+                current(run)
+                for i=1,5 do if E.active[run.id]~=run then break end;melee(run,i,native[i])end
+            end
         end
     end
     if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll();pollCandidates()end

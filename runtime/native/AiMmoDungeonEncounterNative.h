@@ -8,6 +8,7 @@
 
 namespace AiMmoDungeonEncounterAuthority
 {
+inline bool MotorEnabled(){auto* v=std::getenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED");return v&&std::string(v)=="1";}
 // All object reads occur on this Player's AI update thread. Only copied values
 // enter the shared gate; neither a peer Player nor a target pointer is retained.
 inline Snapshot OwnSnapshot(Player* p,Request const& r,Mailbox::Actor const& actor)
@@ -16,7 +17,7 @@ inline Snapshot OwnSnapshot(Player* p,Request const& r,Mailbox::Actor const& act
     auto* ai=p?GET_PLAYERBOT_AI(p):nullptr;auto* group=p?p->GetGroup():nullptr;
     if(!Enabled()||!ai||ai->IsRealPlayer()||ai->HasRealPlayerMaster()||!p->GetSession()||
         !p->GetSession()->IsBot()||p->GetSession()->isLogingOut()||!p->IsInWorld()||p->IsDuringRemoveFromWorld()||
-        !p->IsAlive()||p->IsInCombat()||p->IsNonMeleeSpellCast(false)||p->InBattleground()||p->InBattlegroundQueue()||
+        !p->IsAlive()||p->IsNonMeleeSpellCast(false)||p->InBattleground()||p->InBattlegroundQueue()||
         p->GetTradeData()||p->GetLootGUID()||p->IsInFlight()||p->IsBeingTeleported()||
         !p->GetMap()||!p->GetMap()->IsDungeon()||p->GetMapId()!=36||!p->GetInstanceId()||
         !group||!group->isLFGGroup()||group->isRaidGroup()||group->isBGGroup()||group->isBFGroup()||
@@ -36,6 +37,12 @@ inline Snapshot OwnSnapshot(Player* p,Request const& r,Mailbox::Actor const& act
     // Do not acquire an encounter already fighting outside the exact roster.
     auto* victim=target->GetVictim();
     if(victim&&(!victim->GetGUID().IsPlayer()||!bodies.count(victim->GetGUID().GetCounter())))return s;
+    if(p->IsInCombat()){
+        auto view=p->soulEncounterMail.Read();
+        if(!view||view->phase!="consumed"||view->cancel||!Exact(view->request,r))return s;
+        if(p->GetVictim()&&p->GetVictim()!=target)return s;
+        for(auto* attacker:p->getAttackers())if(attacker!=target)return s;
+    }
     auto* quest=std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);
     if(ai->instanceExit.Active()||ai->auctionTravel.Active()||ai->rendezvousTarget||ai->reagentTravel.valid||p->soulDuel.Active()||
         p->soulGathering.Active()||(quest&&!quest->commitmentId.empty()))return s;
@@ -49,16 +56,32 @@ inline bool Pulse(PlayerbotAI* ai)
 {
     Player* p=ai?ai->GetBot():nullptr;
     if(!p||!AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()))return false;
+    auto* group=p->GetGroup();
+    p->soulEncounterMail.SetGuarded(Enabled()&&!ai->IsRealPlayer()&&!ai->HasRealPlayerMaster()&&
+        group&&group->isLFGGroup()&&group->GetMembersCount()==5);
     auto view=p->soulEncounterMail.Read();auto actor=p->soulEncounterMail.ReadActor();
     if(view&&actor){
         auto snapshot=OwnSnapshot(p,view->request,*actor);
         p->soulEncounterMail.Advance(snapshot,AiMmoContinuousDuel::Now(),NativeGate(),AiMmoContinuousDuel::Selected,
             [](Request const& r,Member const& own){return ReserveEncounterOnce(r,own,AiMmoContinuousDuel::Now(),AiMmoContinuousDuel::Selected);});
+        auto* target=p->GetMap()?p->GetMap()->GetCreature(ObjectGuid(view->request.targetGuid)):nullptr;
+        if(MotorEnabled()&&target&&p->IsWithinMeleeRange(target)&&p->isAttackReady(BASE_ATTACK)&&
+            p->soulEncounterMail.BeginMelee(view->request,snapshot,AiMmoContinuousDuel::Now(),NativeGate())){
+            // Native weapons, timers, hit/miss/armor and damage remain genuine.
+            // This is one synchronous base swing, never persistent autoattack.
+            if(p->Attack(target,true)){
+                p->AttackerStateUpdate(target,BASE_ATTACK);
+                p->resetAttackTimer(BASE_ATTACK);
+                p->AttackStop();
+            }
+            p->soulEncounterMail.FinishMelee();
+        }
     }
     // Once enabled, this pilot's first dungeon is exclusively owner-authorized.
     // Do not fall through to an unrestricted AI combat strategy while waiting
     // for consent, after expiration or with no encounter permit. No teleport,
-    // loot, role/spec initialization, group eviction or combat starts here.
+    // loot, role/spec initialization or group eviction starts here. Combat is
+    // limited to the one separately ticketed synchronous base swing above.
     return Enabled()&&!ai->IsRealPlayer()&&!ai->HasRealPlayerMaster()&&
         p->GetMap()&&p->GetMap()->IsDungeon()&&p->GetMapId()==36;
 }

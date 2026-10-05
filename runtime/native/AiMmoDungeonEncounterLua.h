@@ -3,6 +3,8 @@
 #include "AiMmoDungeonEncounterMailbox.h"
 #include "AiMmoDungeonEncounterGate.h"
 #include <cmath>
+#include "Creature.h"
+#include "Map.h"
 
 namespace LuaPlayer
 {
@@ -46,6 +48,15 @@ inline int CancelSoulDungeonEncounter(lua_State* L,Player* p)
             [](Request const& r){NativeGate().Withdraw(r);});
     ALE::Push(L,cancelled);return 1;
 }
+inline int SubmitSoulDungeonMeleeAction(lua_State* L,Player* p)
+{
+    using namespace AiMmoDungeonEncounterAuthority;Request r;
+    auto id=ALE::CHECKVAL<std::string>(L,3);double expires=ALE::CHECKVAL<double>(L,4);
+    bool queued=Enabled()&&DecodeSoulEncounter(L,p,r)&&std::isfinite(expires)&&expires>0&&
+        expires<=9007199254740991.0&&std::floor(expires)==expires&&
+        p->soulEncounterMail.SubmitMelee(r,id,uint64_t(expires),AiMmoContinuousDuel::Now());
+    ALE::Push(L,queued);return 1;
+}
 inline int ReadSoulDungeonEncounter(lua_State* L,Player* p)
 {
     auto view=p->soulEncounterMail.Read();auto lease=ALE::CHECKVAL<std::string>(L,2);
@@ -61,6 +72,10 @@ inline int ReadSoulDungeonEncounter(lua_State* L,Player* p)
     string("evidence_source","native_encounter_owner_bridge");number("character_guid",own->body);
     number("native_generation",own->nativeGeneration);number("actor_generation",own->actorGeneration);
     number("expires_at_ms",view->request.expires);number("observed_at_ms",view->observed);
+    auto action=p->soulEncounterMail.ReadMelee();
+    if(action){string("melee_action_id",action->id);lua_pushboolean(L,!action->spent&&action->expires>AiMmoContinuousDuel::Now());lua_setfield(L,-2,"melee_action_pending");}
+    auto* target=p->GetMap()?p->GetMap()->GetCreature(ObjectGuid(view->request.targetGuid)):nullptr;
+    lua_pushboolean(L,target&&p->IsWithinMeleeRange(target)&&p->isAttackReady(BASE_ATTACK));lua_setfield(L,-2,"melee_ready");
     lua_pushboolean(L,false);lua_setfield(L,-2,"gameplay_completion_observed");return 1;
 }
 }

@@ -7,7 +7,8 @@ import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dung
 import { claimDungeonEncounter, commitDungeonEncounterDispatch,dispatchDungeonEncounterFromNative,
   listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
-import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches } from "./dungeon-encounter-current.ts";
+import { consumeDungeonEncounterOwner,currentDungeonEncounter,listPendingDungeonEncounterDispatches,
+  authorizeDungeonEncounterMeleeAction } from "./dungeon-encounter-current.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
@@ -249,6 +250,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     const owner=encoded.members[0]!;
     const own={...input,owner_soul_id:owner.soul_id,owner_lease_id:owner.lease_id,wire:owner.wire};
     expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
+    await expect(authorizeDungeonEncounterMeleeAction(fixture,{...own,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
     for(const patch of [{dispatch_id:crypto.randomUUID()},{encounter_id:crypto.randomUUID()},{boot_id:crypto.randomUUID()},
       {owner_soul_id:101},{owner_lease_id:encoded.members[1]!.lease_id},{wire:encoded.members[1]!.wire},
       {wire:owner.wire.replace("f130000284000064","f130000284000065")},
@@ -285,6 +287,19 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     expect(await (await post("current",input)).json()).toMatchObject({current:true,native_execution_observed:false});
     const [[markers]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_event WHERE event_type='dungeon.encounter.owner_consumed'");
     expect(Number(markers.n)).toBe(5);
+    const actionInput={...own,action_id:crypto.randomUUID()};
+    const actionRace=await Promise.allSettled([authorizeDungeonEncounterMeleeAction(fixture,actionInput,cohort),
+      authorizeDungeonEncounterMeleeAction(fixture,{...actionInput,lease_ids:[...input.lease_ids].reverse()},cohort)]);
+    expect(actionRace.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+    expect(actionRace.filter(r=>r.status==="rejected")).toHaveLength(1);
+    const authorized=actionRace.find(r=>r.status==="fulfilled") as PromiseFulfilledResult<any>;
+    expect(authorized.value.native_execution_observed).toBe(false);
+    expect(authorized.value.expires_at_ms).toBeLessThanOrEqual(Date.now()+2000);
+    expect(authorized.value.wire).toBe(owner.wire);
+    await expect(authorizeDungeonEncounterMeleeAction(fixture,actionInput,cohort)).rejects.toThrow();
+    const healer=encoded.members.find(m=>m.wire.split("|")[14]!.split(";").find(r=>r.split(":")[0]===String(m.character_guid))?.split(":")[3]==="4")!;
+    await expect(authorizeDungeonEncounterMeleeAction(fixture,{...input,owner_soul_id:healer.soul_id,
+      owner_lease_id:healer.lease_id,wire:healer.wire,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
     // Legitimate combat snapshots need not repeat idle-only target admission.
     const prior=f.events[4]!,combat=structuredClone(prior);
     combat.event_id=crypto.randomUUID();combat.dedupe_key=crypto.randomUUID();
@@ -304,6 +319,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       if(change==="missing")await db.query("UPDATE soul_life_event SET payload_json='{}' WHERE event_id=?",[combat.event_id]);
       if(change==="restart")await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()]);
       expect(await currentDungeonEncounter(fixture,input,cohort)).toBe(false);
+      await expect(authorizeDungeonEncounterMeleeAction(fixture,{...own,action_id:crypto.randomUUID()},cohort)).rejects.toThrow();
       expect(await (await post("current",input)).json()).toMatchObject({current:false,native_execution_observed:false});
       // Restore isolated synthetic fixture fields between independent cases.
       await db.query("UPDATE soul_activity_plan SET state='active',scope_json=? WHERE activity_id=?",[JSON.stringify(f.decisions[4]!.activity!.scope),b.activity_id]);

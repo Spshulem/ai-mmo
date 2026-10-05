@@ -12,13 +12,17 @@ public:
     struct Actor { std::string boot; uint64_t nativeGeneration=0, actorGeneration=0; };
     struct View { Request request; std::string phase="submitted",reason="owner_update_pending";
         uint64_t observed=0; bool reserved=false,acknowledged=false,cancel=false; };
+    struct MeleeAction { std::string id; uint64_t expires=0; bool executing=false,spent=false; };
 private:
     std::mutex mutex;
     std::optional<Actor> actor;
     std::optional<View> current;
-    std::optional<Ledger> ledger; // touched only by Advance, never Lua callbacks
+    std::optional<Ledger> ledger; // owner Advance/Begin only, never Lua callbacks
     Request ledgerRequest;
     std::set<std::string> runs,dispatches,leases;
+    std::set<std::string> actionIds;
+    std::optional<MeleeAction> melee;
+    bool guarded=false;
     static bool Terminal(std::string const& phase)
     { return phase=="denied"||phase=="cancelled"||phase=="expired"||phase=="failed"; }
     static Member const* Owner(Request const& r)
@@ -30,6 +34,36 @@ private:
             actor->actorGeneration==own->actorGeneration;
     }
 public:
+    void SetGuarded(bool value){std::lock_guard<std::mutex> lock(mutex);guarded=value;}
+    bool Guarded(){std::lock_guard<std::mutex> lock(mutex);return guarded;}
+    bool SubmitMelee(Request const& exact,std::string const& id,uint64_t expires,uint64_t now)
+    {
+        std::lock_guard<std::mutex> lock(mutex);auto* own=Owner(exact);
+        if(!current||!Exact(current->request,exact)||current->phase!="consumed"||current->cancel||!Bound(exact)||
+            !own||(own->role!=2&&own->role!=8)||!AiMmoSoulAuthority::ValidId(id)||expires<=now||
+            expires>exact.expires||expires-now>2000||actionIds.size()>=12800||actionIds.count(id)||
+            (melee&&(!melee->spent||melee->executing)&&melee->expires>now))return false;
+        actionIds.insert(id);melee=MeleeAction{id,expires};return true;
+    }
+    std::optional<MeleeAction> ReadMelee(){std::lock_guard<std::mutex> lock(mutex);return melee;}
+    // Begin/finish occur on the owner thread. No lock survives the real native
+    // swing: impact hooks must be able to recheck concurrent cancellation.
+    bool BeginMelee(Request const& exact,Snapshot const& s,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!current||!ledger||!melee||melee->spent||melee->executing||now>=melee->expires||
+            current->phase!="consumed"||current->cancel||!Bound(exact)||!Exact(current->request,exact))return false;
+        melee->spent=true; // Burn even if own/all-five validation subsequently fails.
+        if(!ledger->Allows(exact,s,now)||!gate.Allows(exact,now))return false;
+        melee->executing=true;return true;
+    }
+    bool MeleeImpact(Request const& exact,uint64_t now,Gate& gate)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return current&&melee&&melee->executing&&melee->spent&&now<melee->expires&&
+            current->phase=="consumed"&&!current->cancel&&Bound(exact)&&Exact(current->request,exact)&&gate.Allows(exact,now);
+    }
+    void FinishMelee(){std::lock_guard<std::mutex> lock(mutex);if(melee)melee->executing=false;}
     // Trusted runtime publishes its actual Lua epoch independently of dispatch.
     // It cannot move either lifetime backwards within one native boot.
     template<class Withdraw>
@@ -109,9 +143,8 @@ public:
             v.phase="consumed";v.reason="consent_currency_and_motor_required";
         }
         v.observed=now;
-        // Intentionally no Allows/Attack/Cast/Move API. Consumed is not a
-        // cached combat permit: the motor must add exact current consent and
-        // synchronous owner/all-five authority before every native action.
+        // Consumed is not a cached combat permit. BeginMelee separately burns
+        // one current-consent action and checks own/all-five native currency.
     }
 };
 }

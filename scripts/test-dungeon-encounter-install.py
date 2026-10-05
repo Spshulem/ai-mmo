@@ -14,8 +14,18 @@ native=(root/'runtime/native/AiMmoDungeonEncounterNative.h').read_text()
 assert 'ai->instanceExit.Active()' in native
 assert 'return Enabled()&&!ai->IsRealPlayer()&&!ai->HasRealPlayerMaster()' in native
 assert 'GetCreature(ObjectGuid(r.targetGuid))' in native
-for absent in ['ObjectAccessor::FindPlayer','Attack(','CastSpell(','MovePoint(','JoinLFG(','GetPlayerSpecTabs(']:
+for absent in ['ObjectAccessor::FindPlayer','CastSpell(','MovePoint(','JoinLFG(','GetPlayerSpecTabs(']:
     assert absent not in native,absent
+assert 'p->soulEncounterMail.BeginMelee' in native
+assert 'p->AttackerStateUpdate(target,BASE_ATTACK)' in native
+assert 'p->AttackStop();' in native
+assert 'AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED' in native
+impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
+for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
+                 'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',
+                 'DoAllEffectOnTarget(TargetInfo* target)','DoAllEffectOnTarget(GOTargetInfo* target)',
+                 'DoAllEffectOnTarget(ItemTargetInfo* target)','SPELL_FAILED_DONT_REPORT']:
+    assert required in impact
 for patch in ['azerothcore-dungeon-encounter-mailbox.patch','mod-playerbots-dungeon-encounter-mailbox.patch',
               'mod-ale-dungeon-encounter-mailbox.patch']:
     assert f'apply_once_complete' in setup[:setup.index(patch)]

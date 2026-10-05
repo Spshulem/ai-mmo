@@ -30,6 +30,27 @@ struct Fixture{
     void ConsumeAll(){for(unsigned i=0;i<5;++i){assert(Submit(i));Advance(i);assert(Ack(i));Advance(i);}}
 };
 int main(){
+    // A DB-current response alone never opens the impact gate. Each native
+    // owner requires consumed ledger currency and one exact finite action.
+    {Fixture f;auto r=RequestFor(0);assert(!f.mail[0]->SubmitMelee(r,Id(50),12000,10000));
+     f.ConsumeAll();assert(!f.mail[1]->SubmitMelee(RequestFor(1),Id(50),12000,10000));
+     assert(!f.mail[0]->SubmitMelee(r,Id(50),12001,10000));
+     assert(f.mail[0]->SubmitMelee(r,Id(50),12000,10000));
+     assert(!f.mail[0]->MeleeImpact(r,10000,f.gate));
+     assert(f.mail[0]->BeginMelee(r,SnapshotFor(r),10000,f.gate));
+     assert(f.mail[0]->MeleeImpact(r,10000,f.gate));
+     assert(!f.mail[0]->BeginMelee(r,SnapshotFor(r),10000,f.gate));
+     auto changed=r;changed.targetGuid++;assert(!f.mail[0]->MeleeImpact(changed,10000,f.gate));
+     assert(!f.mail[0]->MeleeImpact(r,12000,f.gate));f.mail[0]->FinishMelee();
+     assert(!f.mail[0]->MeleeImpact(r,10000,f.gate));assert(!f.mail[0]->SubmitMelee(r,Id(50),12000,10000));}
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(0);assert(f.mail[0]->SubmitMelee(r,Id(50),12000,10000));
+     assert(f.mail[0]->BeginMelee(r,SnapshotFor(r),10000,f.gate));
+     assert(f.mail[4]->Cancel(RequestFor(4),26,[&](Request const& v){f.gate.Withdraw(v);}));
+     assert(!f.mail[0]->MeleeImpact(r,10000,f.gate));f.mail[0]->FinishMelee();}
+    {Fixture f;f.ConsumeAll();auto r=RequestFor(0);assert(f.mail[0]->SubmitMelee(r,Id(50),12000,10000));
+     auto s=SnapshotFor(r);s.nativeGeneration++;
+     assert(!f.mail[0]->BeginMelee(r,s,10000,f.gate));assert(f.mail[0]->ReadMelee()->spent);
+     assert(!f.mail[0]->BeginMelee(r,SnapshotFor(r),10000,f.gate));}
     // All five owners independently reserve before DB acknowledgment. Neither
     // enqueue nor admission nor a partial set can authorize the shared gate.
     {Fixture f;for(unsigned i=0;i<5;++i){assert(f.Submit(i));assert(!f.Ack(i));f.Advance(i);

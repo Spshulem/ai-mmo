@@ -113,5 +113,36 @@ AI_MMO.native_sessions.boot_id=boot
 candidate.encounter_id=uuid(93);assert(E.observe_candidate(candidate,boot));local wrong=transport(candidate);wrong.expires_at_ms=wrong.expires_at_ms+1
 claimCb(200,wrong);assert(submits==10,'response cannot extend approved finite expiry')
 flag='0';assert(not E.observe_candidate(candidate,boot))
+-- All five native consumes precede every separately authorized swing. HTTP
+-- results transport finite values only; callbacks resolve the owner again.
+flag='1';candidate.encounter_id=uuid(94);local motorTransport=transport(candidate)
+local meleeRequests,meleeSubmits,actionCbs={},{},{}
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+    if path=='/soul/life/dungeon-encounters/current' then
+        cb(200,{boot_id=boot,encounter_id=body.encounter_id,dispatch_id=body.dispatch_id,current=true,native_execution_observed=false});return true
+    end
+    assert(path=='/soul/life/dungeon-encounters/melee-action');meleeRequests[#meleeRequests+1]=body;actionCbs[#actionCbs+1]=cb;return true
+end
+for i,m in ipairs(motorTransport.members)do
+    local p=actors[m.character_guid]
+    function p:SubmitSoulDungeonMeleeAction(wire,id,expires)
+        assert(wire==m.wire and expires==now*1000+2000);meleeSubmits[#meleeSubmits+1]=id;self.actionPending=true;return true
+    end
+    function p:ReadSoulDungeonEncounter(lease)
+        return {boot_id=boot,encounter_id=motorTransport.encounter_id,dispatch_id=motorTransport.dispatch_id,
+            lease_id=lease,character_guid=m.character_guid,native_generation=20+i,actor_generation=0,
+            expires_at_ms=motorTransport.expires_at_ms,evidence_source='native_encounter_owner_bridge',
+            gameplay_completion_observed=false,phase='consumed',melee_ready=true,melee_action_pending=self.actionPending==true}
+    end
+end
+assert(E.accept(motorTransport));E.drive();assert(#meleeRequests==4 and #meleeSubmits==0,'four non-healer own action requests, never a cached current permit')
+for i,r in ipairs(meleeRequests)do
+    assert(r.owner_soul_id~=2 and r.wire and r.action_id)
+    actionCbs[i](200,{action_id=r.action_id,owner_lease_id=r.owner_lease_id,wire=r.wire,
+        expires_at_ms=now*1000+2000,native_execution_observed=false})
+    actionCbs[i](200,{})
+end
+assert(#meleeSubmits==4,'finite action values submitted exactly once');E.drive()
+assert(#meleeRequests==4,'pending native action cannot receive another ticket')
 assert(type(E.attack)=='nil' and type(E.complete)=='nil','automatic claims remain separate from gameplay permission')
 print('Automatic encounter coordination: fixed exact-five own reads, independent epoch, atomic dispatch, bounded polling, uncertainty/restart/replay fencing PASS; not combat proof')
