@@ -558,7 +558,10 @@ export class ContinuousLifeStore {
     } finally { connection.release(); }
   }
 
-  async claim(workerId: string, soulId?: number): Promise<LifeClaim | null> {
+  async claim(workerId: string, soulId?: number, reviewSoulIds?: readonly number[]): Promise<LifeClaim | null> {
+    // Extra drain lanes are restricted to the exact fixed hybrid cohort.
+    if (reviewSoulIds && (reviewSoulIds.length !== 100 || new Set(reviewSoulIds).size !== 100 ||
+        reviewSoulIds.some(id => !Number.isSafeInteger(id) || id <= 0))) return null;
     const connection = await this.db.getConnection();
     try {
       await connection.beginTransaction();
@@ -574,20 +577,47 @@ export class ContinuousLifeStore {
         AND COALESCE(degradation_code,'')<>'daily_model_budget_exhausted'
         AND COALESCE(degradation_code,'') NOT LIKE 'daily model budget exhausted (%'
         ${expiredWhere}`, soulId === undefined ? [] : [soulId]);
-      const where = soulId === undefined ? "" : "AND i.soul_id=?";
-      const values = soulId === undefined ? [] : [soulId];
-      const [rows] = await connection.execute<Array<InboxRow & EventRow>>(`SELECT i.*,e.*
+      if (reviewSoulIds && !reconciliation.bootId) {
+        await connection.commit();
+        return null;
+      }
+      const where = (soulId === undefined ? "" : "AND i.soul_id=?") + (reviewSoulIds
+        ? ` AND i.soul_id IN (${reviewSoulIds.map(() => "?").join(",")}) AND e.source_kind='native'
+          AND e.source_identity='worldserver.quest' AND e.source_boot_id=?` : "");
+      const values = [...(soulId === undefined ? [] : [soulId]),
+        ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : [])];
+      const eligible = `i.state IN ('pending','deferred','degraded') AND i.not_before<=NOW(3) ${where}
+        AND NOT EXISTS (SELECT 1 FROM soul_event_inbox occupied WHERE occupied.soul_id=i.soul_id
+          AND occupied.state='claimed' AND occupied.lease_until>NOW(3))` + (reviewSoulIds
+        ? ` AND NOT EXISTS (SELECT 1 FROM soul_event_inbox urgent WHERE urgent.soul_id=i.soul_id
+            AND urgent.state IN ('pending','deferred','degraded') AND urgent.not_before<=NOW(3)
+            AND urgent.priority>i.priority)` : "");
+      // Choose a hint without locking an inbox before its owner. Then serialize
+      // at the existing life row and revalidate the hint under current locks.
+      // This is the same life-before-inbox order used by ingestion/settlement.
+      const [hints] = await connection.execute<RowDataPacket[]>(`SELECT i.inbox_id,i.soul_id
         FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
-        WHERE i.state IN ('pending','deferred','degraded') AND i.not_before<=NOW(3) ${where}
+        WHERE ${eligible}
         ORDER BY LEAST(255,i.priority+FLOOR(TIMESTAMPDIFF(SECOND,i.created_at,NOW(3))/300)) DESC,
-          i.inbox_id LIMIT 1 FOR UPDATE`, values);
+          i.inbox_id LIMIT 1`, values);
+      const hint = hints[0];
+      if (!hint) {
+        await connection.commit();
+        this.confirmNativeReconciliation(reconciliation);
+        return null;
+      }
+      const life = await ensureLifeState(connection, Number(hint.soul_id));
+      const [busy] = await connection.execute<RowDataPacket[]>(`SELECT inbox_id FROM soul_event_inbox
+        WHERE soul_id=? AND state='claimed' AND lease_until>NOW(3) FOR UPDATE`, [hint.soul_id]);
+      const [rows] = busy.length ? [[]] : await connection.execute<Array<InboxRow & EventRow>>(`SELECT i.*,e.*
+        FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE i.inbox_id=? AND i.soul_id=? AND ${eligible} FOR UPDATE`, [hint.inbox_id, hint.soul_id, ...values]);
       const row = rows[0];
       if (!row) {
         await connection.commit();
         this.confirmNativeReconciliation(reconciliation);
         return null;
       }
-      const life = await ensureLifeState(connection, Number(row.soul_id));
       const claimToken = crypto.randomUUID();
       await connection.execute(`UPDATE soul_event_inbox SET state='claimed',claimed_by=?,claim_token=?,
         lease_until=TIMESTAMPADD(SECOND,45,NOW(3)),attempts=attempts+1,expected_state_version=?,

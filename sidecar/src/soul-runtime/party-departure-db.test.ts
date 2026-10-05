@@ -152,4 +152,36 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
       expect((await f.store.listQuestBootstrapCandidates(boot,ids)).some(row=>row.soul_id===f.input.soul_id)).toBe(false);
     }
   });
+  test('concurrent cohort lanes serialize one soul, progress another, preserve human priority and recover expired claims',async()=>{
+    const f=await approved(),g=await approved();
+    const fresh=(base:typeof f.event)=>({...base,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:Date.now(),observed_at_ms:Date.now()});
+    const first=fresh(f.event),second=fresh(f.event);
+    await f.store.ingest(first);await f.store.ingest(second);
+    const ids=[...cohort];
+    const claims=await Promise.all([new ContinuousLifeStore(fixture).claim('lane-a',undefined,ids),
+      new ContinuousLifeStore(fixture).claim('lane-b',undefined,ids)]);
+    const active=claims.filter(claim=>claim!==null);
+    expect(active).toHaveLength(1);
+    expect(active[0]!.event.soul_id).toBe(f.input.soul_id);
+    const third=fresh(g.event);await g.store.ingest(third);
+    const peer=await new ContinuousLifeStore(fixture).claim('lane-c',undefined,ids);
+    expect(peer?.event.soul_id).toBe(g.input.soul_id);
+    const [[counts]]=await db.query<any[]>("SELECT MAX(n) maximum FROM (SELECT COUNT(*) n FROM soul_event_inbox WHERE state='claimed' GROUP BY soul_id) owners");
+    expect(Number(counts.maximum)).toBe(1);
+    await db.query('UPDATE soul_event_inbox SET lease_until=TIMESTAMPADD(SECOND,-1,NOW(3)) WHERE inbox_id=?',[active[0]!.inbox_id]);
+    const recovered=await new ContinuousLifeStore(fixture).claim('lane-restart',undefined,ids);
+    expect(recovered?.event.soul_id).toBe(f.input.soul_id);
+    expect(recovered?.claim_token).not.toBe(active[0]!.claim_token);
+    await expect(f.store.commit(active[0]!,f.decision,{model:'gpt-5.6-luna'})).rejects.toThrow('claim_not_current');
+    const h=await approved(),snapshot=fresh(h.event);await h.store.ingest(snapshot);
+    const human={...fresh(h.event),source:{kind:'human',identity:'synthetic-fixture',boot_id:null},
+      kind:'chat.received',actor_soul_id:null,actor_generation:null,audience:'private',payload:{text:'Synthetic greeting.'}};
+    await h.store.ingest(human);
+    expect(await new ContinuousLifeStore(fixture).claim('native-only',h.input.soul_id,ids)).toBeNull();
+    const dialogue=await new ContinuousLifeStore(fixture).claim('dialogue',h.input.soul_id);
+    expect(dialogue?.event.event_id).toBe(human.event_id);
+    expect(await new ContinuousLifeStore(fixture).claim('invalid-cohort',undefined,[h.input.soul_id])).toBeNull();
+    expect(await new ContinuousLifeStore(fixture).claim('outside',h.input.soul_id,Array.from({length:100},(_,i)=>i+2001))).toBeNull();
+  });
 });

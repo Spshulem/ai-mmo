@@ -189,8 +189,8 @@ export async function hydrateNativeQuestTargets(db: Pool, event: z.infer<typeof 
 }
 
 export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number,
-  judgment = judge, record = recordJudgment) {
-  const claim = await store.claim(workerId, soulId);
+  judgment = judge, record = recordJudgment, reviewSoulIds?: readonly number[]) {
+  const claim = await store.claim(workerId, soulId, reviewSoulIds);
   if (!claim) return null;
   const generatedDecisionId = crypto.randomUUID();
   const generatedActivityId = crypto.randomUUID();
@@ -261,37 +261,45 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
 export function startContinuousLifeWorker(
   getDb: () => Pool = pool,
   infer: Infer = completeStructured,
-  options: { idleMs?: number; workerId?: string } = {},
+  options: { idleMs?: number; workerId?: string; cohortLanes?: number } = {},
 ): ContinuousLifeWorker | null {
   if (process.env.CONTINUOUS_LIFE_WORKER_ENABLED === "0") return null;
   const idleMs = Math.max(250, options.idleMs ?? 1_000);
   const workerId = options.workerId ?? `life:${process.pid}`;
   let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let consecutiveFailures = 0;
-  const store = new ContinuousLifeStore(getDb());
-
-  const schedule = (delayMs: number) => {
-    if (!stopped) timer = setTimeout(tick, delayMs);
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const cohort = [...gatheringObservationCohort(jevConfig())];
+  const cohortLanes = Number.isSafeInteger(options.cohortLanes ?? 4)
+    ? Math.max(0, Math.min(4, options.cohortLanes ?? 4)) : 0;
+  const startLane = (id: string, reviewSoulIds?: readonly number[]) => {
+    const store = new ContinuousLifeStore(getDb());
+    let consecutiveFailures = 0;
+    const schedule = (delayMs: number) => {
+      if (stopped) return;
+      const timer = setTimeout(() => { timers.delete(timer); void tick(); }, delayMs);
+      timers.add(timer);
+    };
+    const tick = async () => {
+      try {
+        const result = await appraiseNextLifeEvent(store, infer, id, undefined, judge, recordJudgment, reviewSoulIds);
+        consecutiveFailures = 0;
+        schedule(result ? 25 : idleMs);
+      } catch (error) {
+        consecutiveFailures = Math.min(consecutiveFailures + 1, 6);
+        const code = error instanceof Error ? error.name : "appraisal_failed";
+        console.warn(`[continuous-life] appraisal failed code=${code}`);
+        schedule(lifeRetryDelayMs(error, Math.min(idleMs * (2 ** consecutiveFailures), 60_000)));
+      }
+    };
+    schedule(250);
   };
-  const tick = async () => {
-    try {
-      const result = await appraiseNextLifeEvent(store, infer, workerId);
-      consecutiveFailures = 0;
-      schedule(result ? 25 : idleMs);
-    } catch (error) {
-      consecutiveFailures = Math.min(consecutiveFailures + 1, 6);
-      const code = error instanceof Error ? error.name : "appraisal_failed";
-      console.warn(`[continuous-life] appraisal failed code=${code}`);
-      schedule(lifeRetryDelayMs(error, Math.min(idleMs * (2 ** consecutiveFailures), 60_000)));
-    }
-  };
-
-  schedule(250);
+  startLane(workerId); // The wider population retains its one existing lane.
+  if (cohort.length === 100) for (let lane = 0; lane < cohortLanes; lane++) startLane(`${workerId}:cohort:${lane}`, cohort);
   return {
     stop() {
       stopped = true;
-      if (timer) clearTimeout(timer);
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
     },
   };
 }
