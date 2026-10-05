@@ -173,7 +173,9 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     const recovered=await new ContinuousLifeStore(fixture).claim('lane-restart',undefined,ids);
     expect(recovered?.event.soul_id).toBe(f.input.soul_id);
     expect(recovered?.claim_token).not.toBe(active[0]!.claim_token);
-    await expect(f.store.commit(active[0]!,f.decision,{model:'gpt-5.6-luna'})).rejects.toThrow('claim_not_current');
+    await expect(f.store.commit(active[0]!,{...f.decision,decision_id:crypto.randomUUID(),disposition:'wait',activity:null,
+      motivation:{change:'retain',evidence:[active[0]!.event.event_id]},evidence:[active[0]!.event.event_id]},
+      {model:'gpt-5.6-luna'})).rejects.toThrow('claim_not_current');
     const h=await approved(),snapshot=fresh(h.event);await h.store.ingest(snapshot);
     const human={...fresh(h.event),source:{kind:'human',identity:'synthetic-fixture',boot_id:null},
       kind:'chat.received',actor_soul_id:null,actor_generation:null,audience:'private',payload:{text:'Synthetic greeting.'}};
