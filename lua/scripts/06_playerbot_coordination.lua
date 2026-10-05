@@ -248,10 +248,12 @@ local function compose_group_reply(speaker,members,channel,message,trustedHint)
 end
 local function persist(bot,speaker,channel,intent,command,outcome,id,before,after,readers,actors,speakerBot,objective,targetOverride)
     if not bot or not AI_MMO.sidecar_post_async then return end
+    local speakerIsBot
+    if type(speaker)=='number' then speakerIsBot=speakerBot==true else speakerIsBot=is_bot(speaker) end
     AI_MMO.sidecar_post_async('/playerbot/coordination-event',{
         character_guid=guid(bot),speaker_guid=guid(speaker),correlation_id=id,channel=channel,
         intent=intent,objective=objective,command=command,outcome=outcome,reader_count=readers,actor_count=actors,
-        speaker_is_playerbot=type(speaker)=='number' and speakerBot==true or is_bot(speaker),
+        speaker_is_playerbot=speakerIsBot,
         map_id=after and after.map or before.map,instance_id=after and after.instance or before.instance,
         moved=after and moved(before,after) or false,in_combat=after and after.combat or before.combat,
         target_guid=targetOverride or (after and after.target or before.target),
