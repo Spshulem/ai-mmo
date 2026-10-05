@@ -467,7 +467,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
       ["UPDATE soul_playerbot SET character_guid=999999 WHERE soul_id=?",[f.own.soul_id],"UPDATE soul_playerbot SET character_guid=? WHERE soul_id=?",[f.own.character_guid,f.own.soul_id]],
       ["UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()],"UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[boot]],
       ["UPDATE soul_activity_execution_lease SET terminal_event_id=NULL WHERE lease_id=?",[f.own.lease_id],"UPDATE soul_activity_execution_lease SET terminal_event_id=? WHERE lease_id=?",[f.terminal.event_id,f.own.lease_id]],
-    ] as const){await db.query(sql,args);await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();await db.query(restore,values);}
+    ] as const){await db.query(sql,[...args]);await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();await db.query(restore,[...values]);}
     const broken={...f.fresh,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
       occurred_at_ms:f.fresh.occurred_at_ms+1,observed_at_ms:f.fresh.observed_at_ms+1,payload:{}};
     await f.f.store.ingest(broken);
