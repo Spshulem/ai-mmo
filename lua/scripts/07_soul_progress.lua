@@ -109,7 +109,19 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
             and type(payload.dungeon_preparation_receipt)=='table'
             and payload.dungeon_preparation_receipt.observed_at_ms==nativeOccurred
             and payload.dungeon_preparation_receipt.gameplay_completion_observed==false
-        if not (party or duel or preparation) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+        local receipt=payload.dungeon_encounter_receipt
+        local encounter=(kind=='dungeon.encounter.ended' or kind=='dungeon.encounter.failed')
+            and type(receipt)=='table' and receipt.observed_at_ms==nativeOccurred
+            and receipt.evidence_source=='native_encounter_owner_bridge' and receipt.gameplay_completion_observed==false
+            and receipt.boot_id==boot and receipt.character_guid==actor.guid and receipt.actor_generation==actor.generation
+            and type(receipt.lease_id)=='string' and receipt.lease_id==payload.execution_lease_id and receipt.reason==payload.reason
+            and ((kind=='dungeon.encounter.ended' and receipt.phase=='encounter_ended'
+                and type(receipt.defeat)=='table' and receipt.defeat.evidence_source=='native_unit_kill_action'
+                and receipt.defeat.observed_at_ms==nativeOccurred and type(receipt.expires_at_ms)=='number'
+                and type(nativeOccurred)=='number' and nativeOccurred<receipt.expires_at_ms)
+                or (kind=='dungeon.encounter.failed' and receipt.defeat==nil
+                    and (receipt.phase=='denied' or receipt.phase=='cancelled' or receipt.phase=='expired' or receipt.phase=='failed')))
+        if not (party or duel or preparation or encounter) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
             or nativeOccurred<0 or nativeOccurred>now+999 then return false end
         occurred=nativeOccurred;now=math.max(now,occurred)
     end

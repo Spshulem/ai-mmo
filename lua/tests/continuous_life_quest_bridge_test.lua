@@ -58,5 +58,61 @@ timers[3]()
 assert(sent[3].body.kind=='quest.accepted' and sent[3].body.payload.quest_id==9003)
 assert(sent[3].body.payload.execution_lease_id=='22222222-2222-4222-8222-222222222222')
 assert(AI_MMO.continuous_quest_execution.active[101],'acceptance is not completion')
+-- Exercise the real event bridge, not a mocked enqueue_native_event. Native
+-- encounter receipts must keep their sub-second instant through delivery and
+-- transport retry, while remaining explicitly non-completion evidence.
+local clock=os.time();os.time=function()return clock end
+local nativeAt=clock*1000+321
+local receipt={lease_id='44444444-4444-4444-8444-444444444444',
+    encounter_id='55555555-5555-4555-8555-555555555555',dispatch_id='66666666-6666-4666-8666-666666666666',
+    boot_id=AI_MMO.native_sessions.boot_id,character_guid=101,native_generation=23,actor_generation=7,
+    expires_at_ms=nativeAt+60000,observed_at_ms=nativeAt,phase='encounter_ended',reason='native_exact_target_defeated',
+    evidence_source='native_encounter_owner_bridge',gameplay_completion_observed=false,
+    defeat={action_id='77777777-7777-4777-8777-777777777777',spell_id=0,target_guid='f130000284000064',
+        target_entry=644,observed_at_ms=nativeAt,evidence_source='native_unit_kill_action'}}
+local payload={execution_lease_id=receipt.lease_id,reason=receipt.reason,dungeon_encounter_receipt=receipt,available_adapters={}}
+local R=AI_MMO.soul_progress
+assert(R.enqueue_native_event(player,42,'dungeon.encounter.ended','encounter:test:ended',payload,nativeAt),
+    'real bridge dropped copied native encounter receipt before any HTTP delivery')
+local deliveries={}
+AI_MMO.sidecar_post_async=function(path,body,_,cb)
+    deliveries[#deliveries+1]={path=path,body=body};cb(#deliveries==1 and 503 or 202,'{}',{});return true
+end
+timers[#timers]()
+assert(#deliveries==1 and deliveries[1].path=='/soul/life/events')
+local terminal=deliveries[1].body
+assert(terminal.kind=='dungeon.encounter.ended' and terminal.actor_generation==7)
+assert(terminal.occurred_at_ms==nativeAt and terminal.observed_at_ms==nativeAt)
+assert(terminal.payload.dungeon_encounter_receipt.gameplay_completion_observed==false)
+clock=clock+3;timers[#timers]()
+assert(#deliveries==2 and deliveries[2].body==terminal,'retry must retain the same immutable event envelope')
+assert(deliveries[2].body.event_id==terminal.event_id and deliveries[2].body.occurred_at_ms==nativeAt)
+local failedAt=clock*1000+123
+local failed={};for k,v in pairs(receipt)do failed[k]=v end
+failed.phase='cancelled';failed.reason='native_cancelled';failed.defeat=nil;failed.observed_at_ms=failedAt
+local failedPayload={execution_lease_id=failed.lease_id,reason=failed.reason,dungeon_encounter_receipt=failed,available_adapters={}}
+assert(R.enqueue_native_event(player,42,'dungeon.encounter.failed','encounter:test:cancelled',failedPayload,failedAt))
+timers[#timers]()
+assert(#deliveries==3 and deliveries[3].body.kind=='dungeon.encounter.failed' and deliveries[3].body.occurred_at_ms==failedAt)
+assert(deliveries[3].body.payload.dungeon_encounter_receipt.defeat==nil,'peer failure must not acquire defeat evidence')
+for _,change in ipairs({'timestamp','completion','source','kind','boot','body','epoch','lease','reason','phase','defeat','future'})do
+    local bad={};for k,v in pairs(failed)do bad[k]=v end
+    if change=='timestamp' then bad.observed_at_ms=failedAt-1 end
+    if change=='completion' then bad.gameplay_completion_observed=true end
+    if change=='source' then bad.evidence_source='persisted_dungeon_encounter_dispatch' end
+    if change=='boot' then bad.boot_id='88888888-8888-4888-8888-888888888888' end
+    if change=='body' then bad.character_guid=102 end
+    if change=='epoch' then bad.actor_generation=8 end
+    if change=='lease' then bad.lease_id='99999999-9999-4999-8999-999999999999' end
+    if change=='reason' then bad.reason='native_exact_target_defeated' end
+    if change=='phase' then bad.phase='consumed' end
+    if change=='defeat' then bad.defeat=receipt.defeat end
+    local at=change=='future' and clock*1000+1000 or failedAt
+    if change=='future' then bad.observed_at_ms=at end
+    local kind=change=='kind' and 'dungeon.completed' or 'dungeon.encounter.failed'
+    assert(not R.enqueue_native_event(player,42,kind,'encounter:test:bad:'..change,
+        {execution_lease_id=failed.lease_id,reason=failed.reason,dungeon_encounter_receipt=bad},at),
+        'invalid native-time envelope accepted: '..change)
+end
 io.open=originalOpen
-print('Continuous-life native quest event delivery contract PASS')
+print('Continuous-life real native quest/encounter receipt bridge and immutable transport retry PASS; not gameplay proof')
