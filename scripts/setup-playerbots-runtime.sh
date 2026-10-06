@@ -134,7 +134,7 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailbox.h" "$RUNTIME/sr
 for header in AiMmoDungeonEncounterAuthority AiMmoDungeonEncounterMailbox AiMmoDungeonEncounterGate AiMmoDungeonEncounterTransport AiMmoDungeonEncounterReplay; do
   install -m 644 "$PROJECT_ROOT/runtime/native/$header.h" "$RUNTIME/src/server/game/Entities/Player/$header.h"
 done
-for header in AiMmoDungeonLoot AiMmoDungeonLootReplay; do
+for header in AiMmoDungeonLoot AiMmoDungeonLootReplay AiMmoDungeonLootConsent; do
   install -m 644 "$PROJECT_ROOT/runtime/native/$header.h" "$RUNTIME/src/server/game/Entities/Player/$header.h"
 done
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReplay.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonReplay.h"

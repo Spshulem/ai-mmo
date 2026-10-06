@@ -128,7 +128,8 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
                     and custody.item_guid=='0' and ((custody.phase=='failed' and
                         (custody.reason=='native_scope_unavailable' or custody.reason=='native_loot_cancelled'))
                     or (custody.phase=='indeterminate' and (custody.reason=='native_replay_or_durability_uncertain'
-                        or custody.reason=='native_slot_attempt_without_custody' or custody.reason=='native_loot_cancelled')))))
+                        or custody.reason=='native_slot_attempt_without_custody' or custody.reason=='native_loot_cancelled'
+                        or custody.reason=='native_consent_or_transport_uncertain')))))
         local read=payload.dungeon_loot_read
         local loot=kind=='quest.snapshot' and type(read)=='table' and read.character_guid==actor.guid
             and read.actor_generation==actor.generation and type(read.loot_observation)=='table'

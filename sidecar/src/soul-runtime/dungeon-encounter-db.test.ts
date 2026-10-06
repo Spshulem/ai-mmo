@@ -1,6 +1,6 @@
 import "../test-env.ts";
 import {buildDungeonLootOffers,dungeonLootConstraints} from "./dungeon-loot-consent.ts";
-import {claimDungeonLoot,authorizeDungeonLootDispatch,consumeDungeonLootOwner,currentDungeonLoot} from "./dungeon-loot-store.ts";
+import {claimDungeonLoot,authorizeDungeonLootDispatch,consumeDungeonLootOwner,currentDungeonLoot,currentDungeonLootNative} from "./dungeon-loot-store.ts";
 import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 import {hydrateDungeonLootOffer} from "./dungeon-loot-offer.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
@@ -603,6 +603,10 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     const race=await Promise.allSettled([consumeDungeonLootOwner(fixture,f.current,f.cohort),consumeDungeonLootOwner(fixture,f.current,f.cohort)]);
     expect(race.filter(r=>r.status==="fulfilled")).toHaveLength(1);
     expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(true);
+    const native={boot_id:boot,lease_id:f.lease.lease_id,character_guid:f.own.character_guid,wire:f.current.wire};
+    expect(await currentDungeonLootNative(fixture,native,f.cohort)).toBe(true);
+    expect(await currentDungeonLootNative(fixture,{...native,character_guid:native.character_guid+1},f.cohort)).toBe(false);
+    expect(await currentDungeonLootNative(fixture,native,new Set([f.current.soul_id]))).toBe(false);
     await expect(consumeDungeonLootOwner(fixture,f.current,f.cohort)).rejects.toThrow();
     expect(await currentDungeonLoot(fixture,{...f.current,soul_id:f.current.soul_id+1},f.cohort)).toBe(false);
     expect(await currentDungeonLoot(fixture,f.current,new Set([f.current.soul_id]))).toBe(false);

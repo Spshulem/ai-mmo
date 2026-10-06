@@ -27,6 +27,8 @@ import { bindDungeonEncounterObservation } from "./dungeon-encounter-consent.ts"
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
 import { hydrateDungeonLootOffer } from "./dungeon-loot-offer.ts";
+import {DungeonLootCurrentSchema,DungeonLootNativeCurrentSchema,consumeDungeonLootOwner,currentDungeonLootNative,
+  DungeonLootClaimError} from "./dungeon-loot-store.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch, currentDungeonPreparation, DungeonClaimError } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
@@ -550,6 +552,20 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       // Explicitly not named execution_available: this is DB consent currency.
       current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
         ?await currentDungeonEncounter(getDb(),input,cohort):false,native_execution_observed:false});
+  });
+  route.post("/dungeon-loot/consume",zValidator("json",DungeonLootCurrentSchema),async c=>{
+    const cohort=gatheringObservationCohort(jevConfig());
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED!=="1"||cohort.size!==100)
+      return c.json({error:"dungeon_loot_unavailable"},404);
+    try{return c.json(await consumeDungeonLootOwner(getDb(),c.req.valid("json"),cohort));}
+    catch(error){if(error instanceof DungeonLootClaimError||error instanceof z.ZodError)
+      return c.json({error:"dungeon_loot_unavailable"},409);throw error;}
+  });
+  route.post("/dungeon-loot/native-current",zValidator("json",DungeonLootNativeCurrentSchema),async c=>{
+    const cohort=gatheringObservationCohort(jevConfig());
+    return c.json({current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&
+      process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED==="1"&&cohort.size===100
+      ?await currentDungeonLootNative(getDb(),c.req.valid("json"),cohort):false,native_execution_observed:false});
   });
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {
     const bootId = c.req.valid("query").boot_id;

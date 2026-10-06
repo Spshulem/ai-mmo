@@ -71,7 +71,7 @@ assert '{ "ReadSoulDungeonLoot", &LuaPlayer::ReadSoulDungeonLoot }' in (root/'ru
 read=bridge[bridge.index('inline int ReadSoulDungeonLoot'):bridge.index('inline bool DecodeSoulEncounter')]
 assert 'ReadNativeDefeat()' in read and 'if(!available){lua_pop(L,1);lua_pushnil(L);return 1;}' in read
 assert 'member_character_guids' in read and 'own->lease' in read
-for header in ['AiMmoDungeonLoot','AiMmoDungeonLootReplay','AiMmoDungeonLootNative','AiMmoDungeonLootLua']:
+for header in ['AiMmoDungeonLoot','AiMmoDungeonLootReplay','AiMmoDungeonLootConsent','AiMmoDungeonLootNative','AiMmoDungeonLootLua']:
     assert header in setup,header
 assert 'azerothcore-dungeon-loot-custody.patch' in setup and 'mod-ale-dungeon-loot-execution.patch' in setup
 assert native.index('AiMmoDungeonLoot::Pulse(ai)')<native.index('auto snapshot=OwnSnapshot')

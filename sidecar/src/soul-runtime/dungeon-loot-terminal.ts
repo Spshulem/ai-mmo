@@ -4,7 +4,7 @@ import type {DungeonLootLease} from "./dungeon-loot-store.ts";
 import {DungeonLootRosterSchema} from "./dungeon-loot-observation.ts";
 const id=z.number().int().safe().positive().max(0xffffffff),time=z.number().int().safe().nonnegative(),uuid=z.string().uuid();
 const reasons={completed:["native_corpse_inventory_acquisition"],failed:["native_scope_unavailable","native_loot_cancelled"],
-  indeterminate:["native_replay_or_durability_uncertain","native_slot_attempt_without_custody","native_loot_cancelled"]} as const;
+  indeterminate:["native_replay_or_durability_uncertain","native_slot_attempt_without_custody","native_loot_cancelled","native_consent_or_transport_uncertain"]} as const;
 export const DungeonLootReceiptSchema=z.object({lease_id:uuid,boot_id:uuid,encounter_id:uuid,dispatch_id:uuid,
   defeat_lease_id:uuid,defeat_action_id:uuid,character_guid:id,native_generation:time.refine(n=>n>0),actor_generation:time,
   defeat_observed_at_ms:time,expires_at_ms:time,observed_at_ms:time,map_id:z.literal(36),instance_id:id,group_guid:id,

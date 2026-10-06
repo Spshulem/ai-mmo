@@ -89,6 +89,8 @@ namespace AiMmoDungeonLoot{
 // separately exercised across fsync failure, race and process restart.
 bool replayReady=true;unsigned reserves=0;
 inline bool ReserveOnce(Request const&,uint64_t,bool(*)(uint32_t)){++reserves;return replayReady;}
+bool consent=true,revokeAfterOpening=false;unsigned consentChecks=0;
+inline bool PersistedCurrent(Request const&){++consentChecks;return consent&&!(revokeAfterOpening&&consentChecks>1);}
 __BLOCK__
 }
 std::string Id(unsigned n){auto s=std::to_string(n);return "00000000-0000-4000-8000-"+std::string(12-s.size(),'0')+s;}
@@ -105,9 +107,10 @@ void Bind(Player& p,PlayerbotAI& ai,AiMmoDungeonLoot::Request const& r){
  o.targetGuid=r.target;o.targetEntry=r.entry;
  for(unsigned i=0;i<5;++i)o.roster[i]={r.roster[i],8,r.nativeGeneration,r.actorGeneration,i==0?r.defeatLease:Id(20+i)};
  p.soulEncounterMail.defeat=d;AiMmoContinuousDuel::now=1001;AiMmoDungeonLoot::replayReady=true;
+ AiMmoDungeonLoot::consent=true;AiMmoDungeonLoot::revokeAfterOpening=false;AiMmoDungeonLoot::consentChecks=0;
 }
 int main(){setenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED","1",1);auto r=Fixture();
- for(unsigned scenario=0;scenario<26;++scenario){Player p;PlayerbotAI ai;Bind(p,ai,r);
+ for(unsigned scenario=0;scenario<28;++scenario){Player p;PlayerbotAI ai;Bind(p,ai,r);
   if(scenario==1)p.combat=true;if(scenario==2)p.distance=5.01f;if(scenario==3)p.allowed=false;
   if(scenario==4)p.soulEncounterMail.actor->actorGeneration=1;if(scenario==5)p.soulChatAuthority.generation=23;
   if(scenario==6)p.instance=45;if(scenario==7)p.phase=2;if(scenario==8)p.group.method=2;
@@ -120,11 +123,15 @@ int main(){setenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED","1",1);auto r=Fixture();
   if(scenario==20)p.distributionBlocked=true;if(scenario==21)p.capacity=false;if(scenario==22)p.openingDenied=true;
   if(scenario==23)p.epochChanged=true;if(scenario==24)AiMmoDungeonLoot::replayReady=false;
   if(scenario==25)p.map.corpse.loot.items[0].itemid=119;
+  if(scenario==26)AiMmoDungeonLoot::consent=false;
+  if(scenario==27)AiMmoDungeonLoot::revokeAfterOpening=true;
   assert(p.soulDungeonLoot.Submit(r,1001,AiMmoContinuousDuel::Selected));
   assert(AiMmoDungeonLoot::Pulse(&ai));auto receipt=p.soulDungeonLoot.Read();assert(receipt);
   if(scenario==0){assert(receipt->phase=="completed"&&receipt->itemGuid==99&&p.attempts==1&&p.openings==1&&p.releases==1);}
   else {assert(receipt->phase!="completed"&&receipt->itemGuid==0);if(scenario<20||scenario==24||scenario==25)assert(!p.openings&&!p.attempts);
-   if(scenario==20||scenario==22||scenario==23)assert(p.openings==1&&!p.attempts);
+   if(scenario==20||scenario==22||scenario==23||scenario==27)assert(p.openings==1&&!p.attempts);
+   if(scenario==26)assert(!p.openings&&!p.attempts);
+   if(scenario>=26)assert(receipt->phase=="indeterminate"&&receipt->reason=="native_consent_or_transport_uncertain");
    if(scenario==21)assert(p.attempts==1&&receipt->phase=="indeterminate");}
   assert(!AiMmoDungeonLoot::Pulse(&ai));assert(!p.soulDungeonLoot.Submit(r,1002,AiMmoContinuousDuel::Selected));
  }

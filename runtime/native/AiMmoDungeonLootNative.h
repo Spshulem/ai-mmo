@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoDungeonLootReplay.h"
+#include "AiMmoDungeonLootConsent.h"
 #include "AiMmoDungeonEncounterImpact.h"
 #include "LootMgr.h"
 #include "WorldPacket.h"
@@ -63,6 +64,9 @@ inline bool Pulse(PlayerbotAI* ai)
     bool ready=Scope(p,r)!=nullptr;
     if(!p->soulDungeonLoot.Begin(r,now,ready,[now](Request const& exact){
         return ReserveOnce(exact,now,AiMmoContinuousDuel::Selected);}))return true;
+    if(!PersistedCurrent(r)||!Scope(p,r)){
+        p->soulDungeonLoot.Finish(r,AiMmoContinuousDuel::Now(),"native_consent_or_transport_uncertain");return true;
+    }
     // Normal corpse opening owns distribution/roll initialization and rights.
     // Opening is not custody. Recheck the exact ordinary slot afterward and
     // attempt exactly one normal opcode: never money, a peer item, or a loop.
@@ -71,8 +75,12 @@ inline bool Pulse(PlayerbotAI* ai)
     if(permission&&permission->request==r&&permission->phase=="executing"&&Scope(p,r))
         p->SendLoot(ObjectGuid(r.target),LOOT_CORPSE);
     if(Scope(p,r,true)){
-        WorldPacket packet(CMSG_AUTOSTORE_LOOT_ITEM,1);packet<<uint8(r.slot);
-        p->GetSession()->HandleAutostoreLootItemOpcode(packet);
+        if(PersistedCurrent(r)&&Scope(p,r,true)){
+            WorldPacket packet(CMSG_AUTOSTORE_LOOT_ITEM,1);packet<<uint8(r.slot);
+            p->GetSession()->HandleAutostoreLootItemOpcode(packet);
+        }else{
+            p->soulDungeonLoot.Finish(r,AiMmoContinuousDuel::Now(),"native_consent_or_transport_uncertain");
+        }
     }
     if(p->GetLootGUID()==ObjectGuid(r.target))p->GetSession()->DoLootRelease(ObjectGuid(r.target));
     p->soulDungeonLoot.Finish(r,AiMmoContinuousDuel::Now(),"native_slot_attempt_without_custody");return true;

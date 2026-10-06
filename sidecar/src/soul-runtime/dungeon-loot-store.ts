@@ -143,6 +143,22 @@ export const authorizeDungeonLootDispatch=(db:Pool,input:z.infer<typeof DungeonL
 export const DungeonLootCurrentSchema=z.object({boot_id:uuid,soul_id:id,lease_id:uuid,
   wire:z.string().min(1).max(1024).regex(/^[\x20-\x7e]+$/)}).strict();
 export type DungeonLootCurrent=z.infer<typeof DungeonLootCurrentSchema>;
+export const DungeonLootNativeCurrentSchema=DungeonLootCurrentSchema.omit({soul_id:true}).extend({character_guid:id}).strict();
+/** Native identifies only its own mapped body. Neither caller nor model may
+ * substitute a soul identifier to bypass persisted mapping/cohort checks. */
+export async function currentDungeonLootNative(db:Pool,raw:z.infer<typeof DungeonLootNativeCurrentSchema>,cohort:ReadonlySet<number>){
+  const parsed=DungeonLootNativeCurrentSchema.safeParse(raw);
+  if(!parsed.success||cohort.size!==100||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return false;
+  const input=parsed.data;try{
+    const [rows]=await db.execute<RowDataPacket[]>(`SELECT soul_id FROM soul_activity_execution_lease
+      WHERE lease_id=? AND boot_id=? AND character_guid=? AND adapter='dungeon_loot'
+        AND state='acknowledged' AND terminal_event_id IS NULL AND expires_at>NOW(3)
+        AND soul_id IN (${[...cohort].map(()=>"?").join(",")}) LIMIT 2`,
+    [input.lease_id,input.boot_id,input.character_guid,...cohort]);
+    return rows.length===1&&await currentDungeonLoot(db,{boot_id:input.boot_id,lease_id:input.lease_id,
+      wire:input.wire,soul_id:Number(rows[0]!.soul_id)},cohort);
+  }catch{return false;}
+}
 const consumedDetail=(input:DungeonLootCurrent)=>({boot_id:input.boot_id,wire_hash:lifeDigest(input.wire),
   native_outcome_observed:false});
 /** One own Luna approval only, never the party's combat permission. Currency
