@@ -3,6 +3,16 @@ import { describe, expect, test } from "bun:test";
 const luaRoot = new URL("../../lua/scripts/", import.meta.url);
 
 describe("Playerbot Lua production contracts", () => {
+  test("native current-consent endpoint reaches installed and existing runtimes without enabling execution", async () => {
+    for (const path of ["runtime/docker-compose.override.yml", "runtime/community-policy.override.yml"]) {
+      const source=await Bun.file(new URL(`../../${path}`,import.meta.url)).text();
+      const section=source.split(/^  (?=[a-z][a-z-]*:)/m).find(value=>value.startsWith("ac-worldserver:"));
+      expect(section).toContain('AI_MMO_SOUL_NATIVE_CONSENT_IPV4: "${AI_MMO_SOUL_NATIVE_CONSENT_IPV4:-}"');
+      expect(section).toContain('AI_MMO_SOUL_NATIVE_CONSENT_PORT: "${AI_MMO_SOUL_NATIVE_CONSENT_PORT:-8787}"');
+      expect(section).not.toContain('AI_MMO_SOUL_DUNGEON_ENABLED: "1"');
+      expect(section).not.toContain('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED: "1"');
+    }
+  });
   test("crafting trials reach both containers and stay disabled by default", async () => {
     for (const path of ["runtime/docker-compose.override.yml", "runtime/community-policy.override.yml"]) {
       const source=await Bun.file(new URL(`../../${path}`,import.meta.url)).text();

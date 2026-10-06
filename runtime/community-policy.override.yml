@@ -12,6 +12,10 @@ services:
       AI_MMO_SOUL_PARTY_DEPARTURE_GUIDS: "${AI_MMO_SOUL_PARTY_DEPARTURE_GUIDS:-}"
       AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED: "${AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED:-0}"
       AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS: "${AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS:-}"
+      # Private numeric endpoint for point-of-action consent; empty fails closed.
+      # Revalidate against the current sidecar after any container replacement.
+      AI_MMO_SOUL_NATIVE_CONSENT_IPV4: "${AI_MMO_SOUL_NATIVE_CONSENT_IPV4:-}"
+      AI_MMO_SOUL_NATIVE_CONSENT_PORT: "${AI_MMO_SOUL_NATIVE_CONSENT_PORT:-8787}"
       # Bounded leases may run at a three-thousand-player baseline while the
       # current and p95 world ticks remain below this fail-closed ceiling.
       AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS: "${AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS:-325}"
