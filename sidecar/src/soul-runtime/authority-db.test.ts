@@ -308,7 +308,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     const restart=createAuthorityRoute(()=>db,choose);
     const recovered=await post(restart,'/pvp-idle',proof());
     expect(recovered.status).toBe(200);
-    expect(await recovered.json()).toEqual({reconciled:1,completion_certified:false,fresh_choice_required:true});
+    expect(await recovered.json()).toEqual({reconciled:1,match_receipts_recovered:0,completion_certified:false,fresh_choice_required:true});
     expect(calls).toBe(1);
     expect((await (await post(restart,'/pvp-idle',proof())).json() as any).reconciled).toBe(0);
     const [ended]=await db.query<any[]>(`SELECT e.event_kind,e.payload_json,i.state FROM soul_life_event e
@@ -328,6 +328,47 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     expect(history).toEqual([{dispatch_outcome:null,observed_phase:'ended_unverified',end_reason:'native_idle_without_completion'}]);
     expect((await post(restart,'/claim',{...claim,decision_id:fresh.decision_id})).status).toBe(200);
     expect((await post(restart,'/pvp-idle',proof())).status).toBe(409); // Old observation cannot clear a new attempt.
+  });
+  test('lost Lua match observer recovers a durable native receipt once with atomic own reassessment',async()=>{
+    // Test database only; no live/native queue or gameplay actions are sent.
+    await db.query('DELETE FROM soul_authority_decision');
+    const boot=crypto.randomUUID(),id=crypto.randomUUID(),snapshot='1:101:0:55:0:0:1:0:0';
+    await db.execute('UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1',[boot,Date.now()-10000]);
+    const result={choice:'accept',action:'queue_warsong',dispatch_outcome:'issued'};
+    await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+      request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
+      VALUES(?,1,101,101,?,?,?,?,'observed',NOW()-INTERVAL 2 HOUR,NOW()-INTERVAL 1 HOUR)`,
+      [id,digest({}),digest(snapshot),'{}',JSON.stringify(result)]);
+    let checks=0;
+    const noModel=(async()=>{throw new Error('receipt recovery cannot infer or consent');}) as typeof completeStructured;
+    const app=createAuthorityRoute(()=>db,noModel);
+    expect((await post(app,'/pvp-progress',{decision_id:id,character_guid:101,player_guid:101,snapshot,
+      source:'native_bg_snapshot',phase:'entered',instance_id:17})).status).toBe(200);
+    // Route recreation has no Lua active job. Completion reads only the original
+    // admitted instance/actor/entry against the bounded native receipt verifier.
+    const restart=createAuthorityRoute(()=>db,noModel,async(_,instance,actor,entered)=>{
+      checks++;expect(instance).toBe(17);expect(actor).toBe(101);expect(typeof entered).toBe('string');return true;
+    });
+    const proof=()=>({character_guid:101,boot_id:boot,observed_ms:Date.now()-1,snapshot,source:'native_warsong_idle'});
+    try{
+      await db.query(`CREATE TRIGGER pvp_inbox_fixture_failure BEFORE INSERT ON soul_event_inbox
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture pvp inbox failure'`);
+      expect((await post(restart,'/pvp-idle',proof())).status).toBe(500);
+      const [[rolledBack]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+      const stored=typeof rolledBack.result_json==='string'?JSON.parse(rolledBack.result_json):rolledBack.result_json;
+      expect(stored.pvp_phase).toBe('entered');
+      await db.query('DROP TRIGGER pvp_inbox_fixture_failure');
+      expect(await (await post(restart,'/pvp-idle',proof())).json()).toMatchObject({reconciled:1,match_receipts_recovered:1,
+        completion_certified:false,fresh_choice_required:true});
+      const before=checks;
+      expect(await (await post(restart,'/pvp-idle',proof())).json()).toMatchObject({reconciled:0,match_receipts_recovered:0});
+      expect(checks).toBe(before);
+      const [events]=await db.query<any[]>(`SELECT e.event_kind,e.payload_json,i.state FROM soul_life_event e
+        JOIN soul_event_inbox i ON i.event_id=e.event_id WHERE e.source_boot_id=? AND e.event_kind='pvp.completed'`,[id]);
+      expect(events).toHaveLength(1);expect(events[0].state).toBe('pending');
+      const payload=typeof events[0].payload_json==='string'?JSON.parse(events[0].payload_json):events[0].payload_json;
+      expect(payload).toMatchObject({instance_id:17,persisted_match_receipt_verified:true,available_adapters:[],fresh_choice_required:true});
+    }finally{await db.query('DROP TRIGGER IF EXISTS pvp_inbox_fixture_failure');}
   });
   test('all channels share lifecycle context with JEV off while pair memories remain private',async()=>{
     const priorMode=process.env.SOUL_JEV_MODE;process.env.SOUL_JEV_MODE='off';

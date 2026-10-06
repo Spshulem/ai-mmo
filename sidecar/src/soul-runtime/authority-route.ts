@@ -13,7 +13,7 @@ import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
 import { JEV_MODEL, jevConfig } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
 import { readDecisionLifeContext } from './decision-life-context.ts';
-import { PvpIdleSchema, reconcilePvpIdle } from './pvp-reconciliation.ts';
+import { PvpIdleSchema, reconcilePvpIdle, type PvpCompletionVerifier } from './pvp-reconciliation.ts';
 import { ContinuousLifeStore } from './continuous-life-store.ts';
 import { pvpLifeEvent } from './pvp-life.ts';
 import { AuctionJournalSchema, auctionJournalMatches, auctionOutcomeEvent, readAuctionSnapshot } from './auction-reconciliation.ts';
@@ -28,7 +28,6 @@ const pvpProgressSchema=claimSchema.extend({source:z.enum(['native_bg_snapshot',
   phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff)}).strict();
 interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
 function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
-type PvpCompletionVerifier=(db:Pick<PoolConnection,'execute'>,instanceId:number,characterGuid:number,enteredAt:string)=>Promise<boolean>;
 const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGuid,enteredAt)=>{
   // pvpstats_battlegrounds.id is a statistics-row ID, not Battleground::GetInstanceID().
   // The authority row already binds the runtime instance at entry. While that
@@ -172,10 +171,10 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
     const db=getDb(),conn=await db.getConnection();
     try{
       await conn.beginTransaction();
-      const result=await reconcilePvpIdle(conn,c.req.valid('json'),async(soulId,decisionId)=>{
+      const result=await reconcilePvpIdle(conn,c.req.valid('json'),async(soulId,decisionId,outcome)=>{
         await new ContinuousLifeStore(db).ingest(pvpLifeEvent({soulId,decisionId,
-          phase:'ended_unverified',source:'native_warsong_idle',instanceId:null}),conn);
-      });
+          ...outcome}),conn);
+      },completedPvp);
       if('error' in result){await conn.rollback();return c.json(result,409);}
       await conn.commit();return c.json(result);
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
