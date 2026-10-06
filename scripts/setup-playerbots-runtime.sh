@@ -318,6 +318,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Supply only the missing leased motor"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-finisher-route.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned reward routes prefer exact native finisher spawns"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-objective-clear-diagnostic.patch" \
+  "src/Bot/PlayerbotAI.cpp" "Record only the exact native lease before the existing full reset"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-craft-reagent-purchase.patch" \
   "src/LuaEngine/methods/PlayerMethods.h" 'int CraftReagentPurchase(' \

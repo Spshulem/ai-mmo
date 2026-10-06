@@ -3,7 +3,7 @@ local now=1000
 os.time=function()return now end
 os.getenv=function(k)if k=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end end
 local drive,phase,queued,throws,reads,generation,events,commands
-local retirementDetail
+local retirementDetail,clearAt
 local id='11111111-1111-4111-8111-111111111111'
 local activity='22222222-2222-4222-8222-222222222222'
 local p={}
@@ -14,7 +14,7 @@ function p:ReadOwnedQuestExecution(command)
     reads=reads+1
     assert(command=='acquire '..id..' 44 0 999000')
     if throws then error('unavailable')end
-    return phase,retirementDetail
+    return phase,retirementDetail,clearAt
 end
 function GetPlayersInWorld()return {p}end
 function CreateLuaEvent(fn)drive=fn end
@@ -28,7 +28,7 @@ dofile('lua/scripts/13_continuous_quest_execution.lua')
 local E=AI_MMO.continuous_quest_execution
 local function reset(value)
     phase,queued,throws,reads,generation,events,commands=value,true,false,0,7,{},{}
-    retirementDetail=nil
+    retirementDetail,clearAt=nil,nil
     E.active[1]={lease_id=id,activity_id=activity,activity_version=3,target_id=44,
         expires_at_ms=999000,soul_id=8,generation=7,accept_quest=true}
 end
@@ -71,12 +71,22 @@ reset('retired');generation=8;drive()
 assert(reads==0 and #events==0 and E.active[1],'changed body cannot report early retirement')
 reset('retired');throws=true;drive()
 assert(reads==1 and #events==0 and E.active[1],'failed status read is not native retirement')
-for _,detail in ipairs({'clock_regressed','lease_expired','quest_changed','group_changed','owner_changed','native_ineligible'}) do
-    reset('retired');retirementDetail=detail;queued=false;drive()
+for _,detail in ipairs({'clock_regressed','lease_expired','quest_changed','group_changed','owner_changed','native_ineligible',
+    'objective_spawn_unavailable','objective_poi_unavailable','reward_poi_unavailable','objective_visit_no_progress',
+    'reward_visit_no_progress','quest_status_ended','ai_full_reset'}) do
+    reset('retired');retirementDetail=detail;clearAt=997500;queued=false;drive()
     assert(events[1].native_retirement_reason==detail and E.active[1])
+    assert(events[1].native_objective_clear_observed_at_ms==997500)
+    clearAt=998000
     retirementDetail='owner_changed';phase='admitted';queued=true;drive()
     assert(events[2].native_retirement_reason==detail,'retry cannot rewrite exact native retirement evidence')
+    assert(events[2].native_objective_clear_observed_at_ms==997500,'retry cannot rewrite native clear time')
 end
+for _,badTime in ipairs({0,-1,999000,997500.5,9007199254740992,'997500',false,{}}) do
+    reset('retired');retirementDetail='ai_full_reset';clearAt=badTime;drive()
+    assert(events[1].native_objective_clear_observed_at_ms==nil,'invalid native time is never invented')
+end
+clearAt=nil
 for _,detail in ipairs({'unknown','none','revoked','private text',false,123,{}}) do
     reset('retired');retirementDetail=detail;drive()
     assert(events[1].native_retirement_reason==nil,'unknown or malformed details are not invented causes')

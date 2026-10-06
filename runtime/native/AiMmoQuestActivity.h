@@ -4,6 +4,21 @@
 
 namespace AiMmoQuestActivity
 {
+enum class ObjectiveClearCause { SpawnUnavailable, ObjectivePoiUnavailable, RewardPoiUnavailable,
+    ObjectiveVisitNoProgress, RewardVisitNoProgress, QuestStatusEnded, FullAiReset };
+inline char const* ObjectiveClearReason(ObjectiveClearCause cause)
+{
+    switch(cause) {
+        case ObjectiveClearCause::SpawnUnavailable:return "objective_spawn_unavailable";
+        case ObjectiveClearCause::ObjectivePoiUnavailable:return "objective_poi_unavailable";
+        case ObjectiveClearCause::RewardPoiUnavailable:return "reward_poi_unavailable";
+        case ObjectiveClearCause::ObjectiveVisitNoProgress:return "objective_visit_no_progress";
+        case ObjectiveClearCause::RewardVisitNoProgress:return "reward_visit_no_progress";
+        case ObjectiveClearCause::QuestStatusEnded:return "quest_status_ended";
+        case ObjectiveClearCause::FullAiReset:return "ai_full_reset";
+    }
+    return nullptr;
+}
 struct Request { std::string commitment; uint64_t quest=0, group=0, expires=0; bool acquire=false; };
 inline std::optional<Request> Parse(std::string const& text)
 {
@@ -39,11 +54,28 @@ class Lease
 {
     std::map<std::string,Request> seen;
     std::map<std::string,char const*> retirementReasons;
+    std::map<std::string,uint64_t> objectiveClearTimes;
     std::set<std::string> revoked;
     std::optional<Request> current;
     uint64_t admitted=0;
     bool acceptanceUsed=false;
 public:
+    // Diagnostic only, immediately before an existing objective clear. Never
+    // retire, renew, revoke, restore or admit authority here. First cause wins.
+    bool RecordObjectiveClear(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner,ObjectiveClearCause cause)
+    {
+        auto reason=ObjectiveClearReason(cause);
+        if(!reason || !current || current->commitment!=owner || current->quest!=quest ||
+            current->group!=group || now<admitted || now>=current->expires || revoked.count(owner)) return false;
+        if(retirementReasons.emplace(owner,reason).second) objectiveClearTimes.emplace(owner,now);
+        return true;
+    }
+    uint64_t ObserveObjectiveClearAt(Request const& r) const
+    {
+        if(std::string(Observe(r))!="retired") return 0;
+        auto found=objectiveClearTimes.find(r.commitment);
+        return found==objectiveClearTimes.end()?0:found->second;
+    }
     // Read-only evidence of exact native admission, not progress or completion.
     // Unknown includes rejected, undispatched and lost-session requests; do not
     // pretend to know which occurred. Seen receipts survive ordinary AI resets.

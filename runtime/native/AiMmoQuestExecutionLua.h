@@ -39,6 +39,7 @@ inline int ReadOwnedQuestExecution(lua_State* L, Player* p)
     // Additional return preserves the existing phase-only API. Reading never
     // reevaluates or retires authority and exposes no peer or mutable pointer.
     ALE::Push(L, ai->questActivity.ObserveRetirementReason(*request));
-    return 2;
+    ALE::Push(L, ai->questActivity.ObserveObjectiveClearAt(*request));
+    return 3;
 }
 }

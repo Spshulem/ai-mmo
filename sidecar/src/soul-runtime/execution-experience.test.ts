@@ -106,7 +106,9 @@ test("completed recovery survives a new session as historical evidence only", as
 });
 
 test("only correlated failed quest retirement exposes bounded native diagnostic cause", async () => {
-  for (const detail of ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible"]) {
+  for (const detail of ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible",
+    "objective_spawn_unavailable", "objective_poi_unavailable", "reward_poi_unavailable", "objective_visit_no_progress",
+    "reward_visit_no_progress", "quest_status_ended", "ai_full_reset"]) {
     const observed = { ...row(), reason: "native_lease_retired", retirement_reason: detail };
     for (const [change, allowed] of [[{}, true], [{ event_id: null }, false],
       [{ reason: "lease_expired" }, false], [{ state: "expired" }, false],
@@ -117,5 +119,15 @@ test("only correlated failed quest retirement exposes bounded native diagnostic 
       const value = (await readExecutionExperience(db as never, 7)).attempts[0]!;
       expect(value.native_outcome?.retirement_reason ?? null).toBe(allowed ? detail : null);
     }
+  }
+});
+
+test("native objective clear time remains bounded by the exact historical lease and terminal", async () => {
+  for (const [time, allowed] of [[1500,true],[999,false],[2000,false],[1500.5,false],[null,false],["private",false]] as const) {
+    const observed={...row(),reason:"native_lease_retired",retirement_reason:"ai_full_reset",
+      issued_at_ms:1000,expires_at_ms:2000,terminal_at_ms:1900,objective_clear_at_ms:time};
+    const db={execute:async()=>[[observed],[]]};
+    const value=(await readExecutionExperience(db as never,7)).attempts[0]!;
+    expect(value.native_outcome?.objective_clear_observed_at_ms??null).toBe(allowed?time:null);
   }
 });

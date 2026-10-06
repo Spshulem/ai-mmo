@@ -476,21 +476,33 @@ local function expireOne()
                 -- sent self-whisper alone never proves that Playerbots took it.
                 local admission='unknown'
                 local retirementReason
+                local objectiveClearAt
                 if generation(player)==lease.generation and type(player.ReadOwnedQuestExecution)=='function' then
-                    local ok,status,detail=pcall(player.ReadOwnedQuestExecution,player,
+                    local ok,status,detail,clearedAt=pcall(player.ReadOwnedQuestExecution,player,
                         (lease.accept_quest and 'acquire ' or 'activity ')..lease.lease_id..' '..lease.target_id..
                         ' 0 '..lease.expires_at_ms)
                     if ok and (status=='admitted' or status=='retired' or status=='unobserved') then admission=status end
                     if ok and status=='retired' and (detail=='clock_regressed' or detail=='lease_expired'
                         or detail=='quest_changed' or detail=='group_changed' or detail=='owner_changed'
-                        or detail=='native_ineligible') then retirementReason=detail end
+                        or detail=='native_ineligible' or detail=='objective_spawn_unavailable'
+                        or detail=='objective_poi_unavailable' or detail=='reward_poi_unavailable'
+                        or detail=='objective_visit_no_progress' or detail=='reward_visit_no_progress'
+                        or detail=='quest_status_ended' or detail=='ai_full_reset') then
+                        retirementReason=detail
+                        if type(clearedAt)=='number' and clearedAt>0 and clearedAt<=9007199254740991
+                            and clearedAt==math.floor(clearedAt) and clearedAt<lease.expires_at_ms
+                            and clearedAt<=now+999 then objectiveClearAt=clearedAt end
+                    end
                 end
                 if not lease.failure_source and now<lease.expires_at_ms and admission~='retired' then return end
                 E.active[guid]=nil
                 -- Freeze evidence across outbox retries; fencing must not
                 -- change the recorded reason on the next attempt.
                 lease.admission_status=lease.admission_status or admission
-                if not lease.failure_source then lease.native_retirement_reason=retirementReason end
+                if not lease.failure_source then
+                    lease.native_retirement_reason=retirementReason
+                    lease.native_objective_clear_observed_at_ms=objectiveClearAt
+                end
                 lease.failure_source=lease.failure_source or (now<lease.expires_at_ms
                     and 'native_execution_retirement' or 'native_execution_deadline')
                 local reason=lease.admission_status=='unobserved' and 'native_admission_unobserved'
@@ -505,6 +517,7 @@ local function expireOne()
                             activity_version=lease.activity_version,quest_id=lease.target_id,
                             outcome='failed',reason=reason,native_admission_status=lease.admission_status,
                             native_retirement_reason=lease.native_retirement_reason,
+                            native_objective_clear_observed_at_ms=lease.native_objective_clear_observed_at_ms,
                             eligible_target_ids={},available_adapters={},
                             evidence_source=lease.failure_source})
                     if not ok or not queued then E.active[guid]=lease end

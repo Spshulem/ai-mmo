@@ -55,9 +55,11 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
   trigger?: { bootId: string; generation: number | null }) {
   const [rows] = await db.execute<RowDataPacket[]>(`SELECT l.lease_id,l.adapter,l.target_id,l.state,
     l.boot_id,l.actor_generation,UNIX_TIMESTAMP(l.issued_at)*1000 issued_at_ms,
+    UNIX_TIMESTAMP(l.expires_at)*1000 expires_at_ms,
     e.event_id,e.event_kind,UNIX_TIMESTAMP(e.created_at)*1000 terminal_at_ms,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.reason')) reason,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_retirement_reason')) retirement_reason,
+    JSON_EXTRACT(e.payload_json,'$.native_objective_clear_observed_at_ms') objective_clear_at_ms,
     JSON_EXTRACT(e.payload_json,'$.dungeon_preparation_receipt') preparation_receipt,
     JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
     JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests,
@@ -85,8 +87,14 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
         ? row.state as "completed" | "failed" : null;
       const reason = outcome && typeof row.reason === "string" && /^[a-z0-9_]{1,64}$/.test(row.reason) ? row.reason : null;
       const retirementReason = outcome === "failed" && row.adapter === "quest" && reason === "native_lease_retired" &&
-        ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible"]
+        ["clock_regressed", "lease_expired", "quest_changed", "group_changed", "owner_changed", "native_ineligible",
+          "objective_spawn_unavailable", "objective_poi_unavailable", "reward_poi_unavailable",
+          "objective_visit_no_progress", "reward_visit_no_progress", "quest_status_ended", "ai_full_reset"]
           .includes(row.retirement_reason) ? String(row.retirement_reason) : null;
+      const clearedAt = Number(row.objective_clear_at_ms);
+      const clearTime = retirementReason && Number.isSafeInteger(clearedAt) && clearedAt > 0 &&
+        clearedAt >= Number(row.issued_at_ms) && clearedAt < Number(row.expires_at_ms) &&
+        clearedAt <= Number(row.terminal_at_ms) ? clearedAt : null;
       const receipt = DungeonPreparationReceiptSchema.safeParse(parsed(row.preparation_receipt));
       const preparation = row.adapter === "dungeon" && row.event_id && receipt.success &&
         receipt.data.lease_id === row.lease_id && receipt.data.boot_id === row.boot_id &&
@@ -102,7 +110,8 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
         preparation_outcome: preparation,
         same_session_as_trigger: trigger ? row.boot_id === trigger.bootId && Number(row.actor_generation) === trigger.generation : null,
         native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason,
-          retirement_reason: retirementReason } : null,
+          retirement_reason: retirementReason,
+          ...(clearTime === null ? {} : { objective_clear_observed_at_ms: clearTime }) } : null,
         quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null,
         reward_travel: outcome && row.adapter === "quest" ? questRewardTravel(row.before_quests, row.after_quests,
           row.before_location, row.after_location, Number(row.target_id)) : null };
