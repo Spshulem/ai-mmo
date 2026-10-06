@@ -39,7 +39,7 @@ test("terminal custody cannot be inferred from openings, capacity guesses, queue
 });
 test("native failures distinguish no admission from uncertain irreversible attempt, never fabricated zero-effect",()=>{
   for(const [phase,reason] of [["failed","native_scope_unavailable"],["failed","native_loot_cancelled"],
-    ["indeterminate","native_slot_attempt_without_custody"],["indeterminate","native_replay_or_durability_uncertain"]]){
+    ["indeterminate","native_slot_attempt_without_custody"],["indeterminate","native_replay_or_durability_uncertain"]] as const){
     const f=lootTerminalFixture();Object.assign(f.receipt,{phase,reason,item_guid:"0",custody_observed:false,in_inventory:false});
     f.event.kind="dungeon.loot.failed";f.event.payload.reason=reason;
     expect(validateDungeonLootTerminal(f.event,f.lease,2000).phase).toBe(phase);
