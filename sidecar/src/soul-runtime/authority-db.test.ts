@@ -7,6 +7,7 @@ import {digest} from './authority.ts';
 import {ContinuousLifeStore} from './continuous-life-store.ts';
 import type {completeStructured} from '../llm.ts';
 import {ModelBudgetExceededError,reserveModelBudget} from '../model-budget.ts';
+import type {AuctionSnapshot} from '../owned-auction-receipt.ts';
 
 // Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
 // All mutations occur in a randomly named test database that this process owns.
@@ -45,6 +46,53 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     options:[{action:'invite',description:'Attempt a party invitation to this player'}]});
   const post=(app:ReturnType<typeof createAuthorityRoute>,path:string,body:unknown)=>app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const infer=(choice='accept')=>(async()=>({parsed:{choice,action:choice==='accept'?'invite':null,say:choice==='accept'?'I can try inviting you.':'Not right now.',reason:'current preference'},tokensIn:12,tokensOut:8})) as typeof completeStructured;
+  test('earned auction native outcomes and own reassessment commit once without dispatch or inference',async()=>{
+    const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT};
+    const id=crypto.randomUUID(),now=Math.floor(Date.now()/1000);
+    const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
+      bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000};
+    const q={decision_id:id,character_guid:101,player_guid:101,channel:'activity',
+      snapshot:`101|9020|2|255|23|${now-10}|40|80|2000|90|scope`,
+      economic_observation:{source:'native_loot_and_inventory',item_id:2589,stack_count:2,wallet_copper:2000,retained_count:40}};
+    let snapshot:AuctionSnapshot={now:now+1,auctions:[{id:9030,itemguid:9020,itemowner:101,startbid:40,buyoutprice:80,deposit:10}],
+      item:{guid:9020,owner_guid:101,itemEntry:2589,count:2},inventoryOwners:[],mails:[],attachments:[]};
+    let reads=0;
+    try{
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+        request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
+        VALUES(?,1,101,101,?,?,?,?,'observed',FROM_UNIXTIME(?),NOW(3))`,
+        [id,digest(q),digest(q.snapshot),JSON.stringify(q),JSON.stringify({choice:'accept',action:'list_auction',dispatch_outcome:'issued'}),now]);
+      const app=createAuthorityRoute(()=>db,(async()=>{throw new Error('reconciliation must not infer')}) as typeof completeStructured,
+        undefined,async()=>{reads++;return snapshot;});
+      const body={intent_json:JSON.stringify(journal)};
+      const send=()=>post(app,'/auction-reconcile',body);
+      expect((await send()).status).toBe(200);
+      expect(await (await send()).json()).toMatchObject({already_recorded:true,phase:'listing_verified'});
+      const count=async()=>Number((await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]))[0][0].n);
+      expect(await count()).toBe(1);
+      const [[inbox]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE e.source_identity='authority.auction' AND e.source_boot_id=? AND i.soul_id=1`,[id]);
+      expect(Number(inbox.n)).toBe(1);
+      expect((await post(app,'/auction-reconcile',{intent_json:JSON.stringify({...journal,buyout:81})})).status).toBe(409);
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+2).join(',');
+      const before=reads;expect((await send()).status).toBe(409);expect(reads).toBe(before);
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      snapshot={...snapshot,now:now+100,auctions:[],item:{...snapshot.item!,owner_guid:102},
+        mails:[{id:9040,messageType:2,receiver:102,subject:'2589:0:1:9030:2',body:'65:80:80:0:0:0:0',money:0,deliver_time:now+2},
+          {id:9041,messageType:2,receiver:101,subject:'2589:0:2:9030:2',body:'66:80:80:10:4:0:0',money:86,deliver_time:now+90}],
+        attachments:[{mail_id:9040,receiver:102,item_guid:9020}]};
+      expect(await (await send()).json()).toMatchObject({recorded:true,phase:'sale_mail_verified',full_lifecycle_certified:false});
+      expect(await count()).toBe(2);
+      const terminalReads=reads;expect(await (await send()).json()).toMatchObject({already_recorded:true});
+      expect(reads).toBe(terminalReads);
+      const [[outcome]]=await db.query<any[]>("SELECT payload_json FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=? AND event_kind='auction.sale_mail_verified'",[id]);
+      const payload=typeof outcome.payload_json==='string'?JSON.parse(outcome.payload_json):outcome.payload_json;
+      expect(payload.wallet_collection_verified).toBe(false);expect(payload.available_adapters).toEqual([]);
+    }finally{
+      for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+    }
+  });
   test('background cannot spend reply reserve and concurrent replies retain the total hard cap',async()=>{
     const settings={AI_MMO_DAILY_MODEL_BUDGET_USD:'10',AI_MMO_INTERACTIVE_MODEL_RESERVE_FRACTION:'0.1',
       AI_MMO_MODEL_BUDGET_OVERRIDE_UTC_DAY:undefined,AI_MMO_MODEL_BUDGET_OVERRIDE_USD:undefined};

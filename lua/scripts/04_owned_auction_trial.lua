@@ -1,6 +1,6 @@
 -- One earned-loot listing attempt per realm. A soul may approve a bounded
 -- auctioneer trip with that exact listing. No stock, money or purchases granted.
-local T={done=false,seen={},pending=false,decisions=0,sequence=0}
+local T={done=false,seen={},pending=false,decisions=0,sequence=0,reconcileAt=0,reconcilePending=false,reconcileEnded=false}
 -- Fixed aggregate counters only: no actor, item, dialogue or exception text.
 local fields={'loot_events','loot_ineligible','loot_other_item','loot_stack_rejected','loot_capacity','loot_no_session','observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed','travel_started','travel_arrived','travel_failed'}
 local counts={}
@@ -18,6 +18,37 @@ function T.report(now)
     return true
 end
 AI_MMO.owned_auction_trial=T
+-- Reconcile the durable pre-dispatch journal even after Lua/process restart.
+-- This read-only endpoint reads native DB; HTTP results never prove a sale.
+function T.reconcile(now,readJournal)
+    if T.reconcilePending and now>=(T.reconcileDeadline or 0) then
+        T.reconcilePending=false;T.reconcileJob=nil
+    end
+    if T.reconcileEnded or T.reconcilePending or now<T.reconcileAt then return false end
+    T.reconcileAt=now+60
+    local raw
+    if readJournal then raw=readJournal() else
+        local file=io.open('/azerothcore/env/dist/logs/ai-mmo-owned-auction-trial.once/intent.json','r')
+        if file then raw=file:read(2049);file:close() end
+    end
+    if type(raw)~='string' or #raw<2 or #raw>2048 then return false end
+    local job={};T.reconcileJob=job;T.reconcilePending=true;T.reconcileDeadline=now+30
+    local posted=pcall(AI_MMO.sidecar_post_async,'/soul/authority/auction-reconcile',{intent_json=raw},nil,function(code,body)
+        if T.reconcileJob~=job then return end
+        T.reconcileJob=nil
+        T.reconcilePending=false
+        if code==200 then
+            local phase=AI_MMO.json_get_string(body or '', 'phase')
+            if phase=='sale_mail_verified' or phase=='expired_return_verified' then T.reconcileEnded=true end
+        elseif code==409 then
+            -- Unadmitted/outside-cohort evidence cannot become permission. Stop
+            -- this boot's read loop; a restart may independently reconcile it.
+            T.reconcileEnded=true
+        end
+    end)
+    if not posted then T.reconcilePending=false;T.reconcileJob=nil end
+    return true
+end
 local Chat=AI_MMO.chat_runtime
 -- Gathering is not a reason to forbid selling. Protect crafting inputs and
 -- linen-stage First Aid; retain a full two stacks even for eligible gatherers.
@@ -291,6 +322,7 @@ if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
     local nextDrive,nextPoll=0,0
     local function drive()
         local now=os.time();if now<nextDrive then return end;nextDrive=now+1
+        T.reconcile(now)
         if T.pending and T.pending.drive then T.pending.drive() end
         if now>=nextPoll then nextPoll=now+30;T.poll(now) end
         T.report(now)

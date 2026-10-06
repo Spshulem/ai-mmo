@@ -10,12 +10,14 @@ import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validat
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
-import { JEV_MODEL } from '../jev.ts';
+import { JEV_MODEL, jevConfig } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
 import { readDecisionLifeContext } from './decision-life-context.ts';
 import { PvpIdleSchema, reconcilePvpIdle } from './pvp-reconciliation.ts';
 import { ContinuousLifeStore } from './continuous-life-store.ts';
 import { pvpLifeEvent } from './pvp-life.ts';
+import { AuctionJournalSchema, auctionJournalMatches, auctionOutcomeEvent, readAuctionSnapshot } from './auction-reconciliation.ts';
+import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -39,7 +41,8 @@ const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGu
   return Array.isArray(rows)&&rows.length===1;
 };
 
-export function createAuthorityRoute(getDb=pool, infer=completeStructured, completedPvp=verifyPvpCompletion) {
+export function createAuthorityRoute(getDb=pool, infer=completeStructured, completedPvp=verifyPvpCompletion,
+  auctionSnapshot=readAuctionSnapshot) {
   const app=new Hono();
   app.post('/decide',zValidator('json',AuthorityRequestSchema),async c=>{
     const q=c.req.valid('json'), db=getDb(), conn=await db.getConnection();
@@ -208,6 +211,48 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       await new ContinuousLifeStore(db).ingest(pvpLifeEvent({soulId:Number(row.soul_id),
         decisionId:q.decision_id,phase:q.phase,source:q.source,instanceId:q.instance_id}),conn);
       await conn.commit();return c.json({recorded:true,source:q.source,phase:q.phase});
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
+  app.post('/auction-reconcile',zValidator('json',z.object({intent_json:AuctionJournalSchema}).strict()),async c=>{
+    const journal=c.req.valid('json').intent_json,db=getDb(),conn=await db.getConnection();
+    try{
+      await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await conn.beginTransaction();
+      const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[journal.owner]);
+      const cohort=jevConfig();
+      if(!mapping[0] || cohort.mode!=='hybrid' || new Set(cohort.cohort).size!==100 || !cohort.cohort.includes(Number(mapping[0].soul_id))){
+        await conn.rollback();return c.json({recorded:false,reason:'outside_fixed_cohort'},409);
+      }
+      const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,FLOOR(UNIX_TIMESTAMP(created_at)) created_seconds
+        FROM soul_authority_decision WHERE decision_id=? FOR UPDATE`,[journal.decision_id]);
+      const row=rows[0];
+      if(!row || Number(row.soul_id)!==Number(mapping[0].soul_id) ||
+        !auctionJournalMatches(journal,{...row,created_seconds:Number(row.created_seconds)})){
+        await conn.rollback();return c.json({recorded:false,reason:'auction_intent_not_admitted'},409);
+      }
+      const request=decode(row.request_json),result=decode(row.result_json),intent=EarnedAuctionIntent.parse(journal);
+      if(row.snapshot_hash!==digest(request.snapshot) ||
+        (result.auction_intent_hash && result.auction_intent_hash!==digest(intent))){
+        await conn.rollback();return c.json({recorded:false,reason:'auction_intent_conflict'},409);
+      }
+      if(['sale_mail_verified','expired_return_verified'].includes(result.auction_phase)){
+        await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:result.auction_phase});
+      }
+      const prior=result.auction_listing_receipt ? NativeListingReceipt.parse(result.auction_listing_receipt) : undefined;
+      const snapshot=await auctionSnapshot(conn,journal,prior);
+      const outcome=reconcileOwnedAuction(intent,snapshot,prior);
+      if(result.auction_phase===outcome.state){
+        await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:outcome.state});
+      }
+      const event=auctionOutcomeEvent(Number(row.soul_id),journal,outcome,snapshot.now*1000,prior?.auction);
+      if(!event){await conn.rollback();return c.json({recorded:false,phase:outcome.state});}
+      // Deduplication and own-inbox delivery share this transaction. No economic
+      // dispatch, retry, listing renewal, buyer action or model call occurs here.
+      await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
+        '$.auction_intent_hash',?,'$.auction_phase',?,'$.auction_listing_receipt',CAST(? AS JSON)) WHERE decision_id=?`,
+        [digest(intent),outcome.state,JSON.stringify(outcome.state==='listing_verified'?outcome.receipt:prior),journal.decision_id]);
+      await new ContinuousLifeStore(db).ingest(event,conn);
+      await conn.commit();return c.json({recorded:true,phase:outcome.state,full_lifecycle_certified:false});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   return app;

@@ -183,3 +183,28 @@ delayedClaim.callback(200,{action='list_auction'})
 assert(calls==nativeBefore+1,'duplicate callbacks must submit exactly once with fresh auctioneer')
 auctioneer.GetNPCFlags=oldFlags
 print('earned auction consent, surplus, stale/session fences, bounded inference, no replay PASS')
+
+-- Read-only outcome observation is restart-safe and cannot execute an auction.
+local originalPost=AI_MMO.sidecar_post_async
+local readCalls,reply=0,nil
+AI_MMO.sidecar_post_async=function(path,body,_,callback)
+    assert(path=='/soul/authority/auction-reconcile' and body.intent_json=='{"fixture":true}')
+    readCalls=readCalls+1;reply=callback
+end
+local R=fresh()
+local beforeNative=calls
+assert(not R.reconcile(1,function()return string.rep('x',2049)end))
+assert(R.reconcile(61,function()return '{"fixture":true}'end))
+local oldReply=reply
+assert(not R.reconcile(62,function()error('pending must not read journal')end))
+assert(R.reconcile(121,function()return '{"fixture":true}'end),'lost callback must recover with read-only reconciliation')
+oldReply(200,{phase='sale_mail_verified'})
+assert(not R.reconcileEnded,'stale callback cannot end the newer read')
+reply(200,{phase='listing_verified'})
+assert(not R.reconcileEnded,'a listing is not settlement')
+assert(R.reconcile(181,function()return '{"fixture":true}'end))
+reply(200,{phase='sale_mail_verified'})
+assert(R.reconcileEnded and not R.reconcile(241,function()error('terminal must stop polling')end))
+assert(calls==beforeNative and readCalls==3,'outcome observation cannot retry native auction submission')
+AI_MMO.sidecar_post_async=originalPost
+print('earned auction outcome read restart, lost/stale callbacks and no execution replay PASS')
