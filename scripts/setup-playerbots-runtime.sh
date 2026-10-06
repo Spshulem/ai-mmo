@@ -577,6 +577,18 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-mat
 
 cp "$PROJECT_ROOT/runtime/docker-compose.override.yml" "$RUNTIME/docker-compose.override.yml"
 mkdir -p "$RUNTIME/env/dist/etc/modules"
+# Durable native authority refuses writable-by-group/other replay parents.
+# Normalize this exact owned directory, never its contents or another target.
+if [[ -L "$RUNTIME/env/dist/logs" ]]; then
+  echo "Refusing symlinked native replay/log parent." >&2
+  exit 1
+fi
+mkdir -p -m 0755 "$RUNTIME/env/dist/logs"
+if [[ ! -O "$RUNTIME/env/dist/logs" ]]; then
+  echo "Native replay/log parent must be owned by the runtime setup user." >&2
+  exit 1
+fi
+chmod go-w "$RUNTIME/env/dist/logs"
 for module_config in mod_ale mod_ahbot; do
   if [ ! -f "$RUNTIME/env/dist/etc/modules/${module_config}.conf" ]; then
     case "$module_config" in

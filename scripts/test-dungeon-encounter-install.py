@@ -82,6 +82,9 @@ for forbidden in ['HandleLootMoneyOpcode','HandleLootMasterGiveOpcode','StoreNew
     assert forbidden not in motor,forbidden
 hook=(root/'runtime/patches/azerothcore-dungeon-loot-custody.patch').read_text()
 assert 'newitem && soulLootOwner && soulLootActor' in hook and 'GetLootGUID().GetRawValue(), lootSlot' in hook
+assert '[[ -L "$RUNTIME/env/dist/logs" ]]' in setup
+assert '[[ ! -O "$RUNTIME/env/dist/logs" ]]' in setup
+assert 'chmod go-w "$RUNTIME/env/dist/logs"' in setup
 impact=(root/'runtime/patches/azerothcore-dungeon-encounter-impact.patch').read_text()
 for required in ['AllowsMeleeImpact(attacker, victim)','attType != BASE_ATTACK || extra',
                  'damagetype != DIRECT_DAMAGE || spellProto','GuardedOwner(healer)',

@@ -80,6 +80,11 @@ int main(){
   ReplayDirectory reopened(directory.fd);assert(!reopened.Reserve(u,1001,Selected));}
  {TemporaryDirectory symlink;assert(symlinkat(directory.path,symlink.fd,"ai-mmo-loot-once")==0);ReplayDirectory deniedStore(symlink.fd);assert(!deniedStore.Ready());}
  {TemporaryDirectory shared;assert(fchmod(shared.fd,0777)==0);ReplayDirectory deniedStore(shared.fd);assert(!deniedStore.Ready());assert(fchmod(shared.fd,0700)==0);}
+ {TemporaryDirectory groupWritable;assert(fchmod(groupWritable.fd,0775)==0);
+  {ReplayDirectory deniedStore(groupWritable.fd);assert(!deniedStore.Ready());}
+  assert(fchmod(groupWritable.fd,0755)==0);ReplayDirectory repaired(groupWritable.fd);assert(repaired.Ready());
+  auto afterRepair=Fixture(90);assert(repaired.Reserve(afterRepair,1001,Selected));
+  assert(!repaired.Reserve(afterRepair,1001,Selected));}
  Mailbox race;std::atomic<unsigned> submitted{0};std::thread a([&]{submitted+=race.Submit(r,1001,Selected);});
  std::thread b([&]{submitted+=race.Submit(r,1001,Selected);});a.join();b.join();assert(submitted==1);
 }
