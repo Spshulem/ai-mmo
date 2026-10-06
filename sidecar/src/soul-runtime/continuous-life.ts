@@ -225,6 +225,8 @@ quest log and personal identity. Use observed level when comparing quest difficu
 implied experience. Class/race IDs use the game's native identifiers. These facts can lag the live
 body and do not prove gear, role, path reachability, combat readiness, or permission. Null is unknown.
 execution_experience is a bounded history of actual execution leases and correlated native receipts.
+Its gathering_acquisition records past native item acquisition, not current inventory, economic
+stock, another gathering permission or auction consent. current_inventory_verified remains false.
 Its preparation_outcome is only the end of finite dungeon queue preparation, never a completed dungeon,
 instance arrival, encounter, boss or loot. Reassess independently; no next activity or permission is implied.
 dungeon_instance_observation is this body's actual Deadmines instance and native five-member roster.

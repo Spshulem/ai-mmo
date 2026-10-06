@@ -403,6 +403,11 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     await expect(store.ingest({ ...terminal, payload: { ...terminal.payload, gathering_receipt: { ...receipt, native_generation: 8 } } }))
       .rejects.toThrow("gathering_receipt_scope_mismatch");
     await store.ingest(terminal); await store.ingest(terminal);
+    const history = await readExecutionExperience(db, 5, { bootId: "later-boot", generation: 2 });
+    expect(history.attempts[0]?.native_outcome?.state).toBe("completed");
+    expect(history.attempts[0]?.same_session_as_trigger).toBe(false);
+    expect(history.attempts[0]?.gathering_acquisition).toMatchObject({current_inventory_verified:false,
+      items:[{item_id:2770,quantity:2}]});
     const reflection = await store.claim("gathering-reflection", 5);
     expect(reflection?.event.event_id).toBe(terminal.event_id);
     await store.commit(reflection!, decision(terminal.event_id, "wait"));

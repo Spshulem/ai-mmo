@@ -1,5 +1,6 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { DungeonPreparationReceiptSchema } from "./dungeon-preparation-terminal.ts";
+import { GatheringReceiptSchema } from "./gathering.ts";
 
 const LIMIT = 6;
 function parsed(value: unknown): any {
@@ -61,6 +62,8 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_retirement_reason')) retirement_reason,
     JSON_EXTRACT(e.payload_json,'$.native_objective_clear_observed_at_ms') objective_clear_at_ms,
     JSON_EXTRACT(e.payload_json,'$.dungeon_preparation_receipt') preparation_receipt,
+    JSON_EXTRACT(e.payload_json,'$.gathering_receipt') gathering_receipt,
+    JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_admission_status')) native_admission_status,
     JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
     JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests,
     JSON_EXTRACT(b.payload_json,'$.character_location') before_location,
@@ -76,14 +79,25 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
       AND JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.activity_id'))=l.activity_id
       AND JSON_EXTRACT(e.payload_json,'$.activity_version')=l.activity_version
       AND (CASE WHEN l.adapter='quest' THEN JSON_EXTRACT(e.payload_json,'$.quest_id')
+        WHEN l.adapter='gather' THEN JSON_EXTRACT(e.payload_json,'$.resource_spawn_id')
         WHEN l.adapter='dungeon' THEN JSON_EXTRACT(e.payload_json,'$.dungeon_id')
         ELSE JSON_EXTRACT(e.payload_json,'$.origin_instance_id') END)=l.target_id
     ORDER BY l.issued_at DESC,l.lease_id DESC`, [soulId]);
   return { source: "persisted_execution_leases_and_native_receipts", window: "latest_6_attempts_not_lifetime",
     attempts: rows.slice(0, LIMIT).map(row => {
-      const prefix = row.adapter === "quest" ? "quest" : ["return_home", "leave_instance"].includes(row.adapter) ? "recovery" : null;
+      const prefix = row.adapter === "quest" ? "quest" : row.adapter === "gather" ? "gathering" :
+        ["return_home", "leave_instance"].includes(row.adapter) ? "recovery" : null;
+      const gathering = GatheringReceiptSchema.safeParse(parsed(row.gathering_receipt));
+      const gatheringBound = gathering.success && gathering.data.lease_id === row.lease_id &&
+        gathering.data.spawn_id === Number(row.target_id) && gathering.data.phase === row.state &&
+        gathering.data.expires_at_ms === Number(row.expires_at_ms) &&
+        gathering.data.acquired.every(item => item.acquired_at_ms >= Number(row.issued_at_ms) &&
+          item.acquired_at_ms < Number(row.expires_at_ms) && item.acquired_at_ms <= Number(row.terminal_at_ms));
+      const gatheringFailureUnobserved = row.state === "failed" && row.gathering_receipt == null &&
+        row.native_admission_status === "unobserved";
       const expectedKind = prefix === "quest" && row.state === "failed" ? "quest.execution.failed" : `${prefix}.${row.state}`;
-      const outcome = prefix && ["completed", "failed"].includes(row.state) && row.event_id && row.event_kind === expectedKind
+      const outcome = prefix && ["completed", "failed"].includes(row.state) && row.event_id && row.event_kind === expectedKind &&
+        (row.adapter !== "gather" || gatheringBound || gatheringFailureUnobserved)
         ? row.state as "completed" | "failed" : null;
       const reason = outcome && typeof row.reason === "string" && /^[a-z0-9_]{1,64}$/.test(row.reason) ? row.reason : null;
       const retirementReason = outcome === "failed" && row.adapter === "quest" && reason === "native_lease_retired" &&
@@ -112,6 +126,10 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
         native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason,
           retirement_reason: retirementReason,
           ...(clearTime === null ? {} : { objective_clear_observed_at_ms: clearTime }) } : null,
+        gathering_acquisition: outcome && gatheringBound && gathering.success ? {
+          source: "historical_native_resource_inventory_acquisition", current_inventory_verified: false as const,
+          items: gathering.data.acquired.map(item => ({ item_id: item.item_id, quantity: item.quantity,
+            acquired_at_ms: item.acquired_at_ms })) } : null,
         quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null,
         reward_travel: outcome && row.adapter === "quest" ? questRewardTravel(row.before_quests, row.after_quests,
           row.before_location, row.after_location, Number(row.target_id)) : null };

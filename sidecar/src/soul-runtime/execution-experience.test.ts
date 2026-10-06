@@ -9,6 +9,44 @@ const row = () => ({ lease_id: "fixture-lease", adapter: "quest", target_id: 44,
   before_quests: quests(1), after_quests: quests(3), private_chat: "never include this",
 });
 
+test("gathering history binds own terminal and preserves historical acquisition, not current custody",async()=>{
+  const id="00000000-0000-4000-8000-000000000001";
+  const receipt={lease_id:id,phase:"completed",reason:"native_resource_inventory_acquisition",
+    node_guid:9,spawn_id:44,entry:1731,map_id:0,actor_phase_mask:1,native_generation:7,expires_at_ms:300,
+    acquired:[{item_id:2770,quantity:2,item_guid:"80",acquired_at_ms:150,in_inventory:true}],
+    evidence_source:"native_resource_inventory_acquisition"};
+  const observed={...row(),lease_id:id,adapter:"gather",state:"completed",event_kind:"gathering.completed",
+    expires_at_ms:300,gathering_receipt:receipt};
+  for(const [change,allowed] of [[{},true],[{event_id:null},false],[{state:"expired"},false],
+    [{event_kind:"quest.completed"},false],[{gathering_receipt:null},false],
+    [{gathering_receipt:{...receipt,lease_id:"00000000-0000-4000-8000-000000000002"}},false],
+    [{gathering_receipt:{...receipt,spawn_id:45}},false],
+    [{gathering_receipt:{...receipt,expires_at_ms:301}},false],
+    [{gathering_receipt:{...receipt,acquired:[]}},false],
+    ...[99,201,300].map(at=>[{gathering_receipt:{...receipt,acquired:[{...receipt.acquired[0],acquired_at_ms:at}]}},false])
+  ] as Array<[Record<string,unknown>,boolean]>){
+    let sql="";
+    const db={execute:async(query:string)=>{sql=query;return [[{...observed,...change}],[]]}};
+    const value=(await readExecutionExperience(db as never,7,{bootId:"boot-b",generation:2})).attempts[0]!;
+    expect(sql).toContain("WHEN l.adapter='gather' THEN JSON_EXTRACT(e.payload_json,'$.resource_spawn_id')");
+    expect(value.native_outcome!==null).toBe(allowed);
+    expect(value.gathering_acquisition!==null).toBe(allowed);
+    expect(value.quest_progress).toBeNull();expect(value.same_session_as_trigger).toBe(false);
+    if(allowed){expect(value.gathering_acquisition).toEqual({source:"historical_native_resource_inventory_acquisition",
+      current_inventory_verified:false,items:[{item_id:2770,quantity:2,acquired_at_ms:150}]});
+      expect(JSON.stringify(value)).not.toContain('"item_guid"');}
+  }
+  for(const phase of ["failed","walking"]){
+    const db={execute:async()=>[[{...observed,state:"failed",event_kind:"gathering.failed",
+      gathering_receipt:{...receipt,phase,acquired:[]}}],[]]};
+    expect((await readExecutionExperience(db as never,7)).attempts[0]?.native_outcome!==null).toBe(phase==="failed");
+  }
+  const db={execute:async()=>[[{...observed,state:"failed",event_kind:"gathering.failed",
+    gathering_receipt:null,native_admission_status:"unobserved"}],[]]};
+  const failure=(await readExecutionExperience(db as never,7)).attempts[0]!;
+  expect(failure.native_outcome?.state).toBe("failed");expect(failure.gathering_acquisition).toBeNull();
+});
+
 test("bounded preparation history never claims a dungeon completion",async()=>{
   const id="00000000-0000-4000-8000-000000000001";
   const receipt={lease_id:id,run_id:id,dispatch_id:id,boot_id:id,character_guid:101,native_generation:22,
