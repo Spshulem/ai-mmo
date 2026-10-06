@@ -1,6 +1,7 @@
 import "../test-env.ts";
 import {buildDungeonLootOffers,dungeonLootConstraints} from "./dungeon-loot-consent.ts";
 import {claimDungeonLoot,authorizeDungeonLootDispatch} from "./dungeon-loot-store.ts";
+import {hydrateDungeonLootOffer} from "./dungeon-loot-offer.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
@@ -425,6 +426,62 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     }finally{keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
   });
   test("own native encounter boundary settles atomically, binds action and reassesses without peer wins",()=>terminalFixture());
+  async function freshLootFixture(){
+    const t=await terminalFixture();
+    await t.f.store.commit(t.claim,{...t.f.decisions[0]!,decision_id:crypto.randomUUID(),disposition:"wait",activity:null,
+      motivation:{change:"retain",evidence:[t.terminal.event_id]},evidence:[t.terminal.event_id]},{model:"gpt-5.6-luna"});
+    const receipt=t.terminal.payload.dungeon_encounter_receipt as any,now=Date.now();
+    const fresh=SoulLifeEventSchema.parse({...t.terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      kind:"quest.snapshot",occurred_at_ms:now,observed_at_ms:now,payload:{dungeon_loot_read:{
+        character_guid:t.own.character_guid,native_generation:receipt.native_generation,actor_generation:7,
+        encounter_id:receipt.encounter_id,dispatch_id:receipt.dispatch_id,defeat_lease_id:receipt.lease_id,
+        defeat_action_id:receipt.defeat.action_id,defeat_observed_at_ms:receipt.defeat.observed_at_ms,
+        member_character_guids:t.b.observation.instance.member_character_guids,loot_observation:{
+          evidence_source:"native_attributed_corpse_loot",defeat_action_id:receipt.defeat.action_id,
+          target_guid:receipt.defeat.target_guid,target_entry:receipt.defeat.target_entry,observed_at_ms:now,
+          map_id:36,instance_id:44,group_guid:55,phase_mask:1,target_phase_mask:1,loot_method:3,distance_yards:4,
+          native_loot_allowed:true,copper_available:0,actor_in_combat:false,execution_available:false,
+          custody_observed:false,inventory_capacity_verified:false,
+          items:[{slot:0,item_id:118,count:2,blocked_by_native_distribution:false}]}}}});
+    const hydrated=await hydrateDungeonLootOffer(fixture,fresh,t.own.character_guid,t.cohort,true);
+    expect(hydrated).not.toBeNull();
+    fresh.payload.dungeon_loot_origin=hydrated!.origin;fresh.payload.dungeon_loot_offer=hydrated!.offer;
+    fresh.payload.available_adapters=["dungeon_loot"];
+    await t.f.store.ingest(fresh);const claim=await t.f.store.claim("fresh-loot-fixture",t.own.soul_id);
+    expect(claim?.event.event_id).toBe(fresh.event_id);
+    const o=hydrated!.offer,decision=SoulLifeDecisionSchema.parse({...t.f.decisions[0]!,decision_id:crypto.randomUUID(),
+      disposition:"commit",motivation:{change:"retain",evidence:[fresh.event_id]},evidence:[fresh.event_id],
+      activity:{activity_id:crypto.randomUUID(),adapter:"dungeon_loot",purpose:"My separate ordinary slot choice",
+        scope:{objective:"One ordinary slot",target_ids:[o.target_entry],participant_soul_ids:[],item_id:o.item_id,
+          quantity:o.quantity,max_price_copper:null,constraints:dungeonLootConstraints(o)},review_after_ms:5000,expires_after_ms:10000}});
+    expect((await t.f.store.commit(claim!,decision,{model:"gpt-5.6-luna"})).committed).toBe(true);
+    return {...t,fresh,decision,input:{boot_id:boot,soul_id:t.own.soul_id,fresh_event_id:fresh.event_id}};
+  }
+  test("fresh native read joins settled defeat without old corpse read and becomes independent Luna one-shot consent",async()=>{
+    const f=await freshLootFixture(),lease=await claimDungeonLoot(fixture,f.input,f.cohort);
+    expect(lease.offer.source_event_id).toBe(f.terminal.event_id);
+    expect(lease.offer.observed_at_ms).toBe(f.fresh.occurred_at_ms);
+    expect(lease.offer.expires_at_ms).toBe(f.terminal.occurred_at_ms+30000);
+    expect(lease.lease_id).not.toBe(f.own.lease_id);expect(lease.execution_available).toBe(false);
+    expect(await authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort)).toEqual(lease);
+    await expect(authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort)).rejects.toThrow();
+    const [[source]]=await db.query<any[]>("SELECT payload_json,occurred_at_ms FROM soul_life_event WHERE event_id=?",[f.terminal.event_id]);
+    expect(source.payload_json).toEqual(f.terminal.payload);expect(Number(source.occurred_at_ms)).toBe(f.terminal.occurred_at_ms);
+  });
+  test("fresh consent transaction rereads immutable source; newer contradictory snapshot cannot revive an older offer",async()=>{
+    const f=await freshLootFixture(),changed=structuredClone(f.fresh.payload);
+    (changed.dungeon_loot_origin as any).event.dedupe_key="forged-original-identity";
+    await db.query("UPDATE soul_life_event SET payload_json=? WHERE event_id=?",[JSON.stringify(changed),f.fresh.event_id]);
+    await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();
+    await db.query("UPDATE soul_life_event SET payload_json=? WHERE event_id=?",[JSON.stringify(f.fresh.payload),f.fresh.event_id]);
+    const later={...f.fresh,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:f.fresh.occurred_at_ms+1,observed_at_ms:f.fresh.observed_at_ms+1,payload:{}};
+    await f.f.store.ingest(later);
+    expect(await hydrateDungeonLootOffer(fixture,f.fresh,f.own.character_guid,f.cohort,true)).toBeNull();
+    await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();
+    const [leases]=await db.query<any[]>("SELECT lease_id FROM soul_activity_execution_lease WHERE activity_id=?",[f.decision.activity!.activity_id]);
+    expect(leases).toHaveLength(0);
+  });
   async function lootFixture(){
     const t=await terminalFixture(true),o=t.terminal.payload.dungeon_loot_offer as any;
     const decision=SoulLifeDecisionSchema.parse({...t.f.decisions[0],decision_id:crypto.randomUUID(),disposition:"commit",

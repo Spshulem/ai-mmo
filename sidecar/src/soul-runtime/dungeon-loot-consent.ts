@@ -1,6 +1,7 @@
 import {z} from "zod";
-import {lifeDigest,offeredLifeAdapters,validateDecisionForEvent,type SoulLifeDecision,type SoulLifeEvent} from "./continuous-life.ts";
+import {lifeDigest,offeredLifeAdapters,validateDecisionForEvent,SoulLifeEventSchema,type SoulLifeDecision,type SoulLifeEvent} from "./continuous-life.ts";
 import {DungeonEncounterReceiptSchema} from "./dungeon-encounter-terminal.ts";
+import {DungeonLootReadSchema,DungeonLootRosterSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 
 const id=z.number().int().safe().positive().max(0xffffffff);
 const time=z.number().int().safe().nonnegative();
@@ -19,6 +20,10 @@ export const DungeonLootOfferSchema=z.object({
   o.observed_at_ms<o.expires_at_ms&&o.expires_at_ms===o.defeat_observed_at_ms+30000&&
   (o.phase_mask&o.target_phase_mask)!==0);
 export type DungeonLootOffer=z.infer<typeof DungeonLootOfferSchema>;
+// Server-hydrated provenance, not a native producer's claimed permission.
+// The lease transaction rereads the original event and exact settled run.
+export const DungeonLootOriginSchema=z.object({event:z.lazy(()=>SoulLifeEventSchema),member_character_guids:DungeonLootRosterSchema,
+  map_id:z.literal(36),instance_id:id,group_guid:id,phase_mask:id,target_phase_mask:id}).strict();
 const cohortValid=(cohort:ReadonlySet<number>)=>cohort.size===100&&
   [...cohort].every(n=>Number.isSafeInteger(n)&&n>0&&n<=0xffffffff);
 const nativeOwn=(e:SoulLifeEvent,boot:string)=>e.kind==="dungeon.encounter.ended"&&
@@ -35,20 +40,28 @@ export function buildDungeonLootOffers(input:{event:SoulLifeEvent;characterGuid:
   return sourceLootOffers(e,characterGuid,nativeGeneration,bootId,nowMs);
 }
 function sourceLootOffers(e:SoulLifeEvent,characterGuid:number,nativeGeneration:number,bootId:string,nowMs:number){
-  const parsed=DungeonEncounterReceiptSchema.safeParse(e.payload.dungeon_encounter_receipt);
-  if(!nativeOwn(e,bootId)||!parsed.success||
+  const origin=e.kind==="quest.snapshot"?DungeonLootOriginSchema.safeParse(e.payload.dungeon_loot_origin):null;
+  const source=origin?.success?origin.data.event:e;
+  const fresh=origin?.success?DungeonLootReadSchema.safeParse(e.payload.dungeon_loot_read):null;
+  if(e.kind==="quest.snapshot"&&(!origin?.success||!fresh?.success))return [];
+  const parsed=DungeonEncounterReceiptSchema.safeParse(source.payload.dungeon_encounter_receipt);
+  if(!nativeOwn(source,bootId)||source.soul_id!==e.soul_id||source.actor_generation!==e.actor_generation||!parsed.success||
       !Number.isSafeInteger(nowMs)||nowMs<0||e.observed_at_ms>nowMs)return [];
-  const r=parsed.data,o=r.loot_observation;
+  const r=parsed.data,o=fresh?.success?fresh.data.loot_observation:r.loot_observation;
   if(r.boot_id!==bootId||r.character_guid!==characterGuid||r.native_generation!==nativeGeneration||
-      r.actor_generation!==e.actor_generation||r.lease_id!==e.payload.execution_lease_id||
-      r.phase!=="encounter_ended"||r.reason!==e.payload.reason||r.observed_at_ms!==e.occurred_at_ms||
+      r.actor_generation!==e.actor_generation||r.lease_id!==source.payload.execution_lease_id||
+      r.phase!=="encounter_ended"||r.reason!==source.payload.reason||r.observed_at_ms!==source.occurred_at_ms||
       !r.defeat||!o||!o.native_loot_allowed||o.actor_in_combat||
       o.observed_at_ms>e.observed_at_ms+999||o.observed_at_ms>nowMs||nowMs-o.observed_at_ms>5000||
       nowMs+10000>r.defeat.observed_at_ms+30000)return [];
+  if(origin?.success&&(source.observed_at_ms>e.observed_at_ms||o.map_id!==origin.data.map_id||
+      o.instance_id!==origin.data.instance_id||o.group_guid!==origin.data.group_guid||
+      o.phase_mask!==origin.data.phase_mask||o.target_phase_mask!==origin.data.target_phase_mask||
+      o.target_guid!==r.defeat.target_guid||o.target_entry!==r.defeat.target_entry))return [];
   const offers:DungeonLootOffer[]=[];
   for(const item of o.items){
     if(item.blocked_by_native_distribution)continue;
-    const bound={source_event_id:e.event_id,boot_id:bootId,soul_id:e.soul_id,character_guid:characterGuid,
+    const bound={source_event_id:source.event_id,boot_id:bootId,soul_id:e.soul_id,character_guid:characterGuid,
       actor_generation:r.actor_generation,native_generation:nativeGeneration,encounter_id:r.encounter_id,
       dispatch_id:r.dispatch_id,defeat_lease_id:r.lease_id,defeat_action_id:r.defeat.action_id,
       defeat_observed_at_ms:r.defeat.observed_at_ms,observed_at_ms:o.observed_at_ms,
@@ -60,7 +73,10 @@ function sourceLootOffers(e:SoulLifeEvent,characterGuid:number,nativeGeneration:
     const offer=DungeonLootOfferSchema.safeParse({...bound,offer_id,
       evidence_source:"native_attributed_corpse_slot_choice",execution_available:false,
       custody_observed:false,inventory_capacity_verified:false});
-    if(offer.success)offers.push(offer.data);
+    if(offer.success){
+      if(origin?.success){try{validateFreshDungeonLootRead(e,offer.data,origin.data.member_character_guids,nowMs);}catch{continue;}}
+      offers.push(offer.data);
+    }
   }
   return offers;
 }
@@ -76,7 +92,7 @@ export function validateDungeonLootScope(d:SoulLifeDecision,e:SoulLifeEvent,nowM
   const rebuilt=sourceLootOffers(e,o.character_guid,o.native_generation,o.boot_id,e.observed_at_ms);
   // Actual fixed-cohort enrollment is checked by the consent transaction.
   if(!a||a.adapter!=="dungeon_loot"||!offeredLifeAdapters(e).includes("dungeon_loot")||
-      !nativeOwn(e,o.boot_id)||o.source_event_id!==e.event_id||
+      !(nativeOwn(e,o.boot_id)&&o.source_event_id===e.event_id||e.kind==="quest.snapshot")||
       o.soul_id!==e.soul_id||o.actor_generation!==e.actor_generation||!Number.isSafeInteger(nowMs)||
       e.observed_at_ms>nowMs||nowMs<o.observed_at_ms||nowMs>=o.expires_at_ms||
       a.expires_after_ms>o.expires_at_ms-nowMs||a.scope.target_ids.length!==1||

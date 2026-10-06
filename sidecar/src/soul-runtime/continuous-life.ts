@@ -243,6 +243,9 @@ Luna choice for one exact ordinary slot. It never reuses encounter or queue cons
 permission. Copy target_entry as the sole target, item_id and quantity exactly; no participants or price.
 Copy the four exact dungeon_loot/native_corpse/native_instance/native_defeat constraints. Expiry must
 fit the original absolute corpse window (30 seconds after native defeat); it cannot be renewed.
+dungeon_loot_origin preserves the separately settled original native defeat. A fresh own
+quest.snapshot may supply the later corpse read without rewriting that defeat or reusing its consent.
+The original source event and the triggering fresh snapshot are distinct evidence, never two kills.
 Native distribution and rolls remain authoritative. No currency, quest/FFA slots, movement, repeated
 looting, reward or auction sale is authorized. execution_available, capacity and custody remain false
 until their separate native path is verified. You may decline. A choice is not an acquired item.

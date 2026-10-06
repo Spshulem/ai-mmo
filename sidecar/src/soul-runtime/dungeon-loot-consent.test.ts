@@ -5,6 +5,7 @@ import {buildDungeonLootOffers,DungeonLootOfferSchema,dungeonLootConstraints,
 import {lifeJudgment} from "./judgment.ts";
 import {ContinuousLifeStore} from "./continuous-life-store.ts";
 import {validateFreshDungeonLootRead} from "./dungeon-loot-store.ts";
+import {hydrateDungeonLootOffer} from "./dungeon-loot-offer.ts";
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 function fixture(){
   const event=SoulLifeEventSchema.parse({event_id:id(5),soul_id:1,
@@ -36,6 +37,59 @@ function fixture(){
   return {input,offer,decision,consent,event};
 }
 const receipt=(f:ReturnType<typeof fixture>)=>f.event.payload.dungeon_encounter_receipt as any;
+function freshFixture(){
+  const f=fixture(),source=structuredClone(f.event),r=receipt(f);
+  // Original defeat is immutable, old and still in combat. A later genuine
+  // own read is the only evidence of current slot/rights/readiness.
+  (source.payload.dungeon_encounter_receipt as any).loot_observation.actor_in_combat=true;
+  const origin={event:source,member_character_guids:[101,102,103,104,105],map_id:36 as const,
+    instance_id:44,group_guid:55,phase_mask:1,target_phase_mask:1};
+  const event=SoulLifeEventSchema.parse({...f.event,event_id:id(11),dedupe_key:"fresh-own-loot",kind:"quest.snapshot",
+    occurred_at_ms:8000,observed_at_ms:8050,payload:{dungeon_loot_origin:origin,dungeon_loot_read:{
+      character_guid:101,native_generation:22,actor_generation:0,encounter_id:id(2),dispatch_id:id(3),
+      defeat_lease_id:id(1),defeat_action_id:id(6),defeat_observed_at_ms:2000,member_character_guids:origin.member_character_guids,
+      loot_observation:{...r.loot_observation,observed_at_ms:8000}}}});
+  const input={...f.input,event,nowMs:8100},offer=buildDungeonLootOffers(input)[0]!;
+  event.payload.dungeon_loot_offer=offer;event.payload.available_adapters=["dungeon_loot"];
+  const decision=structuredClone(f.decision);decision.evidence=[event.event_id];decision.motivation.evidence=[event.event_id];
+  decision.activity!.scope.constraints=dungeonLootConstraints(offer);
+  return {...f,input,event,offer,origin,decision,consent:{...f.consent,event,decision,committedAtMs:8100,expiresAtMs:18100,nowMs:8100}};
+}
+test("fresh post-combat snapshot joins immutable original defeat without renewing its window",()=>{
+  const f=freshFixture();expect(f.offer).toBeDefined();expect(f.offer.source_event_id).toBe(f.origin.event.event_id);
+  expect(f.offer.observed_at_ms).toBe(8000);expect(f.offer.defeat_observed_at_ms).toBe(2000);
+  expect(f.offer.expires_at_ms).toBe(32000);
+  expect(validateDungeonLootConsent(f.consent).executionAvailable).toBe(false);
+  expect((f.origin.event.payload.dungeon_encounter_receipt as any).loot_observation.actor_in_combat).toBe(true);
+  expect(buildDungeonLootOffers({...f.input,event:f.origin.event})).toEqual([]);
+  const noOldRead=structuredClone(f.event);delete ((noOldRead.payload.dungeon_loot_origin as any).event.payload.dungeon_encounter_receipt as any).loot_observation;
+  expect(buildDungeonLootOffers({...f.input,event:noOldRead})).toEqual([f.offer]);
+  expect(buildDungeonLootOffers({...f.input,nowMs:22001})).toEqual([]);
+  expect(lifeJudgment({event:f.event,expected_motivation_version:1,awareness:{motivation:{summary:"My goal"},
+    self_assessment_required:false,current_activity:null}} as any,id(7),id(8))).toBeNull();
+});
+test("fresh offers reject changed original attribution, current epoch, slot, roster, instance and deadline",()=>{
+  const f=freshFixture();
+  for(const change of [
+    (e:any)=>{e.payload.dungeon_loot_origin.event.soul_id=2;},
+    (e:any)=>{e.payload.dungeon_loot_origin.event.source.boot_id=id(99);},
+    (e:any)=>{e.payload.dungeon_loot_origin.event.payload.dungeon_encounter_receipt.defeat.action_id=id(99);},
+    (e:any)=>{e.payload.dungeon_loot_origin.instance_id=99;},
+    (e:any)=>{e.payload.dungeon_loot_origin.member_character_guids=[101,102,103,104,106];},
+    (e:any)=>{e.payload.dungeon_loot_read.native_generation=23;},
+    (e:any)=>{e.payload.dungeon_loot_read.defeat_observed_at_ms=8000;},
+    (e:any)=>{e.payload.dungeon_loot_read.loot_observation.actor_in_combat=true;},
+    (e:any)=>{e.payload.dungeon_loot_read.loot_observation.items=[];},
+    (e:any)=>{e.payload.dungeon_loot_read.loot_observation.distance_yards=5.01;},
+    (e:any)=>{e.source.kind="model";},
+  ]){const e=structuredClone(f.event);change(e);expect(buildDungeonLootOffers({...f.input,event:e})).toEqual([]);}
+});
+test("disabled/outside-cohort fresh loot offering never queries or trusts caller provenance",async()=>{
+  const f=freshFixture();let calls=0;const db={query:async()=>{calls++;throw new Error("unexpected query");}} as never;
+  expect(await hydrateDungeonLootOffer(db,f.event,101,f.input.cohort,false,8100)).toBeNull();
+  expect(await hydrateDungeonLootOffer(db,{...f.event,soul_id:101,actor_soul_id:101},101,f.input.cohort,true,8100)).toBeNull();
+  expect(await hydrateDungeonLootOffer(db,f.event,999,f.input.cohort,true,8100)).toBeNull();expect(calls).toBe(0);
+});
 test("own ordinary slot choices are deterministic, finite and neither loot nor peer permission",()=>{
   const f=fixture();expect(buildDungeonLootOffers(f.input)).toEqual([f.offer]);
   expect(f.offer.target_guid).toBe("f130000284000064");expect(f.offer.expires_at_ms).toBe(32000);

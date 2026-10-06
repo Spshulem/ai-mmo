@@ -2,18 +2,13 @@ import {z} from "zod";
 import type {Pool,PoolConnection,RowDataPacket} from "mysql2/promise";
 import {recordSoulActivity} from "../activity.ts";
 import {lifeDigest,SoulLifeDecisionSchema,SoulLifeEventSchema,type SoulLifeEvent} from "./continuous-life.ts";
-import {DungeonLootOfferSchema,validateDungeonLootConsent,type DungeonLootOffer} from "./dungeon-loot-consent.ts";
-import {DungeonLootObservationSchema} from "./dungeon-encounter-terminal.ts";
+import {DungeonLootOfferSchema,DungeonLootOriginSchema,validateDungeonLootConsent} from "./dungeon-loot-consent.ts";
+import {validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
+export {DungeonLootReadSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 import {DungeonEncounterRunSchema} from "./dungeon-encounter-store.ts";
 import {settleDungeonEncounterTerminal} from "./dungeon-encounter-terminal-store.ts";
 
 const id=z.number().int().safe().positive().max(0xffffffff),epoch=z.number().int().safe().nonnegative(),uuid=z.string().uuid();
-export const DungeonLootReadSchema=z.object({character_guid:id,native_generation:epoch.refine(n=>n>0),
-  actor_generation:epoch,encounter_id:uuid,dispatch_id:uuid,defeat_lease_id:uuid,
-  defeat_action_id:uuid,defeat_observed_at_ms:epoch,
-  member_character_guids:z.array(id).length(5).refine(a=>a.every((n,i)=>i===0||n>a[i-1]!)),
-  loot_observation:DungeonLootObservationSchema,
-}).strict();
 export const DungeonLootClaimSchema=z.object({boot_id:uuid,soul_id:id,fresh_event_id:uuid}).strict();
 export const DungeonLootLeaseSchema=z.object({lease_id:uuid,activity_id:uuid,activity_version:epoch.refine(n=>n>0),
   decision_id:uuid,soul_id:id,adapter:z.literal("dungeon_loot"),offer:DungeonLootOfferSchema,
@@ -32,28 +27,6 @@ function eventFrom(row:RowDataPacket):SoulLifeEvent{
     observed_at_ms:Number(row.observed_at_ms),audience:row.audience,authority:row.authority,
     payload_version:Number(row.payload_version),payload:decode(row.payload_json)});
 }
-/** Current owner-thread read required both for claiming and one-shot dispatch.
- * Inventory capacity is still unknown; normal native storage must check it.
- * This is not a receipt, corpse opening, loot roll or custody observation. */
-export function validateFreshDungeonLootRead(e:SoulLifeEvent,o:DungeonLootOffer,roster:readonly number[],nowMs:number){
-  const r=DungeonLootReadSchema.parse(e.payload.dungeon_loot_read),v=r.loot_observation;
-  if(!Number.isSafeInteger(nowMs)||e.kind!=="quest.snapshot"||e.source.kind!=="native"||
-      e.source.identity!=="worldserver.quest"||e.source.boot_id!==o.boot_id||e.soul_id!==o.soul_id||
-      e.actor_soul_id!==e.soul_id||e.audience!=="self"||e.authority!=="observed"||
-      e.actor_generation!==o.actor_generation||r.actor_generation!==o.actor_generation||
-      r.character_guid!==o.character_guid||r.native_generation!==o.native_generation||
-      r.encounter_id!==o.encounter_id||r.dispatch_id!==o.dispatch_id||r.defeat_lease_id!==o.defeat_lease_id||
-      r.defeat_action_id!==o.defeat_action_id||r.defeat_observed_at_ms!==o.defeat_observed_at_ms||
-      e.observed_at_ms>nowMs||e.occurred_at_ms!==v.observed_at_ms||nowMs-e.occurred_at_ms>5000||
-      e.occurred_at_ms<o.observed_at_ms||nowMs>=o.expires_at_ms||v.actor_in_combat||!v.native_loot_allowed||
-      v.distance_yards>5||v.defeat_action_id!==o.defeat_action_id||v.target_guid!==o.target_guid||
-      v.target_entry!==o.target_entry||v.map_id!==o.map_id||v.instance_id!==o.instance_id||
-      v.group_guid!==o.group_guid||v.phase_mask!==o.phase_mask||v.target_phase_mask!==o.target_phase_mask||
-      v.loot_method!==o.loot_method||lifeDigest(r.member_character_guids)!==lifeDigest(roster)||
-      !v.items.some(i=>i.slot===o.slot&&i.item_id===o.item_id&&i.count===o.quantity&&!i.blocked_by_native_distribution))deny();
-  return r;
-}
-
 async function lockedApproval(c:PoolConnection,input:z.infer<typeof DungeonLootClaimSchema>,cohort:ReadonlySet<number>){
   if(cohort.size!==100||!cohort.has(input.soul_id)||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))deny();
   const [runtime]=await c.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
@@ -80,14 +53,23 @@ async function lockedApproval(c:PoolConnection,input:z.infer<typeof DungeonLootC
     actorGeneration:Number(p.actor_generation),cohort,nowMs:Date.now()});
   // Must already be a settled own attributed kill. Reuse the production
   // terminal validator idempotently; never turn an unvalidated source into it.
-  const [origins]=await c.execute<RowDataPacket[]>(`SELECT m.detail_json FROM soul_activity_execution_lease l
+  const [origins]=await c.execute<RowDataPacket[]>(`SELECT e.*,m.detail_json FROM soul_activity_execution_lease l
     JOIN soul_activity_event m ON m.correlation_id=l.lease_id AND m.soul_id=l.soul_id AND m.event_type='dungeon.encounter.claimed'
+    JOIN soul_life_event e ON e.event_id=l.terminal_event_id
     WHERE l.lease_id=? AND l.soul_id=? AND l.adapter='dungeon_encounter' AND l.state='failed'
       AND l.terminal_event_id=? FOR UPDATE`,[offer.defeat_lease_id,input.soul_id,offer.source_event_id]);
   if(origins.length!==1)deny();
-  await settleDungeonEncounterTerminal(c,e);
+  const source=eventFrom(origins[0]!);
+  await settleDungeonEncounterTerminal(c,source);
   const run=DungeonEncounterRunSchema.parse(decode(decode(origins[0]!.detail_json).run_json));
   const roster=run.bindings.map(b=>b.observation.instance.character_guid).sort((a,b)=>a-b);
+  if(e.kind==="quest.snapshot"){
+    const origin=DungeonLootOriginSchema.parse(e.payload.dungeon_loot_origin),b=run.bindings.find(b=>b.lease_id===offer.defeat_lease_id);
+    if(!b||lifeDigest(origin.event)!==lifeDigest(source)||lifeDigest(origin.member_character_guids)!==lifeDigest(roster)||
+        origin.map_id!==b.observation.instance.map_id||origin.instance_id!==b.observation.instance.instance_id||
+        origin.group_guid!==b.observation.instance.group_guid||origin.phase_mask!==b.observation.instance.actor_phase_mask||
+        origin.target_phase_mask!==b.observation.target.phase_mask)deny();
+  }else if(lifeDigest(source)!==lifeDigest(e))deny();
   // Lock/read the latest snapshot, even if malformed or missing this corpse.
   // An older caller-selected read must not repair newer contradictory facts.
   const [reads]=await c.execute<RowDataPacket[]>(`SELECT * FROM soul_life_event
