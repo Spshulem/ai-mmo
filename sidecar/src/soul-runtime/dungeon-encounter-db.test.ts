@@ -1,6 +1,6 @@
 import "../test-env.ts";
 import {buildDungeonLootOffers,dungeonLootConstraints} from "./dungeon-loot-consent.ts";
-import {claimDungeonLoot,authorizeDungeonLootDispatch,consumeDungeonLootOwner,currentDungeonLoot,currentDungeonLootNative} from "./dungeon-loot-store.ts";
+import {claimDungeonLoot,authorizeDungeonLootDispatch,consumeDungeonLootOwner,currentDungeonLoot,currentDungeonLootNative,listDungeonLootCandidates} from "./dungeon-loot-store.ts";
 import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 import {hydrateDungeonLootOffer} from "./dungeon-loot-offer.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
@@ -558,11 +558,19 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     return {...t,decision,fresh,input:{boot_id:boot,soul_id:t.own.soul_id,fresh_event_id:fresh.event_id}};
   }
   test("independent loot claims serialize one immutable lease and one-shot dispatch, never custody",async()=>{
-    const f=await lootFixture(),[a,b]=await Promise.all([claimDungeonLoot(fixture,f.input,f.cohort),claimDungeonLoot(fixture,f.input,f.cohort)]);
+    const f=await lootFixture();
+    expect(await listDungeonLootCandidates(fixture,boot,new Set([f.own.soul_id]))).toEqual([]);
+    const candidates=await listDungeonLootCandidates(fixture,boot,f.cohort);
+    expect(candidates).toContainEqual({boot_id:boot,activity_id:f.decision.activity!.activity_id,activity_version:1,
+      soul_id:f.own.soul_id,character_guid:f.own.character_guid,actor_generation:Number(f.fresh.actor_generation),
+      fresh_event_id:f.fresh.event_id});
+    const [a,b]=await Promise.all([claimDungeonLoot(fixture,f.input,f.cohort),claimDungeonLoot(fixture,f.input,f.cohort)]);
     expect(a).toEqual(b);expect(a.execution_available).toBe(false);expect(a.native_execution_observed).toBe(false);
     expect(a.expires_at_ms).toBeLessThanOrEqual(a.offer.expires_at_ms);
-    const dispatched=await authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:a.lease_id},f.cohort);
+    expect((await listDungeonLootCandidates(fixture,boot,f.cohort)).some(c=>c.activity_id===a.activity_id)).toBe(true);
+    const dispatched=await authorizeDungeonLootDispatch(fixture,{boot_id:boot,soul_id:f.own.soul_id,lease_id:a.lease_id},f.cohort);
     expect(dispatched).toEqual(a);
+    expect((await listDungeonLootCandidates(fixture,boot,f.cohort)).some(c=>c.activity_id===a.activity_id)).toBe(false);
     await expect(authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:a.lease_id},f.cohort)).rejects.toThrow();
     await expect(claimDungeonLoot(fixture,f.input,f.cohort)).rejects.toThrow();
     const [[row]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?",[a.lease_id]);

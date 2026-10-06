@@ -152,7 +152,14 @@ local function collectTerminals(run)
             local kind=payload.dungeon_encounter_receipt.phase=='encounter_ended' and 'dungeon.encounter.ended' or 'dungeon.encounter.failed'
             local ok,sent=pcall(R.enqueue_native_event,p,m.soul_id,kind,'dungeon:encounter:'..m.lease_id..':terminal',
                 payload,payload.dungeon_encounter_receipt.observed_at_ms)
-            if ok and sent==true then run.delivered[i]=true end
+            if ok and sent==true then
+                run.delivered[i]=true
+                local loot=AI_MMO.continuous_dungeon_loot
+                local defeat=payload.dungeon_encounter_receipt.defeat
+                if defeat and loot and type(loot.track)=='function' then
+                    loot.track(p,m.soul_id,run.boot,defeat.observed_at_ms)
+                end
+            end
         end
         if run.delivered[i] then delivered=delivered+1 end
     end

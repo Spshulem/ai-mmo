@@ -88,8 +88,9 @@ async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:num
   return {p,offer:approval.offer,expiry,fresh,roster};
 }
 
-async function transaction(db:Pool,raw:z.infer<typeof DungeonLootClaimSchema>,cohort:ReadonlySet<number>,dispatchLease?:string){
-  const input=DungeonLootClaimSchema.parse(raw);if(dispatchLease!==undefined&&!uuid.safeParse(dispatchLease).success)deny();
+async function transaction(db:Pool,raw:{boot_id:string,soul_id:number,fresh_event_id?:string},cohort:ReadonlySet<number>,dispatchLease?:string){
+  const input=(dispatchLease===undefined?DungeonLootClaimSchema:DungeonLootClaimSchema.partial({fresh_event_id:true})).parse(raw);
+  if(dispatchLease!==undefined&&!uuid.safeParse(dispatchLease).success)deny();
   const c=await db.getConnection();try{
     await c.beginTransaction();const {p,offer,expiry,fresh,roster}=await lockedApproval(c,input,cohort);
     const [prior]=await c.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(expires_at)*1000 expiry_ms
@@ -135,10 +136,42 @@ async function transaction(db:Pool,raw:z.infer<typeof DungeonLootClaimSchema>,co
   }catch(error){await c.rollback();throw error;}finally{c.release();}
 }
 // Dormant until authenticated native observation/transport and custody hooks
-// exist. No production route calls these; no native operation is performed.
+// exist. Gated production routes call these; no native operation is performed.
 export const claimDungeonLoot=(db:Pool,input:z.infer<typeof DungeonLootClaimSchema>,cohort:ReadonlySet<number>)=>transaction(db,input,cohort);
-export const authorizeDungeonLootDispatch=(db:Pool,input:z.infer<typeof DungeonLootClaimSchema>&{lease_id:string},cohort:ReadonlySet<number>)=>
+export const authorizeDungeonLootDispatch=(db:Pool,input:{boot_id:string,soul_id:number,fresh_event_id?:string,lease_id:string},cohort:ReadonlySet<number>)=>
   transaction(db,{boot_id:input.boot_id,soul_id:input.soul_id,fresh_event_id:input.fresh_event_id},cohort,input.lease_id);
+
+/** Bounded persisted choices only. No model invocation, permission grant,
+ * lease renewal or pickup of an acknowledged/partially consumed dispatch. */
+export async function listDungeonLootCandidates(db:Pool,bootId:string,cohort:ReadonlySet<number>){
+  if(!uuid.safeParse(bootId).success||cohort.size!==100||
+    [...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return [];
+  const [rows]=await db.query<RowDataPacket[]>(`SELECT a.activity_id,a.version activity_version,a.soul_id,
+      p.character_guid,e.actor_generation,f.event_id fresh_event_id
+    FROM soul_activity_plan a
+    JOIN soul_life_state s ON s.soul_id=a.soul_id AND s.active_activity_id=a.activity_id
+    JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.soul_id=a.soul_id
+      AND d.state='committed' AND d.model='gpt-5.6-luna'
+    JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_boot_id=?
+    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=e.source_boot_id
+    JOIN soul_playerbot p ON p.soul_id=a.soul_id
+    JOIN acore_characters.characters body ON body.guid=p.character_guid AND body.online=1
+    JOIN soul_life_event f ON f.event_id=(SELECT latest.event_id FROM soul_life_event latest
+      WHERE latest.actor_soul_id=a.soul_id AND latest.source_kind='native' AND latest.source_identity='worldserver.quest'
+        AND latest.source_boot_id=r.boot_id AND latest.event_kind='quest.snapshot' AND latest.audience='self' AND latest.authority='observed'
+      ORDER BY latest.occurred_at_ms DESC,latest.observed_at_ms DESC,latest.event_id DESC LIMIT 1)
+    LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
+    WHERE a.adapter='dungeon_loot' AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
+      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.dungeon_loot_offer.expires_at_ms')) AS UNSIGNED)>UNIX_TIMESTAMP(NOW(3))*1000
+      AND f.occurred_at_ms BETWEEN UNIX_TIMESTAMP(NOW(3))*1000-5000 AND UNIX_TIMESTAMP(NOW(3))*1000
+      AND ((a.state='approved' AND l.lease_id IS NULL) OR
+        (a.state='active' AND l.state='issued' AND l.boot_id=r.boot_id AND l.expires_at>NOW(3) AND l.terminal_event_id IS NULL))
+      AND a.soul_id IN (${[...cohort].map(()=>"?").join(",")})
+    ORDER BY a.expires_at,a.soul_id LIMIT 10`,[bootId,...cohort]);
+  return rows.map(row=>({boot_id:bootId,activity_id:String(row.activity_id),activity_version:Number(row.activity_version),
+    soul_id:Number(row.soul_id),character_guid:Number(row.character_guid),actor_generation:Number(row.actor_generation),
+    fresh_event_id:String(row.fresh_event_id)}));
+}
 
 export const DungeonLootCurrentSchema=z.object({boot_id:uuid,soul_id:id,lease_id:uuid,
   wire:z.string().min(1).max(1024).regex(/^[\x20-\x7e]+$/)}).strict();

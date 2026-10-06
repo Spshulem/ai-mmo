@@ -27,8 +27,9 @@ import { bindDungeonEncounterObservation } from "./dungeon-encounter-consent.ts"
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
 import { hydrateDungeonLootOffer } from "./dungeon-loot-offer.ts";
-import {DungeonLootCurrentSchema,DungeonLootNativeCurrentSchema,consumeDungeonLootOwner,currentDungeonLootNative,
-  DungeonLootClaimError} from "./dungeon-loot-store.ts";
+import {DungeonLootClaimSchema,DungeonLootCurrentSchema,DungeonLootNativeCurrentSchema,consumeDungeonLootOwner,currentDungeonLootNative,
+  claimDungeonLoot,authorizeDungeonLootDispatch,listDungeonLootCandidates,DungeonLootClaimError} from "./dungeon-loot-store.ts";
+import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs, DuelClaimError } from "./continuous-duel-store.ts";
 import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch, currentDungeonPreparation, DungeonClaimError } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
@@ -553,6 +554,22 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
         ?await currentDungeonEncounter(getDb(),input,cohort):false,native_execution_observed:false});
   });
+  const lootEnabled=(cohort:ReadonlySet<number>)=>process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&
+    process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED==="1"&&cohort.size===100;
+  route.get("/dungeon-loot/candidates",zValidator("query",questExecutionCandidatesSchema),async c=>{
+    const bootId=c.req.valid("query").boot_id,cohort=gatheringObservationCohort(jevConfig());
+    return c.json({boot_id:bootId,candidates:lootEnabled(cohort)?await listDungeonLootCandidates(getDb(),bootId,cohort):[]});
+  });
+  for(const dispatch of [false,true])route.post(dispatch?"/dungeon-loot/dispatch":"/dungeon-loot/claim",
+    zValidator("json",dispatch?DungeonLootClaimSchema.partial({fresh_event_id:true}).extend({lease_id:z.string().uuid()}).strict():DungeonLootClaimSchema),async c=>{
+      const input=c.req.valid("json"),cohort=gatheringObservationCohort(jevConfig());
+      if(!lootEnabled(cohort))return c.json({error:"dungeon_loot_unavailable"},404);
+      try{return c.json(dispatch?encodeDungeonLoot(await authorizeDungeonLootDispatch(getDb(),
+        input as typeof input&{lease_id:string},cohort)):await claimDungeonLoot(getDb(),input,cohort));}
+      catch(error){if(error instanceof DungeonLootClaimError||error instanceof z.ZodError||
+        error instanceof Error&&error.message==="dungeon_loot_transport_unavailable")
+        return c.json({error:"dungeon_loot_unavailable"},409);throw error;}
+    });
   route.post("/dungeon-loot/consume",zValidator("json",DungeonLootCurrentSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
     if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED!=="1"||cohort.size!==100)
