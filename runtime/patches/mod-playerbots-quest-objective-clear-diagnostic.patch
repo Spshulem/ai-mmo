@@ -1,12 +1,22 @@
 diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
 --- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
 +++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
-@@ -7,1 +7,2 @@
+@@ -4,7 +4,8 @@
+ #include "Duration.h"
+ #include "LastMovementValue.h"
+ #include "MovementActions.h"
  #include "NewRpgInfo.h"
 +#include "AiMmoQuestActivity.h"
-@@ -40,1 +41,2 @@
+ #include "NewRpgStrategy.h"
+ #include "Object.h"
+ #include "ObjectDefines.h"
+@@ -38,5 +39,6 @@
+     /* QUEST RELATED CHECK */
+     bool SoulQuestRestricted();
      bool SoulQuestRewardAllowed(uint32 questId);
 +    void RecordSoulQuestObjectiveClear(AiMmoQuestActivity::ObjectiveClearCause cause);
+     bool SoulQuestAcceptanceAllowed(uint32 questId);
+     ObjectGuid ChooseNpcOrGameObjectToInteract(bool questgiverOnly = false, float distanceLimit = 0.0f);
 diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
 --- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
 +++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
