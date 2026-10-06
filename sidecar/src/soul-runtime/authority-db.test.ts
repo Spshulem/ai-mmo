@@ -90,6 +90,10 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       const payload=typeof outcome.payload_json==='string'?JSON.parse(outcome.payload_json):outcome.payload_json;
       expect(payload.wallet_collection_verified).toBe(false);expect(payload.available_adapters).toEqual([]);
     }finally{
+      await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE e.source_identity='authority.auction' AND e.source_boot_id=?`,[id]);
+      await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);
+      await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
       for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
     }
   });
