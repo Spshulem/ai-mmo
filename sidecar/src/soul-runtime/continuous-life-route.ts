@@ -565,7 +565,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
       const input=c.req.valid("json"),cohort=gatheringObservationCohort(jevConfig());
       if(!lootEnabled(cohort))return c.json({error:"dungeon_loot_unavailable"},404);
       try{return c.json(dispatch?encodeDungeonLoot(await authorizeDungeonLootDispatch(getDb(),
-        input as typeof input&{lease_id:string},cohort)):await claimDungeonLoot(getDb(),input,cohort));}
+        input as typeof input&{lease_id:string},cohort)):await claimDungeonLoot(getDb(),DungeonLootClaimSchema.parse(input),cohort));}
       catch(error){if(error instanceof DungeonLootClaimError||error instanceof z.ZodError||
         error instanceof Error&&error.message==="dungeon_loot_transport_unavailable")
         return c.json({error:"dungeon_loot_unavailable"},409);throw error;}
