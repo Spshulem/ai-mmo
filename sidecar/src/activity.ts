@@ -15,6 +15,7 @@ export const SOUL_ACTIVITY_TYPES = [
   "dungeon.encounter.cast_authorized",
   "dungeon.loot.claimed",
   "dungeon.loot.dispatch_committed",
+  "dungeon.loot.owner_consumed",
   "dungeon.loot.custody_observed",
   "duel.pair.dispatch_authorized",
   "conversation.player_turn",

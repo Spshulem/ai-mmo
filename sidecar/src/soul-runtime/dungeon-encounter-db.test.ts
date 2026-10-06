@@ -1,11 +1,12 @@
 import "../test-env.ts";
 import {buildDungeonLootOffers,dungeonLootConstraints} from "./dungeon-loot-consent.ts";
-import {claimDungeonLoot,authorizeDungeonLootDispatch} from "./dungeon-loot-store.ts";
+import {claimDungeonLoot,authorizeDungeonLootDispatch,consumeDungeonLootOwner,currentDungeonLoot} from "./dungeon-loot-store.ts";
+import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 import {hydrateDungeonLootOffer} from "./dungeon-loot-offer.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import mysql, { type Pool } from "mysql2/promise";
 import { ContinuousLifeStore } from "./continuous-life-store.ts";
-import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
+import { SoulLifeEventSchema, SoulLifeDecisionSchema, lifeDigest } from "./continuous-life.ts";
 import { DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dungeon-encounter-consent.ts";
 import { claimDungeonEncounter, commitDungeonEncounterDispatch,dispatchDungeonEncounterFromNative,
   listDungeonEncounterCandidates } from "./dungeon-encounter-store.ts";
@@ -589,6 +590,54 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     await db.query("UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[lease.activity_id]);
     await expect(authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort)).rejects.toThrow();
     const [[row]]=await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE lease_id=?",[lease.lease_id]);expect(row.state).toBe("issued");
+  });
+  async function consumedLootFixture(){
+    const f=await lootFixture(),lease=await claimDungeonLoot(fixture,f.input,f.cohort);
+    await authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort);
+    return {...f,lease,current:{boot_id:boot,soul_id:f.own.soul_id,lease_id:lease.lease_id,wire:encodeDungeonLoot(lease).wire}};
+  }
+  test("loot own consume is one-shot under race and currency requires exact consume, never custody",async()=>{
+    const f=await consumedLootFixture();
+    expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(false);
+    await expect(consumeDungeonLootOwner(fixture,{...f.current,wire:f.current.wire+"x"},f.cohort)).rejects.toThrow();
+    const race=await Promise.allSettled([consumeDungeonLootOwner(fixture,f.current,f.cohort),consumeDungeonLootOwner(fixture,f.current,f.cohort)]);
+    expect(race.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+    expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(true);
+    await expect(consumeDungeonLootOwner(fixture,f.current,f.cohort)).rejects.toThrow();
+    expect(await currentDungeonLoot(fixture,{...f.current,soul_id:f.current.soul_id+1},f.cohort)).toBe(false);
+    expect(await currentDungeonLoot(fixture,f.current,new Set([f.current.soul_id]))).toBe(false);
+    const [markers]=await db.query<any[]>("SELECT event_type FROM soul_activity_event WHERE correlation_id=? AND event_type IN ('dungeon.loot.owner_consumed','dungeon.loot.custody_observed')",[f.lease.lease_id]);
+    expect(markers).toEqual([{event_type:"dungeon.loot.owner_consumed"}]);
+  });
+  test("loot currency rereads cancellation, model, mapping, boot, exact dispatch and newest contradictory snapshot",async()=>{
+    const f=await consumedLootFixture();await consumeDungeonLootOwner(fixture,f.current,f.cohort);
+    for(const [sql,args,restore,values] of [
+      ["UPDATE soul_activity_plan SET state='cancelled' WHERE activity_id=?",[f.lease.activity_id],"UPDATE soul_activity_plan SET state='active' WHERE activity_id=?",[f.lease.activity_id]],
+      ["UPDATE soul_life_decision SET model='jev' WHERE decision_id=?",[f.decision.decision_id],"UPDATE soul_life_decision SET model='gpt-5.6-luna' WHERE decision_id=?",[f.decision.decision_id]],
+      ["UPDATE soul_playerbot SET character_guid=999999 WHERE soul_id=?",[f.own.soul_id],"UPDATE soul_playerbot SET character_guid=? WHERE soul_id=?",[f.own.character_guid,f.own.soul_id]],
+      ["UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[crypto.randomUUID()],"UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1",[boot]],
+      ["UPDATE soul_activity_event SET detail_json=JSON_SET(detail_json,'$.wire_hash','wrong') WHERE correlation_id=? AND event_type='dungeon.loot.dispatch_committed'",[f.lease.lease_id],"UPDATE soul_activity_event SET detail_json=JSON_SET(detail_json,'$.wire_hash',?) WHERE correlation_id=? AND event_type='dungeon.loot.dispatch_committed'",[lifeDigest(f.current.wire),f.lease.lease_id]],
+    ] as const){await db.query(sql,[...args]);expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(false);await db.query(restore,[...values]);}
+    expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(true);
+    const broken={...f.fresh,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:Date.now(),observed_at_ms:Date.now(),payload:{}};
+    await f.f.store.ingest(broken);expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(false);
+  });
+  test("loot consume marker failure rolls back and unavailable DB currency fails closed",async()=>{
+    const f=await consumedLootFixture();
+    const broken=new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
+      const c=await target.getConnection();return new Proxy(c,{get(connection,k){if(k==="execute")return(sql:string,args:any[])=>{
+        if(sql.includes("INSERT INTO soul_activity_event")&&args[1]==="dungeon.loot.owner_consumed")throw new Error("synthetic consume marker failure");
+        return connection.execute(sql,args);};const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;}});
+    };const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;}}) as Pool;
+    await expect(consumeDungeonLootOwner(broken,f.current,f.cohort)).rejects.toThrow();
+    expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(false);
+    expect((await consumeDungeonLootOwner(fixture,f.current,f.cohort)).native_execution_observed).toBe(false);
+    const unavailable={getConnection:async()=>{throw new Error("unavailable");}} as unknown as Pool;
+    expect(await currentDungeonLoot(unavailable,f.current,f.cohort)).toBe(false);
+    await db.query("UPDATE soul_activity_execution_lease SET state='expired' WHERE lease_id=?",[f.lease.lease_id]);
+    expect(await currentDungeonLoot(fixture,f.current,f.cohort)).toBe(false);
+    await expect(consumeDungeonLootOwner(fixture,f.current,f.cohort)).rejects.toThrow();
   });
   test("loot claim/dispatch marker failures roll back all state; expired leases cannot be rearmed",async()=>{
     const f=await lootFixture();
