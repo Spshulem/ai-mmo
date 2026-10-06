@@ -3,7 +3,8 @@ import type {Pool,PoolConnection,RowDataPacket} from "mysql2/promise";
 import {recordSoulActivity} from "../activity.ts";
 import {lifeDigest,SoulLifeDecisionSchema,SoulLifeEventSchema,type SoulLifeEvent} from "./continuous-life.ts";
 import {DungeonLootOfferSchema,DungeonLootOriginSchema,validateDungeonLootConsent} from "./dungeon-loot-consent.ts";
-import {validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
+import {validateFreshDungeonLootRead,DungeonLootRosterSchema} from "./dungeon-loot-observation.ts";
+import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 export {DungeonLootReadSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 import {DungeonEncounterRunSchema} from "./dungeon-encounter-store.ts";
 import {settleDungeonEncounterTerminal} from "./dungeon-encounter-terminal-store.ts";
@@ -12,9 +13,11 @@ const id=z.number().int().safe().positive().max(0xffffffff),epoch=z.number().int
 export const DungeonLootClaimSchema=z.object({boot_id:uuid,soul_id:id,fresh_event_id:uuid}).strict();
 export const DungeonLootLeaseSchema=z.object({lease_id:uuid,activity_id:uuid,activity_version:epoch.refine(n=>n>0),
   decision_id:uuid,soul_id:id,adapter:z.literal("dungeon_loot"),offer:DungeonLootOfferSchema,
+  member_character_guids:DungeonLootRosterSchema,
   expires_at_ms:epoch,execution_available:z.literal(false),native_execution_observed:z.literal(false),
 }).strict().refine(l=>l.soul_id===l.offer.soul_id&&l.expires_at_ms<=l.offer.expires_at_ms&&
-  l.expires_at_ms>l.offer.observed_at_ms);
+  l.expires_at_ms>l.offer.observed_at_ms&&l.lease_id!==l.offer.defeat_lease_id&&
+  l.member_character_guids.includes(l.offer.character_guid));
 export type DungeonLootLease=z.infer<typeof DungeonLootLeaseSchema>;
 export class DungeonLootClaimError extends Error{constructor(){super("dungeon_loot_unavailable");}}
 const deny=():never=>{throw new DungeonLootClaimError();};
@@ -82,13 +85,13 @@ async function lockedApproval(c:PoolConnection,input:z.infer<typeof DungeonLootC
     WHERE soul_id=? AND state IN ('issued','acknowledged') AND expires_at>NOW(3)
       AND NOT(activity_id=? AND activity_version=?) FOR UPDATE`,[input.soul_id,p.activity_id,p.version]);
   if(other.length)deny();
-  return {p,offer:approval.offer,expiry,fresh};
+  return {p,offer:approval.offer,expiry,fresh,roster};
 }
 
 async function transaction(db:Pool,raw:z.infer<typeof DungeonLootClaimSchema>,cohort:ReadonlySet<number>,dispatchLease?:string){
   const input=DungeonLootClaimSchema.parse(raw);if(dispatchLease!==undefined&&!uuid.safeParse(dispatchLease).success)deny();
   const c=await db.getConnection();try{
-    await c.beginTransaction();const {p,offer,expiry,fresh}=await lockedApproval(c,input,cohort);
+    await c.beginTransaction();const {p,offer,expiry,fresh,roster}=await lockedApproval(c,input,cohort);
     const [prior]=await c.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(expires_at)*1000 expiry_ms
       FROM soul_activity_execution_lease WHERE activity_id=? AND activity_version=? FOR UPDATE`,[p.activity_id,p.version]);
     let lease:DungeonLootLease;
@@ -102,12 +105,13 @@ async function transaction(db:Pool,raw:z.infer<typeof DungeonLootClaimSchema>,co
         WHERE event_type='dungeon.loot.claimed' AND correlation_id=? AND soul_id=? FOR UPDATE`,[row.lease_id,offer.soul_id]);
       if(markers.length!==1)deny();lease=DungeonLootLeaseSchema.parse(decode(decode(markers[0]!.detail_json).lease_json));
       if(lease.lease_id!==row.lease_id||lease.activity_id!==p.activity_id||lease.activity_version!==Number(p.version)||
-          lease.decision_id!==p.parent_decision_id||lease.expires_at_ms!==expiry||lifeDigest(lease.offer)!==lifeDigest(offer))deny();
+          lease.decision_id!==p.parent_decision_id||lease.expires_at_ms!==expiry||lifeDigest(lease.offer)!==lifeDigest(offer)||
+          lifeDigest(lease.member_character_guids)!==lifeDigest(roster))deny();
     }else{
       if(dispatchLease!==undefined||p.plan_state!=="approved")deny();
       lease=DungeonLootLeaseSchema.parse({lease_id:crypto.randomUUID(),activity_id:p.activity_id,activity_version:Number(p.version),
         decision_id:p.parent_decision_id,soul_id:input.soul_id,adapter:"dungeon_loot",offer,expires_at_ms:expiry,
-        execution_available:false,native_execution_observed:false});
+        member_character_guids:roster,execution_available:false,native_execution_observed:false});
       await c.execute(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
         soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
         VALUES(?,?,?,?,?,'dungeon_loot',?,?,?,?,'issued',FROM_UNIXTIME(?/1000))`,
@@ -120,10 +124,12 @@ async function transaction(db:Pool,raw:z.infer<typeof DungeonLootClaimSchema>,co
     }
     if(dispatchLease!==undefined){
       if(dispatchLease!==lease.lease_id)deny();
+      const encoded=encodeDungeonLoot(lease);
       const [update]=await c.execute<any>("UPDATE soul_activity_execution_lease SET state='acknowledged' WHERE lease_id=? AND state='issued' AND expires_at>NOW(3)",[lease.lease_id]);
       if(update.affectedRows!==1||!await recordSoulActivity(c,{eventType:"dungeon.loot.dispatch_committed",source:"coordination",
         soulId:lease.soul_id,correlationId:lease.lease_id,summary:"One-shot exact slot request committed; inventory custody unobserved.",
-        detail:{lease_json:JSON.stringify(lease),fresh_event_id:fresh.event_id,native_outcome_observed:false}}))deny();
+        detail:{lease_json:JSON.stringify(lease),fresh_event_id:fresh.event_id,wire:encoded.wire,
+          wire_hash:lifeDigest(encoded.wire),native_outcome_observed:false}}))deny();
     }
     await c.commit();return lease;
   }catch(error){await c.rollback();throw error;}finally{c.release();}

@@ -111,6 +111,24 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
             and payload.dungeon_preparation_receipt.observed_at_ms==nativeOccurred
             and payload.dungeon_preparation_receipt.gameplay_completion_observed==false
         local receipt=payload.dungeon_encounter_receipt
+        local custody=payload.dungeon_loot_receipt
+        local lootTerminal=(kind=='dungeon.loot.completed' or kind=='dungeon.loot.failed') and type(custody)=='table'
+            and custody.observed_at_ms==nativeOccurred and custody.boot_id==boot and custody.character_guid==actor.guid
+            and custody.actor_generation==actor.generation and custody.lease_id==payload.execution_lease_id
+            and custody.reason==payload.reason and custody.evidence_source=='native_corpse_inventory_acquisition'
+            and custody.dungeon_completion_observed==false and type(custody.in_inventory)=='boolean'
+            and type(custody.item_guid)=='string' and #custody.item_guid<=20
+            and type(custody.defeat_observed_at_ms)=='number' and type(custody.expires_at_ms)=='number'
+            and type(nativeOccurred)=='number' and nativeOccurred>=custody.defeat_observed_at_ms
+            and custody.expires_at_ms<=custody.defeat_observed_at_ms+30000
+            and ((kind=='dungeon.loot.completed' and custody.phase=='completed' and custody.custody_observed==true
+                and custody.reason=='native_corpse_inventory_acquisition' and custody.item_guid:match('^[1-9]%d*$')
+                and nativeOccurred<custody.expires_at_ms)
+                or (kind=='dungeon.loot.failed' and custody.custody_observed==false and custody.in_inventory==false
+                    and custody.item_guid=='0' and ((custody.phase=='failed' and
+                        (custody.reason=='native_scope_unavailable' or custody.reason=='native_loot_cancelled'))
+                    or (custody.phase=='indeterminate' and (custody.reason=='native_replay_or_durability_uncertain'
+                        or custody.reason=='native_slot_attempt_without_custody' or custody.reason=='native_loot_cancelled')))))
         local read=payload.dungeon_loot_read
         local loot=kind=='quest.snapshot' and type(read)=='table' and read.character_guid==actor.guid
             and read.actor_generation==actor.generation and type(read.loot_observation)=='table'
@@ -129,7 +147,7 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
                 and type(nativeOccurred)=='number' and nativeOccurred<receipt.expires_at_ms)
                 or (kind=='dungeon.encounter.failed' and receipt.defeat==nil
                     and (receipt.phase=='denied' or receipt.phase=='cancelled' or receipt.phase=='expired' or receipt.phase=='failed')))
-        if not (party or duel or preparation or encounter or loot) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+        if not (party or duel or preparation or encounter or loot or lootTerminal) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
             or nativeOccurred<0 or nativeOccurred>now+999 then return false end
         occurred=nativeOccurred;now=math.max(now,occurred)
     end

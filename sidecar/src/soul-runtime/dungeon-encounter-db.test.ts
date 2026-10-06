@@ -482,6 +482,60 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST!=="1")("encounter exact-five
     const [leases]=await db.query<any[]>("SELECT lease_id FROM soul_activity_execution_lease WHERE activity_id=?",[f.decision.activity!.activity_id]);
     expect(leases).toHaveLength(0);
   });
+  async function custodyFixture(){
+    const f=await freshLootFixture(),lease=await claimDungeonLoot(fixture,f.input,f.cohort);
+    await authorizeDungeonLootDispatch(fixture,{...f.input,lease_id:lease.lease_id},f.cohort);
+    const o=lease.offer,now=Date.now(),receipt={lease_id:lease.lease_id,boot_id:o.boot_id,encounter_id:o.encounter_id,
+      dispatch_id:o.dispatch_id,defeat_lease_id:o.defeat_lease_id,defeat_action_id:o.defeat_action_id,
+      character_guid:o.character_guid,native_generation:o.native_generation,actor_generation:o.actor_generation,
+      defeat_observed_at_ms:o.defeat_observed_at_ms,expires_at_ms:lease.expires_at_ms,observed_at_ms:now,
+      map_id:o.map_id,instance_id:o.instance_id,group_guid:o.group_guid,phase_mask:o.phase_mask,target_phase_mask:o.target_phase_mask,
+      target_entry:o.target_entry,target_guid:o.target_guid,loot_method:o.loot_method,slot:o.slot,item_id:o.item_id,quantity:o.quantity,
+      member_character_guids:lease.member_character_guids,phase:"completed",reason:"native_corpse_inventory_acquisition",
+      item_guid:"4611686018427388003",in_inventory:true,custody_observed:true,dungeon_completion_observed:false,
+      evidence_source:"native_corpse_inventory_acquisition"};
+    const event=SoulLifeEventSchema.parse({...f.fresh,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      kind:"dungeon.loot.completed",occurred_at_ms:now,observed_at_ms:now,payload:{execution_lease_id:lease.lease_id,
+        activity_id:lease.activity_id,activity_version:lease.activity_version,
+        reason:receipt.reason,dungeon_loot_receipt:receipt,available_adapters:[]}});
+    return {...f,lease,event,receipt};
+  }
+  test("native own custody atomically settles the exact independent lease, preserves earned item GUID and reassesses once",async()=>{
+    const f=await custodyFixture();expect((await f.f.store.ingest(f.event)).duplicate).toBe(false);
+    expect((await f.f.store.ingest(f.event)).duplicate).toBe(true);
+    const [[row]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?",[f.lease.lease_id]);
+    expect(row).toMatchObject({state:"completed",terminal_event_id:f.event.event_id});
+    const [[plan]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_plan WHERE activity_id=?",[f.lease.activity_id]);
+    expect(plan).toMatchObject({state:"completed",terminal_event_id:f.event.event_id});
+    const [markers]=await db.query<any[]>("SELECT detail_json FROM soul_activity_event WHERE event_type='dungeon.loot.custody_observed' AND correlation_id=?",[f.lease.lease_id]);
+    expect(markers).toHaveLength(1);expect(markers[0].detail_json).toMatchObject({item_guid:f.receipt.item_guid,quantity:2,dungeon_completion_observed:false});
+    const claim=await f.f.store.claim("native-loot-reassessment",f.own.soul_id);expect(claim?.event.event_id).toBe(f.event.event_id);
+    await expect(f.f.store.ingest({...f.event,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()})).rejects.toThrow("dungeon_loot_terminal_conflict");
+  });
+  test("custody rejection and inbox/marker failures roll back lease, plan and earned ledger; uncertainty is never custody",async()=>{
+    const f=await custodyFixture();
+    const bad={...f.event,payload:{...f.event.payload,dungeon_loot_receipt:{...f.receipt,slot:1}}};
+    await expect(f.f.store.ingest(bad)).rejects.toThrow("dungeon_loot_terminal_scope_mismatch");
+    const broken=(needle:string)=>new Proxy(fixture,{get(target,key){if(key==="getConnection")return async()=>{
+      const c=await target.getConnection();return new Proxy(c,{get(connection,k){if(k==="execute")return(sql:string,args:any[])=>{
+        if(sql.includes(needle)&&(needle.includes("inbox")||args[1]==="dungeon.loot.custody_observed"))throw new Error("synthetic custody transaction failure");
+        return connection.execute(sql,args);};const value=Reflect.get(connection,k);return typeof value==="function"?value.bind(connection):value;}});
+    };const value=Reflect.get(target,key);return typeof value==="function"?value.bind(target):value;}}) as Pool;
+    for(const needle of ["INSERT INTO soul_event_inbox","INSERT INTO soul_activity_event"]){
+      await expect(new ContinuousLifeStore(broken(needle)).ingest(f.event)).rejects.toThrow();
+      const [[row]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?",[f.lease.lease_id]);
+      expect(row).toMatchObject({state:"acknowledged",terminal_event_id:null});
+      const [markers]=await db.query<any[]>("SELECT event_id FROM soul_activity_event WHERE event_type='dungeon.loot.custody_observed' AND correlation_id=?",[f.lease.lease_id]);
+      expect(markers).toHaveLength(0);
+    }
+    f.event.kind="dungeon.loot.failed";f.event.payload.reason="native_slot_attempt_without_custody";
+    Object.assign(f.receipt,{phase:"indeterminate",reason:f.event.payload.reason,item_guid:"0",in_inventory:false,custody_observed:false});
+    await f.f.store.ingest(f.event);
+    const [[unknown]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?",[f.lease.lease_id]);
+    expect(unknown).toMatchObject({state:"indeterminate",terminal_event_id:f.event.event_id});
+    const [markers]=await db.query<any[]>("SELECT event_id FROM soul_activity_event WHERE event_type='dungeon.loot.custody_observed' AND correlation_id=?",[f.lease.lease_id]);
+    expect(markers).toHaveLength(0);expect((await f.f.store.claim("loot-uncertain-reassessment",f.own.soul_id))?.event.event_id).toBe(f.event.event_id);
+  });
   async function lootFixture(){
     const t=await terminalFixture(true),o=t.terminal.payload.dungeon_loot_offer as any;
     const decision=SoulLifeDecisionSchema.parse({...t.f.decisions[0],decision_id:crypto.randomUUID(),disposition:"commit",

@@ -134,6 +134,40 @@ for _,change in ipairs({'body','epoch','source','time','execution','custody','ca
     if change=='capacity' then observation.inventory_capacity_verified=true end
     assert(not R.enqueue_native_event(player,42,'quest.snapshot','loot:bad:'..change,{dungeon_loot_read=bad},lootAt),change)
 end
+local custody={lease_id='88888888-8888-4888-8888-888888888888',boot_id=AI_MMO.native_sessions.boot_id,
+    character_guid=101,actor_generation=7,observed_at_ms=lootAt,defeat_observed_at_ms=lootAt-1000,
+    expires_at_ms=lootAt+10000,phase='completed',reason='native_corpse_inventory_acquisition',
+    item_guid='4611686018427388003',custody_observed=true,in_inventory=true,dungeon_completion_observed=false,
+    evidence_source='native_corpse_inventory_acquisition'}
+local custodyPayload={execution_lease_id=custody.lease_id,reason=custody.reason,dungeon_loot_receipt=custody}
+assert(R.enqueue_native_event(player,42,'dungeon.loot.completed','loot:custody:test',custodyPayload,lootAt))
+timers[#timers]()
+assert(deliveries[#deliveries].body.occurred_at_ms==lootAt
+    and deliveries[#deliveries].body.payload.dungeon_loot_receipt.item_guid==custody.item_guid,
+    'real custody bridge changed native acquisition time or rounded item GUID')
+for _,change in ipairs({'body','boot','epoch','source','time','custody','item','deadline','completion','kind'})do
+    local bad={};for k,v in pairs(custody)do bad[k]=v end
+    local kind='dungeon.loot.completed'
+    if change=='body' then bad.character_guid=102 end
+    if change=='boot' then bad.boot_id='99999999-9999-4999-8999-999999999999' end
+    if change=='epoch' then bad.actor_generation=8 end
+    if change=='source' then bad.evidence_source='candidate' end
+    if change=='time' then bad.observed_at_ms=lootAt-1 end
+    if change=='custody' then bad.custody_observed=false end
+    if change=='item' then bad.item_guid='0' end
+    if change=='deadline' then bad.expires_at_ms=lootAt end
+    if change=='completion' then bad.dungeon_completion_observed=true end
+    if change=='kind' then kind='dungeon.loot.failed' end
+    assert(not R.enqueue_native_event(player,42,kind,'loot:custody:bad:'..change,
+        {execution_lease_id=bad.lease_id,reason=bad.reason,dungeon_loot_receipt=bad},lootAt),change)
+end
+local uncertain={};for k,v in pairs(custody)do uncertain[k]=v end
+uncertain.phase='indeterminate';uncertain.reason='native_slot_attempt_without_custody'
+uncertain.item_guid='0';uncertain.custody_observed=false;uncertain.in_inventory=false
+assert(R.enqueue_native_event(player,42,'dungeon.loot.failed','loot:custody:uncertain',
+    {execution_lease_id=uncertain.lease_id,reason=uncertain.reason,dungeon_loot_receipt=uncertain},lootAt))
+timers[#timers]()
+assert(deliveries[#deliveries].body.payload.dungeon_loot_receipt.phase=='indeterminate')
 io.open=originalOpen
 print('Continuous-life real native quest/encounter receipt bridge and immutable transport retry PASS; not gameplay proof')
 
