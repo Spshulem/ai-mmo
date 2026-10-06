@@ -67,6 +67,15 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         undefined,async()=>{reads++;return snapshot;});
       const body={intent_json:JSON.stringify(journal)};
       const send=()=>post(app,'/auction-reconcile',body);
+      await db.query(`CREATE TRIGGER auction_inbox_fixture_failure BEFORE INSERT ON soul_event_inbox
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture own inbox failure'`);
+      expect((await send()).status).toBe(500);
+      const [[rolledBack]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+      const unchanged=typeof rolledBack.result_json==='string'?JSON.parse(rolledBack.result_json):rolledBack.result_json;
+      expect(unchanged.auction_phase).toBeUndefined();
+      const [[eventsBefore]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);
+      expect(Number(eventsBefore.n)).toBe(0);
+      await db.query('DROP TRIGGER auction_inbox_fixture_failure');
       expect((await send()).status).toBe(200);
       expect(await (await send()).json()).toMatchObject({already_recorded:true,phase:'listing_verified'});
       const count=async()=>Number((await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]))[0][0].n);
@@ -90,6 +99,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       const payload=typeof outcome.payload_json==='string'?JSON.parse(outcome.payload_json):outcome.payload_json;
       expect(payload.wallet_collection_verified).toBe(false);expect(payload.available_adapters).toEqual([]);
     }finally{
+      await db.query('DROP TRIGGER IF EXISTS auction_inbox_fixture_failure');
       await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
         WHERE e.source_identity='authority.auction' AND e.source_boot_id=?`,[id]);
       await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);

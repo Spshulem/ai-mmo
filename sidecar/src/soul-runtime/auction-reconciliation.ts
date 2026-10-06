@@ -42,7 +42,7 @@ export function auctionJournalMatches(j: AuctionJournal, row: Record<string, any
 
 export async function readAuctionSnapshot(db: Pick<PoolConnection, "execute">,
   j: AuctionJournal, prior?: { auction: number }): Promise<AuctionSnapshot> {
-  const query = async (sql: string, args: unknown[] = []) => (await db.execute<RowDataPacket[]>(sql, args))[0];
+  const query = async (sql: string, args: (string | number)[] = []) => (await db.execute<RowDataPacket[]>(sql, args))[0];
   const clock = await query("SELECT UNIX_TIMESTAMP(NOW()) now_seconds");
   const auctions = await query("SELECT id,itemguid,itemowner,startbid,buyoutprice,deposit FROM acore_characters.auctionhouse WHERE itemguid=? LIMIT 2", [j.item]);
   const items = await query("SELECT guid,owner_guid,itemEntry,count FROM acore_characters.item_instance WHERE guid=?", [j.item]);
