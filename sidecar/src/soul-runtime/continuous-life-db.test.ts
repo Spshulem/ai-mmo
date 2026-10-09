@@ -386,6 +386,17 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       const next = await bootstrap.listQuestBootstrapCandidates(boot);
       expect(next[0]?.soul_id).toBe(1022);
       expect(next.some(row => row.soul_id === 1021)).toBe(false);
+      // Existence-only selection must still block every outstanding delivery,
+      // including durable outcomes and dead letters, even with retired snapshots.
+      const outstanding = { ...event(crypto.randomUUID(), 1020), audience: "self" as const,
+        source: { kind: "native" as const, identity: "worldserver.quest", boot_id: boot } };
+      await store.ingest(outstanding);
+      for (const state of ["pending", "deferred", "degraded", "claimed", "dead_letter"]) {
+        await db.query("UPDATE soul_event_inbox SET state=? WHERE event_id=?", [state, outstanding.event_id]);
+        expect((await bootstrap.listQuestBootstrapCandidates(boot)).some(row => row.soul_id === 1020)).toBe(false);
+      }
+      await db.query("UPDATE soul_event_inbox SET state='considered' WHERE event_id=?", [outstanding.event_id]);
+      expect((await bootstrap.listQuestBootstrapCandidates(boot)).some(row => row.soul_id === 1020)).toBe(true);
     } finally {
       await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [prior.boot_id]);
     }

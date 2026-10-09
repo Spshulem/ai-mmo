@@ -441,12 +441,6 @@ export class ContinuousLifeStore {
       FROM soul_playerbot p
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-      LEFT JOIN soul_life_event snapshot ON snapshot.source_kind='native'
-        AND snapshot.source_identity='worldserver.quest' AND snapshot.source_boot_id=?
-        AND snapshot.event_kind='quest.snapshot' AND snapshot.actor_soul_id=p.soul_id
-        AND NOT EXISTS (SELECT 1 FROM soul_event_inbox retired
-          WHERE retired.event_id=snapshot.event_id AND retired.soul_id=p.soul_id
-            AND retired.state='considered' AND retired.degradation_code='native_snapshot_stale')
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
         SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a
@@ -462,9 +456,15 @@ export class ContinuousLifeStore {
             AND recent.source_boot_id=r.boot_id AND recent.event_kind='quest.snapshot'
             AND recent.actor_soul_id=p.soul_id
             AND recent.observed_at_ms>UNIX_TIMESTAMP(NOW(3))*1000-60000)))
-        AND (snapshot.event_id IS NULL OR ${reviewDue})
+        AND (NOT EXISTS (SELECT 1 FROM soul_life_event snapshot
+          WHERE snapshot.source_kind='native' AND snapshot.source_identity='worldserver.quest'
+            AND snapshot.source_boot_id=? AND snapshot.event_kind='quest.snapshot'
+            AND snapshot.actor_soul_id=p.soul_id
+            AND NOT EXISTS (SELECT 1 FROM soul_event_inbox retired
+              WHERE retired.event_id=snapshot.event_id AND retired.soul_id=p.soul_id
+                AND retired.state='considered' AND retired.degradation_code='native_snapshot_stale')) OR ${reviewDue})
         AND NOT EXISTS (
-          SELECT 1 FROM soul_event_inbox pending
+          SELECT 1 FROM soul_event_inbox pending FORCE INDEX (ix_inbox_due)
           JOIN soul_life_event pe ON pe.event_id=pending.event_id
           WHERE pending.soul_id=p.soul_id
             AND pending.state IN ('pending','deferred','degraded','claimed','dead_letter')
@@ -472,7 +472,7 @@ export class ContinuousLifeStore {
             AND pe.source_boot_id=?
         )
       ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
-      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, bootId, ...reviewIds, bootId]);
+      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, ...reviewIds, bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       ...(reviewIds.includes(Number(row.soul_id)) && [-1, 1].includes(Number(row.bootstrap_priority)) && Number(row.review_due) === 1
         ? { due_cohort_review: true as const } : {}) }))

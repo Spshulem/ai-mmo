@@ -338,7 +338,9 @@ describe("continuous soul life contracts", () => {
     expect(query).not.toContain("JOIN acore_characters.character_queststatus q");
     expect(query).toContain("acore_characters.characters c ON c.guid=p.character_guid AND c.online=1");
     expect(query).not.toContain("soul_native_actor_session");
-    expect(query).toContain("snapshot.event_id IS NULL");
+    expect(query).toContain("NOT EXISTS (SELECT 1 FROM soul_life_event snapshot");
+    expect(query).not.toContain("LEFT JOIN soul_life_event snapshot");
+    expect(query).toContain("soul_event_inbox pending FORCE INDEX (ix_inbox_due)");
     expect(query).toContain("attention.review_at<=NOW(3)");
     expect(query).toContain("MAX(observed.observed_at_ms)");
     expect(query).toContain("observed.source_boot_id=r.boot_id");
@@ -356,9 +358,9 @@ describe("continuous soul life contracts", () => {
     expect(query).toContain("current_plan.adapter IN ('quest','gather')");
     expect(query).toContain("AND (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3)) THEN -1");
     expect(query).toContain("SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a");
-    expect(query).toContain("snapshot.event_id IS NULL OR (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))");
-    expect(parameters).toEqual([7, 9, 7, 9, 7, 9, ...Array(3).fill("00000000-0000-4000-8000-000000000010"), 7, 9,
-      "00000000-0000-4000-8000-000000000010"]);
+    expect(query).toContain("native_snapshot_stale')) OR (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))");
+    expect(parameters).toEqual([7, 9, 7, 9, 7, 9, ...Array(2).fill("00000000-0000-4000-8000-000000000010"), 7, 9,
+      ...Array(2).fill("00000000-0000-4000-8000-000000000010")]);
   });
 
   test("only due previously observed fixed-cohort candidates receive the shorter review cadence", async () => {
