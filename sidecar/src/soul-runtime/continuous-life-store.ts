@@ -105,6 +105,7 @@ export interface QuestExecutionCandidate {
   soul_id: number;
   character_guid: number;
   actor_generation: number;
+  expires_at_ms?: number;
   adapter?: "return_home" | "leave_instance" | "gather" | "leave_party";
   target_id?: number;
 }
@@ -372,7 +373,8 @@ export class ContinuousLifeStore {
   }
 
   async listQuestExecutionCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
-    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation
+    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation,
+      UNIX_TIMESTAMP(a.expires_at)*1000 expires_at_ms
       FROM soul_activity_plan a
       JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
@@ -380,9 +382,11 @@ export class ContinuousLifeStore {
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
-      ORDER BY a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
+      ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       actor_generation: Number(row.actor_generation),
+      ...(Number.isSafeInteger(Number(row.expires_at_ms)) && Number(row.expires_at_ms) > 0
+        ? { expires_at_ms: Number(row.expires_at_ms) } : {}),
       ...(row.adapter === "gather" ? { target_id: Number((json(row.scope_json) as any)?.target_ids?.[0]) } : {}),
       ...(row.adapter === "return_home" || row.adapter === "leave_instance" || row.adapter === "gather" || row.adapter === "leave_party"
         ? { adapter: row.adapter as "return_home" | "leave_instance" | "gather" | "leave_party" } : {}) }))

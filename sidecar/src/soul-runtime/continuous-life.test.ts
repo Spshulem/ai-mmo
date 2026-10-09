@@ -379,10 +379,12 @@ describe("continuous soul life contracts", () => {
     let query = "", parameters: unknown[] = [];
     const store = new ContinuousLifeStore({ execute: async (sql: string, args: unknown[]) => {
       query = sql; parameters = args;
-      return [[{ soul_id: 7, character_guid: 101, actor_generation: 4 }], []];
+      return [[{ soul_id: 7, character_guid: 101, actor_generation: 4, expires_at_ms: "2000000000000" }], []];
     } } as never);
     expect(await store.listQuestExecutionCandidates("00000000-0000-4000-8000-000000000010"))
-      .toEqual([{ soul_id: 7, character_guid: 101, actor_generation: 4 }]);
+      .toEqual([{ soul_id: 7, character_guid: 101, actor_generation: 4, expires_at_ms: 2000000000000 }]);
+    expect(query).toContain("ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT 20");
+    expect(query).toContain("a.state='approved' AND a.expires_at>NOW(3)");
     expect(query).toContain("acore_characters.characters c ON c.guid=p.character_guid AND c.online=1");
     expect(query).not.toContain("soul_native_actor_session");
     expect(parameters).toEqual(Array(2).fill("00000000-0000-4000-8000-000000000010"));

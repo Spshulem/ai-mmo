@@ -359,8 +359,25 @@ local function poll()
         end
         local candidateCount=#result.candidates
         local candidateAdmitted=false
+        -- A thirty-second independent consent cannot wait behind five-minute
+        -- quest plans. Deadline is scheduling metadata only: every claim still
+        -- repeats the exact scope/body/boot/consent checks. Legacy/equal-deadline
+        -- responses retain the rotating scan, and protected actors are skipped.
+        local order={}
         for offset=1,candidateCount do
-            local index=(E.candidateCursor+offset-1)%candidateCount+1
+            order[offset]={index=(E.candidateCursor+offset-1)%candidateCount+1,rank=offset}
+        end
+        local function deadline(row)
+            local candidate=result.candidates[row.index]
+            return type(candidate)=='table' and integer(candidate.expires_at_ms,1,9007199254740991)
+                and candidate.expires_at_ms or 9007199254740991
+        end
+        table.sort(order,function(a,b)
+            local ad,bd=deadline(a),deadline(b)
+            return ad<bd or ad==bd and a.rank<b.rank
+        end)
+        for offset=1,candidateCount do
+            local index=order[offset].index
             local candidate=result.candidates[index]
             if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
                 and integer(candidate.character_guid,1,4294967295)

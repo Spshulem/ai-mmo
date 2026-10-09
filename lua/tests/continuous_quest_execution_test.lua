@@ -26,6 +26,10 @@ AI_MMO={
     is_playerbot_session=function()return true end,
     production_decode=function(raw)
         if raw=='candidates' then
+            if candidateMode=='deadline' then return {boot_id=boot,candidates={
+                {soul_id=42,character_guid=101,actor_generation=8,expires_at_ms=now*1000+300000},
+                {soul_id=43,character_guid=102,actor_generation=8,adapter='leave_party',expires_at_ms=now*1000+3000}},
+                bootstrap_candidates={}} end
             if candidateMode=='bootstrap' then return {boot_id=boot,candidates={},bootstrap_candidates={{soul_id=42,character_guid=101}}} end
             if candidateMode=='rotate' then return {boot_id=boot,candidates={
                 {soul_id=42,character_guid=101,actor_generation=8},
@@ -109,4 +113,22 @@ assert(AI_MMO.continuous_quest_execution.pending,'the dropped callback leaves on
 now=now+16;timers[1].fn()
 assert(not AI_MMO.continuous_quest_execution.pending and #requests>=before+2,
     'the world-update watchdog releases and retries a starved poll')
+-- Cursor rotation must not spend a short independent approval's final poll on
+-- a longer quest. Only scheduling is stubbed; this test proves no gameplay.
+players={player,second};candidateMode='deadline';now=now+5
+local departures=0
+AI_MMO.continuous_party_departure={drive=function()end,claim=function(actor,soul,b)
+    assert(actor==second and soul==43 and b==boot)
+    departures=departures+1;return true
+end}
+AI_MMO.continuous_quest_execution.candidateCursor=2
+before=#requests;timers[1].fn()
+assert(departures==1 and #requests==before+1,'nearest deadline precedes the rotated longer quest')
+-- An urgent but protected/unready actor cannot monopolize a poll. Existing
+-- generation and exact claim gates still decide whether another plan can run.
+AI_MMO.continuous_party_departure.claim=function()return false end
+AI_MMO.continuous_quest_execution.candidateCursor=2
+now=now+5;before=#requests;timers[1].fn()
+assert(#requests==before+2 and requests[#requests].body.soul_id==42,
+    'unready earliest deadline yields to independently eligible later candidates')
 print('continuous soul quest lease dispatch: PASS')
