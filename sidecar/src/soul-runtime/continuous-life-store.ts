@@ -176,11 +176,13 @@ export class ContinuousLifeStore {
       // budget pause must not spend tomorrow's allowance planning from today's
       // position, quest log or exit. Keep the event for audit and let the native
       // bootstrap take a fresh snapshot; never expire human input or outcomes.
+      // Retry-exhausted snapshots are equally stale. Leaving these dead letters
+      // outstanding permanently blocks bootstrap, even after the model recovers.
       await connection.execute(`UPDATE soul_event_inbox i
         JOIN soul_life_event e ON e.event_id=i.event_id
         SET i.state='considered',i.degradation_code='native_snapshot_stale',
           i.claimed_by=NULL,i.claim_token=NULL,i.lease_until=NULL
-        WHERE i.state IN ('pending','deferred','degraded') AND e.source_kind='native'
+        WHERE i.state IN ('pending','deferred','degraded','dead_letter') AND e.source_kind='native'
           AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
           AND e.source_boot_id=? AND e.observed_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
       const invalid = `(e.source_boot_id<>? OR a.expires_at<=NOW(3)

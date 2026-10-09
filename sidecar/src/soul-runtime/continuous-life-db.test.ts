@@ -221,6 +221,37 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect((await store.commit(retry!, decision(observed.event_id))).committed).toBe(true);
   });
 
+  test("retry-exhausted stale snapshots recover without retiring durable dead letters", async () => {
+    const old = Date.now() - 301_000;
+    const stale = { ...event(crypto.randomUUID(), 2), kind: "quest.snapshot", audience: "self" as const,
+      source: { ...event().source, boot_id: "boot-2" }, occurred_at_ms: old, observed_at_ms: old };
+    const durable = ["quest.completed", "human.message"].map(kind => ({ ...stale,
+      event_id: crypto.randomUUID(), dedupe_key: `dead-letter:${crypto.randomUUID()}`, kind,
+      source: { ...stale.source, kind: kind === "human.message" ? "human" as const : "native" as const } }));
+    const store = new ContinuousLifeStore(db);
+    for (const witness of [stale, ...durable]) {
+      await store.ingest(witness);
+      await db.query(`UPDATE soul_event_inbox SET state='dead_letter',attempts=5,
+        degradation_code='appraisal_retry_exhausted' WHERE event_id=?`, [witness.event_id]);
+    }
+    await store.claim("recover-exhausted-snapshot", 2);
+    const [rows] = await db.query<any[]>(`SELECT event_id,state,degradation_code,attempts
+      FROM soul_event_inbox WHERE event_id IN (?,?,?)`, [stale.event_id, ...durable.map(e => e.event_id)]);
+    expect(rows.find(r => r.event_id === stale.event_id)).toMatchObject({ state: "considered",
+      degradation_code: "native_snapshot_stale", attempts: 5 });
+    for (const witness of durable) expect(rows.find(r => r.event_id === witness.event_id))
+      .toMatchObject({ state: "dead_letter", degradation_code: "appraisal_retry_exhausted", attempts: 5 });
+    const [retained] = await db.query<any[]>("SELECT COUNT(*) n FROM soul_life_event WHERE event_id IN (?,?,?)",
+      [stale.event_id, ...durable.map(e => e.event_id)]);
+    expect(Number(retained[0].n)).toBe(3);
+    const fresh = { ...stale, event_id: crypto.randomUUID(), dedupe_key: `fresh:${crypto.randomUUID()}`,
+      occurred_at_ms: Date.now(), observed_at_ms: Date.now() };
+    await store.ingest(fresh);
+    const freshClaim = await new ContinuousLifeStore(db).claim("model-recovered", 2);
+    expect(freshClaim?.event.event_id).toBe(fresh.event_id);
+    await store.commit(freshClaim!, decision(fresh.event_id, "wait"));
+  });
+
   test("budget-delayed snapshots require fresh native observation without dropping outcomes or human input", async () => {
     const store = new ContinuousLifeStore(db);
     const old = Date.now() - 301_000;
