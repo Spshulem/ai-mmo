@@ -67,7 +67,19 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     JSON_EXTRACT(b.payload_json,'$.eligible_quests') before_quests,
     JSON_EXTRACT(e.payload_json,'$.eligible_quests') after_quests,
     JSON_EXTRACT(b.payload_json,'$.character_location') before_location,
-    JSON_EXTRACT(e.payload_json,'$.character_location') after_location
+    JSON_EXTRACT(e.payload_json,'$.character_location') after_location,
+    JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.evidence_source')) reward_evidence_source,
+    EXISTS(SELECT 1 FROM soul_life_event qa WHERE l.adapter='quest'
+      AND qa.soul_id=l.soul_id AND qa.source_kind='native' AND qa.source_identity='worldserver.quest'
+      AND qa.authority='observed' AND qa.event_kind='quest.accepted'
+      AND qa.actor_soul_id=l.soul_id AND qa.actor_generation=l.actor_generation AND qa.source_boot_id=l.boot_id
+      AND JSON_UNQUOTE(JSON_EXTRACT(qa.payload_json,'$.execution_lease_id'))=l.lease_id
+      AND JSON_UNQUOTE(JSON_EXTRACT(qa.payload_json,'$.activity_id'))=l.activity_id
+      AND JSON_EXTRACT(qa.payload_json,'$.activity_version')=l.activity_version
+      AND JSON_EXTRACT(qa.payload_json,'$.quest_id')=l.target_id
+      AND qa.created_at>=l.issued_at AND qa.created_at<=l.expires_at) acceptance_observed,
+    EXISTS(SELECT 1 FROM soul_life_decision rd WHERE rd.trigger_event_id=e.event_id
+      AND rd.soul_id=l.soul_id AND rd.state='committed') terminal_reassessed
     FROM (SELECT * FROM soul_activity_execution_lease WHERE soul_id=?
       ORDER BY issued_at DESC,lease_id DESC LIMIT 6) l
     JOIN soul_life_decision d ON d.decision_id=l.decision_id
@@ -132,6 +144,14 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
             acquired_at_ms: item.acquired_at_ms })) } : null,
         quest_progress: outcome && row.adapter === "quest" ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id)) : null,
         reward_travel: outcome && row.adapter === "quest" ? questRewardTravel(row.before_quests, row.after_quests,
-          row.before_location, row.after_location, Number(row.target_id)) : null };
+          row.before_location, row.after_location, Number(row.target_id)) : null,
+        quest_lease_evidence: row.adapter === "quest" ? {
+          acceptance_observed: Number(row.acceptance_observed) === 1,
+          objective_credit_delta: outcome ? questProgressDelta(row.before_quests, row.after_quests, Number(row.target_id))?.objective_credit_delta ?? null : null,
+          native_reward_observed: outcome === "completed" && row.event_kind === "quest.completed" &&
+            row.reward_evidence_source === "native_quest_reward",
+          terminal_reassessed: Number(row.terminal_reassessed) === 1,
+          full_quest_lifecycle_certified: false as const,
+        } : null };
     }) };
 }

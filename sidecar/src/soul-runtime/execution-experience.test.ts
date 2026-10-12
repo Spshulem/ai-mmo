@@ -9,6 +9,32 @@ const row = () => ({ lease_id: "fixture-lease", adapter: "quest", target_id: 44,
   before_quests: quests(1), after_quests: quests(3), private_chat: "never include this",
 });
 
+test("quest lease history reports only exact acceptance, reward and terminal reassessment witnesses", async () => {
+  let sql = "";
+  const db = { execute: async (query: string) => {
+    sql = query;
+    return [[{ ...row(), state: "completed", event_kind: "quest.completed", reward_evidence_source: "native_quest_reward",
+      acceptance_observed: 1, terminal_reassessed: 1 }], []];
+  } };
+  const evidence = (await readExecutionExperience(db as never, 7)).attempts[0]!.quest_lease_evidence;
+  expect(sql).toContain("qa.source_identity='worldserver.quest'");
+  expect(sql).toContain("qa.actor_generation=l.actor_generation AND qa.source_boot_id=l.boot_id");
+  expect(sql).toContain("'$.execution_lease_id'))=l.lease_id");
+  expect(sql).toContain("qa.created_at>=l.issued_at AND qa.created_at<=l.expires_at");
+  expect(sql).toContain("rd.trigger_event_id=e.event_id");
+  expect(sql).toContain("rd.soul_id=l.soul_id AND rd.state='committed'");
+  expect(evidence).toEqual({ acceptance_observed: true, objective_credit_delta: 2,
+    native_reward_observed: true, terminal_reassessed: true, full_quest_lifecycle_certified: false });
+  expect(JSON.stringify(evidence)).not.toContain("never include this");
+
+  const incomplete = { execute: async () => [[{ ...row(), state: "completed", event_kind: "quest.completed",
+    reward_evidence_source: "inferred", acceptance_observed: 0, terminal_reassessed: 0 }], []] };
+  expect((await readExecutionExperience(incomplete as never, 7)).attempts[0]!.quest_lease_evidence).toEqual({
+    acceptance_observed: false, objective_credit_delta: 2, native_reward_observed: false,
+    terminal_reassessed: false, full_quest_lifecycle_certified: false,
+  });
+});
+
 test("gathering history binds own terminal and preserves historical acquisition, not current custody",async()=>{
   const id="00000000-0000-4000-8000-000000000001";
   const receipt={lease_id:id,phase:"completed",reason:"native_resource_inventory_acquisition",
