@@ -56,7 +56,7 @@ export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, con
     // Never log upstream bodies, credentials, memories or raw model errors.
     const message = error instanceof Error ? error.message : "";
     observation.error_code = error && typeof error === "object" && "code" in error && error.code === "daily_model_budget_exhausted"
-      ? "budget_exhausted" : /^jev_(key_unavailable|state_too_large|transport_failed|http_[0-9]{3}|invalid_distribution)$/.test(message)
+      ? "budget_exhausted" : /^jev_(key_unavailable|state_too_large|transport_failed|http_[0-9]{3}|http_402_backoff|invalid_distribution)$/.test(message)
         ? message : "invalid_or_failed_judgment";
     observation.fallback_reason = observation.error_code;
     return { observation, value: null };

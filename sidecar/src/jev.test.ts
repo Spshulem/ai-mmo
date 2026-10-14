@@ -1,6 +1,6 @@
 import "./test-env.ts";
 import { describe, expect, test } from "bun:test";
-import { evaluateJev, jevBody, JevConfigSchema, JEV_MODEL, parseJevResponse } from "./jev.ts";
+import { createJevPaymentBackoff, evaluateJev, jevBody, JevConfigSchema, JEV_MODEL, parseJevResponse } from "./jev.ts";
 import { modelUsageDetail } from "./model-usage.ts";
 
 const candidates = { wait: "Wait", reflect: "Reconsider" };
@@ -91,5 +91,36 @@ describe("budgeted typed judgments", () => {
     const { operations, deps } = dependencies(async () => new Response("private", { status: 429 }));
     await expect(evaluateJev({ state: {}, candidates }, deps)).rejects.toThrow("jev_http_429");
     expect(operations).toEqual(["reserve", "release"]);
+  });
+
+  test("payment denial backs off across souls before reserving or calling again, then recovers", async () => {
+    let clock = 100, requests = 0;
+    const backoff = createJevPaymentBackoff(() => clock);
+    const { operations, deps } = dependencies(async () => {
+      requests++;
+      return requests === 1 ? new Response("private provider detail", { status: 402 }) : Response.json(response());
+    });
+    const guarded = { ...deps, paymentBackoff: backoff };
+    await expect(evaluateJev({ state: { soul: 1 }, candidates }, guarded)).rejects.toThrow("jev_http_402");
+    // The uncertain first charge is still conservatively settled; no ledger reset.
+    expect(operations).toEqual(["reserve", "settle:undefined"]);
+    for (let soul = 2; soul <= 100; soul++) {
+      await expect(evaluateJev({ state: { soul }, candidates }, guarded)).rejects.toThrow("jev_http_402_backoff");
+    }
+    expect(requests).toBe(1);
+    expect(operations).toEqual(["reserve", "settle:undefined"]);
+    clock += 15 * 60_000 - 1;
+    await expect(evaluateJev({ state: {}, candidates }, guarded)).rejects.toThrow("jev_http_402_backoff");
+    clock++;
+    expect((await evaluateJev({ state: {}, candidates }, guarded)).answers.action.choice).toBe("wait");
+    expect(requests).toBe(2);
+    expect(operations).toEqual(["reserve", "settle:undefined", "reserve", "settle:900"]);
+  });
+
+  test("rate limiting does not latch a payment outage", async () => {
+    const { deps } = dependencies(async () => new Response("private", { status: 429 }));
+    const backoff = createJevPaymentBackoff(() => 0);
+    await expect(evaluateJev({ state: {}, candidates }, { ...deps, paymentBackoff: backoff })).rejects.toThrow("jev_http_429");
+    expect(backoff.blocked()).toBe(false);
   });
 });

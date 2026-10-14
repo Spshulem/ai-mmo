@@ -51,6 +51,12 @@ describe("soul judgment routing", () => {
     }
     expect((await judge(input, async () => { throw new Error("private provider detail"); }, config))!.observation.status).toBe("error");
   });
+  test("payment backoff is an explicit provider failure and preserves Luna fallback", async () => {
+    const result = await judge(input, async () => { throw new Error("jev_http_402_backoff"); }, config);
+    expect(result!.value).toBeNull();
+    expect(result!.observation).toMatchObject({ status: "error", eligible: false, selected: false,
+      error_code: "jev_http_402_backoff", fallback_reason: "jev_http_402_backoff" });
+  });
   test("native life judgment retains context but offers only existing-plan choices", () => {
     const c = claim();
     c.awareness.player_profile = { preferred_content: ["pvp", "professions"], competitiveness: 68 };

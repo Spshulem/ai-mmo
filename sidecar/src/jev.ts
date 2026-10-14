@@ -31,6 +31,18 @@ export const JevResponseSchema = z.object({
 export type JevResponse = z.infer<typeof JevResponseSchema> & { latencyMs: number };
 export interface JevRequest { state: unknown; candidates: Record<string, string> }
 
+// A payment/admission rejection cannot improve by retrying for every soul.
+// Preserve conservative accounting for the rejected request, then let the
+// existing Luna fallback handle decisions until a bounded provider retry.
+export function createJevPaymentBackoff(now = () => performance.now()) {
+  let retryAt = -Infinity;
+  return {
+    blocked: () => now() < retryAt,
+    rejected: () => { retryAt = now() + 15 * 60_000; },
+  };
+}
+const paymentBackoff = createJevPaymentBackoff();
+
 export function jevBody(input: JevRequest) {
   if (Object.keys(input.candidates).length < 2 || Object.keys(input.candidates).length > 255) {
     throw new Error("jev_candidate_count");
@@ -70,13 +82,16 @@ export interface JevDependencies {
   settle: typeof settleModelBudget;
   release: typeof releaseModelBudget;
   key(): Promise<string>;
+  paymentBackoff?: ReturnType<typeof createJevPaymentBackoff>;
 }
 
 export async function evaluateJev(input: JevRequest, dependencies: JevDependencies = {
   fetch: globalThis.fetch, reserve: reserveModelBudget, settle: settleModelBudget, release: releaseModelBudget,
   key: async () => process.env.TYPESAFE_API_KEY || (process.env.TYPESAFE_API_KEY_FILE
     ? (await readFile(process.env.TYPESAFE_API_KEY_FILE, "utf8")).trim() : ""),
+  paymentBackoff,
 }): Promise<JevResponse> {
+  if (dependencies.paymentBackoff?.blocked()) throw new Error("jev_http_402_backoff");
   const key = await dependencies.key();
   if (!key) throw new Error("jev_key_unavailable");
   const body = JSON.stringify(jevBody(input));
@@ -91,6 +106,7 @@ export async function evaluateJev(input: JevRequest, dependencies: JevDependenci
     body, signal: AbortSignal.timeout(2500), redirect: "error",
   }).catch(() => { throw new Error("jev_transport_failed"); });
   if (!response.ok) {
+    if (response.status === 402) dependencies.paymentBackoff?.rejected();
     // Rejected authentication and rate-limited requests never ran inference.
     if ([400, 401, 403, 413, 429].includes(response.status)) await dependencies.release(reservation);
     else await dependencies.settle(reservation, JEV_MODEL, undefined, undefined);
