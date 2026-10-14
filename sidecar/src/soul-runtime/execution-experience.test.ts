@@ -18,6 +18,9 @@ test("quest lease history reports only exact acceptance, reward and terminal rea
   } };
   const evidence = (await readExecutionExperience(db as never, 7)).attempts[0]!.quest_lease_evidence;
   expect(sql).toContain("qa.source_identity='worldserver.quest'");
+  // Events use actor_soul_id; unlike decisions/inbox rows they have no soul_id.
+  expect(sql).not.toContain("qa.soul_id");
+  expect(sql).toContain("qa.actor_soul_id=l.soul_id");
   expect(sql).toContain("qa.actor_generation=l.actor_generation AND qa.source_boot_id=l.boot_id");
   expect(sql).toContain("'$.execution_lease_id'))=l.lease_id");
   expect(sql).toContain("qa.created_at>=l.issued_at AND qa.created_at<=l.expires_at");

@@ -70,7 +70,7 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     JSON_EXTRACT(e.payload_json,'$.character_location') after_location,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.evidence_source')) reward_evidence_source,
     EXISTS(SELECT 1 FROM soul_life_event qa WHERE l.adapter='quest'
-      AND qa.soul_id=l.soul_id AND qa.source_kind='native' AND qa.source_identity='worldserver.quest'
+      AND qa.source_kind='native' AND qa.source_identity='worldserver.quest'
       AND qa.authority='observed' AND qa.event_kind='quest.accepted'
       AND qa.actor_soul_id=l.soul_id AND qa.actor_generation=l.actor_generation AND qa.source_boot_id=l.boot_id
       AND JSON_UNQUOTE(JSON_EXTRACT(qa.payload_json,'$.execution_lease_id'))=l.lease_id
