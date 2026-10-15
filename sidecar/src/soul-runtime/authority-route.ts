@@ -10,7 +10,7 @@ import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validat
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
-import { JEV_MODEL, jevConfig } from '../jev.ts';
+import { jevConfig } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
 import { readDecisionLifeContext } from './decision-life-context.ts';
 import { PvpIdleSchema, reconcilePvpIdle, type PvpCompletionVerifier } from './pvp-reconciliation.ts';
@@ -116,7 +116,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const reasoningLatency=evaluated?.value?0:Math.round(performance.now()-reasoningStart);
       const choice=validateChoice(output.parsed,q.options,q.channel==='activity');
       const [updated]=await db.execute<ResultSetHeader>("UPDATE soul_authority_decision SET result_json=?,state=?,deadline=TIMESTAMPADD(SECOND,15,NOW(3)) WHERE decision_id=? AND state='thinking' AND deadline>NOW(3)",
-        [JSON.stringify({...choice,model:evaluated?.value?JEV_MODEL:env.MODEL_CHATTER,tokens_in:output.tokensIn,tokens_out:output.tokensOut}),choice.action?'ready':'observed',q.decision_id]);
+        [JSON.stringify({...choice,model:evaluated?.value?evaluated.observation.model:env.MODEL_CHATTER,tokens_in:output.tokensIn,tokens_out:output.tokensOut}),choice.action?'ready':'observed',q.decision_id]);
       if(candidate&&evaluated) await recordJudgment(db,candidate,evaluated.observation,choice,updated.affectedRows===1,reasoningLatency);
       if(updated.affectedRows!==1) return c.json({error:'decision_expired'},409);
       return c.json({...choice,decision_id:q.decision_id});

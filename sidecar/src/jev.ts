@@ -65,7 +65,11 @@ export function jevBody(input: JevRequest) {
 
 export function parseJevResponse(raw: unknown, candidates: Record<string, string>) {
   const parsed = JevResponseSchema.parse(raw);
-  const a = parsed.answers.action;
+  validateJudgmentDistribution(parsed.answers.action, candidates);
+  return parsed;
+}
+
+export function validateJudgmentDistribution(a: JevResponse["answers"]["action"], candidates: Record<string, string>) {
   const keys = Object.keys(candidates);
   if (!Object.hasOwn(candidates, a.choice) || Object.keys(a.probabilities).length !== keys.length ||
       keys.some(key => !Object.hasOwn(a.probabilities, key)) ||
@@ -73,7 +77,6 @@ export function parseJevResponse(raw: unknown, candidates: Record<string, string
       Object.values(a.probabilities).some(p => p > a.probabilities[a.choice]! + 0.001)) {
     throw new Error("jev_invalid_distribution");
   }
-  return parsed;
 }
 
 export interface JevDependencies {

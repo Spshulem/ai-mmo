@@ -14,7 +14,7 @@ import {
 } from "./continuous-life.ts";
 import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./continuous-life-store.ts";
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
-import { JEV_MODEL, jevConfig } from "../jev.ts";
+import { jevConfig } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints, nearbyKillRouteHints, killRouteHint } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
@@ -292,7 +292,7 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       } : null,
     };
     const committed = await store.commit(claim, decision, {
-      model: evaluated?.value ? JEV_MODEL : env.MODEL_CHATTER,
+      model: evaluated?.value ? evaluated.observation.model : env.MODEL_CHATTER,
       tokens_in: result.tokensIn,
       tokens_out: result.tokensOut,
     });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, RowDataPacket } from "mysql2/promise";
-import { evaluateJev, JEV_MODEL, jevConfig } from "../jev.ts";
+import { jevConfig } from "../jev.ts";
+import { evaluateJudgment, judgmentModel, judgmentProvider } from "../judgment-provider.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
 import { type SoulLifeDecision } from "./continuous-life.ts";
@@ -25,12 +26,12 @@ export interface JudgmentObservation {
   error_code: string | null;
 }
 
-export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, config = jevConfig()) {
+export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJudgment, config = jevConfig()) {
   const enrolled = config.mode === "hybrid" && config.cohort.includes(input.soulId);
   const bucket = createHash("sha256").update(input.decisionId).digest().readUInt32BE(0) % 100;
   if (config.mode === "off" || (!enrolled && bucket >= config.samplePercent)) return null;
   const observation: JudgmentObservation = { mode: enrolled ? "hybrid" : "shadow", status: "error",
-    model: JEV_MODEL, latency_ms: 0, candidate_count: Object.keys(input.candidates).length,
+    model: judgmentModel(), latency_ms: 0, candidate_count: Object.keys(input.candidates).length,
     selected_probability: null, fallback_reason: null, confidence: null, choice: null, revise_probability: null,
     reflect_probability: null, tokens_in: 0, tokens_out: 0, eligible: false, agreement: null, selected: false, error_code: null };
   const started = performance.now();
@@ -46,7 +47,7 @@ export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, con
       (a.probabilities[a.choice] ?? 0) < config.minimumConfidence ? "choice_uncertain" :
       result.answers.revise.noul > 0.1 ? "motivation_revision" :
       result.answers.reflect.noul > 0.1 ? "reflection_needed" : null;
-    Object.assign(observation, { status: eligible ? "eligible" : "escalated", confidence: a.confidence,
+    Object.assign(observation, { model: result.model, status: eligible ? "eligible" : "escalated", confidence: a.confidence,
       choice: a.choice, revise_probability: result.answers.revise.noul,
       reflect_probability: result.answers.reflect.noul, selected_probability: a.probabilities[a.choice] ?? null,
       fallback_reason: fallbackReason, tokens_in: result.usage.input_tokens,
@@ -56,7 +57,7 @@ export async function judge<T>(input: JudgmentInput<T>, infer = evaluateJev, con
     // Never log upstream bodies, credentials, memories or raw model errors.
     const message = error instanceof Error ? error.message : "";
     observation.error_code = error && typeof error === "object" && "code" in error && error.code === "daily_model_budget_exhausted"
-      ? "budget_exhausted" : /^jev_(key_unavailable|state_too_large|transport_failed|http_[0-9]{3}|http_402_backoff|invalid_distribution)$/.test(message)
+      ? "budget_exhausted" : /^(jev|decisions)_(key_unavailable|state_too_large|transport_failed|http_[0-9]{3}(_backoff)?|invalid_distribution|invalid_response|refused)$/.test(message)
         ? message : "invalid_or_failed_judgment";
     observation.fallback_reason = observation.error_code;
     return { observation, value: null };
@@ -68,7 +69,7 @@ export async function recordJudgment<T>(db: Pick<Pool, "execute">, input: Judgme
   observation.agreement = observation.choice === null || final === null ? null : input.comparable(final) === observation.choice;
   await recordSoulActivity(db, { eventType: "judgment.evaluated", source: "judgment", soulId: input.soulId,
     correlationId: input.decisionId, summary: "Typed judgment evaluated; gameplay requires native outcome evidence.",
-    detail: { ...observation, ...modelUsageDetail(JEV_MODEL, observation.tokens_in, observation.tokens_out),
+    detail: { ...observation, ...modelUsageDetail(observation.model, observation.tokens_in, observation.tokens_out),
       path: input.path, committed, reasoning_latency_ms: reasoningLatencyMs } });
 }
 
@@ -229,7 +230,7 @@ export async function inspectJudgments(db: Pick<Pool, "execute">) {
     FROM soul_activity_event WHERE event_type='judgment.evaluated'
       AND occurred_at>TIMESTAMPADD(HOUR,-24,NOW()) GROUP BY mode,path,status,error_code`);
   const config = jevConfig();
-  return { model: JEV_MODEL, mode: config.mode, sample_percent: config.samplePercent,
+  return { provider: judgmentProvider(), model: judgmentModel(), mode: config.mode, sample_percent: config.samplePercent,
     cohort_size: config.cohort.length, window_hours: 24, groups: rows,
     comparison_is_ground_truth: false, gameplay_certified: false };
 }

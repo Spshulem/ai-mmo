@@ -1,6 +1,8 @@
 /** Read-only live audit. Attempts and model decisions never certify gameplay. */
 import { pool } from "../src/db.ts";
 import type { RowDataPacket } from "mysql2/promise";
+import { inspectGameplayCoverage } from "../src/soul-runtime/gameplay-coverage.ts";
+import { judgmentProvider } from "../src/judgment-provider.ts";
 
 const db = pool();
 const cohort = (process.env.SOUL_JEV_COHORT ?? "").split(",").filter(Boolean).map(Number);
@@ -103,11 +105,12 @@ try {
     WHERE l.boot_id=? AND l.adapter='gather' AND l.soul_id IN (?) GROUP BY l.state`, [boot, cohort]);
   const latest = Number(observations[0]?.latest_ms ?? 0);
   const fullQuests = outcomes.reduce((n, row) => n + Number(row.accepted_rewarded_reassessed), 0);
+  const lifecycleCoverage = await inspectGameplayCoverage(db);
   console.log(JSON.stringify({
     audited_at: new Date().toISOString(), window: "current_native_boot",
     native_started_at: new Date(Number(runtime.started_ms)).toISOString(),
     native_observation_age_ms: latest ? Date.now() - latest : null,
-    config: { jev_mode: process.env.SOUL_JEV_MODE, cohort_size: cohort.length,
+    config: { judgment_provider: judgmentProvider(), jev_mode: process.env.SOUL_JEV_MODE, cohort_size: cohort.length,
       outside_sample_percent: process.env.SOUL_JEV_SAMPLE_PERCENT,
       daily_cap_usd: process.env.AI_MMO_DAILY_MODEL_BUDGET_USD },
     cohort_observations: observations, judgments, outside_cohort_judgments: outsideJudgments,
@@ -119,13 +122,15 @@ try {
         status: fullQuests > 0 ? "native_chain_observed_not_full_soak_certification" : "unproven" },
       directed_whisper_and_say: "requires_separate_native_delivery_and_response_audit",
       five_member_dungeon: "requires_independent_consent_route_boss_loot_and_reassessment_audit",
-      battleground: "requires_consent_entry_callout_action_match_end_and_reassessment_audit",
-      duel: "requires_both_participants_consent_native_end_and_reassessment_audit",
+      battleground: lifecycleCoverage.battleground,
+      duel: lifecycleCoverage.duel,
       gathering: "requires_leased_resource_acquisition_custody_and_reassessment_audit",
-      auction_house: "requires_earned_custody_listing_buyer_delivery_seller_proceeds_and_reassessment_audit",
+      auction_house: lifecycleCoverage.auction_settlement,
+      productive_action_hours: lifecycleCoverage.productive_action_hours,
       continuous_living: "requires_all_activity_audits_restart_outage_and_24_hour_soak_evidence",
     },
     complete: false,
+    lifecycle_coverage: lifecycleCoverage,
   }, null, 2));
   // This partial audit cannot grant a rollout or full-goal pass even if a quest succeeds.
   process.exitCode = 2;
