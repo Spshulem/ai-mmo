@@ -6,6 +6,7 @@ export const DECISIONS_MODEL = "gpt-6-luna";
 // Endpoint-qualified identity: Decisions input-only pricing must never price
 // generative Luna calls, or be mistaken for independent generative consent.
 export const DECISIONS_BUDGET_MODEL = "gpt-6-luna:decisions";
+const MAX_REQUEST_BYTES = 24_000;
 export type JudgmentResponse = Omit<JevResponse, "model"> & { model: string };
 const probability = z.number().finite().min(0).max(1);
 const usageSchema = z.object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() });
@@ -21,12 +22,21 @@ export function decisionsBody(input: JevRequest) {
   // Reuse the exact bounded-choice criteria; changing providers does not change
   // motivation, consent, available actions, or the reflection escape hatch.
   const contract = jevBody(input);
-  return { model: DECISIONS_MODEL, input: JSON.stringify(contract.state), questions: [
-    { type: "choice", name: "action", instructions: contract.questions.action.instructions,
-      choices: Object.entries(input.candidates).map(([value, description]) => ({ value, description })) },
+  const action = { type: "choice", name: "action", instructions: contract.questions.action.instructions,
+    choices: Object.entries(input.candidates).map(([value, description]) => ({ value, description })) };
+  const body = { model: DECISIONS_MODEL, input: JSON.stringify(contract.state), questions: [action,
     ...(["revise", "reflect"] as const).map(name => ({ type: "predicate", name,
       instructions: `${contract.questions[name].instructions}\nTrue: ${contract.questions[name].criteria.true}\nFalse: ${contract.questions[name].criteria.false}` })),
   ] };
+  if (new TextEncoder().encode(JSON.stringify(body)).byteLength > MAX_REQUEST_BYTES) {
+    // Every question already receives the complete exact descriptions in the
+    // shared offered_actions. Avoid duplicating them in large option sets;
+    // retain every context fact, candidate, uncertainty and reflection criterion.
+    // Inputs still above the unchanged bound fail closed before reservation.
+    action.instructions += " Choice descriptions reference their exact definitions in shared input.offered_actions; read those definitions before choosing.";
+    action.choices = action.choices.map(({ value }) => ({ value, description: `offered_actions[${JSON.stringify(value)}]` }));
+  }
+  return body;
 }
 
 export function parseDecisionsResponse(raw: unknown, candidates: Record<string, string>): Omit<JudgmentResponse, "latencyMs"> {
@@ -66,7 +76,7 @@ export async function evaluateDecisions(input: JevRequest, deps: DecisionsDepend
   const key = await deps.key();
   if (!key) throw new Error("decisions_key_unavailable");
   const body = JSON.stringify(decisionsBody(input)), bytes = new TextEncoder().encode(body).byteLength;
-  if (bytes > 24_000) throw new Error("decisions_state_too_large");
+  if (bytes > MAX_REQUEST_BYTES) throw new Error("decisions_state_too_large");
   const reservation = await deps.reserve(DECISIONS_BUDGET_MODEL, bytes + 4096, 0);
   const start = performance.now();
   let response: Response;

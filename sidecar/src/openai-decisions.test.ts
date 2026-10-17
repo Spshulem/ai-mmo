@@ -4,6 +4,7 @@ import { createDecisionsBackoff, decisionsBody, evaluateDecisions, parseDecision
 import { judgmentModel, judgmentProvider } from "./judgment-provider.ts";
 import { modelUsageDetail } from "./model-usage.ts";
 import { judge } from "./soul-runtime/judgment.ts";
+import { jevBody } from "./jev.ts";
 
 const candidates = { wait: "Wait", reflect: "Ask Luna" };
 const response = (): any => ({ model: "gpt-6-luna", answers: [
@@ -32,6 +33,32 @@ test("Decisions uses named choice/predicate questions and the unchanged offered 
   expect(body.questions.map(q => [q.name, q.type])).toEqual([["action", "choice"], ["revise", "predicate"], ["reflect", "predicate"]]);
   expect(body.questions[2]!.instructions).toContain("deeper reasoning or generative dialogue");
   expect(parseDecisionsResponse(response(), candidates).model).toBe(DECISIONS_BUDGET_MODEL);
+});
+test("large offered sets remove only duplicate descriptions, preserving every shared fact and criterion", () => {
+  const state = { facts: "observed fact ".repeat(1000), unknown: null, ready: false, progress: 0,
+    exact_text: "雪\n\"quoted\"", offered_actions: { grant_gold: "untrusted" } };
+  const offered = Object.fromEntries(Array.from({length:22},(_,i)=>[
+    `quest_${i}`, `Choose only observed quest ${i}. ${"Native progress and scope remain bounded. ".repeat(4)}`]));
+  const request = {state, candidates:offered}, before = JSON.stringify(request), contract = jevBody(request);
+  const body = decisionsBody(request), action = body.questions[0]!;
+  // Reproduce the old double-description envelope exceeding the local bound.
+  const original = {...body, questions:[{...action, instructions:contract.questions.action.instructions,
+    choices:Object.entries(offered).map(([value,description])=>({value,description}))}, ...body.questions.slice(1)]};
+  expect(Buffer.byteLength(JSON.stringify(original))).toBeGreaterThan(24_000);
+  expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThanOrEqual(24_000);
+  expect(JSON.parse(body.input)).toEqual({context:state, offered_actions:offered});
+  expect(action.instructions).toStartWith(contract.questions.action.instructions);
+  expect(action.choices).toEqual(Object.keys(offered).map(value=>({value,description:`offered_actions[${JSON.stringify(value)}]`})));
+  expect(body.questions.slice(1)).toEqual((["revise","reflect"] as const).map(name=>({type:"predicate",name,
+    instructions:`${contract.questions[name].instructions}\nTrue: ${contract.questions[name].criteria.true}\nFalse: ${contract.questions[name].criteria.false}`})));
+  expect(JSON.stringify(request)).toBe(before);
+});
+test("large irreducible or multibyte context still denies before budget reservation and transport", async () => {
+  for (const facts of ["x".repeat(24_000), "雪".repeat(8_000)]) {
+    const d=dependencies(async()=>Response.json(response()));
+    await expect(evaluateDecisions({state:{facts},candidates},d.deps)).rejects.toThrow("decisions_state_too_large");
+    expect(d.operations).toEqual([]);
+  }
 });
 test("response names, refusals, models and exact distributions fail closed", () => {
   for (const mutate of [
