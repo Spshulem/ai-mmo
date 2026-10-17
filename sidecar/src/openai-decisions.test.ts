@@ -41,6 +41,7 @@ test("large offered sets remove only duplicate descriptions, preserving every sh
     `quest_${i}`, `Choose only observed quest ${i}. ${"Native progress and scope remain bounded. ".repeat(4)}`]));
   const request = {state, candidates:offered}, before = JSON.stringify(request), contract = jevBody(request);
   const body = decisionsBody(request), action = body.questions[0]!;
+  if (!("choices" in action)) throw new Error("action_question_missing_choices");
   // Reproduce the old double-description envelope exceeding the local bound.
   const original = {...body, questions:[{...action, instructions:contract.questions.action.instructions,
     choices:Object.entries(offered).map(([value,description])=>({value,description}))}, ...body.questions.slice(1)]};
