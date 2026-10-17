@@ -83,6 +83,26 @@ test("earned listing and sale mail are measured but never become wallet collecti
   expect(ah.earned_listing).toBe(1); expect(ah.buyer_delivery_and_available_seller_mail).toBe(1);
   expect(ah.status).toBe("coverage_gap"); expect(ah.missing_witnesses).toContain("seller_wallet_collection_and_net_fee_receipt");
 });
+test("BG native score chain covers body/boot and contribution, never substitutes for callout evidence",()=>{
+  const f=fixture();
+  const entry={format:'native-warsong-score-v1',boot_id:f.window.bootId,actor_generation:3,native_generation:7,
+    character_guid:101,instance_id:17,map_id:489,observed_at_ms:4000,match_elapsed_ms:3000,phase:'entered',
+    match_in_progress:true,winner_pvp_team_id:null,damage_done:10,healing_done:0,killing_blows:0,
+    evidence_source:'native_battleground_scoreboard'};
+  const row={choice:'accept',action:'queue_warsong',dispatch:'issued',soul_id:1,character_guid:101,
+    created_ms:1000,request_snapshot:'7:101:0:55:0:0:1:0:0',instance_id:17,entered:1,completed:1,phase:'completed',
+    native_entry:entry,native_terminal:{...entry,observed_at_ms:20000,match_elapsed_ms:19000,phase:'completed',
+      match_in_progress:false,winner_pvp_team_id:1,damage_done:100}};
+  f.battlegrounds=[row];
+  const result=summarizeGameplayCoverage(f);
+  expect(result.battleground.boot_body_bound_score_results).toBe(1);
+  expect(result.battleground.combat_participants).toBe(1);
+  expect(result.battleground.missing_witnesses).toEqual(['grounded_callout_to_action']);
+  expect(result.exact_head_gameplay_certified).toBe(false);
+  row.native_terminal.boot_id=crypto.randomUUID();
+  expect(summarizeGameplayCoverage(f).battleground.rejected_score_witnesses).toBe(1);
+  expect(summarizeGameplayCoverage(f).battleground.combat_participants).toBe(0);
+});
 test("action-hours has a named denominator and excludes uptime, lease length and duel idle time", () => {
   const f = fixture(); f.window.toMs = 86_400_000;
   const hours = summarizeGameplayCoverage(f).productive_action_hours;

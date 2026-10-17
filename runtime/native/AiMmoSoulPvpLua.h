@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoSoulPvp.h"
+#include "AiMmoContinuousDuel.h"
 #include "AiMmoSoulAuthority.h"
 #include "BattleGroundJoinAction.h"
 #include "Playerbots.h"
@@ -52,6 +53,32 @@ inline int ReadSoulWarsongProgress(lua_State* L, Player* p)
     lua_newtable(L);
     lua_pushnumber(L,bg->GetInstanceID());lua_setfield(L,-2,"instance_id");
     lua_pushstring(L,bg->GetStatus()==STATUS_WAIT_LEAVE ? "completed" : "entered");lua_setfield(L,-2,"phase");
+    // Read the actual native scoreboard only for the existing fixed100. This
+    // observes contribution; it never dispatches combat, chooses an objective,
+    // extends a queue opt-in or claims callout-to-action / productive duration.
+    if (AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()) &&
+        (bg->GetStatus()==STATUS_WAIT_JOIN || bg->GetStatus()==STATUS_IN_PROGRESS || bg->GetStatus()==STATUS_WAIT_LEAVE))
+    {
+        auto const* scores=bg->GetPlayerScores();
+        auto score=scores->find(p->GetGUID().GetCounter());
+        if (score!=scores->end() && score->second && bg->GetPlayers().count(p->GetGUID()))
+        {
+            lua_newtable(L);
+            auto number=[L](char const* key,uint64 value){lua_pushnumber(L,value);lua_setfield(L,-2,key);};
+            number("character_guid",p->GetGUID().GetCounter());
+            number("native_generation",p->soulChatAuthority.Generation());
+            number("instance_id",bg->GetInstanceID());number("map_id",p->GetMapId());
+            number("observed_at_ms",AiMmoContinuousDuel::Now());number("match_elapsed_ms",bg->GetStartTime());
+            number("damage_done",score->second->GetDamageDone());
+            number("healing_done",score->second->GetHealingDone());number("killing_blows",score->second->GetKillingBlows());
+            lua_pushstring(L,"native-warsong-score-v1");lua_setfield(L,-2,"format");
+            lua_pushstring(L,"native_battleground_scoreboard");lua_setfield(L,-2,"evidence_source");
+            lua_pushstring(L,bg->GetStatus()==STATUS_WAIT_LEAVE?"completed":"entered");lua_setfield(L,-2,"phase");
+            lua_pushboolean(L,bg->GetStatus()==STATUS_IN_PROGRESS);lua_setfield(L,-2,"match_in_progress");
+            if(bg->GetStatus()==STATUS_WAIT_LEAVE)number("winner_pvp_team_id",bg->GetWinner());
+            lua_setfield(L,-2,"native_score");
+        }
+    }
     return 1;
 }
 class SoulWarsongAction : public BGJoinAction

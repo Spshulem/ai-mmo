@@ -410,4 +410,39 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       expect(seen.persistent_motivation.summary).toBe('Help friends gather supplies.');
     } finally { if(priorMode===undefined)delete process.env.SOUL_JEV_MODE;else process.env.SOUL_JEV_MODE=priorMode; }
   });
+  test('native BG scoreboard witness binds the real schema, rejects mismatches, and projects both stages',async()=>{
+    const saved={mode:process.env.SOUL_JEV_MODE,cohort:process.env.SOUL_JEV_COHORT,sample:process.env.SOUL_JEV_SAMPLE_PERCENT};
+    try{
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      const boot=crypto.randomUUID(),id=crypto.randomUUID(),now=Date.now(),snapshot='7:101:0:55:0:0:1:0:0';
+      await db.query('UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1',[boot,now-10000]);
+      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
+        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,now,'0'.repeat(64)]);
+      await db.query(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,request_hash,snapshot_hash,request_json,
+        result_json,state,created_at,deadline) VALUES(?,1,101,101,?,?,?,?,'observed',FROM_UNIXTIME(?/1000),NOW())`,
+        [id,'0'.repeat(64),digest(snapshot),JSON.stringify({snapshot}),JSON.stringify({choice:'accept',action:'queue_warsong',dispatch_outcome:'issued'}),now-3000]);
+      const entry={format:'native-warsong-score-v1',boot_id:boot,actor_generation:3,native_generation:7,character_guid:101,
+        instance_id:17,map_id:489,observed_at_ms:now-2000,match_elapsed_ms:3000,phase:'entered',match_in_progress:true,
+        winner_pvp_team_id:null,damage_done:10,healing_done:0,killing_blows:0,evidence_source:'native_battleground_scoreboard'};
+      const q={decision_id:id,character_guid:101,player_guid:101,snapshot,source:'native_bg_snapshot',instance_id:17,phase:'entered',native_witness:entry};
+      const app=createAuthorityRoute(()=>db, (async()=>{throw Error('no model allowed')}) as typeof completeStructured);
+      expect((await post(app,'/pvp-progress',{...q,native_witness:{...entry,actor_generation:4}})).status).toBe(409);
+      expect((await post(app,'/pvp-progress',q)).status).toBe(200);
+      const terminal={...entry,phase:'completed',match_in_progress:false,winner_pvp_team_id:1,
+        observed_at_ms:now-1000,match_elapsed_ms:4000,damage_done:500};
+      expect((await post(app,'/pvp-progress',{...q,phase:'completed',native_witness:{...terminal,boot_id:crypto.randomUUID()}})).status).toBe(409);
+      expect((await post(app,'/pvp-progress',{...q,phase:'completed',native_witness:terminal})).status).toBe(200);
+      const [[row]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+      const result=typeof row.result_json==='string'?JSON.parse(row.result_json):row.result_json;
+      expect(result.pvp_native_entry).toEqual(entry);expect(result.pvp_native_terminal).toEqual(terminal);
+      const [events]=await db.query<any[]>("SELECT payload_json FROM soul_life_event WHERE source_identity='authority.pvp' AND source_boot_id=? ORDER BY event_kind",[id]);
+      expect(events).toHaveLength(2);
+      for(const event of events){const payload=typeof event.payload_json==='string'?JSON.parse(event.payload_json):event.payload_json;
+        expect(payload.native_match_witness.boot_id).toBe(boot);expect(payload.native_match_witness.character_guid).toBe(101);}
+    }finally{
+      for(const [key,value] of Object.entries({SOUL_JEV_MODE:saved.mode,SOUL_JEV_COHORT:saved.cohort,SOUL_JEV_SAMPLE_PERCENT:saved.sample}))
+        if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+  });
 });

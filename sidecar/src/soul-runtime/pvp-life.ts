@@ -1,10 +1,12 @@
 import { SoulLifeEventSchema } from "./continuous-life.ts";
+import type { PvpNativeWitness } from "./pvp-witness.ts";
 
 /** Projection of an accepted adapter receipt, not a new native command or consent. */
 export function pvpLifeEvent(input: {
   soulId: number; decisionId: string; phase: "entered" | "completed" | "ended_unverified";
   source: "native_bg_snapshot" | "native_pvpstats" | "native_warsong_idle";
   instanceId: number | null;
+  nativeWitness?: PvpNativeWitness;
 }, now = Date.now()) {
   return SoulLifeEventSchema.parse({
     event_id: crypto.randomUUID(), soul_id: input.soulId,
@@ -20,6 +22,7 @@ export function pvpLifeEvent(input: {
       evidence_source: input.source,
       native_match_end_observed: input.phase === "completed",
       persisted_match_receipt_verified: input.phase === "completed" && input.source === "native_pvpstats",
+      ...(input.nativeWitness ? { native_match_witness: input.nativeWitness } : {}),
       reason: input.phase === "ended_unverified" ? "native_idle_without_completion" : "native_phase_observed",
       available_adapters: [], fresh_choice_required: true,
     },

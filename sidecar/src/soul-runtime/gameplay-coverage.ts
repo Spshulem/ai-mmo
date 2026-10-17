@@ -3,6 +3,7 @@ import { jevConfig } from "../jev.ts";
 import { validateDuelTerminal, type DuelExecutionBinding } from "./continuous-duel-receipt.ts";
 import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema } from "./continuous-life.ts";
 import { DuelPeerObservationSchema } from "./continuous-duel.ts";
+import { PvpNativeWitnessSchema, pvpScoreContribution } from "./pvp-witness.ts";
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -78,7 +79,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
       duelElapsedMs += receipts.reduce((sum, r) => sum + r.ended_at_ms - r.started_at_ms, 0);
     } catch { rejected++; }
   }
-  const bg = { accepted: 0, dispatched: 0, entered: 0, native_end_observed: 0, persisted_result_projected: 0, reassessed: 0 };
+  const bg = { accepted: 0, dispatched: 0, entered: 0, native_end_observed: 0, persisted_result_projected: 0, reassessed: 0,
+    boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0 };
   const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0 };
   for (const row of input.battlegrounds.slice(0, LIMIT)) {
     if (row.choice !== "accept" || row.action !== "queue_warsong") continue;
@@ -91,6 +93,22 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     bg.native_end_observed++;
     if (Number(row.persisted_result)) bg.persisted_result_projected++;
     if (Number(row.reassessed)) bg.reassessed++;
+    if(row.native_entry || row.native_terminal){
+      try{
+        const entry=PvpNativeWitnessSchema.parse(decode(row.native_entry));
+        const terminal=PvpNativeWitnessSchema.parse(decode(row.native_terminal));
+        const snapshot=String(row.request_snapshot??'').split(':');
+        if(!window.cohort.includes(Number(row.soul_id)) || entry.boot_id!==window.bootId ||
+          entry.character_guid!==Number(row.character_guid) || entry.instance_id!==Number(row.instance_id) ||
+          !Number.isSafeInteger(Number(row.created_ms)) || Number(row.created_ms)<window.fromMs ||
+          entry.observed_at_ms<Number(row.created_ms) || terminal.observed_at_ms>window.toMs ||
+          Number(snapshot[0])!==entry.native_generation || Number(snapshot[1])!==entry.character_guid)
+          throw new Error('score_window_binding');
+        const contribution=pvpScoreContribution(entry,terminal);
+        bg.boot_body_bound_score_results++;
+        if(contribution.combat_participation_observed)bg.combat_participants++;
+      }catch{bg.rejected_score_witnesses++;}
+    }
   }
   for (const row of input.auctions.slice(0, LIMIT)) {
     if (row.choice !== "accept" || row.action !== "list_auction") continue;
@@ -111,7 +129,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
       reciprocal_native_completions: pairs, both_reassessed: reassessedPairs, rejected_completion_witnesses: rejected,
       next_gate: reassessedPairs ? "exact_head_and_sustained_window_verification" : "two_luna_consents_bilateral_native_result_and_both_reassessments" },
     battleground: { status: "coverage_gap", ...bg,
-      missing_witnesses: ["native_boot_and_body_bound_match_receipt", "combat_or_objective_participation", "grounded_callout_to_action"] },
+      missing_witnesses: [...(bg.boot_body_bound_score_results ? [] : ["native_boot_and_body_bound_match_receipt"]),
+        ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]), "grounded_callout_to_action"] },
     auction_settlement: { status: "coverage_gap", ...ah,
       missing_witnesses: ["buyer_need_and_funded_purchase", "seller_wallet_collection_and_net_fee_receipt", "native_boot_and_body_attribution"] },
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
@@ -147,7 +166,10 @@ export const DUEL_COVERAGE_SQL = `SELECT l.*, UNIX_TIMESTAMP(l.issued_at)*1000 i
   WHERE l.adapter='duel' AND l.boot_id=? AND l.soul_id IN (?) AND l.issued_at>=FROM_UNIXTIME(?/1000)
     AND l.issued_at<=FROM_UNIXTIME(?/1000) ORDER BY l.issued_at,l.lease_id LIMIT 1001`;
 
-export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,
+export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.character_guid,UNIX_TIMESTAMP(d.created_at)*1000 created_ms,
+  JSON_UNQUOTE(JSON_EXTRACT(d.request_json,'$.snapshot')) request_snapshot,
+  JSON_EXTRACT(d.result_json,'$.pvp_native_entry') native_entry,
+  JSON_EXTRACT(d.result_json,'$.pvp_native_terminal') native_terminal,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.choice')) choice, JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.action')) action,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.dispatch_outcome')) dispatch,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.pvp_phase')) phase,

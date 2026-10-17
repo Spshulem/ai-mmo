@@ -16,6 +16,7 @@ import { readDecisionLifeContext } from './decision-life-context.ts';
 import { PvpIdleSchema, reconcilePvpIdle, type PvpCompletionVerifier } from './pvp-reconciliation.ts';
 import { ContinuousLifeStore } from './continuous-life-store.ts';
 import { pvpLifeEvent } from './pvp-life.ts';
+import { PvpNativeWitnessSchema, validatePvpNativeWitness } from './pvp-witness.ts';
 import { AuctionJournalSchema, auctionJournalMatches, auctionOutcomeEvent, readAuctionSnapshot } from './auction-reconciliation.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
@@ -25,7 +26,8 @@ const receiptSchema=z.object({decision_id:z.string().uuid(),character_guid:z.num
   player_guid:z.number().int().positive(),outcome:z.enum(['issued','rejected','unknown'])}).strict();
 const deliverySchema=receiptSchema.extend({outcome:z.enum(['native_accepted','unknown'])});
 const pvpProgressSchema=claimSchema.extend({source:z.enum(['native_bg_snapshot','native_pvpstats']),
-  phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff)}).strict();
+  phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff),
+  native_witness:PvpNativeWitnessSchema.optional()}).strict();
 interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
 function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
 const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGuid,enteredAt)=>{
@@ -183,7 +185,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
     const q=c.req.valid('json'),db=getDb(),conn=await db.getConnection();
     try{
       await conn.beginTransaction();
-      const [rows]=await conn.execute<DecisionRow[]>('SELECT * FROM soul_authority_decision WHERE decision_id=? FOR UPDATE',[q.decision_id]);
+      const [rows]=await conn.execute<DecisionRow[]>('SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms FROM soul_authority_decision WHERE decision_id=? FOR UPDATE',[q.decision_id]);
       const row=rows[0],result=row&&decode(row.result_json);
       if(!row || row.character_guid!==q.character_guid || row.player_guid!==q.player_guid ||
         row.snapshot_hash!==digest(q.snapshot) || result?.action!=='queue_warsong' ||
@@ -204,11 +206,33 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(result.pvp_phase===q.phase){
         await conn.rollback();return c.json({recorded:true,already_recorded:true});
       }
+      let nativeWitness;
+      if(q.native_witness){
+        const config=jevConfig();
+        if(q.source!=='native_bg_snapshot'||config.mode!=='hybrid'||config.samplePercent!==0||
+          config.cohort.length!==100||!config.cohort.includes(Number(row.soul_id))){
+          await conn.rollback();return c.json({recorded:false,error:'pvp_witness_scope'},409);
+        }
+        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT r.boot_id,r.started_ms,
+          UNIX_TIMESTAMP(NOW(3))*1000 now_ms,s.generation,s.online,s.observed_ms
+          FROM soul_native_runtime r JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
+          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[row.soul_id,q.character_guid]);
+        const actor=actors[0];
+        try {
+          if(!actor)throw new Error('actor_absent');
+          nativeWitness=validatePvpNativeWitness(q.native_witness,{characterGuid:q.character_guid,snapshot:q.snapshot,
+            instanceId:q.instance_id,phase:q.phase,createdAtMs:Number(row.created_ms),nowMs:Number(actor.now_ms),
+            bootId:String(actor.boot_id),bootStartedMs:Number(actor.started_ms),actorGeneration:Number(actor.generation),
+            actorOnline:Number(actor.online)===1,actorObservedMs:Number(actor.observed_ms)},result.pvp_native_entry);
+        }catch{await conn.rollback();return c.json({recorded:false,error:'pvp_native_witness_invalid'},409);}
+        await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,?,CAST(? AS JSON)) WHERE decision_id=?`,
+          [q.phase==='entered'?'$.pvp_native_entry':'$.pvp_native_terminal',JSON.stringify(nativeWitness),q.decision_id]);
+      }
       await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
         '$.pvp_phase',?,'$.pvp_instance',?,'$.pvp_observed_at',CAST(NOW(3) AS CHAR)) WHERE decision_id=?`,
         [q.phase,q.instance_id,q.decision_id]);
       await new ContinuousLifeStore(db).ingest(pvpLifeEvent({soulId:Number(row.soul_id),
-        decisionId:q.decision_id,phase:q.phase,source:q.source,instanceId:q.instance_id}),conn);
+        decisionId:q.decision_id,phase:q.phase,source:q.source,instanceId:q.instance_id,nativeWitness}),conn);
       await conn.commit();return c.json({recorded:true,source:q.source,phase:q.phase});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });

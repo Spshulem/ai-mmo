@@ -147,3 +147,25 @@ newProgress=progressDelayed.callback;oldProgress(200,{})
 assert(P.active[9]==job,'late completion cannot retire an active evidence retry')
 newProgress(200,{});assert(not P.active[9] and queued==beforeQueue+1,'evidence recovery never replays queue packets')
 print('Soul PvP world-update recovery, absolute deadlines and evidence retry fencing PASS')
+
+-- Native score evidence is separate from queue/entry and carries the original
+-- body epoch and boot. No extra model call or native dispatch is introduced.
+local previousPost=AI_MMO.sidecar_post_async
+local witnessBody
+AI_MMO.chat_runtime.generation=function(player)return player.session end
+AI_MMO.sidecar_post_async=function(path,body,headers,cb)
+    if path:match('/pvp%-progress$') then witnessBody=body end
+    return previousPost(path,body,headers,cb)
+end
+P=fresh();P.request(p,now);job=P.active[9]
+activeProgress={phase='entered',instance_id=17,native_score={format='native-warsong-score-v1',
+    phase='entered',character_guid=9,instance_id=17,damage_done=10}}
+P.observe(9,job)
+assert(witnessBody.native_witness.boot_id==AI_MMO.native_sessions.boot_id)
+assert(witnessBody.native_witness.actor_generation==p.session)
+assert(activeProgress.native_score.boot_id==nil,'never mutate cached native evidence')
+activeProgress={phase='completed',instance_id=17,native_score={format='native-warsong-score-v1',
+    phase='completed',character_guid=9,instance_id=17,winner_pvp_team_id=1,damage_done=500}}
+AI_MMO.native_sessions.boot_id='22222222-2222-4222-8222-222222222222'
+P.observe(9,job);assert(witnessBody.native_witness==nil,'old boot cannot acquire a new witness binding')
+print('Soul PvP native score provenance and no cached-evidence mutation PASS')

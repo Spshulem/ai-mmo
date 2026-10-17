@@ -40,7 +40,8 @@ function P.request(p,now)
     local actor=Chat.capture(p);if not actor then return false end
     P.sequence=P.sequence+1
     local id=string.format('%08x-%04x-4000-8000-%012x',now,P.sequence%65536,guid)
-    local job={stage='checking',id=id,actor=actor,snapshot=snapshot,deadline=now+60}
+    local job={stage='checking',id=id,actor=actor,snapshot=snapshot,deadline=now+60,
+        boot=native.boot_id,generation=Chat.generation and Chat.generation(p) or nil}
     local prior=P.active[guid]
     P.jobs[guid]=job;P.pending=P.pending+1;P.cooldown[guid]=now+30
     local function finish()
@@ -144,9 +145,21 @@ function P.observe(guid,job)
     end
     local phase=job.entered and progress.phase or 'entered'
     if phase=='entered' and job.entered then return end
+    local witness
+    local native=AI_MMO.native_sessions
+    if type(progress.native_score)=='table' and progress.native_score.phase==phase
+        and progress.native_score.character_guid==guid and job.generation~=nil
+        and native and native.ready and native.boot_id==job.boot
+        and Chat.generation and Chat.generation(p)==job.generation then
+        witness={}
+        for key,value in pairs(progress.native_score) do witness[key]=value end
+        witness.boot_id=job.boot;witness.actor_generation=job.generation
+        -- Nonterminal observations omit a winner; the schema normalizes that
+        -- absence to null and requires a real winner/draw value at completion.
+    end
     report(guid,job,'/soul/authority/pvp-progress',{
         decision_id=job.id,character_guid=guid,player_guid=guid,snapshot=job.snapshot,
-        source='native_bg_snapshot',instance_id=progress.instance_id,phase=phase,
+        source='native_bg_snapshot',instance_id=progress.instance_id,phase=phase,native_witness=witness,
     },function()
         if phase=='entered' then job.entered=true;job.instanceId=progress.instance_id
         elseif phase=='completed' then
