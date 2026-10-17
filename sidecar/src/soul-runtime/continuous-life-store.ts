@@ -438,16 +438,20 @@ export class ContinuousLifeStore {
           AND first_snapshot.actor_soul_id=p.soul_id) THEN 0
         WHEN ${reviewSet} THEN 1
         WHEN current_plan.soul_id IS NOT NULL THEN 2 ELSE 3 END bootstrap_priority,
-      (SELECT MAX(observed.observed_at_ms) FROM soul_life_event observed
+      -- Seek the newest indexed observation; do not reread each soul's entire
+      -- history on every five-second poll. Historical growth must not push the
+      -- candidate response beyond the native transport's 6.5-second deadline.
+      (SELECT observed.observed_at_ms FROM soul_life_event observed FORCE INDEX (ix_life_event_runtime_actor_time)
        WHERE observed.source_kind='native' AND observed.source_identity='worldserver.quest'
          AND observed.source_boot_id=r.boot_id AND observed.event_kind='quest.snapshot'
-         AND observed.actor_soul_id=p.soul_id) last_snapshot_ms
+         AND observed.actor_soul_id=p.soul_id
+       ORDER BY observed.observed_at_ms DESC LIMIT 1) last_snapshot_ms
       FROM soul_playerbot p
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
-        SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a
+        SELECT DISTINCT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a FORCE INDEX (ix_activity_executor)
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)

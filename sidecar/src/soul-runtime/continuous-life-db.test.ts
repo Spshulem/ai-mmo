@@ -25,7 +25,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     }
     for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql",
-      "042_continuous_soul_runtime_indexes.sql"]) {
+      "042_continuous_soul_runtime_indexes.sql", "043_snapshot_history_seek.sql"]) {
       const migration = await Bun.file(new URL(`../../../sql/ai_mmo/${name}`, import.meta.url)).text();
       await db.query(migration.replace("USE ai_mmo;", `USE \`${schema}\`;`));
     }
@@ -374,6 +374,18 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
             observed_at_ms: now - 301_000 - i * 1000 });
         }
       }
+      // Growing history and another boot must not change current-boot fairness.
+      // The real indexed query must return the newest matching observation,
+      // not the first index row or a timestamp from another native lifetime.
+      for (let i = 0; i < 64; i++) {
+        const at = now - 600_000 - i * 1000;
+        await store.ingest({ ...event(crypto.randomUUID(), 1001),
+          source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
+          kind: "quest.snapshot", audience: "self", occurred_at_ms: at, observed_at_ms: at });
+      }
+      await store.ingest({ ...event(crypto.randomUUID(), 1020),
+        source: { kind: "native", identity: "worldserver.quest", boot_id: crypto.randomUUID() },
+        kind: "quest.snapshot", audience: "self" });
       expect(await store.claim("retire-stale-fixtures", 1001)).toBeNull();
       const page = await bootstrap.listQuestBootstrapCandidates(boot);
       expect(page).toHaveLength(20);

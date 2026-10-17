@@ -22,7 +22,8 @@ export function createHealthRoute(getDb: typeof pool = pool) {
         && revision !== "039_soul_decision_authority.sql"
         && revision !== "040_continuous_soul_lives.sql"
         && revision !== "041_continuous_soul_execution_leases.sql"
-        && revision !== "042_continuous_soul_runtime_indexes.sql") {
+        && revision !== "042_continuous_soul_runtime_indexes.sql"
+        && revision !== "043_snapshot_history_seek.sql") {
         return c.json({
           ok: false,
           service: "ai-mmo-sidecar",

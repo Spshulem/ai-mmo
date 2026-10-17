@@ -342,7 +342,9 @@ describe("continuous soul life contracts", () => {
     expect(query).not.toContain("LEFT JOIN soul_life_event snapshot");
     expect(query).toContain("soul_event_inbox pending FORCE INDEX (ix_inbox_due)");
     expect(query).toContain("attention.review_at<=NOW(3)");
-    expect(query).toContain("MAX(observed.observed_at_ms)");
+    expect(query).toContain("observed FORCE INDEX (ix_life_event_runtime_actor_time)");
+    expect(query).toContain("ORDER BY observed.observed_at_ms DESC LIMIT 1) last_snapshot_ms");
+    expect(query).not.toContain("MAX(observed.observed_at_ms)");
     expect(query).toContain("observed.source_boot_id=r.boot_id");
     expect(query).toContain("COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20");
     expect(parameters).toEqual(Array(4).fill("00000000-0000-4000-8000-000000000010"));
@@ -357,7 +359,7 @@ describe("continuous soul life contracts", () => {
     expect(query).toContain("ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20");
     expect(query).toContain("current_plan.adapter IN ('quest','gather')");
     expect(query).toContain("AND (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3)) THEN -1");
-    expect(query).toContain("SELECT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a");
+    expect(query).toContain("SELECT DISTINCT a.soul_id,a.adapter,a.review_at FROM soul_activity_plan a FORCE INDEX (ix_activity_executor)");
     expect(query).toContain("native_snapshot_stale')) OR (attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))");
     expect(parameters).toEqual([7, 9, 7, 9, 7, 9, ...Array(2).fill("00000000-0000-4000-8000-000000000010"), 7, 9,
       ...Array(2).fill("00000000-0000-4000-8000-000000000010")]);

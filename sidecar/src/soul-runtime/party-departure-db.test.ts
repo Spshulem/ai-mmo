@@ -17,7 +17,7 @@ describe.skipIf(process.env.PARTY_DEPARTURE_DB_TEST!=="1")('party departure real
     for(const table of ['soul','soul_player_profile','soul_playerbot','soul_goal','soul_commitment','soul_commitment_participant',
       'soul_native_runtime','soul_native_actor_session','soul_duel_commitment','memory','soul_activity_event'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
-    for(const name of ['040_continuous_soul_lives.sql','041_continuous_soul_execution_leases.sql','042_continuous_soul_runtime_indexes.sql'])
+    for(const name of ['040_continuous_soul_lives.sql','041_continuous_soul_execution_leases.sql','042_continuous_soul_runtime_indexes.sql','043_snapshot_history_seek.sql'])
       await db.query((await Bun.file(new URL(`../../../sql/ai_mmo/${name}`,import.meta.url)).text()).replace('USE ai_mmo;',`USE \`${schema}\`;`));
     await db.query('CREATE TABLE party_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)');
     await db.query('CREATE TABLE party_fixture_queststatus(guid BIGINT,quest BIGINT,status INT,PRIMARY KEY(guid,quest))');
