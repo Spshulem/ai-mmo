@@ -29,6 +29,24 @@ and attachment. Its event and the buyer's own reassessment inbox commit in one
 transaction. Repeating reconciliation does not repeat the purchase or event.
 
 `buyer_paid_mail_delivered` is a payment/delivery stage, **not usable inventory**.
-Independent mailbox pickup, native listing identity, seller collected net
-proceeds, reassessment and same-revision live evidence are still necessary for
-the complete auction goal. Tests or an enabled switch do not certify that goal.
+The separate, default-off `AI_MMO_SOUL_AUCTION_PICKUP_ENABLED` pilot offers a new
+generative choice at a real interactable mailbox. Prior purchase permission is
+not permission to take mail. Both services must explicitly enable pickup.
+
+The quote binds the original proven paid item, exact auction mail, body, boot,
+generation, wallet, carried quantity and a compatible empty carried destination.
+The bounded pilot does not merge or split stacks, travel, pay COD, take money,
+craft or take unrelated mail. Its per-mail durable marker blocks replay across
+restart even when execution is uncertain. The normal native mail handler owns
+item transfer; the wrapper re-resolves the item afterward and verifies actual
+carried gain, unchanged wallet and removal from mail.
+
+The sidecar independently verifies persisted item GUID, owner, count, carried
+slot/equipped bag, total carried count, removed attachment and unchanged wallet.
+Custody and the buyer's own reassessment inbox commit together. Coverage keeps
+choice, dispatch, usable inventory and reassessment distinct. Seller collection
+does not end the read loop before buyer pickup has been reconciled.
+
+Native listing attribution, collected seller net proceeds, reassessment and
+same-revision live evidence are still necessary for the complete auction goal.
+Tests or an enabled switch do not certify that goal.

@@ -545,6 +545,17 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionPurchaseOffer", &LuaPlayer::ReadSoulAuctionPurchaseOffer }' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulAuctionPurchase", &LuaPlayer::SubmitSoulAuctionPurchase }' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionPurchaseWitness", &LuaPlayer::ReadSoulAuctionPurchaseWitness }'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionPickup.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoAuctionPickup.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionPickupNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionPickupNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionPickupLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionPickupLua.h"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-auction-pickup.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" '#include "AiMmoAuctionPickup.h"' \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoAuctionPickup::Ledger soulAuctionPickup;'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-pickup.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionPickupLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionPickupOffer", &LuaPlayer::ReadSoulAuctionPickupOffer }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulAuctionPickup", &LuaPlayer::SubmitSoulAuctionPickup }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionPickupWitness", &LuaPlayer::ReadSoulAuctionPickupWitness }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonLootLua.h"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-execution.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonLootLua.h"' \

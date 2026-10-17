@@ -8,7 +8,8 @@ export function activityFingerprint(q:AuthorityRequest):string {
     economic_observation:q.economic_observation??null,
     // Observation time alone cannot bypass opportunity coalescing.
     collection_observation:q.collection_observation?{...q.collection_observation,observed_at_ms:0}:null,
-    purchase_observation:q.purchase_observation?{...q.purchase_observation,observed_at_ms:0}:null});
+    purchase_observation:q.purchase_observation?{...q.purchase_observation,observed_at_ms:0}:null,
+    pickup_observation:q.pickup_observation?{...q.pickup_observation,observed_at_ms:0}:null});
 }
 
 export function activityAdmission(q:AuthorityRequest,

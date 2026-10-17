@@ -75,7 +75,11 @@ function T.reconcile(now,readJournal)
                 -- seller for a new generative choice and a one-shot claim.
                 pcall(AI_MMO.owned_auction_collection.consider,raw,T.reconcileAuctionId)
             end
-            if phase=='seller_wallet_collected' or phase=='expired_return_verified' then T.reconcileEnded=true end
+            local pickup=AI_MMO.owned_auction_pickup
+            if T.reconcileAuctionId and pickup then pcall(pickup.consider,raw,T.reconcileAuctionId) end
+            -- Seller collection cannot suppress the buyer's independent pickup.
+            if phase=='expired_return_verified' or (phase=='seller_wallet_collected' and pickup
+                and pickup.completed[T.reconcileAuctionId]) then T.reconcileEnded=true end
         elseif code==409 then
             -- Unadmitted/outside-cohort evidence cannot become permission. Stop
             -- this boot's read loop; a restart may independently reconcile it.

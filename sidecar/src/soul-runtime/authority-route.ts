@@ -22,6 +22,8 @@ import { AuctionCollectionWitnessSchema, validateCollectionContext } from './auc
 import { collectionMatchesSale, collectionMatchesConsent } from './auction-collection-choice.ts';
 import { AuctionPurchaseWitnessSchema,purchaseMatchesListing,purchaseMatchesConsent,
   purchaseListingCurrent,readPurchaseSnapshot,reconcilePurchase } from './auction-purchase.ts';
+import { AuctionPickupWitnessSchema,pickupMatchesPurchase,pickupMatchesConsent,
+  pickupMailCurrent,readPickupSnapshot,reconcilePickup,type AuctionPickupOffer } from './auction-pickup.ts';
 import { SoulLifeEventSchema } from './continuous-life.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
@@ -35,6 +37,14 @@ const pvpProgressSchema=claimSchema.extend({source:z.enum(['native_bg_snapshot',
   native_witness:PvpNativeWitnessSchema.optional()}).strict();
 interface DecisionRow extends RowDataPacket {state:string;expired:number;snapshot_hash:string;character_guid:number;player_guid:number;result_json:unknown;request_hash:string}
 function decode(v:unknown):any {return typeof v==='string'?JSON.parse(v):v;}
+async function verifiedPickupPurchase(conn:PoolConnection,o:AuctionPickupOffer,soulId:number){
+  const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms,
+    UNIX_TIMESTAMP(deadline)*1000 deadline_ms FROM soul_authority_decision WHERE soul_id=? AND character_guid=?
+    AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='buy_auction'
+    AND JSON_EXTRACT(result_json,'$.purchase_mail_id')=? LIMIT 2`,[soulId,o.character_guid,o.mail_id]);
+  const r=rows[0];
+  return rows.length===1&&pickupMatchesPurchase(o,r)&&r.snapshot_hash===digest(decode(r.request_json).snapshot)?r:null;
+}
 const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGuid,enteredAt)=>{
   // pvpstats_battlegrounds.id is a statistics-row ID, not Battleground::GetInstanceID().
   // The authority row already binds the runtime instance at entry. While that
@@ -48,7 +58,7 @@ const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGu
 };
 
 export function createAuthorityRoute(getDb=pool, infer=completeStructured, completedPvp=verifyPvpCompletion,
-  auctionSnapshot=readAuctionSnapshot,purchaseSnapshot=readPurchaseSnapshot) {
+  auctionSnapshot=readAuctionSnapshot,purchaseSnapshot=readPurchaseSnapshot,pickupSnapshot=readPickupSnapshot) {
   const app=new Hono();
   app.post('/decide',zValidator('json',AuthorityRequestSchema),async c=>{
     const q=c.req.valid('json'), db=getDb(), conn=await db.getConnection();
@@ -63,6 +73,33 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(same[0]) {await conn.rollback();return c.json({error:same[0].request_hash===digest(q)?'decision_already_received':'decision_id_conflict'},409);}
       const [busy]=await conn.execute<RowDataPacket[]>("SELECT decision_id FROM soul_authority_decision WHERE soul_id=? AND state IN ('thinking','ready','claimed') AND deadline>NOW(3) LIMIT 1",[mapping[0].soul_id]);
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
+      if(q.pickup_observation){
+        const o=q.pickup_observation,config=jevConfig();
+        if(process.env.AI_MMO_SOUL_AUCTION_PICKUP_ENABLED!=='1'||config.mode!=='hybrid'||config.samplePercent!==0||
+          config.cohort.length!==100||new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+          await conn.rollback();return c.json({error:'pickup_disabled_or_outside_fixed_cohort'},409);
+        }
+        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
+          CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_runtime r
+          JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
+          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[mapping[0].soul_id,q.character_guid]);
+        const actor=actors[0];
+        if(!actor||actor.boot_id!==o.boot_id||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
+          Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
+          o.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-o.observed_at_ms>45000||
+          !await verifiedPickupPurchase(conn,o,Number(mapping[0].soul_id))){
+          await conn.rollback();return c.json({error:'pickup_opportunity_not_current'},409);
+        }
+        const [open]=await conn.execute<RowDataPacket[]>(`SELECT decision_id FROM soul_authority_decision
+          WHERE soul_id=? AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='take_auction_item'
+          AND JSON_EXTRACT(request_json,'$.pickup_observation.mail_id')=?
+          AND (state='claimed' OR JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) IN ('issued','unknown')) LIMIT 1`,
+          [mapping[0].soul_id,o.mail_id]);
+        if(open.length){await conn.rollback();return c.json({error:'pickup_previous_attempt_consumed'},409);}
+        if(!pickupMailCurrent(o,await pickupSnapshot(conn,o))){
+          await conn.rollback();return c.json({error:'pickup_mail_not_current'},409);
+        }
+      }
       if(q.purchase_observation){
         const o=q.purchase_observation,config=jevConfig();
         if(process.env.AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED!=='1'||config.mode!=='hybrid'||
@@ -169,7 +206,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           ...life,
           memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,
           economic_observation:q.economic_observation??null,collection_observation:q.collection_observation??null,
-          purchase_observation:q.purchase_observation??null,options:q.options};
+          purchase_observation:q.purchase_observation??null,pickup_observation:q.pickup_observation??null,options:q.options};
       candidate=authorityJudgment(q,Number(soul!.id),state);
       evaluated=candidate?await judge(candidate):null;
       const reasoningStart=performance.now();
@@ -355,6 +392,59 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           native_purchase:w,mail_id:outcome.mail_id,native_payment_and_mail_verified:true,
           usable_inventory_verified:false,full_economy_lifecycle_certified:false,
           available_adapters:[],fresh_choice_required:true}}),conn);
+      await conn.commit();return c.json({recorded:true,...outcome});
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
+  app.post('/auction-pickup-reconcile',zValidator('json',AuctionPickupWitnessSchema),async c=>{
+    const w=c.req.valid('json'),db=getDb(),conn=await db.getConnection();
+    try{
+      await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');await conn.beginTransaction();
+      const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[w.character_guid]);
+      const config=jevConfig();
+      if(!mapping[0]||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
+        new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+        await conn.rollback();return c.json({recorded:false,reason:'pickup_outside_fixed_cohort'},409);
+      }
+      const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms,
+        UNIX_TIMESTAMP(deadline)*1000 deadline_ms FROM soul_authority_decision WHERE decision_id=? FOR UPDATE`,[w.pickup_decision_id]);
+      const row=rows[0];
+      if(!row||Number(row.soul_id)!==Number(mapping[0].soul_id)||!pickupMatchesConsent(w,row)||
+        row.snapshot_hash!==digest(decode(row.request_json).snapshot)){
+        await conn.rollback();return c.json({recorded:false,reason:'pickup_consent_mismatch'},409);
+      }
+      const result=decode(row.result_json);
+      if(result.pickup_phase==='buyer_usable_inventory'){
+        if(digest(result.native_pickup)!==digest(w)){
+          await conn.rollback();return c.json({recorded:false,reason:'pickup_receipt_conflict'},409);
+        }
+        await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:result.pickup_phase,
+          usable_inventory_verified:true,full_lifecycle_certified:false});
+      }
+      const purchase=await verifiedPickupPurchase(conn,w,Number(row.soul_id));
+      if(!purchase){await conn.rollback();return c.json({recorded:false,reason:'pickup_purchase_mismatch'},409);}
+      const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
+        CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_runtime r
+        JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
+        WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[row.soul_id,w.character_guid]);
+      const actor=actors[0];
+      if(!actor||actor.boot_id!==w.boot_id||Number(actor.generation)!==w.actor_generation||Number(actor.online)!==1||
+        Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
+        w.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-w.observed_at_ms>300000){
+        await conn.rollback();return c.json({recorded:false,reason:'pickup_actor_not_current'},409);
+      }
+      const snapshot=await pickupSnapshot(conn,w),outcome=reconcilePickup(w,snapshot);
+      if(outcome.phase!=='buyer_usable_inventory'){await conn.rollback();return c.json({recorded:false,...outcome});}
+      await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
+        '$.pickup_phase',?,'$.native_pickup',CAST(? AS JSON),'$.purchase_decision_id',?) WHERE decision_id=?`,
+        [outcome.phase,JSON.stringify(w),purchase.decision_id,w.pickup_decision_id]);
+      await new ContinuousLifeStore(db).ingest(SoulLifeEventSchema.parse({event_id:crypto.randomUUID(),soul_id:Number(row.soul_id),
+        source:{kind:'system',identity:'authority.auction_pickup',boot_id:w.pickup_decision_id},
+        dedupe_key:`auction-pickup:${w.pickup_decision_id}`,kind:'auction.buyer_usable_inventory',
+        actor_soul_id:Number(row.soul_id),actor_generation:null,occurred_at_ms:w.observed_at_ms,
+        observed_at_ms:snapshot.nowMs,audience:'self',authority:'observed',payload_version:1,
+        payload:{authority_decision_id:w.pickup_decision_id,listing_decision_id:w.listing_decision_id,
+          purchase_decision_id:purchase.decision_id,native_pickup:w,usable_inventory_verified:true,
+          full_economy_lifecycle_certified:false,available_adapters:[],fresh_choice_required:true}}),conn);
       await conn.commit();return c.json({recorded:true,...outcome});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });

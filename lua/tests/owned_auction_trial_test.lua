@@ -206,9 +206,16 @@ assert(R.reconcile(181,function()return '{"fixture":true}'end))
 reply(200,{phase='sale_mail_verified'})
 assert(not R.reconcileEnded,'available sale mail is not collected proceeds')
 assert(R.reconcile(241,function()return '{"fixture":true}'end))
+R.reconcileAuctionId=30
+AI_MMO.owned_auction_pickup={completed={},consider=function()return false end}
 reply(200,{phase='seller_wallet_collected'})
-assert(R.reconcileEnded and not R.reconcile(301,function()error('terminal must stop polling')end))
-assert(calls==beforeNative and readCalls==4,'outcome observation cannot retry native auction submission')
+assert(not R.reconcileEnded,'seller collection must not suppress the buyer pickup')
+AI_MMO.owned_auction_pickup.completed[30]=true
+assert(R.reconcile(301,function()return '{"fixture":true}'end))
+reply(200,{phase='seller_wallet_collected'})
+assert(R.reconcileEnded and not R.reconcile(361,function()error('terminal must stop polling')end))
+assert(calls==beforeNative and readCalls==5,'outcome observation cannot retry native auction submission')
+AI_MMO.owned_auction_pickup=nil
 local native={boot_id='current-boot',character_guid=7,auction_id=30}
 AI_MMO.native_sessions={ready=true,boot_id='current-boot'}
 AI_MMO.production_decode=function(raw)return type(raw)=='table' and raw or {owner=7} end
