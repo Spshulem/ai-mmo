@@ -1,11 +1,11 @@
 diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
 --- a/src/server/game/Entities/Player/Player.h
 +++ b/src/server/game/Entities/Player/Player.h
-@@ -46,1 +46,2 @@
- #include "AiMmoDungeonLoot.h"
+@@ -45,1 +45,2 @@
+ #include "AiMmoContinuousDuel.h"
 +#include "AiMmoAuctionCollection.h"
-@@ -1098,1 +1099,2 @@
-     AiMmoDungeonLoot::Mailbox soulDungeonLoot;
+@@ -1095,1 +1096,2 @@
+     AiMmoContinuousDuel::Ledger soulDuel;
 +    AiMmoAuctionCollection::Ledger soulAuctionCollection;
 diff --git a/src/server/game/Handlers/MailHandler.cpp b/src/server/game/Handlers/MailHandler.cpp
 --- a/src/server/game/Handlers/MailHandler.cpp
