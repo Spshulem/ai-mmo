@@ -54,8 +54,11 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
       bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000};
     const q={decision_id:id,character_guid:101,player_guid:101,channel:'activity',
+      message:'Consider exact earned stock',context:'Native loot fixture',
+      options:[{action:'list_auction',description:'List only this earned stack'}],
       snapshot:`101|9020|2|255|23|${now-10}|40|80|2000|90|scope`,
-      economic_observation:{source:'native_loot_and_inventory',item_id:2589,stack_count:2,wallet_copper:2000,retained_count:40}};
+      economic_observation:{source:'native_loot_and_inventory',item_id:2589,stack_count:2,wallet_copper:2000,retained_count:40,
+        bag_slots:16,occupied_slots:1,free_slots:15,buyer_demand:'unknown'}};
     let snapshot:AuctionSnapshot={now:now+1,auctions:[{id:9030,itemguid:9020,itemowner:101,startbid:40,buyoutprice:80,deposit:10}],
       item:{guid:9020,owner_guid:101,itemEntry:2589,count:2},inventoryOwners:[],mails:[],attachments:[]};
     let reads=0;
