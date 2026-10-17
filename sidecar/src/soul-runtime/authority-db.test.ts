@@ -24,7 +24,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     for(const table of ['soul','soul_player_profile','soul_playerbot','soul_goal','memory','soul_commitment',
       'soul_commitment_participant','soul_commitment_event','soul_world_event','soul_native_runtime',
       'soul_native_actor_session','soul_life_state','soul_life_event','soul_event_inbox',
-      'soul_motivation_revision','soul_relationship_revision','soul_activity_plan',
+      'soul_motivation_revision','soul_relationship_revision','soul_activity_plan','soul_activity_event',
       'soul_activity_execution_lease','soul_refusal_context','soul_attention_schedule','soul_life_decision','model_budget_daily'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
