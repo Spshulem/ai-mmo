@@ -36,6 +36,7 @@ jobs:
           python3 scripts/test-community-chat-audit.py
           python3 scripts/test-pvp-retrial.py
           python3 scripts/test-pvp-trial.py
+          python3 scripts/test-soul-pvp-witness.py
           python3 scripts/test-autonomous-lfg-seed.py
           python3 scripts/test-urgent-group-packets.py
           python3 scripts/test-runtime-patches.py

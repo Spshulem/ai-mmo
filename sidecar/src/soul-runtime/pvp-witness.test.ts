@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
-import { validatePvpNativeWitness, pvpScoreContribution } from "./pvp-witness.ts";
+import { validatePvpNativeWitness, pvpScoreContribution, type PvpNativeWitness } from "./pvp-witness.ts";
 
 function fixture() {
   const bootId=crypto.randomUUID();
   const binding={characterGuid:101,snapshot:"7:101:0:55:0:0:1:0:0",instanceId:17,phase:"entered",
     createdAtMs:1000,nowMs:5000,bootId,bootStartedMs:500,actorGeneration:3,actorOnline:true,actorObservedMs:4999};
-  const entry={format:"native-warsong-score-v1",boot_id:bootId,actor_generation:3,native_generation:7,
+  const entry:PvpNativeWitness={format:"native-warsong-score-v1",boot_id:bootId,actor_generation:3,native_generation:7,
     character_guid:101,instance_id:17,map_id:489,observed_at_ms:4000,match_elapsed_ms:3000,phase:"entered",
     match_in_progress:true,winner_pvp_team_id:null,damage_done:10,healing_done:0,killing_blows:0,
     evidence_source:"native_battleground_scoreboard"};
-  const terminal={...entry,observed_at_ms:20000,match_elapsed_ms:19000,phase:"completed",
+  const terminal:PvpNativeWitness={...entry,observed_at_ms:20000,match_elapsed_ms:19000,phase:"completed",
     match_in_progress:false,winner_pvp_team_id:1,damage_done:500,killing_blows:1};
   return {binding,entry,terminal};
 }
