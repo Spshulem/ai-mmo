@@ -200,7 +200,7 @@ export function authorityJudgment(q: AuthorityRequest, soulId: number, state: un
   if (q.channel !== "activity") return null;
   // Seller collection needs its own fresh generative choice, not inherited
   // listing consent or a typed economic shortcut.
-  if (q.options.some(o => o.action === "collect_auction")) return null;
+  if (q.options.some(o => o.action === "collect_auction" || o.action === "buy_auction")) return null;
   const hasMotivation = Boolean(state && typeof state === "object" && "persistent_motivation" in state && state.persistent_motivation);
   const value = (choice: Choice["choice"], action: Choice["action"] = null): Choice => ({ choice, action, say: "",
     reason: "Typed model selected this bounded response to the native opportunity." });

@@ -38,6 +38,8 @@ jobs:
           python3 scripts/test-pvp-trial.py
           python3 scripts/test-soul-pvp-witness.py
           python3 scripts/test-auction-collection-native.py
+          python3 scripts/test-auction-collect-native.py
+          python3 scripts/test-auction-purchase-native.py
           python3 scripts/test-auction-install-idempotency.py
           python3 scripts/test-autonomous-lfg-seed.py
           python3 scripts/test-urgent-group-packets.py
@@ -152,6 +154,8 @@ jobs:
           lua5.2 lua/tests/soul_authority_test.lua
           lua5.2 lua/tests/soul_native_group_test.lua
           lua5.2 lua/tests/owned_auction_trial_test.lua
+          lua5.2 lua/tests/owned_auction_collection_test.lua
+          lua5.2 lua/tests/owned_auction_purchase_test.lua
           lua5.2 lua/tests/owned_auction_travel_test.lua
           lua5.2 lua/tests/soul_pvp_test.lua
           lua5.2 lua/tests/continuous_life_quest_bridge_test.lua

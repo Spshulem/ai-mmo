@@ -6,6 +6,7 @@ import { DuelPeerObservationSchema } from "./continuous-duel.ts";
 import { PvpNativeWitnessSchema, pvpScoreContribution } from "./pvp-witness.ts";
 import { AuctionCollectionWitnessSchema } from "./auction-collection.ts";
 import { collectionMatchesConsent } from "./auction-collection-choice.ts";
+import { AuctionPurchaseWitnessSchema,purchaseMatchesConsent } from './auction-purchase.ts';
 import { digest } from "./authority.ts";
 
 const LIMIT = 1000;
@@ -53,7 +54,7 @@ function duelWitness(row: Row, window: CoverageWindow) {
     reassessed: Number(row.reassessed_ms) >= event.observed_at_ms && Number(row.reassessed_ms) <= window.toMs };
 }
 
-export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels: Row[]; battlegrounds: Row[]; auctions: Row[] }) {
+export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels: Row[]; battlegrounds: Row[]; auctions: Row[]; purchases?:Row[] }) {
   const { window } = input;
   if (!Number.isSafeInteger(window.fromMs) || !Number.isSafeInteger(window.toMs) || window.fromMs >= window.toMs ||
       window.toMs - window.fromMs > 86_400_000 || window.cohort.length !== 100 || new Set(window.cohort).size !== 100 ||
@@ -86,7 +87,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0 };
   const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0,
     native_seller_wallet_collections: 0, collection_reassessed: 0, rejected_collection_witnesses: 0,
-    independently_consented_collections: 0, independent_collection_reassessed: 0 };
+    independently_consented_collections: 0, independent_collection_reassessed: 0,
+    buyer_choices:0,buyer_dispatches:0,need_grounded_native_purchases:0,purchase_reassessed:0,rejected_purchase_witnesses:0 };
   for (const row of input.battlegrounds.slice(0, LIMIT)) {
     if (row.choice !== "accept" || row.action !== "queue_warsong") continue;
     bg.accepted++;
@@ -145,7 +147,25 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
       }catch{ah.rejected_collection_witnesses++;}
     }
   }
-  const truncated = { duel: input.duels.length > LIMIT, battleground: input.battlegrounds.length > LIMIT, auction: input.auctions.length > LIMIT };
+  for(const row of (input.purchases??[]).slice(0,LIMIT)){
+    try{
+      const result=decode(row.result_json);
+      if(result?.choice!=='accept'||result.action!=='buy_auction')continue;
+      ah.buyer_choices++;
+      if(['issued','unknown'].includes(result.dispatch_outcome))ah.buyer_dispatches++;
+      if(!result.native_purchase)continue; // Missing evidence is not a rejected witness.
+      const w=AuctionPurchaseWitnessSchema.parse(result.native_purchase);
+      if(!window.cohort.includes(Number(row.soul_id))||w.boot_id!==window.bootId||
+        w.observed_at_ms<window.fromMs||w.observed_at_ms>window.toMs||
+        result.purchase_phase!=='buyer_paid_mail_delivered'||!Number(row.terminal_projected)||
+        !purchaseMatchesConsent(w,row)||row.snapshot_hash!==digest(decode(row.request_json).snapshot))
+        throw new Error('purchase_window_or_consent_binding');
+      ah.need_grounded_native_purchases++;
+      if(Number(row.reassessed))ah.purchase_reassessed++;
+    }catch{ah.rejected_purchase_witnesses++;}
+  }
+  const truncated = { duel: input.duels.length > LIMIT, battleground: input.battlegrounds.length > LIMIT,
+    auction: input.auctions.length > LIMIT,auction_purchase:(input.purchases??[]).length>LIMIT };
   return { captured_at: new Date(window.toMs).toISOString(), window_start: new Date(window.fromMs).toISOString(),
     window_end: new Date(window.toMs).toISOString(), cohort_size: 100, native_boot_id: window.bootId,
     coverage_version: 1, bounded_row_limit: LIMIT, truncated, exact_head_gameplay_certified: false,
@@ -156,9 +176,11 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
       missing_witnesses: [...(bg.boot_body_bound_score_results ? [] : ["native_boot_and_body_bound_match_receipt"]),
         ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]), "grounded_callout_to_action"] },
     auction_settlement: { status: "coverage_gap", ...ah,
-      missing_witnesses: ["buyer_need_and_funded_purchase",
+      missing_witnesses: [...(ah.need_grounded_native_purchases?[]:["buyer_need_and_funded_purchase"]),
+        "independently_chosen_buyer_mail_pickup_and_usable_inventory",
+        ...(ah.need_grounded_native_purchases&&!ah.purchase_reassessed?["buyer_purchase_reassessment"]:[]),
         ...(ah.native_seller_wallet_collections ? [] : ["seller_wallet_collection_and_net_fee_receipt"]),
-        "native_listing_and_buyer_boot_body_attribution",
+        ...(ah.need_grounded_native_purchases?["native_listing_boot_body_attribution"]:["native_listing_and_buyer_boot_body_attribution"]),
         ...(ah.independently_consented_collections?[]:["independent_collection_choice"]),
         ...(ah.independently_consented_collections&&!ah.independent_collection_reassessed?["collection_choice_reassessment"]:[])] },
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
@@ -262,7 +284,25 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
     FROM soul_authority_decision c WHERE c.decision_id IN (?) AND c.soul_id IN (?) LIMIT 1000`,
     [toMs,toMs,ids,config.cohort]))[0]:[];
   const choiceById=new Map(choices.map(c=>[c.decision_id,c]));
-  return summarizeGameplayCoverage({ window, duels, battlegrounds,
+  const [purchases]=await db.query<RowDataPacket[]>(`SELECT c.*,UNIX_TIMESTAMP(c.created_at)*1000 created_ms,
+    UNIX_TIMESTAMP(c.deadline)*1000 deadline_ms,
+    EXISTS(SELECT 1 FROM soul_life_event e WHERE e.source_kind='system' AND e.source_identity='authority.auction_purchase'
+      AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id AND e.audience='self' AND e.authority='observed'
+      AND e.event_kind='auction.buyer_paid_mail_delivered' AND e.observed_at_ms<=?
+      AND JSON_EXTRACT(e.payload_json,'$.native_payment_and_mail_verified')=TRUE
+      AND JSON_EXTRACT(e.payload_json,'$.native_purchase')=JSON_EXTRACT(c.result_json,'$.native_purchase')) terminal_projected,
+    EXISTS(SELECT 1 FROM soul_life_event e JOIN soul_life_decision r ON r.trigger_event_id=e.event_id
+      AND r.soul_id=c.soul_id AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND UNIX_TIMESTAMP(r.committed_at)*1000<=? WHERE e.source_kind='system'
+      AND e.source_identity='authority.auction_purchase' AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id
+      AND e.audience='self' AND e.authority='observed' AND e.event_kind='auction.buyer_paid_mail_delivered'
+      AND JSON_EXTRACT(e.payload_json,'$.native_payment_and_mail_verified')=TRUE
+      AND JSON_EXTRACT(e.payload_json,'$.native_purchase')=JSON_EXTRACT(c.result_json,'$.native_purchase')) reassessed
+    FROM soul_authority_decision c WHERE c.soul_id IN (?)
+      AND JSON_UNQUOTE(JSON_EXTRACT(c.result_json,'$.action'))='buy_auction'
+      AND c.created_at>=FROM_UNIXTIME(?/1000) AND c.created_at<=FROM_UNIXTIME(?/1000)
+    ORDER BY c.created_at,c.decision_id LIMIT 1001`,[toMs,toMs,config.cohort,fromMs,toMs]);
+  return summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,
     auctions: auctions.map(row => {
       let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
       return {...row,phase:row.auction_phase,collection_choice:choice};

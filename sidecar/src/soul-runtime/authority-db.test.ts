@@ -9,6 +9,7 @@ import type {completeStructured} from '../llm.ts';
 import {ModelBudgetExceededError,reserveModelBudget} from '../model-budget.ts';
 import type {AuctionSnapshot} from '../owned-auction-receipt.ts';
 import {inspectGameplayCoverage} from './gameplay-coverage.ts';
+import type {PurchaseSnapshot} from './auction-purchase.ts';
 
 // Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
 // All mutations occur in a randomly named test database that this process owns.
@@ -196,6 +197,97 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       await db.query('DELETE FROM soul_native_actor_session WHERE soul_id=1');
       await db.query('DELETE FROM soul_native_runtime WHERE singleton=1');
       for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+    }
+  });
+  test('buyer decision, one-shot claim, persisted payment/mail and own outcome commit atomically',async()=>{
+    const keys=['SOUL_JEV_MODE','SOUL_JEV_COHORT','SOUL_JEV_SAMPLE_PERCENT','AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED'];
+    const settings=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+    const listingId=crypto.randomUUID(),id=crypto.randomUUID(),boot=crypto.randomUUID(),now=Date.now();
+    const offer={source:'native_recipe_deficit_and_auction',listing_decision_id:listingId,boot_id:boot,
+      character_guid:101,native_generation:7,actor_generation:3,observed_at_ms:now,native_snapshot:'exact-buyer-fixture',
+      auctioneer_guid:'900',seller_character_guid:102,auction_id:30,item_guid:20,item_id:2589,quantity:2,
+      buyout_copper:80,wallet_copper:2000,reserve_copper:1000,recipe_spell_id:3275,output_item_id:1251,
+      required_reagent_count:1,carried_reagent_count:0,carried_output_count:0,deficit_count:1,excess_quantity:1};
+    const q={decision_id:id,character_guid:101,player_guid:101,channel:'activity',message:'Consider the whole lot',
+      snapshot:'exact-buyer-fixture|3',context:'',purchase_observation:offer,
+      options:[{action:'buy_auction',description:'Two units offered, one unit is excess'}]};
+    let native:PurchaseSnapshot={nowMs:now,auctions:[{id:30,itemguid:20,itemowner:102,buyoutprice:80,buyguid:0,lastbid:0,time:Math.floor(now/1000)+999}],
+      items:[{guid:20,owner_guid:102,itemEntry:2589,count:2}],wallets:[{guid:101,money:2000}],inventory:[],mails:[],attachments:[]};
+    let calls=0,reads=0;
+    const app=createAuthorityRoute(()=>db,(async args=>{
+      calls++;expect(args.budgetClass).toBe('background');expect(JSON.parse(args.user).purchase_observation).toEqual(offer);
+      return {parsed:{choice:'accept',action:'buy_auction',say:'',reason:'Independent fixture preference'},tokensIn:10,tokensOut:5};
+    }) as typeof completeStructured,undefined,undefined,async()=>{reads++;return native;});
+    try{
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      process.env.AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED='0';
+      await db.query("INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone) VALUES(2,2,1,'SellerFixture','{}','alliance','fixture')");
+      const listing={choice:'accept',action:'list_auction',dispatch_outcome:'issued',auction_intent_hash:'fixture',
+        auction_phase:'listing_verified',auction_listing_receipt:{source:'native_listing_snapshot',auction:30,owner:102,
+          item:20,entry:2589,count:2,bid:40,buyout:80,deposit:10,observed_at:Math.floor(now/1000)-1}};
+      await db.query(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+        request_hash,snapshot_hash,request_json,result_json,state,deadline) VALUES(?,2,102,102,?,?,'{}',?,'observed',NOW(3))`,
+        [listingId,'0'.repeat(64),'0'.repeat(64),JSON.stringify(listing)]);
+      await db.query(`INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)
+        ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,now-10000]);
+      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
+        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,now,'0'.repeat(64)]);
+      expect((await post(app,'/decide',q)).status).toBe(409);expect(reads).toBe(0);
+      process.env.AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED='1';
+      for(const change of [{auction_id:31},{boot_id:crypto.randomUUID()},{observed_at_ms:now-45001}])
+        expect((await post(app,'/decide',{...q,purchase_observation:{...offer,...change}})).status).toBe(409);
+      expect(calls).toBe(0);expect(reads).toBe(0);
+      native.wallets[0].money=1999;
+      expect((await post(app,'/decide',q)).status).toBe(409);expect(calls).toBe(0);
+      native.wallets[0].money=2000;
+      expect((await post(app,'/decide',q)).status).toBe(200);expect(calls).toBe(1);
+      const claim={decision_id:id,character_guid:101,player_guid:101,snapshot:q.snapshot};
+      expect((await post(app,'/claim',claim)).status).toBe(200);
+      expect((await post(app,'/claim',claim)).status).toBe(409);
+      expect((await post(app,'/receipt',{decision_id:id,character_guid:101,player_guid:101,outcome:'issued'})).status).toBe(200);
+      expect(await (await post(app,'/decide',{...q,decision_id:crypto.randomUUID()})).json())
+        .toMatchObject({error:'purchase_previous_attempt_consumed'});
+      const paidAt=Date.now(),w={...offer,observed_at_ms:paidAt,format:'native-auction-purchase-v1',
+        purchase_decision_id:id,wallet_after_copper:1920,durability_verified:false};
+      const send=(witness=w)=>post(app,'/auction-purchase-reconcile',witness);
+      native={...native,nowMs:paidAt,auctions:[],items:[{guid:20,owner_guid:101,itemEntry:2589,count:2}],
+        mails:[{id:40,messageType:2,receiver:101,subject:'2589:0:1:30:2',body:'66:80:80:0:0:0:0',
+          money:0,cod:0,deliver_time:Math.floor(paidAt/1000),expire_time:Math.floor(paidAt/1000)+999}],
+        attachments:[{mail_id:40,receiver:101,item_guid:20}]};
+      expect((await send({...w,boot_id:crypto.randomUUID()})).status).toBe(409);
+      expect(await (await send()).json()).toMatchObject({recorded:false,phase:'purchase_persistence_unconfirmed'});
+      native.wallets=[{guid:101,money:1920}];
+      await db.query(`CREATE TRIGGER purchase_inbox_fixture_failure BEFORE INSERT ON soul_event_inbox
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture buyer inbox failure'`);
+      expect((await send()).status).toBe(500);
+      const [[rolledBack]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+      expect((typeof rolledBack.result_json==='string'?JSON.parse(rolledBack.result_json):rolledBack.result_json).purchase_phase).toBeUndefined();
+      await db.query('DROP TRIGGER purchase_inbox_fixture_failure');
+      expect(await (await send()).json()).toMatchObject({recorded:true,phase:'buyer_paid_mail_delivered',
+        usable_inventory_verified:false,full_lifecycle_certified:false});
+      expect(await (await send()).json()).toMatchObject({already_recorded:true});
+      expect((await send({...w,observed_at_ms:paidAt+1})).status).toBe(409);
+      const [[event]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_life_event e JOIN soul_event_inbox i
+        ON i.event_id=e.event_id AND i.soul_id=e.actor_soul_id WHERE e.source_identity='authority.auction_purchase'
+        AND e.source_boot_id=? AND i.state='pending'`,[id]);
+      expect(Number(event.n)).toBe(1);
+      const coverage=await inspectGameplayCoverage(db);
+      expect(coverage.auction_settlement.need_grounded_native_purchases).toBe(1);
+      expect(coverage.auction_settlement.purchase_reassessed).toBe(0);
+      expect(coverage.auction_settlement.missing_witnesses).not.toContain('buyer_need_and_funded_purchase');
+      expect(coverage.auction_settlement.missing_witnesses).toContain('independently_chosen_buyer_mail_pickup_and_usable_inventory');
+      expect(calls).toBe(1);
+    }finally{
+      await db.query('DROP TRIGGER IF EXISTS purchase_inbox_fixture_failure');
+      await db.query(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE e.source_identity='authority.auction_purchase' AND e.source_boot_id=?`,[id]);
+      await db.query("DELETE FROM soul_life_event WHERE source_identity='authority.auction_purchase' AND source_boot_id=?",[id]);
+      await db.query('DELETE FROM soul_authority_decision WHERE decision_id IN (?,?)',[id,listingId]);
+      await db.query('DELETE FROM soul_native_actor_session WHERE soul_id=1');
+      await db.query('DELETE FROM soul_native_runtime WHERE singleton=1');
+      await db.query('DELETE FROM soul WHERE id=2');
+      for(const [k,v] of Object.entries(settings)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
     }
   });
   test('background cannot spend reply reserve and concurrent replies retain the total hard cap',async()=>{

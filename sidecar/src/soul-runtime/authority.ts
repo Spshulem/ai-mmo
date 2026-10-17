@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { AuctionCollectionOfferSchema } from './auction-collection-choice.ts';
+import { AuctionPurchaseOfferSchema } from './auction-purchase.ts';
 
-export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','queue_warsong','coordinate']);
+export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
@@ -28,17 +29,23 @@ export const AuthorityRequestSchema = z.object({
   context: z.string().max(4000),
   economic_observation:EconomicObservationSchema.optional(),
   collection_observation:AuctionCollectionOfferSchema.optional(),
+  purchase_observation:AuctionPurchaseOfferSchema.optional(),
   options: z.array(z.object({action:CapabilitySchema,description:z.string().min(1).max(500)}).strict()).max(5),
 }).strict().refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
   .refine(q=>q.channel==='activity'
-    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','queue_warsong'].includes(o.action))
-    : q.options.every(o=>!['list_auction','collect_auction','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
+    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','buy_auction','queue_warsong'].includes(o.action))
+    : q.options.every(o=>!['list_auction','collect_auction','buy_auction','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
   .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only')
   .refine(q=>q.options.some(o=>o.action==='collect_auction')
     ? Boolean(q.channel==='activity'&&q.options.length===1&&!q.economic_observation&&q.collection_observation&&
       q.collection_observation.character_guid===q.character_guid&&
       q.snapshot===`${q.collection_observation.native_snapshot}|${q.collection_observation.actor_generation}`)
     : !q.collection_observation,'collection requires its own exact native opportunity')
+  .refine(q=>q.options.some(o=>o.action==='buy_auction')
+    ? Boolean(q.channel==='activity'&&q.options.length===1&&!q.economic_observation&&!q.collection_observation&&q.purchase_observation&&
+      q.purchase_observation.character_guid===q.character_guid&&
+      q.snapshot===`${q.purchase_observation.native_snapshot}|${q.purchase_observation.actor_generation}`)
+    : !q.purchase_observation,'purchase requires its own exact native opportunity')
   .refine(q=>!q.options.some(o=>o.action==='coordinate') || ['party','raid','battleground'].includes(q.channel),
     'coordination requires observed group chat');
 export type AuthorityRequest = z.infer<typeof AuthorityRequestSchema>;
@@ -71,6 +78,13 @@ Another player's leadership or agreement is not your consent. Decide independent
 work, role and preferences. You may decline, clarify or continue. Do not invent a command or destination.
 The proposal is one attempt, not standing consent for subsequent callouts or proof of success.
 An activity channel is a native observation for your own decision, not a message from a human.
+An auction purchase observation is a learned usable recipe with missing carried reagents and no carried
+output, plus an exact listing. This is a possible use, NOT your desire, a crafting order or a stock target.
+Decide independently whether this ENTIRE lot and its total price serve your current goals. Consider the
+explicit excess_quantity, your wallet, retained reserve and existing work. You may decline or continue.
+Acceptance permits one buyout attempt only: no travel, further purchases, mail pickup or crafting.
+Purchased auction mail is not usable inventory. Neither a purchase nor a sale is complete merely because
+a command was sent, and another soul's wish to sell is never your reason or permission to buy.
 An auction collection opportunity is a separate choice to take the exact available proceeds at this
 observed nearby mailbox. Prior listing consent is not collection consent. Consider your current work
 and goals independently; you may decline or continue. This is not a purchase, another sale, permission

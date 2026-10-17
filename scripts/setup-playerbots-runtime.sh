@@ -534,6 +534,17 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionCollectLua.h"' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionCollectionOffer", &LuaPlayer::ReadSoulAuctionCollectionOffer }' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulAuctionCollection", &LuaPlayer::SubmitSoulAuctionCollection }'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionPurchase.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoAuctionPurchase.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionPurchaseNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionPurchaseNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionPurchaseLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionPurchaseLua.h"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-auction-purchase.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" '#include "AiMmoAuctionPurchase.h"' \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoAuctionPurchase::Ledger soulAuctionPurchase;'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-purchase.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionPurchaseLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionPurchaseOffer", &LuaPlayer::ReadSoulAuctionPurchaseOffer }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulAuctionPurchase", &LuaPlayer::SubmitSoulAuctionPurchase }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionPurchaseWitness", &LuaPlayer::ReadSoulAuctionPurchaseWitness }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonLootLua.h"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-execution.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonLootLua.h"' \
