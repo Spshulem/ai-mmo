@@ -18,6 +18,7 @@ import { ContinuousLifeStore } from './continuous-life-store.ts';
 import { pvpLifeEvent } from './pvp-life.ts';
 import { PvpNativeWitnessSchema, validatePvpNativeWitness } from './pvp-witness.ts';
 import { AuctionJournalSchema, auctionJournalMatches, auctionOutcomeEvent, readAuctionSnapshot } from './auction-reconciliation.ts';
+import { AuctionCollectionWitnessSchema, validateCollectionContext } from './auction-collection.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
@@ -236,14 +237,16 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       await conn.commit();return c.json({recorded:true,source:q.source,phase:q.phase});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
-  app.post('/auction-reconcile',zValidator('json',z.object({intent_json:AuctionJournalSchema}).strict()),async c=>{
+  app.post('/auction-reconcile',zValidator('json',z.object({intent_json:AuctionJournalSchema,
+    native_collection:AuctionCollectionWitnessSchema.optional()}).strict()),async c=>{
     const journal=c.req.valid('json').intent_json,db=getDb(),conn=await db.getConnection();
     try{
       await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       await conn.beginTransaction();
       const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[journal.owner]);
       const cohort=jevConfig();
-      if(!mapping[0] || cohort.mode!=='hybrid' || new Set(cohort.cohort).size!==100 || !cohort.cohort.includes(Number(mapping[0].soul_id))){
+      if(!mapping[0] || cohort.mode!=='hybrid' || cohort.samplePercent!==0 ||
+        cohort.cohort.length!==100 || new Set(cohort.cohort).size!==100 || !cohort.cohort.includes(Number(mapping[0].soul_id))){
         await conn.rollback();return c.json({recorded:false,reason:'outside_fixed_cohort'},409);
       }
       const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,FLOOR(UNIX_TIMESTAMP(created_at)) created_seconds
@@ -258,24 +261,44 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         (result.auction_intent_hash && result.auction_intent_hash!==digest(intent))){
         await conn.rollback();return c.json({recorded:false,reason:'auction_intent_conflict'},409);
       }
-      if(['sale_mail_verified','expired_return_verified'].includes(result.auction_phase)){
+      if(['seller_wallet_collected','expired_return_verified'].includes(result.auction_phase)){
         await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:result.auction_phase});
       }
       const prior=result.auction_listing_receipt ? NativeListingReceipt.parse(result.auction_listing_receipt) : undefined;
-      const snapshot=await auctionSnapshot(conn,journal,prior);
-      const outcome=reconcileOwnedAuction(intent,snapshot,prior);
-      if(result.auction_phase===outcome.state){
-        await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:outcome.state});
+      const collection=c.req.valid('json').native_collection;
+      if(result.auction_phase==='sale_mail_verified'&&!collection){
+        await conn.rollback();return c.json({recorded:true,already_recorded:true,
+          phase:result.auction_phase,auction_id:prior?.auction,collection_verified:false});
       }
-      const event=auctionOutcomeEvent(Number(row.soul_id),journal,outcome,snapshot.now*1000,prior?.auction);
+      if(collection){
+        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
+          CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_actor_session s
+          JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=s.boot_id
+          WHERE s.soul_id=? AND s.character_guid=?`,[row.soul_id,journal.owner]);
+        const actor=actors[0];
+        try{
+          if(!prior||!actor)throw new Error('missing_collection_binding');
+          validateCollectionContext(collection,{boot:actor.boot_id,body:journal.owner,generation:Number(actor.generation),
+            online:Number(actor.online)===1,actorObservedMs:Number(actor.observed_ms),nowMs:Number(actor.now_ms)});
+        }catch{await conn.rollback();return c.json({recorded:false,reason:'auction_collection_actor_not_current'},409);}
+      }
+      const snapshot=await auctionSnapshot(conn,journal,prior);
+      const outcome=reconcileOwnedAuction(intent,snapshot,prior,collection);
+      if(result.auction_phase===outcome.state){
+        await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:outcome.state,auction_id:prior?.auction});
+      }
+      const event=auctionOutcomeEvent(Number(row.soul_id),journal,outcome,snapshot.nowMs??snapshot.now*1000,prior?.auction);
       if(!event){await conn.rollback();return c.json({recorded:false,phase:outcome.state});}
       // Deduplication and own-inbox delivery share this transaction. No economic
       // dispatch, retry, listing renewal, buyer action or model call occurs here.
       await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
-        '$.auction_intent_hash',?,'$.auction_phase',?,'$.auction_listing_receipt',CAST(? AS JSON)) WHERE decision_id=?`,
-        [digest(intent),outcome.state,JSON.stringify(outcome.state==='listing_verified'?outcome.receipt:prior),journal.decision_id]);
+        '$.auction_intent_hash',?,'$.auction_phase',?,'$.auction_listing_receipt',CAST(? AS JSON),
+        '$.auction_collection_receipt',CAST(? AS JSON)) WHERE decision_id=?`,
+        [digest(intent),outcome.state,JSON.stringify(outcome.state==='listing_verified'?outcome.receipt:prior),
+          JSON.stringify(outcome.state==='seller_wallet_collected'?outcome.native_collection:null),journal.decision_id]);
       await new ContinuousLifeStore(db).ingest(event,conn);
-      await conn.commit();return c.json({recorded:true,phase:outcome.state,full_lifecycle_certified:false});
+      await conn.commit();return c.json({recorded:true,phase:outcome.state,
+        auction_id:outcome.state==='listing_verified'?outcome.receipt.auction:prior?.auction,full_lifecycle_certified:false});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   return app;

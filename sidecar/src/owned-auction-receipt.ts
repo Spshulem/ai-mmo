@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AuctionCollectionWitnessSchema } from "./soul-runtime/auction-collection.ts";
 
 const uint = z.number().int().min(0).max(0xffffffff);
 const id = uint.refine((n) => n > 0);
@@ -20,11 +21,12 @@ export type ItemRow = { guid: number; owner_guid: number; itemEntry: number; cou
 export type MailRow = { id: number; messageType: number; receiver: number;
   subject: string; body: string; money: number; deliver_time: number };
 export type AuctionSnapshot = { now: number; auctions: AuctionRow[]; item: ItemRow | null;
-  inventoryOwners: number[]; mails: MailRow[]; attachments: { mail_id: number; receiver: number; item_guid: number }[] };
+  inventoryOwners: number[]; mails: MailRow[]; attachments: { mail_id: number; receiver: number; item_guid: number }[];
+  sellerWalletCopper?: number | null; nowMs?: number };
 
 // Read-only reconciliation. This never dispatches/retries transactions or treats
 // balance changes, a handler return, or listing disappearance as sale evidence.
-export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, rawPrior?: unknown) {
+export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, rawPrior?: unknown, rawCollection?: unknown) {
   const intent = EarnedAuctionIntent.parse(rawIntent);
   const prior = rawPrior === undefined ? null : NativeListingReceipt.parse(rawPrior);
   const matches = (r: ListingReceipt) => r.owner === intent.owner && r.item === intent.item &&
@@ -81,8 +83,31 @@ export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, ra
     soldBody.deposit !== prior.deposit || soldBody.cut > soldBody.bid)
     return { state: "evidence_conflict" as const };
   const proceeds = soldBody.bid + prior.deposit - soldBody.cut;
-  if (!itemDelivered(buyer) || seller.deliver_time > s.now || seller.money !== proceeds || proceeds <= 0)
+  if (!itemDelivered(buyer) || seller.deliver_time > s.now || proceeds <= 0)
     return { state: "settlement_unconfirmed" as const };
+  if (rawCollection !== undefined) {
+    const parsed = AuctionCollectionWitnessSchema.safeParse(rawCollection);
+    if (!parsed.success) return { state: "evidence_conflict" as const };
+    const w = parsed.data;
+    const nowMs = s.nowMs ?? s.now * 1000;
+    if (w.character_guid !== prior.owner || w.auction_id !== prior.auction || w.mail_id !== seller.id ||
+        w.item_id !== prior.entry || w.quantity !== prior.count || w.buyer_character_guid !== buyer.receiver ||
+        w.sale_copper !== soldBody.bid || w.buyout_copper !== prior.buyout ||
+        w.deposit_returned_copper !== prior.deposit || w.fee_copper !== soldBody.cut ||
+        w.collected_copper !== proceeds || w.observed_at_ms < Math.max(prior.observed_at, seller.deliver_time) * 1000 ||
+        !Number.isSafeInteger(nowMs) || w.observed_at_ms > nowMs || nowMs - w.observed_at_ms > 300000)
+      return { state: "evidence_conflict" as const };
+    // A successful in-memory native handler is not necessarily a committed DB
+    // transaction. Require the exact mail consumed and the saved wallet value.
+    // If later spending obscures it, preserve uncertainty instead of guessing.
+    if (seller.money !== 0 || s.sellerWalletCopper !== w.wallet_after_copper)
+      return { state: "collection_persistence_unconfirmed" as const };
+    return { state: "seller_wallet_collected" as const, auction: prior.auction, sale_copper: soldBody.bid,
+      deposit_returned_copper: prior.deposit, fee_copper: soldBody.cut, seller_collected_copper: proceeds,
+      native_collection: w, wallet_collection_verified: true as const,
+      note: "Native collection and persisted wallet/mail verified; buyer need, funded purchase consent and complete economy lifecycle are not proven." };
+  }
+  if (seller.money !== proceeds) return { state: "settlement_unconfirmed" as const };
   return { state: "sale_mail_verified" as const, auction: prior.auction, sale_copper: soldBody.bid,
     deposit_returned_copper: prior.deposit, fee_copper: soldBody.cut, seller_mail_copper: proceeds,
     note: "Buyer item delivery and available seller proceeds verified; wallet collection and buyer demand are not proven." };

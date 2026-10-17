@@ -32,18 +32,47 @@ function T.reconcile(now,readJournal)
         if file then raw=file:read(2049);file:close() end
     end
     if type(raw)~='string' or #raw<2 or #raw>2048 then return false end
+    local request={intent_json=raw}
+    -- A read of the native handler's receipt, never a mail-taking command. The
+    -- original auction ID is returned by native-DB reconciliation, not guessed
+    -- from wallet movement or a different sale by this character.
+    if T.reconcileAuctionId and type(AI_MMO.production_decode)=='function' then
+        pcall(function()
+            local journal=AI_MMO.production_decode(raw)
+            local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
+            if type(journal)~='table' or type(journal.owner)~='number' or not C or not N or not N.ready then return end
+            for _,player in ipairs(GetPlayersInWorld() or {}) do
+                if player:GetGUIDLow()==journal.owner and AI_MMO.is_playerbot_session(player)
+                    and type(player.ReadSoulAuctionCollectionWitness)=='function' then
+                    local witness=player:ReadSoulAuctionCollectionWitness(T.reconcileAuctionId)
+                    if type(witness)=='table' and witness.boot_id==N.boot_id and witness.character_guid==journal.owner
+                        and witness.auction_id==T.reconcileAuctionId then
+                        local owned={};for key,value in pairs(witness) do owned[key]=value end
+                        owned.actor_generation=C.generation(player);request.native_collection=owned
+                    end
+                    return
+                end
+            end
+        end)
+    end
     local job={};T.reconcileJob=job;T.reconcilePending=true;T.reconcileDeadline=now+30
-    local posted=pcall(AI_MMO.sidecar_post_async,'/soul/authority/auction-reconcile',{intent_json=raw},nil,function(code,body)
+    local posted=pcall(AI_MMO.sidecar_post_async,'/soul/authority/auction-reconcile',request,nil,function(code,body)
         if T.reconcileJob~=job then return end
         T.reconcileJob=nil
         T.reconcilePending=false
         if code==200 then
             local phase=AI_MMO.json_get_string(body or '', 'phase')
-            if phase=='sale_mail_verified' or phase=='expired_return_verified' then T.reconcileEnded=true end
+            if type(AI_MMO.production_decode)=='function' then
+                local decoded,value=pcall(AI_MMO.production_decode,body)
+                if decoded and type(value)=='table' and type(value.auction_id)=='number'
+                    and value.auction_id>0 and value.auction_id%1==0 then T.reconcileAuctionId=value.auction_id end
+            end
+            if phase=='seller_wallet_collected' or phase=='expired_return_verified' then T.reconcileEnded=true end
         elseif code==409 then
             -- Unadmitted/outside-cohort evidence cannot become permission. Stop
             -- this boot's read loop; a restart may independently reconcile it.
-            T.reconcileEnded=true
+            local reason=AI_MMO.json_get_string(body or '', 'reason')
+            if reason~='auction_collection_actor_not_current' then T.reconcileEnded=true end
         end
     end)
     if not posted then T.reconcilePending=false;T.reconcileJob=nil end

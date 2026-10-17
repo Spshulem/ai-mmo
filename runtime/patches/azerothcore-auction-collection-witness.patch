@@ -1,0 +1,57 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -46,1 +46,2 @@
+ #include "AiMmoDungeonLoot.h"
++#include "AiMmoAuctionCollection.h"
+@@ -1098,1 +1099,2 @@
+     AiMmoDungeonLoot::Mailbox soulDungeonLoot;
++    AiMmoAuctionCollection::Ledger soulAuctionCollection;
+diff --git a/src/server/game/Handlers/MailHandler.cpp b/src/server/game/Handlers/MailHandler.cpp
+--- a/src/server/game/Handlers/MailHandler.cpp
++++ b/src/server/game/Handlers/MailHandler.cpp
+@@ -1,1 +1,2 @@
++#include "AiMmoAuctionCollection.h"
+ /*
+@@ -1,27 +1,41 @@
++    // Capture only an actual fixed-cohort auction-money transfer. This does
++    // not dispatch mail collection or change any validation/transaction path.
++    auto soulCollection = player->GetSession()->IsBot() &&
++        AiMmoContinuousDuel::Selected(player->GetGUID().GetCounter()) && m->messageType == MAIL_AUCTION
++        ? AiMmoAuctionCollection::Parse(m->subject, m->body) : std::nullopt;
++    auto const soulMoneyBefore = player->GetMoney();
++    auto const soulMailMoney = m->money;
++    auto const soulCollectionBoot = AiMmoAuctionCollection::Boot();
+     if (!player->ModifyMoney(m->money, false))
+     {
+         player->SendMailResult(mailId, MAIL_MONEY_TAKEN, MAIL_ERR_EQUIP_ERROR, EQUIP_ERR_TOO_MUCH_GOLD);
+         return;
+     }
+
+     m->money = 0;
+     m->state = MAIL_STATE_CHANGED;
+     player->m_mailsUpdated = true;
+
+     player->SendMailResult(mailId, MAIL_MONEY_TAKEN, MAIL_OK);
+
+     // save money and mail to prevent cheating
+     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+     player->SaveGoldToDB(trans);
+     player->_SaveMail(trans);
+     CharacterDatabase.CommitTransaction(trans);
++    // CommitTransaction can be asynchronous. Consumers must additionally
++    // verify persisted exact-mail and wallet state; this is not durability.
++    if (soulCollection && soulCollectionBoot == AiMmoAuctionCollection::Boot())
++        player->soulAuctionCollection.Record(*soulCollection, soulCollectionBoot,
++            player->soulChatAuthority.Generation(), player->GetGUID().GetCounter(), mailId,
++            AiMmoContinuousDuel::Now(), soulMoneyBefore, player->GetMoney(), soulMailMoney);
+ }
+
+ //called when player lists his received mails
+ void WorldSession::HandleGetMailList(WorldPacket& recvData)
+ {
+     ObjectGuid mailbox;
+     recvData >> mailbox;
+
+     if (!CanOpenMailBox(mailbox))
+         return;

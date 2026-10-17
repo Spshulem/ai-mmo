@@ -83,6 +83,28 @@ test("earned listing and sale mail are measured but never become wallet collecti
   expect(ah.earned_listing).toBe(1); expect(ah.buyer_delivery_and_available_seller_mail).toBe(1);
   expect(ah.status).toBe("coverage_gap"); expect(ah.missing_witnesses).toContain("seller_wallet_collection_and_net_fee_receipt");
 });
+test("persisted native wallet collection closes only its own gate and needs its own reassessment",()=>{
+  const f=fixture();
+  const w={format:"native-auction-collection-v1",evidence_source:"native_mail_take_money",boot_id:f.window.bootId,
+    character_guid:101,actor_generation:3,native_generation:7,observed_at_ms:20000,mail_id:41,auction_id:30,
+    item_id:2589,quantity:2,buyer_character_guid:102,sale_copper:80,buyout_copper:80,deposit_returned_copper:10,
+    fee_copper:4,collected_copper:86,wallet_before_copper:1000,wallet_after_copper:1086,durability_verified:false};
+  const row={choice:"accept",action:"list_auction",dispatch:"issued",soul_id:1,character_guid:101,
+    intent_hash:"bound",listed:1,phase:"seller_wallet_collected",collection_event:1,collection_witness_projected:1,
+    collection_reassessed:1,native_collection:w};
+  f.auctions=[row];
+  const result=summarizeGameplayCoverage(f).auction_settlement;
+  expect(result.native_seller_wallet_collections).toBe(1);expect(result.collection_reassessed).toBe(1);
+  expect(result.missing_witnesses).not.toContain("seller_wallet_collection_and_net_fee_receipt");
+  expect(result.missing_witnesses).toContain("buyer_need_and_funded_purchase");
+  expect(result.missing_witnesses).toContain("independent_collection_choice");
+  for(const change of [{boot_id:crypto.randomUUID()},{character_guid:102},{observed_at_ms:1_000_001}]){
+    row.native_collection={...w,...change};
+    expect(summarizeGameplayCoverage(f).auction_settlement.native_seller_wallet_collections).toBe(0);
+  }
+  row.native_collection=w;row.collection_witness_projected=0;
+  expect(summarizeGameplayCoverage(f).auction_settlement.native_seller_wallet_collections).toBe(0);
+});
 test("BG native score chain covers body/boot and contribution, never substitutes for callout evidence",()=>{
   const f=fixture();
   const entry={format:'native-warsong-score-v1',boot_id:f.window.bootId,actor_generation:3,native_generation:7,

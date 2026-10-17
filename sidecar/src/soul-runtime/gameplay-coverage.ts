@@ -4,6 +4,7 @@ import { validateDuelTerminal, type DuelExecutionBinding } from "./continuous-du
 import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema } from "./continuous-life.ts";
 import { DuelPeerObservationSchema } from "./continuous-duel.ts";
 import { PvpNativeWitnessSchema, pvpScoreContribution } from "./pvp-witness.ts";
+import { AuctionCollectionWitnessSchema } from "./auction-collection.ts";
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -81,7 +82,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
   }
   const bg = { accepted: 0, dispatched: 0, entered: 0, native_end_observed: 0, persisted_result_projected: 0, reassessed: 0,
     boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0 };
-  const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0 };
+  const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0,
+    native_seller_wallet_collections: 0, collection_reassessed: 0, rejected_collection_witnesses: 0 };
   for (const row of input.battlegrounds.slice(0, LIMIT)) {
     if (row.choice !== "accept" || row.action !== "queue_warsong") continue;
     bg.accepted++;
@@ -117,9 +119,20 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     ah.dispatched++;
     if (!row.intent_hash || !Number(row.listed)) continue;
     ah.earned_listing++;
-    if (row.phase !== "sale_mail_verified" || !Number(row.sale_mail)) continue;
+    if (!["sale_mail_verified", "seller_wallet_collected"].includes(row.phase) ||
+        (!Number(row.sale_mail) && !Number(row.collection_event))) continue;
     ah.buyer_delivery_and_available_seller_mail++;
     if (Number(row.reassessed)) ah.reassessed++;
+    if(row.phase === "seller_wallet_collected" && Number(row.collection_event)) {
+      try {
+        const w=AuctionCollectionWitnessSchema.parse(decode(row.native_collection));
+        if(!window.cohort.includes(Number(row.soul_id)) || w.boot_id!==window.bootId ||
+          w.character_guid!==Number(row.character_guid) || w.observed_at_ms<window.fromMs ||
+          w.observed_at_ms>window.toMs || !Number(row.collection_witness_projected)) throw new Error('collection_window_binding');
+        ah.native_seller_wallet_collections++;
+        if(Number(row.collection_reassessed))ah.collection_reassessed++;
+      }catch{ah.rejected_collection_witnesses++;}
+    }
   }
   const truncated = { duel: input.duels.length > LIMIT, battleground: input.battlegrounds.length > LIMIT, auction: input.auctions.length > LIMIT };
   return { captured_at: new Date(window.toMs).toISOString(), window_start: new Date(window.fromMs).toISOString(),
@@ -132,7 +145,9 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
       missing_witnesses: [...(bg.boot_body_bound_score_results ? [] : ["native_boot_and_body_bound_match_receipt"]),
         ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]), "grounded_callout_to_action"] },
     auction_settlement: { status: "coverage_gap", ...ah,
-      missing_witnesses: ["buyer_need_and_funded_purchase", "seller_wallet_collection_and_net_fee_receipt", "native_boot_and_body_attribution"] },
+      missing_witnesses: ["buyer_need_and_funded_purchase",
+        ...(ah.native_seller_wallet_collections ? [] : ["seller_wallet_collection_and_net_fee_receipt"]),
+        "native_listing_and_buyer_boot_body_attribution", "independent_collection_choice"] },
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
       observed_duel_elapsed_soul_hours: duelElapsedMs / 3_600_000,
       fixed_cohort_wall_clock_capacity_hours: window.cohort.length * (window.toMs - window.fromMs) / 3_600_000,
@@ -170,6 +185,7 @@ export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.characte
   JSON_UNQUOTE(JSON_EXTRACT(d.request_json,'$.snapshot')) request_snapshot,
   JSON_EXTRACT(d.result_json,'$.pvp_native_entry') native_entry,
   JSON_EXTRACT(d.result_json,'$.pvp_native_terminal') native_terminal,
+  JSON_EXTRACT(d.result_json,'$.auction_collection_receipt') native_collection,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.choice')) choice, JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.action')) action,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.dispatch_outcome')) dispatch,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.pvp_phase')) phase,
@@ -179,7 +195,14 @@ export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.characte
   MAX(e.event_kind='pvp.entered') entered, MAX(e.event_kind='pvp.completed') completed,
   MAX(e.event_kind='pvp.completed' AND JSON_EXTRACT(e.payload_json,'$.persisted_match_receipt_verified')=TRUE) persisted_result,
   MAX(e.event_kind='auction.listing_verified') listed, MAX(e.event_kind='auction.sale_mail_verified') sale_mail,
-  MAX(e.event_kind IN ('pvp.completed','auction.sale_mail_verified') AND EXISTS
+  MAX(e.event_kind='auction.seller_wallet_collected') collection_event,
+  MAX(e.event_kind='auction.seller_wallet_collected' AND JSON_EXTRACT(e.payload_json,'$.wallet_collection_verified')=TRUE
+    AND JSON_EXTRACT(e.payload_json,'$.native_collection')=JSON_EXTRACT(d.result_json,'$.auction_collection_receipt')) collection_witness_projected,
+  MAX(e.event_kind='auction.seller_wallet_collected' AND EXISTS
+    (SELECT 1 FROM soul_life_decision r WHERE r.trigger_event_id=e.event_id AND r.soul_id=d.soul_id
+      AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND UNIX_TIMESTAMP(r.committed_at)*1000<=?)) collection_reassessed,
+  MAX(e.event_kind IN ('pvp.completed','auction.sale_mail_verified','auction.seller_wallet_collected') AND EXISTS
     (SELECT 1 FROM soul_life_decision r WHERE r.trigger_event_id=e.event_id AND r.soul_id=d.soul_id
       AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
       AND UNIX_TIMESTAMP(r.committed_at)*1000<=?)) reassessed
@@ -203,9 +226,9 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
   const window = { fromMs, toMs, bootId: String(runtime[0].boot_id), cohort: config.cohort };
   const [duels] = await db.query<RowDataPacket[]>(DUEL_COVERAGE_SQL, [window.bootId, config.cohort, fromMs, toMs]);
   const [battlegrounds] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
-    [toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
+    [toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
   const [auctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
-    [toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
+    [toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
   return summarizeGameplayCoverage({ window, duels, battlegrounds,
     auctions: auctions.map(row => ({ ...row, phase: row.auction_phase })) });
 }

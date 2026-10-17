@@ -56,6 +56,7 @@ test("native DB reader is exact-item bounded and reads mail only for a persisted
   await readAuctionSnapshot(db, j, { auction: 30 });
   expect(calls.find(c => c.sql.includes("acore_characters.mail WHERE"))?.args).toEqual([
     "2589:0:1:30:2", "2589:0:2:30:2", "2589:0:3:30:2"]);
-  expect(calls.filter(c => c.sql.includes("WHERE item") || c.sql.includes("WHERE guid"))
+  expect(calls.find(c => c.sql.includes("acore_characters.characters WHERE"))?.args).toEqual([10]);
+  expect(calls.filter(c => (c.sql.includes("WHERE item") || c.sql.includes("WHERE guid")) && !c.sql.includes("characters WHERE"))
     .every(c => c.args[0] === 20)).toBe(true);
 });

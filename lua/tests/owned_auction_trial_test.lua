@@ -204,7 +204,31 @@ reply(200,{phase='listing_verified'})
 assert(not R.reconcileEnded,'a listing is not settlement')
 assert(R.reconcile(181,function()return '{"fixture":true}'end))
 reply(200,{phase='sale_mail_verified'})
-assert(R.reconcileEnded and not R.reconcile(241,function()error('terminal must stop polling')end))
-assert(calls==beforeNative and readCalls==3,'outcome observation cannot retry native auction submission')
+assert(not R.reconcileEnded,'available sale mail is not collected proceeds')
+assert(R.reconcile(241,function()return '{"fixture":true}'end))
+reply(200,{phase='seller_wallet_collected'})
+assert(R.reconcileEnded and not R.reconcile(301,function()error('terminal must stop polling')end))
+assert(calls==beforeNative and readCalls==4,'outcome observation cannot retry native auction submission')
+local native={boot_id='current-boot',character_guid=7,auction_id=30}
+AI_MMO.native_sessions={ready=true,boot_id='current-boot'}
+AI_MMO.production_decode=function(raw)return type(raw)=='table' and raw or {owner=7} end
+function GetPlayersInWorld()return {p} end
+function p:ReadSoulAuctionCollectionWitness(id)assert(id==30);return native end
+R=fresh();R.reconcileAuctionId=30
+local sent
+AI_MMO.sidecar_post_async=function(path,body,_,callback)
+    assert(path=='/soul/authority/auction-reconcile');sent=body;reply=callback
+end
+assert(R.reconcile(1,function()return '{"fixture":true}'end))
+assert(sent.native_collection.character_guid==7 and type(sent.native_collection.actor_generation)=='number')
+assert(native.actor_generation==nil,'do not decorate a cached native table in place')
+reply(409,{reason='auction_collection_actor_not_current'})
+assert(not R.reconcileEnded,'stale receipt does not terminate original listing reconciliation')
+native.boot_id='retired-boot'
+assert(R.reconcile(61,function()return '{"fixture":true}'end))
+assert(sent.native_collection==nil,'old-boot native evidence is not rebound on Lua reload')
+reply(200,{phase='sale_mail_verified',auction_id=30})
+assert(not R.reconcileEnded and R.reconcileAuctionId==30)
+assert(calls==beforeNative,'the reader must not dispatch mail collection or another listing')
 AI_MMO.sidecar_post_async=originalPost
 print('earned auction outcome read restart, lost/stale callbacks and no execution replay PASS')

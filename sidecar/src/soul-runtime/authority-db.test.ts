@@ -8,6 +8,7 @@ import {ContinuousLifeStore} from './continuous-life-store.ts';
 import type {completeStructured} from '../llm.ts';
 import {ModelBudgetExceededError,reserveModelBudget} from '../model-budget.ts';
 import type {AuctionSnapshot} from '../owned-auction-receipt.ts';
+import {inspectGameplayCoverage} from './gameplay-coverage.ts';
 
 // Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
 // All mutations occur in a randomly named test database that this process owns.
@@ -48,7 +49,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
   const infer=(choice='accept')=>(async()=>({parsed:{choice,action:choice==='accept'?'invite':null,say:choice==='accept'?'I can try inviting you.':'Not right now.',reason:'current preference'},tokensIn:12,tokensOut:8})) as typeof completeStructured;
   test('earned auction native outcomes and own reassessment commit once without dispatch or inference',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT};
-    const id=crypto.randomUUID(),now=Math.floor(Date.now()/1000);
+    const id=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-200;
     const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
       bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000};
     const q={decision_id:id,character_guid:101,player_guid:101,channel:'activity',
@@ -98,12 +99,51 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       const [[outcome]]=await db.query<any[]>("SELECT payload_json FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=? AND event_kind='auction.sale_mail_verified'",[id]);
       const payload=typeof outcome.payload_json==='string'?JSON.parse(outcome.payload_json):outcome.payload_json;
       expect(payload.wallet_collection_verified).toBe(false);expect(payload.available_adapters).toEqual([]);
+      // Native collection is a distinct stage. A boot-bound handler receipt,
+      // exact consumed mail and persisted wallet must all agree in one read.
+      const boot=crypto.randomUUID(),current=Date.now();
+      await db.query(`INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)
+        ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,current-20000]);
+      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
+        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,current,'0'.repeat(64)]);
+      const witness={format:'native-auction-collection-v1',evidence_source:'native_mail_take_money',boot_id:boot,
+        character_guid:101,actor_generation:3,native_generation:7,observed_at_ms:current-1000,
+        mail_id:9041,auction_id:9030,item_id:2589,quantity:2,buyer_character_guid:102,sale_copper:80,buyout_copper:80,
+        deposit_returned_copper:10,fee_copper:4,collected_copper:86,wallet_before_copper:1000,wallet_after_copper:1086,
+        durability_verified:false};
+      const collect=(w=witness)=>post(app,'/auction-reconcile',{...body,native_collection:w});
+      snapshot={...snapshot,now:Math.floor(current/1000),nowMs:current,
+        mails:snapshot.mails.map(m=>m.id===9041?{...m,money:0}:m),sellerWalletCopper:1000};
+      expect((await collect({...witness,boot_id:crypto.randomUUID()})).status).toBe(409);
+      expect(await (await collect()).json()).toMatchObject({recorded:false,phase:'collection_persistence_unconfirmed'});
+      snapshot.sellerWalletCopper=1086;
+      await db.query(`CREATE TRIGGER auction_inbox_fixture_failure BEFORE INSERT ON soul_event_inbox
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture collection inbox failure'`);
+      expect((await collect()).status).toBe(500);
+      expect(await count()).toBe(2);
+      await db.query('DROP TRIGGER auction_inbox_fixture_failure');
+      expect(await (await collect()).json()).toMatchObject({recorded:true,phase:'seller_wallet_collected',full_lifecycle_certified:false});
+      expect(await (await collect()).json()).toMatchObject({already_recorded:true,phase:'seller_wallet_collected'});
+      expect(await count()).toBe(3);
+      const [[collected]]=await db.query<any[]>(`SELECT e.payload_json,i.state FROM soul_life_event e
+        JOIN soul_event_inbox i ON i.event_id=e.event_id AND i.soul_id=e.soul_id
+        WHERE e.source_boot_id=? AND e.event_kind='auction.seller_wallet_collected'`,[id]);
+      expect(collected.state).toBe('pending');
+      const collectionPayload=typeof collected.payload_json==='string'?JSON.parse(collected.payload_json):collected.payload_json;
+      expect(collectionPayload.wallet_collection_verified).toBe(true);
+      expect(collectionPayload.full_economy_lifecycle_certified).toBe(false);
+      const coverage=await inspectGameplayCoverage(db);
+      expect(coverage.auction_settlement.native_seller_wallet_collections).toBe(1);
+      expect(coverage.auction_settlement.collection_reassessed).toBe(0);
+      expect(coverage.auction_settlement.missing_witnesses).toContain('buyer_need_and_funded_purchase');
     }finally{
       await db.query('DROP TRIGGER IF EXISTS auction_inbox_fixture_failure');
       await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
         WHERE e.source_identity='authority.auction' AND e.source_boot_id=?`,[id]);
       await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);
       await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
+      await db.query('DELETE FROM soul_native_actor_session WHERE soul_id=1');
+      await db.query('DELETE FROM soul_native_runtime WHERE singleton=1');
       for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
     }
   });

@@ -43,38 +43,46 @@ export function auctionJournalMatches(j: AuctionJournal, row: Record<string, any
 export async function readAuctionSnapshot(db: Pick<PoolConnection, "execute">,
   j: AuctionJournal, prior?: { auction: number }): Promise<AuctionSnapshot> {
   const query = async (sql: string, args: (string | number)[] = []) => (await db.execute<RowDataPacket[]>(sql, args))[0];
-  const clock = await query("SELECT UNIX_TIMESTAMP(NOW()) now_seconds");
+  const clock = await query("SELECT UNIX_TIMESTAMP(NOW()) now_seconds, CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms");
   const auctions = await query("SELECT id,itemguid,itemowner,startbid,buyoutprice,deposit FROM acore_characters.auctionhouse WHERE itemguid=? LIMIT 2", [j.item]);
   const items = await query("SELECT guid,owner_guid,itemEntry,count FROM acore_characters.item_instance WHERE guid=?", [j.item]);
   const inventory = await query("SELECT guid FROM acore_characters.character_inventory WHERE item=? LIMIT 2", [j.item]);
+  const wallet = await query("SELECT money FROM acore_characters.characters WHERE guid=?", [j.owner]);
   // No broad mail read, public text or mail bodies leave the reconciliation.
   const subjects = prior ? [1, 2, 3].map(response => `${j.entry}:0:${response}:${prior.auction}:${j.count}`) : [];
   const mails = subjects.length ? await query(`SELECT id,messageType,receiver,subject,body,money,deliver_time
     FROM acore_characters.mail WHERE messageType=2 AND subject IN (?,?,?) LIMIT 8`, subjects) : [];
   const attachments = await query("SELECT mail_id,receiver,item_guid FROM acore_characters.mail_items WHERE item_guid=? LIMIT 2", [j.item]);
   return { now: Number(clock[0]?.now_seconds), auctions: auctions as any, item: (items[0] ?? null) as any,
-    inventoryOwners: inventory.map(r => Number(r.guid)), mails: mails as any, attachments: attachments as any };
+    inventoryOwners: inventory.map(r => Number(r.guid)), mails: mails as any, attachments: attachments as any,
+    sellerWalletCopper: wallet.length === 1 ? Number(wallet[0].money) : null,
+    nowMs: clock[0]?.now_ms === undefined ? undefined : Number(clock[0].now_ms) };
 }
 
 export function auctionOutcomeEvent(soulId: number, journal: AuctionJournal,
   outcome: ReturnType<typeof reconcileOwnedAuction>, observedMs: number, priorAuctionId?: number) {
-  if (!["listing_verified", "sale_mail_verified", "expired_return_verified"].includes(outcome.state)) return null;
+  if (!["listing_verified", "sale_mail_verified", "seller_wallet_collected", "expired_return_verified"].includes(outcome.state)) return null;
   if (outcome.state === "expired_return_verified" && (!Number.isSafeInteger(priorAuctionId) || priorAuctionId! < 1))
     throw new Error("auction_return_requires_original_listing");
   // Historical authority receipt projection: never invent a current body epoch.
   return SoulLifeEventSchema.parse({ event_id: crypto.randomUUID(), soul_id: soulId,
     source: { kind: "system", identity: "authority.auction", boot_id: journal.decision_id },
     dedupe_key: `auction:${journal.decision_id}:${outcome.state}`, kind: `auction.${outcome.state}`,
-    actor_soul_id: soulId, actor_generation: null, occurred_at_ms: observedMs, observed_at_ms: observedMs,
+    actor_soul_id: soulId, actor_generation: null,
+    occurred_at_ms: outcome.state === "seller_wallet_collected" ? outcome.native_collection.observed_at_ms : observedMs,
+    observed_at_ms: observedMs,
     audience: "self", authority: "observed", payload_version: 1,
     payload: { authority_decision_id: journal.decision_id, phase: outcome.state,
       item_id: journal.entry, quantity: journal.count,
       auction_id: outcome.state === "listing_verified" ? outcome.receipt.auction :
-        outcome.state === "sale_mail_verified" ? outcome.auction : priorAuctionId,
+        outcome.state === "sale_mail_verified" || outcome.state === "seller_wallet_collected" ? outcome.auction : priorAuctionId,
       ...(outcome.state === "sale_mail_verified" ? { sale_copper: outcome.sale_copper,
         deposit_returned_copper: outcome.deposit_returned_copper, fee_copper: outcome.fee_copper,
         seller_mail_copper: outcome.seller_mail_copper } : {}),
-      wallet_collection_verified: false, full_economy_lifecycle_certified: false,
+      ...(outcome.state === "seller_wallet_collected" ? { native_collection: outcome.native_collection,
+        sale_copper: outcome.sale_copper, deposit_returned_copper: outcome.deposit_returned_copper,
+        fee_copper: outcome.fee_copper, seller_collected_copper: outcome.seller_collected_copper } : {}),
+      wallet_collection_verified: outcome.state === "seller_wallet_collected", full_economy_lifecycle_certified: false,
       available_adapters: [], fresh_choice_required: true },
   });
 }

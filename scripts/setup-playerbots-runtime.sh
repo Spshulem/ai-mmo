@@ -516,6 +516,14 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
   "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonLoot::Mailbox soulDungeonLoot;' \
   "src/server/game/Entities/Player/Player.cpp" 'soulDungeonLoot.Acquired('
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoDungeonLootNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollection.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoAuctionCollection.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionCollectionLua.h"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-auction-collection-witness.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoAuctionCollection::Ledger soulAuctionCollection;' \
+  "src/server/game/Handlers/MailHandler.cpp" 'player->soulAuctionCollection.Record('
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-collection-witness.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionCollectionLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionCollectionWitness", &LuaPlayer::ReadSoulAuctionCollectionWitness }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonLootLua.h"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-execution.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonLootLua.h"' \
