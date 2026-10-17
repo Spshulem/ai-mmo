@@ -133,7 +133,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       expect(await (await collect()).json()).toMatchObject({already_recorded:true,phase:'seller_wallet_collected'});
       expect(await count()).toBe(3);
       const [[collected]]=await db.query<any[]>(`SELECT e.payload_json,i.state FROM soul_life_event e
-        JOIN soul_event_inbox i ON i.event_id=e.event_id AND i.soul_id=e.soul_id
+        JOIN soul_event_inbox i ON i.event_id=e.event_id AND i.soul_id=e.actor_soul_id
         WHERE e.source_boot_id=? AND e.event_kind='auction.seller_wallet_collected'`,[id]);
       expect(collected.state).toBe('pending');
       const collectionPayload=typeof collected.payload_json==='string'?JSON.parse(collected.payload_json):collected.payload_json;
