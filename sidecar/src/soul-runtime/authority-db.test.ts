@@ -48,7 +48,8 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
   const post=(app:ReturnType<typeof createAuthorityRoute>,path:string,body:unknown)=>app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const infer=(choice='accept')=>(async()=>({parsed:{choice,action:choice==='accept'?'invite':null,say:choice==='accept'?'I can try inviting you.':'Not right now.',reason:'current preference'},tokensIn:12,tokensOut:8})) as typeof completeStructured;
   test('earned auction native outcomes and own reassessment commit once without dispatch or inference',async()=>{
-    const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT};
+    const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
+      SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
     const id=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-200;
     const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
       bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000};
@@ -59,7 +60,8 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       item:{guid:9020,owner_guid:101,itemEntry:2589,count:2},inventoryOwners:[],mails:[],attachments:[]};
     let reads=0;
     try{
-      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
       await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
         request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
         VALUES(?,1,101,101,?,?,?,?,'observed',FROM_UNIXTIME(?),NOW(3))`,
@@ -68,9 +70,14 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         undefined,async()=>{reads++;return snapshot;});
       const body={intent_json:JSON.stringify(journal)};
       const send=()=>post(app,'/auction-reconcile',body);
+      process.env.SOUL_JEV_SAMPLE_PERCENT='10';
+      expect(await (await send()).json()).toMatchObject({recorded:false,reason:'outside_fixed_cohort'});
+      expect(reads).toBe(0);
+      process.env.SOUL_JEV_SAMPLE_PERCENT='0';
       await db.query(`CREATE TRIGGER auction_inbox_fixture_failure BEFORE INSERT ON soul_event_inbox
         FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture own inbox failure'`);
-      expect((await send()).status).toBe(500);
+      const failedListing=await send();
+      expect({status:failedListing.status,body:await failedListing.text()}).toMatchObject({status:500});
       const [[rolledBack]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
       const unchanged=typeof rolledBack.result_json==='string'?JSON.parse(rolledBack.result_json):rolledBack.result_json;
       expect(unchanged.auction_phase).toBeUndefined();
