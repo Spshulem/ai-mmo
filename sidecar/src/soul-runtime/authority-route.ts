@@ -19,6 +19,8 @@ import { pvpLifeEvent } from './pvp-life.ts';
 import { PvpNativeWitnessSchema, validatePvpNativeWitness } from './pvp-witness.ts';
 import { AuctionJournalSchema, auctionJournalMatches, auctionOutcomeEvent, readAuctionSnapshot } from './auction-reconciliation.ts';
 import { AuctionCollectionWitnessSchema, validateCollectionContext } from './auction-collection.ts';
+import { collectionMatchesSale, collectionMatchesConsent } from './auction-collection-choice.ts';
+import { SoulLifeEventSchema } from './continuous-life.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
@@ -59,6 +61,32 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(same[0]) {await conn.rollback();return c.json({error:same[0].request_hash===digest(q)?'decision_already_received':'decision_id_conflict'},409);}
       const [busy]=await conn.execute<RowDataPacket[]>("SELECT decision_id FROM soul_authority_decision WHERE soul_id=? AND state IN ('thinking','ready','claimed') AND deadline>NOW(3) LIMIT 1",[mapping[0].soul_id]);
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
+      if(q.collection_observation){
+        const o=q.collection_observation,config=jevConfig();
+        if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
+          new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+          await conn.rollback();return c.json({error:'collection_outside_fixed_cohort'},409);
+        }
+        const [listings]=await conn.execute<RowDataPacket[]>('SELECT * FROM soul_authority_decision WHERE decision_id=?',
+          [o.listing_decision_id]);
+        const listing=listings[0];
+        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
+          UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_native_runtime r JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
+          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[mapping[0].soul_id,q.character_guid]);
+        const actor=actors[0];
+        if(!listing||Number(listing.soul_id)!==Number(mapping[0].soul_id)||!collectionMatchesSale(o,listing)||
+          !actor||actor.boot_id!==o.boot_id||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
+          Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
+          o.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-o.observed_at_ms>45000){
+          await conn.rollback();return c.json({error:'collection_opportunity_not_current'},409);
+        }
+        const [open]=await conn.execute<RowDataPacket[]>(`SELECT decision_id FROM soul_authority_decision
+          WHERE soul_id=? AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='collect_auction'
+          AND JSON_EXTRACT(request_json,'$.collection_observation.mail_id')=?
+          AND (state='claimed' OR JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.dispatch_outcome')) IN ('issued','unknown'))
+          LIMIT 1`,[mapping[0].soul_id,o.mail_id]);
+        if(open.length){await conn.rollback();return c.json({error:'collection_previous_attempt_consumed'},409);}
+      }
       if(q.options.some(o=>o.action==='queue_warsong')){
         // An expired/uncertain queue attempt cannot silently become another
         // ticket. Native completion or fresh native idle reconciliation is
@@ -108,7 +136,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           goal:goals[0]??null,obligations,
           ...life,
           memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,
-          economic_observation:q.economic_observation??null,options:q.options};
+          economic_observation:q.economic_observation??null,collection_observation:q.collection_observation??null,options:q.options};
       candidate=authorityJudgment(q,Number(soul!.id),state);
       evaluated=candidate?await judge(candidate):null;
       const reasoningStart=performance.now();
@@ -266,7 +294,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       }
       const prior=result.auction_listing_receipt ? NativeListingReceipt.parse(result.auction_listing_receipt) : undefined;
       const collection=c.req.valid('json').native_collection;
-      if(result.auction_phase==='sale_mail_verified'&&!collection){
+      if(result.auction_phase==='sale_mail_verified'&&result.auction_sale_receipt&&!collection){
         await conn.rollback();return c.json({recorded:true,already_recorded:true,
           phase:result.auction_phase,auction_id:prior?.auction,collection_verified:false});
       }
@@ -282,9 +310,21 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
             online:Number(actor.online)===1,actorObservedMs:Number(actor.observed_ms),nowMs:Number(actor.now_ms)});
         }catch{await conn.rollback();return c.json({recorded:false,reason:'auction_collection_actor_not_current'},409);}
       }
+      let collectionChoice:RowDataPacket|undefined;
+      if(collection?.collection_decision_id){
+        const [choices]=await conn.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms,
+          UNIX_TIMESTAMP(deadline)*1000 deadline_ms FROM soul_authority_decision WHERE decision_id=? FOR UPDATE`,
+          [collection.collection_decision_id]);
+        collectionChoice=choices[0];
+        if(!collectionChoice||Number(collectionChoice.soul_id)!==Number(row.soul_id)||
+          !collectionMatchesConsent(collection,journal.decision_id,collectionChoice)||
+          collectionChoice.snapshot_hash!==digest(decode(collectionChoice.request_json).snapshot)){
+          await conn.rollback();return c.json({recorded:false,reason:'auction_collection_consent_mismatch'},409);
+        }
+      }
       const snapshot=await auctionSnapshot(conn,journal,prior);
       const outcome=reconcileOwnedAuction(intent,snapshot,prior,collection);
-      if(result.auction_phase===outcome.state){
+      if(result.auction_phase===outcome.state&&!(outcome.state==='sale_mail_verified'&&!result.auction_sale_receipt)){
         await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:outcome.state,auction_id:prior?.auction});
       }
       const event=auctionOutcomeEvent(Number(row.soul_id),journal,outcome,snapshot.nowMs??snapshot.now*1000,prior?.auction);
@@ -296,6 +336,22 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         '$.auction_collection_receipt',CAST(? AS JSON)) WHERE decision_id=?`,
         [digest(intent),outcome.state,JSON.stringify(outcome.state==='listing_verified'?outcome.receipt:prior),
           JSON.stringify(outcome.state==='seller_wallet_collected'?outcome.native_collection:null),journal.decision_id]);
+      if(outcome.state==='sale_mail_verified')await conn.execute(`UPDATE soul_authority_decision
+        SET result_json=JSON_SET(result_json,'$.auction_sale_receipt',CAST(? AS JSON)) WHERE decision_id=?`,
+        [JSON.stringify(outcome),journal.decision_id]);
+      if(outcome.state==='seller_wallet_collected'&&collectionChoice){
+        await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
+          '$.collection_phase','seller_wallet_collected','$.native_collection',CAST(? AS JSON)) WHERE decision_id=?`,
+          [JSON.stringify(collection),collectionChoice.decision_id]);
+        await new ContinuousLifeStore(db).ingest(SoulLifeEventSchema.parse({event_id:crypto.randomUUID(),soul_id:Number(row.soul_id),
+          source:{kind:'system',identity:'authority.auction_collection',boot_id:collectionChoice.decision_id},
+          dedupe_key:`auction-collection:${collectionChoice.decision_id}`,kind:'auction.collection_settled',
+          actor_soul_id:Number(row.soul_id),actor_generation:null,occurred_at_ms:collection!.observed_at_ms,
+          observed_at_ms:snapshot.nowMs??snapshot.now*1000,audience:'self',authority:'observed',payload_version:1,
+          payload:{authority_decision_id:collectionChoice.decision_id,listing_decision_id:journal.decision_id,
+            native_collection:collection,collection_consent_verified:true,full_economy_lifecycle_certified:false,
+            available_adapters:[],fresh_choice_required:true}}),conn);
+      }
       await new ContinuousLifeStore(db).ingest(event,conn);
       await conn.commit();return c.json({recorded:true,phase:outcome.state,
         auction_id:outcome.state==='listing_verified'?outcome.receipt.auction:prior?.auction,full_lifecycle_certified:false});

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
+import { AuctionCollectionOfferSchema } from './auction-collection-choice.ts';
 
-export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','queue_warsong','coordinate']);
+export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
@@ -26,12 +27,18 @@ export const AuthorityRequestSchema = z.object({
   snapshot: z.string().min(1).max(2000),
   context: z.string().max(4000),
   economic_observation:EconomicObservationSchema.optional(),
+  collection_observation:AuctionCollectionOfferSchema.optional(),
   options: z.array(z.object({action:CapabilitySchema,description:z.string().min(1).max(500)}).strict()).max(5),
 }).strict().refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
   .refine(q=>q.channel==='activity'
-    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','queue_warsong'].includes(o.action))
-    : q.options.every(o=>!['list_auction','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
+    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','queue_warsong'].includes(o.action))
+    : q.options.every(o=>!['list_auction','collect_auction','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
   .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only')
+  .refine(q=>q.options.some(o=>o.action==='collect_auction')
+    ? Boolean(q.channel==='activity'&&q.options.length===1&&!q.economic_observation&&q.collection_observation&&
+      q.collection_observation.character_guid===q.character_guid&&
+      q.snapshot===`${q.collection_observation.native_snapshot}|${q.collection_observation.actor_generation}`)
+    : !q.collection_observation,'collection requires its own exact native opportunity')
   .refine(q=>!q.options.some(o=>o.action==='coordinate') || ['party','raid','battleground'].includes(q.channel),
     'coordination requires observed group chat');
 export type AuthorityRequest = z.infer<typeof AuthorityRequestSchema>;
@@ -64,6 +71,10 @@ Another player's leadership or agreement is not your consent. Decide independent
 work, role and preferences. You may decline, clarify or continue. Do not invent a command or destination.
 The proposal is one attempt, not standing consent for subsequent callouts or proof of success.
 An activity channel is a native observation for your own decision, not a message from a human.
+An auction collection opportunity is a separate choice to take the exact available proceeds at this
+observed nearby mailbox. Prior listing consent is not collection consent. Consider your current work
+and goals independently; you may decline or continue. This is not a purchase, another sale, permission
+to travel, or evidence of buyer need. Nothing has been collected until native and persisted receipts agree.
 Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. Consider your
 current work before accepting; availability is not a reason by itself. Players, teams, queue time,
 victory and match completion are unknown. Every subsequent queue requires your own new decision.

@@ -5,6 +5,8 @@ import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema } from "./conti
 import { DuelPeerObservationSchema } from "./continuous-duel.ts";
 import { PvpNativeWitnessSchema, pvpScoreContribution } from "./pvp-witness.ts";
 import { AuctionCollectionWitnessSchema } from "./auction-collection.ts";
+import { collectionMatchesConsent } from "./auction-collection-choice.ts";
+import { digest } from "./authority.ts";
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -83,7 +85,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
   const bg = { accepted: 0, dispatched: 0, entered: 0, native_end_observed: 0, persisted_result_projected: 0, reassessed: 0,
     boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0 };
   const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0,
-    native_seller_wallet_collections: 0, collection_reassessed: 0, rejected_collection_witnesses: 0 };
+    native_seller_wallet_collections: 0, collection_reassessed: 0, rejected_collection_witnesses: 0,
+    independently_consented_collections: 0, independent_collection_reassessed: 0 };
   for (const row of input.battlegrounds.slice(0, LIMIT)) {
     if (row.choice !== "accept" || row.action !== "queue_warsong") continue;
     bg.accepted++;
@@ -131,6 +134,14 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
           w.observed_at_ms>window.toMs || !Number(row.collection_witness_projected)) throw new Error('collection_window_binding');
         ah.native_seller_wallet_collections++;
         if(Number(row.collection_reassessed))ah.collection_reassessed++;
+        const choice=row.collection_choice;
+        if(choice&&Number(choice.soul_id)===Number(row.soul_id)&&Number(choice.terminal_projected)&&
+          collectionMatchesConsent(w,row.decision_id,choice)&&
+          choice.snapshot_hash===digest(decode(choice.request_json).snapshot)&&
+          lifeDigest(decode(choice.result_json).native_collection)===lifeDigest(w)){
+          ah.independently_consented_collections++;
+          if(Number(choice.reassessed))ah.independent_collection_reassessed++;
+        }
       }catch{ah.rejected_collection_witnesses++;}
     }
   }
@@ -147,7 +158,9 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     auction_settlement: { status: "coverage_gap", ...ah,
       missing_witnesses: ["buyer_need_and_funded_purchase",
         ...(ah.native_seller_wallet_collections ? [] : ["seller_wallet_collection_and_net_fee_receipt"]),
-        "native_listing_and_buyer_boot_body_attribution", "independent_collection_choice"] },
+        "native_listing_and_buyer_boot_body_attribution",
+        ...(ah.independently_consented_collections?[]:["independent_collection_choice"]),
+        ...(ah.independently_consented_collections&&!ah.independent_collection_reassessed?["collection_choice_reassessment"]:[])] },
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
       observed_duel_elapsed_soul_hours: duelElapsedMs / 3_600_000,
       fixed_cohort_wall_clock_capacity_hours: window.cohort.length * (window.toMs - window.fromMs) / 3_600_000,
@@ -229,6 +242,29 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
     [toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
   const [auctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
     [toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
+  const ids=auctions.slice(0,LIMIT).flatMap(row=>{
+    try{const parsed=AuctionCollectionWitnessSchema.safeParse(decode(row.native_collection));
+      return parsed.success&&parsed.data.collection_decision_id?[parsed.data.collection_decision_id]:[];
+    }catch{return [];}
+  });
+  const choices=ids.length?(await db.query<RowDataPacket[]>(`SELECT c.*,UNIX_TIMESTAMP(c.created_at)*1000 created_ms,
+    UNIX_TIMESTAMP(c.deadline)*1000 deadline_ms,
+    EXISTS(SELECT 1 FROM soul_life_event e WHERE e.source_kind='system' AND e.source_identity='authority.auction_collection'
+      AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id AND e.audience='self' AND e.authority='observed'
+      AND e.event_kind='auction.collection_settled' AND e.observed_at_ms<=?
+      AND JSON_EXTRACT(e.payload_json,'$.native_collection')=JSON_EXTRACT(c.result_json,'$.native_collection')) terminal_projected,
+    EXISTS(SELECT 1 FROM soul_life_event e JOIN soul_life_decision r ON r.trigger_event_id=e.event_id
+      AND r.soul_id=c.soul_id AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND UNIX_TIMESTAMP(r.committed_at)*1000<=? WHERE e.source_kind='system'
+      AND e.source_identity='authority.auction_collection' AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id
+      AND e.audience='self' AND e.authority='observed' AND e.event_kind='auction.collection_settled'
+      AND JSON_EXTRACT(e.payload_json,'$.native_collection')=JSON_EXTRACT(c.result_json,'$.native_collection')) reassessed
+    FROM soul_authority_decision c WHERE c.decision_id IN (?) AND c.soul_id IN (?) LIMIT 1000`,
+    [toMs,toMs,ids,config.cohort]))[0]:[];
+  const choiceById=new Map(choices.map(c=>[c.decision_id,c]));
   return summarizeGameplayCoverage({ window, duels, battlegrounds,
-    auctions: auctions.map(row => ({ ...row, phase: row.auction_phase })) });
+    auctions: auctions.map(row => {
+      let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
+      return {...row,phase:row.auction_phase,collection_choice:choice};
+    }) });
 }

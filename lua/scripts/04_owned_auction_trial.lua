@@ -67,6 +67,11 @@ function T.reconcile(now,readJournal)
                 if decoded and type(value)=='table' and type(value.auction_id)=='number'
                     and value.auction_id>0 and value.auction_id%1==0 then T.reconcileAuctionId=value.auction_id end
             end
+            if phase=='sale_mail_verified' and AI_MMO.owned_auction_collection then
+                -- Readiness is not permission: the separate adapter asks this
+                -- seller for a new generative choice and a one-shot claim.
+                pcall(AI_MMO.owned_auction_collection.consider,raw,T.reconcileAuctionId)
+            end
             if phase=='seller_wallet_collected' or phase=='expired_return_verified' then T.reconcileEnded=true end
         elseif code==409 then
             -- Unadmitted/outside-cohort evidence cannot become permission. Stop

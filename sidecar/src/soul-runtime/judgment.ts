@@ -198,6 +198,9 @@ export function authorityJudgment(q: AuthorityRequest, soulId: number, state: un
   // Human/group dialogue always retains the generative path. Activity decisions
   // emit no canned chat. Consent stays independent for every participant.
   if (q.channel !== "activity") return null;
+  // Seller collection needs its own fresh generative choice, not inherited
+  // listing consent or a typed economic shortcut.
+  if (q.options.some(o => o.action === "collect_auction")) return null;
   const hasMotivation = Boolean(state && typeof state === "object" && "persistent_motivation" in state && state.persistent_motivation);
   const value = (choice: Choice["choice"], action: Choice["action"] = null): Choice => ({ choice, action, say: "",
     reason: "Typed model selected this bounded response to the native opportunity." });

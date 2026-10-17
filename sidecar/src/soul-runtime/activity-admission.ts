@@ -5,7 +5,9 @@ import {AuthorityRequestSchema,digest,type AuthorityRequest} from './authority.t
 export function activityFingerprint(q:AuthorityRequest):string {
   return digest({character_guid:q.character_guid,player_guid:q.player_guid,
     channel:q.channel,snapshot:q.snapshot,context:q.context,options:q.options,
-    economic_observation:q.economic_observation??null});
+    economic_observation:q.economic_observation??null,
+    // Observation time alone cannot bypass opportunity coalescing.
+    collection_observation:q.collection_observation?{...q.collection_observation,observed_at_ms:0}:null});
 }
 
 export function activityAdmission(q:AuthorityRequest,

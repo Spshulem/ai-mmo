@@ -109,6 +109,7 @@ export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, ra
   }
   if (seller.money !== proceeds) return { state: "settlement_unconfirmed" as const };
   return { state: "sale_mail_verified" as const, auction: prior.auction, sale_copper: soldBody.bid,
+    seller_mail_id: seller.id, buyer_character_guid: buyer.receiver,
     deposit_returned_copper: prior.deposit, fee_copper: soldBody.cut, seller_mail_copper: proceeds,
     note: "Buyer item delivery and available seller proceeds verified; wallet collection and buyer demand are not proven." };
 }

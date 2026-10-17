@@ -24,6 +24,11 @@ inline int ReadSoulAuctionCollectionWitness(lua_State* L,Player* p)
     number("buyer_character_guid",r->buyer);number("sale_copper",r->bid);number("buyout_copper",r->buyout);
     number("deposit_returned_copper",r->deposit);number("fee_copper",r->fee);number("collected_copper",r->amount);
     number("wallet_before_copper",r->moneyBefore);number("wallet_after_copper",r->moneyAfter);
+    if(!r->collectionDecision.empty())
+    {
+        lua_pushstring(L,r->collectionDecision.c_str());lua_setfield(L,-2,"collection_decision_id");
+        lua_pushstring(L,r->collectionSnapshot.c_str());lua_setfield(L,-2,"collection_snapshot");
+    }
     // DB commit acknowledgement, buyer motivation and collection consent are
     // separate evidence. Never promote this in-memory observation by itself.
     lua_pushboolean(L,false);lua_setfield(L,-2,"durability_verified");return 1;

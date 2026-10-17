@@ -528,6 +528,12 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-auctio
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-collection-witness.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionCollectionLua.h"' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionCollectionWitness", &LuaPlayer::ReadSoulAuctionCollectionWitness }'
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionCollectNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionCollectLua.h"
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-collection-execution.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionCollectLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionCollectionOffer", &LuaPlayer::ReadSoulAuctionCollectionOffer }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SubmitSoulAuctionCollection", &LuaPlayer::SubmitSoulAuctionCollection }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonLootLua.h"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-loot-execution.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoDungeonLootLua.h"' \

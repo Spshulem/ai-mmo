@@ -50,7 +50,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
   test('earned auction native outcomes and own reassessment commit once without dispatch or inference',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
       SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
-    const id=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-200;
+    const id=crypto.randomUUID(),collectionId=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-200;
     const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
       bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000};
     const q={decision_id:id,character_guid:101,player_guid:101,channel:'activity',
@@ -113,15 +113,44 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,current-20000]);
       await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
         VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,current,'0'.repeat(64)]);
+      const collectionOffer={source:'native_auction_mail',listing_decision_id:id,boot_id:boot,
+        character_guid:101,native_generation:7,actor_generation:3,observed_at_ms:current,
+        native_snapshot:'fixture-exact-mail-and-wallet',mailbox_guid:'123',mail_id:9041,auction_id:9030,
+        item_id:2589,quantity:2,buyer_character_guid:102,sale_copper:80,buyout_copper:80,
+        deposit_returned_copper:10,fee_copper:4,collect_copper:86,wallet_copper:1000};
+      const collectionRequest={decision_id:collectionId,character_guid:101,player_guid:101,channel:'activity',
+        message:'Independently consider available proceeds',snapshot:'fixture-exact-mail-and-wallet|3',context:'',
+        collection_observation:collectionOffer,options:[{action:'collect_auction',description:'Take exact proceeds once'}]};
+      let collectionInferences=0;
+      const choiceApp=createAuthorityRoute(()=>db,(async(args)=>{
+        collectionInferences++;expect(args.budgetClass).toBe('background');
+        expect(JSON.parse(args.user).collection_observation).toEqual(collectionOffer);
+        return {parsed:{choice:'accept',action:'collect_auction',say:'',reason:'Independent fixture choice'},tokensIn:12,tokensOut:8};
+      }) as typeof completeStructured,undefined,async()=>snapshot);
+      expect((await post(choiceApp,'/decide',{...collectionRequest,
+        collection_observation:{...collectionOffer,mail_id:9042}})).status).toBe(409);
+      expect((await post(choiceApp,'/decide',{...collectionRequest,
+        collection_observation:{...collectionOffer,observed_at_ms:current-45001}})).status).toBe(409);
+      expect(collectionInferences).toBe(0);
+      expect((await post(choiceApp,'/decide',collectionRequest)).status).toBe(200);
+      expect(collectionInferences).toBe(1);
+      const claimBody={decision_id:collectionId,character_guid:101,player_guid:101,snapshot:collectionRequest.snapshot};
+      expect((await post(choiceApp,'/claim',claimBody)).status).toBe(200);
+      expect((await post(choiceApp,'/claim',claimBody)).status).toBe(409);
+      expect((await post(choiceApp,'/receipt',{decision_id:collectionId,character_guid:101,player_guid:101,outcome:'issued'})).status).toBe(200);
+      expect(await (await post(choiceApp,'/decide',{...collectionRequest,decision_id:crypto.randomUUID()})).json())
+        .toMatchObject({error:'collection_previous_attempt_consumed'});
+      const collectionTime=Date.now();
       const witness={format:'native-auction-collection-v1',evidence_source:'native_mail_take_money',boot_id:boot,
-        character_guid:101,actor_generation:3,native_generation:7,observed_at_ms:current-1000,
+        character_guid:101,actor_generation:3,native_generation:7,observed_at_ms:collectionTime,
         mail_id:9041,auction_id:9030,item_id:2589,quantity:2,buyer_character_guid:102,sale_copper:80,buyout_copper:80,
         deposit_returned_copper:10,fee_copper:4,collected_copper:86,wallet_before_copper:1000,wallet_after_copper:1086,
-        durability_verified:false};
+        durability_verified:false,collection_decision_id:collectionId,collection_snapshot:collectionOffer.native_snapshot};
       const collect=(w=witness)=>post(app,'/auction-reconcile',{...body,native_collection:w});
-      snapshot={...snapshot,now:Math.floor(current/1000),nowMs:current,
+      snapshot={...snapshot,now:Math.floor(collectionTime/1000),nowMs:collectionTime,
         mails:snapshot.mails.map(m=>m.id===9041?{...m,money:0}:m),sellerWalletCopper:1000};
       expect((await collect({...witness,boot_id:crypto.randomUUID()})).status).toBe(409);
+      expect((await collect({...witness,collection_decision_id:id})).status).toBe(409);
       expect(await (await collect()).json()).toMatchObject({recorded:false,phase:'collection_persistence_unconfirmed'});
       snapshot.sellerWalletCopper=1086;
       await db.query(`CREATE TRIGGER auction_inbox_fixture_failure BEFORE INSERT ON soul_event_inbox
@@ -139,9 +168,17 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       const collectionPayload=typeof collected.payload_json==='string'?JSON.parse(collected.payload_json):collected.payload_json;
       expect(collectionPayload.wallet_collection_verified).toBe(true);
       expect(collectionPayload.full_economy_lifecycle_certified).toBe(false);
+      const [[independent]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_life_event e
+        JOIN soul_event_inbox i ON i.event_id=e.event_id AND i.soul_id=e.actor_soul_id
+        WHERE e.source_identity='authority.auction_collection' AND e.source_boot_id=?
+        AND e.event_kind='auction.collection_settled' AND i.state='pending'`,[collectionId]);
+      expect(Number(independent.n)).toBe(1);
       const coverage=await inspectGameplayCoverage(db);
       expect(coverage.auction_settlement.native_seller_wallet_collections).toBe(1);
       expect(coverage.auction_settlement.collection_reassessed).toBe(0);
+      expect(coverage.auction_settlement.independently_consented_collections).toBe(1);
+      expect(coverage.auction_settlement.independent_collection_reassessed).toBe(0);
+      expect(coverage.auction_settlement.missing_witnesses).not.toContain('independent_collection_choice');
       expect(coverage.auction_settlement.missing_witnesses).toContain('buyer_need_and_funded_purchase');
     }finally{
       await db.query('DROP TRIGGER IF EXISTS auction_inbox_fixture_failure');
@@ -149,6 +186,10 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         WHERE e.source_identity='authority.auction' AND e.source_boot_id=?`,[id]);
       await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);
       await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
+      await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE e.source_identity='authority.auction_collection' AND e.source_boot_id=?`,[collectionId]);
+      await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction_collection' AND source_boot_id=?",[collectionId]);
+      await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[collectionId]);
       await db.query('DELETE FROM soul_native_actor_session WHERE soul_id=1');
       await db.query('DELETE FROM soul_native_runtime WHERE singleton=1');
       for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}

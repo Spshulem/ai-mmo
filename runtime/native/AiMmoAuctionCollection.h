@@ -4,13 +4,14 @@
 #include <deque>
 #include <string_view>
 
-// Evidence only. Nothing in this ledger can buy, take mail, alter money, grant
-// consent or retry a packet. Only the native money-taking handler records it.
+// Evidence and transient linkage to an independently claimed command. Nothing
+// here can buy, take mail, alter money, grant consent or retry a packet. Only
+// the native money-taking handler records an actual transfer.
 namespace AiMmoAuctionCollection
 {
 struct Receipt
 {
-    std::string boot;
+    std::string boot,collectionDecision,collectionSnapshot;
     uint64_t generation=0,observed=0;
     uint32_t body=0,mail=0,auction=0,item=0,count=0,buyer=0,bid=0,buyout=0,deposit=0,fee=0;
     uint32_t moneyBefore=0,moneyAfter=0,amount=0;
@@ -57,7 +58,17 @@ inline std::optional<Receipt> Parse(std::string const& subject,std::string const
 class Ledger
 {
     mutable std::mutex mutex;std::deque<Receipt> receipts;
+    struct Permit {std::string id,snapshot;uint32_t mail;uint64_t deadline;};
+    std::optional<Permit> collecting;
 public:
+    bool Begin(std::string const& id,std::string const& snapshot,uint32_t mail,uint64_t deadline)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if(collecting||!AiMmoSoulAuthority::ValidId(id)||snapshot.empty()||snapshot.size()>1000||!mail||!deadline)return false;
+        collecting=Permit{id,snapshot,mail,deadline};return true;
+    }
+    void End(std::string const& id)
+    {std::lock_guard<std::mutex> lock(mutex);if(collecting&&collecting->id==id)collecting.reset();}
     bool Record(Receipt r,std::string const& boot,uint64_t generation,uint32_t body,uint32_t mail,
         uint64_t now,uint32_t before,uint32_t after,uint32_t amount)
     {
@@ -68,6 +79,8 @@ public:
         r.moneyBefore=before;r.moneyAfter=after;
         std::lock_guard<std::mutex> lock(mutex);
         for(auto const& prior:receipts)if(prior.mail==mail)return false;
+        if(collecting&&collecting->mail==mail&&now<collecting->deadline)
+        {r.collectionDecision=collecting->id;r.collectionSnapshot=collecting->snapshot;}
         // Observation retention is bounded; eviction never rearms authority.
         if(receipts.size()==8)receipts.pop_front();
         receipts.push_back(r);return true;

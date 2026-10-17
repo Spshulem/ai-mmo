@@ -13,11 +13,13 @@ export const AuctionCollectionWitnessSchema = z.object({
   buyer_character_guid: positive, sale_copper: positive, buyout_copper: positive,
   deposit_returned_copper: uint, fee_copper: uint, collected_copper: positive,
   wallet_before_copper: uint, wallet_after_copper: uint, durability_verified: z.literal(false),
+  collection_decision_id: z.string().uuid().optional(), collection_snapshot: z.string().min(1).max(1000).optional(),
 }).strict().refine(w => w.sale_copper <= w.buyout_copper && w.buyout_copper <= 10000 &&
   w.deposit_returned_copper <= 1000 && w.fee_copper <= w.sale_copper &&
   w.sale_copper + w.deposit_returned_copper - w.fee_copper === w.collected_copper &&
   w.wallet_before_copper + w.collected_copper === w.wallet_after_copper &&
-  w.character_guid !== w.buyer_character_guid, "inconsistent native collection");
+  w.character_guid !== w.buyer_character_guid &&
+  Boolean(w.collection_decision_id) === Boolean(w.collection_snapshot), "inconsistent native collection");
 export type AuctionCollectionWitness = z.infer<typeof AuctionCollectionWitnessSchema>;
 
 /** Current native reader identity, not the old listing's body epoch. Collection
