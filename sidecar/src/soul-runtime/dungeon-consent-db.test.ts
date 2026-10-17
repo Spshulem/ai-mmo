@@ -5,7 +5,7 @@ import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { claimDungeonRun, claimDungeonRunFromNative, listDungeonPreparations, commitDungeonDispatch } from "./dungeon-consent-store.ts";
 import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
-import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
+import { hydrateDungeonPreparationOffer, dungeonPreparationOfferingEnabled } from "./dungeon-offer.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
@@ -92,6 +92,22 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       expect(await hydrateDungeonPreparationOffer(fixture,f.events[1],f.events[1].soul_id+100,cohort,true,now)).toEqual(offered);
     }else expect(offered).toBeNull();
     expect(await states(f)).toEqual([]);
+    // Five durable independent fixture choices still cannot dispatch while the
+    // pilot is consent-only. No native flags or production choices are changed.
+    const controls={AI_MMO_SOUL_DUNGEON_ENABLED:"0",AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED:"1",
+      SOUL_JEV_MODE:"hybrid",SOUL_JEV_SAMPLE_PERCENT:"0",SOUL_JEV_COHORT:[...cohort].join(",")};
+    const previous=Object.fromEntries(Object.keys(controls).map(key=>[key,process.env[key]]));
+    try{
+      Object.assign(process.env,controls);
+      expect(dungeonPreparationOfferingEnabled({mode:"hybrid",samplePercent:0,cohort:[...cohort]})).toBe(true);
+      const app=createContinuousLifeRoute(()=>fixture);
+      const response=await app.request("/dungeon-preparations/claim",{method:"POST",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify(f.input)});
+      expect(response.status).toBe(404);expect(await states(f)).toEqual([]);
+      const [[approvals]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_life_decision
+        WHERE decision_id IN (?) AND state='committed' AND model='gpt-5.6-luna'`,[f.decisions.map(d=>d.decision_id)]);
+      expect(Number(approvals.n)).toBe(5);
+    }finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
     const candidates=await listDungeonPreparations(fixture,boot,cohort);
     expect(candidates).toHaveLength(1);expect(candidates[0]?.run_id).toBe(f.decisions[0].activity.scope.constraints[0].slice(12));
     expect(candidates[0]?.native_execution_observed).toBe(false);

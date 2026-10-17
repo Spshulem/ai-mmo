@@ -1,7 +1,9 @@
 import "../test-env.ts";
 import { expect, test } from "bun:test";
 import { SoulLifeEventSchema, SoulLifeDecisionSchema, validateDecisionCapabilities } from "./continuous-life.ts";
-import { buildDungeonPreparationOffer, hydrateDungeonPreparationOffer, validateDungeonPreparationScope } from "./dungeon-offer.ts";
+import { buildDungeonPreparationOffer, hydrateDungeonPreparationOffer, validateDungeonPreparationScope,
+  dungeonPreparationOfferingEnabled } from "./dungeon-offer.ts";
+import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { lifeJudgment } from "./judgment.ts";
 
 function fixture() {
@@ -96,4 +98,49 @@ test("disabled offering does not query; enabled hydration uses only bounded pers
   expect(await hydrateDungeonPreparationOffer(db,f.events[0]!,101,f.cohort,false,f.now)).toBeNull();expect(calls).toBe(0);
   expect(await hydrateDungeonPreparationOffer(db,f.events[0]!,101,f.cohort,true,f.now)).toEqual(f.offer);
   expect(await hydrateDungeonPreparationOffer(db,f.events[0]!,999,f.cohort,true,f.now)).toBeNull();
+});
+
+test("consent-only staging permits fresh offers without enabling execution or widening the cohort",async()=>{
+  const f=fixture(),config={mode:"hybrid",samplePercent:0,cohort:[...f.cohort]};
+  const flags={AI_MMO_SOUL_DUNGEON_ENABLED:"0",AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED:"1",
+    AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED:"0"};
+  expect(dungeonPreparationOfferingEnabled(config,flags)).toBe(true);
+  expect(dungeonPreparationOfferingEnabled(config,{})).toBe(false);
+  expect(dungeonPreparationOfferingEnabled(config,{...flags,AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED:"true"})).toBe(false);
+  expect(dungeonPreparationOfferingEnabled(config,{AI_MMO_SOUL_DUNGEON_ENABLED:"1"})).toBe(true);
+  for(const change of [{mode:"off"},{mode:"shadow"},{samplePercent:1},{cohort:[...f.cohort].slice(1)},
+    {cohort:Array(100).fill(1)},{cohort:[0,...[...f.cohort].slice(1)]}])
+    expect(dungeonPreparationOfferingEnabled({...config,...change},flags)).toBe(false);
+  const db={query:async()=>[f.candidates.map(c=>({soul_id:c.event.soul_id,character_guid:c.characterGuid,
+    event_id:c.event.event_id,source_boot_id:f.boot,actor_generation:c.event.actor_generation,
+    occurred_at_ms:c.event.occurred_at_ms,observed_at_ms:c.event.observed_at_ms,payload_json:c.event.payload}))]} as any;
+  const offer=await hydrateDungeonPreparationOffer(db,f.events[0]!,101,f.cohort,
+    dungeonPreparationOfferingEnabled(config,flags),f.now);
+  expect(offer).toEqual(f.offer);expect(offer?.execution_available).toBe(false);
+  const {event}=choice(f);
+  expect(lifeJudgment({event,expected_motivation_version:1,awareness:{motivation:{summary:"Explore"},
+    self_assessment_required:false,current_activity:null}} as any,crypto.randomUUID(),crypto.randomUUID())).toBeNull();
+  expect(flags.AI_MMO_SOUL_DUNGEON_ENABLED).toBe("0");
+  expect(flags.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED).toBe("0");
+});
+
+test("consent-only HTTP mode cannot claim, dispatch, expose queue candidates or assert currency",async()=>{
+  const f=fixture(),settings={AI_MMO_SOUL_DUNGEON_ENABLED:"0",AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED:"1",
+    AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED:"0",SOUL_JEV_MODE:"hybrid",SOUL_JEV_SAMPLE_PERCENT:"0",
+    SOUL_JEV_COHORT:[...f.cohort].join(",")};
+  const old=Object.fromEntries(Object.keys(settings).map(key=>[key,process.env[key]]));let calls=0;
+  try{
+    Object.assign(process.env,settings);
+    const app=createContinuousLifeRoute(()=>{calls++;throw new Error("consent_only_must_not_touch_execution_store");},
+      (async()=>{throw new Error("execution_endpoints_must_not_infer")}) as any);
+    const post=(path:string,body:unknown)=>app.request(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const claim={boot_id:f.boot,fresh_event_ids:f.events.map(e=>e.event_id)},constraint=`dungeon_run:${f.offer.run_id}`;
+    expect(await (await app.request(`/dungeon-preparations/candidates?boot_id=${f.boot}`)).json()).toMatchObject({candidates:[]});
+    expect((await post("/dungeon-preparations/claim",claim)).status).toBe(404);
+    expect((await post("/dungeon-preparations/native-claim",{boot_id:f.boot,run_constraint:constraint,events:f.events})).status).toBe(404);
+    expect((await post("/dungeon-preparations/dispatch",{...claim,run_constraint:constraint})).status).toBe(404);
+    expect(await (await post("/dungeon-preparations/current",{boot_id:f.boot,run_id:f.offer.run_id,
+      dispatch_id:crypto.randomUUID(),lease_ids:f.events.map(e=>e.event_id)})).json()).toMatchObject({current:false});
+    expect(calls).toBe(0);
+  }finally{for(const [key,value] of Object.entries(old)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
 });

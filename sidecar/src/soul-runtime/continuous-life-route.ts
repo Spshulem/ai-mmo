@@ -25,7 +25,7 @@ import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts
 import { bindDungeonObservation,bindDungeonInstanceObservation } from "./dungeon-observation.ts";
 import { bindDungeonEncounterObservation } from "./dungeon-encounter-consent.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
-import { hydrateDungeonPreparationOffer } from "./dungeon-offer.ts";
+import { hydrateDungeonPreparationOffer, dungeonPreparationOfferingEnabled } from "./dungeon-offer.ts";
 import { hydrateDungeonLootOffer } from "./dungeon-loot-offer.ts";
 import {DungeonLootClaimSchema,DungeonLootCurrentSchema,DungeonLootNativeCurrentSchema,consumeDungeonLootOwner,currentDungeonLootNative,
   claimDungeonLoot,authorizeDungeonLootDispatch,listDungeonLootCandidates,DungeonLootClaimError} from "./dungeon-loot-store.ts";
@@ -168,9 +168,9 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
   const party = process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringObservationCohort(jevConfig()).has(event.soul_id)
     ? partyDepartureOpportunity(event) : null;
   const departure = party && body && party.character_guid === Number(body.character_guid) ? party : null;
-  const duelCohort=gatheringObservationCohort(jevConfig());
+  const dungeonConfig=jevConfig(),duelCohort=gatheringObservationCohort(dungeonConfig);
   const dungeonOffer = body ? await hydrateDungeonPreparationOffer(db,event,Number(body.character_guid),duelCohort,
-    process.env.AI_MMO_SOUL_DUNGEON_ENABLED === "1") : null;
+    dungeonPreparationOfferingEnabled(dungeonConfig)) : null;
   const encounterObservation = duelCohort.has(event.soul_id) && event.kind==="quest.snapshot" && body &&
     observedBody.success && observedBody.data.in_dungeon && observedBody.data.grouped && observedBody.data.map_id===36
     ? bindDungeonEncounterObservation(event.payload.dungeon_encounter_observation,Number(body.character_guid),

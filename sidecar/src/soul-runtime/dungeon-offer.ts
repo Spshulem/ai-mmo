@@ -21,6 +21,17 @@ export const DungeonPreparationOfferSchema = z.object({
   o.members.filter(m => m.observation.native_role === "damage").length === 3);
 export type DungeonPreparationOffer = z.infer<typeof DungeonPreparationOfferSchema>;
 
+/** The staged pilot must be able to ask five independent owners BEFORE native
+ * execution is enabled. This gate permits only a finite readiness-backed offer;
+ * it is deliberately not used by any lease, queue, dispatch or motor endpoint. */
+export function dungeonPreparationOfferingEnabled(config: {
+  mode: string; samplePercent: number; cohort: readonly number[];
+}, flags: Readonly<Record<string, string | undefined>> = process.env) {
+  return config.mode === "hybrid" && config.samplePercent === 0 && config.cohort.length === 100 &&
+    new Set(config.cohort).size === 100 && config.cohort.every(id => Number.isSafeInteger(id) && id > 0) &&
+    (flags.AI_MMO_SOUL_DUNGEON_ENABLED === "1" || flags.AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED === "1");
+}
+
 /** A roster suggestion is not any participant's consent or native permission.
  * Same-boot identities share a finite observation window, never a renewable run. */
 export function buildDungeonPreparationOffer(event: SoulLifeEvent,
