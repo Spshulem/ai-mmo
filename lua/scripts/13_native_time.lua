@@ -1,6 +1,7 @@
 -- Read-only fixed100 native time export. No models, gameplay, budget or consent.
-local T={pending={},ack={},failures=0,accepted=0,cursor=0}
+local T={pending={},ack={},failures=0,accepted=0,cursor=0,lookup_pending={},lookup_next={},lookups=0}
 AI_MMO.native_time=T
+local nextTick=0
 local bodies,seen={},{}
 for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]+') do
     local id=token:match('^%d+$') and tonumber(token)
@@ -8,15 +9,40 @@ for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]
     bodies[#bodies+1]=id;seen[id]=true
 end
 if #bodies~=100 then return end
+local function warmMapping(guid,now)
+    if T.lookups>=2 or T.lookup_pending[guid] or now<(T.lookup_next[guid] or 0) or
+        type(AI_MMO.find_playerbot_soul_async)~='function' then return end
+    local job={deadline=now+10};T.lookup_pending[guid]=job;T.lookups=T.lookups+1
+    local function finish(soul)
+        if T.lookup_pending[guid]~=job then return end
+        T.lookup_pending[guid]=nil;T.lookups=math.max(0,T.lookups-1)
+        T.lookup_next[guid]=os.time()+(soul and 0 or 10)
+        -- The shared authoritative resolver populates its own cache. Never
+        -- infer a soul identity here or retain a Player across an async call.
+    end
+    job.finish=finish
+    local ok,queued=pcall(AI_MMO.find_playerbot_soul_async,guid,finish)
+    if not ok or not queued then finish(nil) end
+end
 function T.tick()
+    local now=os.time()
+    if now<nextTick then return end
+    nextTick=now+1 -- timer and world-update lanes share one four-body budget
     local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
     if not C or not N or not N.boot_id or not AI_MMO.sidecar_post_async then return end
+    -- A stalled generic timer must not leave telemetry permanently in-flight.
+    -- These watchdogs retire evidence requests only; they never replay gameplay.
+    for _,job in pairs(T.pending)do if now>=job.deadline then job.finish(0,nil) end end
+    for _,job in pairs(T.lookup_pending)do if now>=job.deadline then job.finish(nil) end end
     for _=1,4 do
         T.cursor=T.cursor%#bodies+1;local guid=bodies[T.cursor]
-        local p=GetPlayerByGUID(guid)
+        local found,p=pcall(GetPlayerByGUID,guid)
+        if not found then p=nil end
         if p and not T.pending[guid] then
             local soul=AI_MMO.cached_playerbot_soul(p)
-            local ok,rows=pcall(function()return p:ReadSoulNativeTime()end)
+            if not soul then warmMapping(guid,now) end
+            local ok,rows=false,nil
+            if soul then ok,rows=pcall(function()return p:ReadSoulNativeTime()end) end
             if soul and ok and type(rows)=='table' then
                 for _,row in ipairs(rows) do
                     local key=tostring(row.boot_id)..':'..tostring(row.native_generation)
@@ -24,14 +50,16 @@ function T.tick()
                     if row.boot_id==N.boot_id and row.character_guid==guid and type(row.start_ms)=='number' and
                         (not ack or ack.key~=key or ack.start<row.start_ms) then
                         row.soul_id=soul;row.actor_generation=C.generation(p)
-                        T.pending[guid]=true;local finished=false
+                        local job={deadline=now+8};T.pending[guid]=job;local finished=false
                         local function done(status,raw)
-                            if finished then return end;finished=true;T.pending[guid]=nil
+                            if finished or T.pending[guid]~=job then return end
+                            finished=true;T.pending[guid]=nil
                             local parsed,result=pcall(AI_MMO.production_decode,raw)
                             if status==202 and parsed and type(result)=='table' and result.recorded==true then
                                 T.ack[guid]={key=key,start=row.start_ms};T.accepted=T.accepted+1
                             else T.failures=T.failures+1 end
                         end
+                        job.finish=done
                         local queued,sent=pcall(AI_MMO.sidecar_post_async,'/soul/life/native-time',row,nil,done)
                         if not queued or not sent then done(0,nil) end
                         CreateLuaEvent(function()done(0,nil)end,8000,1)
@@ -43,3 +71,7 @@ function T.tick()
     end
 end
 if type(CreateLuaEvent)=='function' then CreateLuaEvent(function()pcall(T.tick)end,1000,0) end
+-- The owning world-update hook remains available when the generic timer queue
+-- is delayed by population startup. It grants no action authority and retains
+-- the same rate, fixed100 scope, immutable receipts and bounded async lookups.
+if type(RegisterServerEvent)=='function' then RegisterServerEvent(13,function()pcall(T.tick)end) end
