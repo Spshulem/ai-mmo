@@ -48,6 +48,12 @@ local function make(id,opt)
   return true
  end
  function p:RegisterEvent(fn,_delay,repeats)for i=1,repeats do fn(0,0,repeats-i,self)end end
+ if opt.follow_witness then
+  function p:ReadSoulCoordinationFollow(peer,id)
+   self.witness_reads=(self.witness_reads or 0)+1
+   return {format='native-consented-follow-arrival-v1',decision_id=id,player_guid=peer.id,arrived_at_ms=2500}
+  end
+ end
  function p:SendChatMessageToPlayer(chatType,_lang,text,recipient)lines[#lines+1]={from=self.id,to=recipient.id,text=text,chat_type=chatType}end
  return p
 end
@@ -64,7 +70,7 @@ local function make_group(members,leader)
  return g
 end
 AI_MMO={
- chat_runtime={observe_group=function()end,group_context=function()return{}end,capture=function(p)return p end,resolve=function(p)return p end},
+ chat_runtime={observe_group=function()end,group_context=function()return{}end,capture=function(p)return p end,resolve=function(p)return p end,generation=function()return 3 end},
  is_playerbot_session=function(p)return p.bot end,
  cached_playerbot_soul=function(p)return p.bot and p.id or nil end,
  client_text=function(s)return s end,
@@ -151,9 +157,15 @@ os.getenv=function(name)
 end
 local authorityRequests,delayed={},{}
 local mode='independent'
+local followPosts={}
 AI_MMO.sidecar_post_async=function(path,body,_,callback)
  if path=='/playerbot/coordination-event'then receipts[#receipts+1]=body;callback(200,{});return end
  authorityRequests[#authorityRequests+1]={path=path,body=body}
+ if path=='/soul/authority/coordination-follow'then
+  followPosts[#followPosts+1]=body
+  callback(mode=='follow_delivery_retry' and #followPosts==1 and 503 or 200,{})
+  return
+ end
  if path=='/soul/authority/decide'then
   if mode=='failure'then callback(503,nil);return end
   if mode=='delay'then delayed[#delayed+1]=callback;return end
@@ -243,6 +255,15 @@ mode='target_change';bound=bound_trial(840,'attack my target')
 assert(not bound.bound_calls and #commands==0,'changed leader target during claim invalidates consent')
 mode='failure';bound=bound_trial(850,'attack my target')
 assert(not bound.bound_calls and #commands==0,'model failure cannot borrow the native binding')
+mode='follow_delivery_retry';followPosts={}
+bound=bound_trial(860,'follow me',{bot=true,bound=true,follow_witness=true})
+assert(bound.bound_calls==1 and bound.witness_reads==1 and #followPosts==2,
+ 'transport failure retries only the frozen witness, never the action or the native observation')
+assert(followPosts[1]==followPosts[2] and followPosts[1].native_witness.actor_generation==3,
+ 'same original Lua body generation and native arrival are retained across retry')
+mode='independent';followPosts={}
+bound=bound_trial(870,'follow me',{bot=true,bound=true,follow_witness=true,native_denied=true})
+assert(not bound.witness_reads and #followPosts==0,'failed dispatch cannot be converted into a movement witness')
 mode='independent'
 os.getenv=originalGetenv
 

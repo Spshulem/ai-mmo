@@ -42,6 +42,8 @@ jobs:
           python3 scripts/test-coordination-binding-install.py
           c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/coordination-binding.test.cpp -o /tmp/ai-mmo-coordination-binding-test
           /tmp/ai-mmo-coordination-binding-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/coordination-follow.test.cpp -o /tmp/ai-mmo-coordination-follow-test
+          /tmp/ai-mmo-coordination-follow-test
           c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/native-time.test.cpp -o /tmp/ai-mmo-native-time-test
           /tmp/ai-mmo-native-time-test
           python3 scripts/test-auction-collection-native.py

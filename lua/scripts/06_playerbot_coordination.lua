@@ -354,6 +354,30 @@ local function action_complete(intent,before,after)
     end
     return moved(before,after) or (not before.combat and after.combat) or (after.target and after.target~=before.target)
 end
+local function watch_native_follow(bot,speaker,decisionId)
+    if not bot.ReadSoulCoordinationFollow then return end
+    local botRef,peerRef=Chat.capture(bot),Chat.capture(speaker)
+    local generation=Chat.generation(bot)
+    local frozen,inFlight,done,attempts=nil,false,false,0
+    bot:RegisterEvent(function(_,_,_,liveBot)
+        if done or inFlight then return end
+        local peer=Chat.resolve(peerRef)
+        if Chat.resolve(botRef)~=liveBot or not peer then done=true;return end
+        if not frozen then
+            local ok,w=pcall(function()return liveBot:ReadSoulCoordinationFollow(peer,decisionId)end)
+            if not ok or type(w)~='table' then return end
+            -- Freeze the original native witness. Transport retries do not
+            -- dispatch again, renew consent, or observe a replacement body.
+            w.actor_generation=generation
+            frozen={decision_id=decisionId,character_guid=guid(liveBot),player_guid=guid(peer),native_witness=w}
+        end
+        attempts=attempts+1;inFlight=true
+        AI_MMO.sidecar_post_async('/soul/authority/coordination-follow',frozen,nil,function(status,body)
+            inFlight=false
+            if status==200 or status==409 or attempts>=4 then done=true end
+        end)
+    end,500,94)
+end
 local function issue(bot,speaker,channel,intent,readers,actors,reply,members,decisionId,nativeBinding,bindingRequired,expiresAt)
     local kind,command=intent.kind,command_for(intent,bot)
     local speakerRef,speakerGuid,speakerBot=Chat.capture(speaker),guid(speaker),is_bot(speaker)
@@ -379,6 +403,7 @@ local function issue(bot,speaker,channel,intent,readers,actors,reply,members,dec
     end
     persist(bot,speaker,channel,kind,command,invoked and 'issued' or 'rejected',id,before,nil,readers,actors,nil,intent.objective)
     if not invoked then return false end
+    if bindingRequired and kind=='follow_leader' then watch_native_follow(bot,speaker,decisionId) end
     local remaining,done=POLLS,false
     bot:RegisterEvent(function(_,_,_,liveBot)
         if done then return end

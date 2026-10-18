@@ -83,4 +83,10 @@ with tempfile.TemporaryDirectory(prefix='coordination-install-') as temporary:
         subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)], cwd=directory, check=True)
         duplicate = subprocess.run(['git', 'apply', '--check', str(patch)], cwd=directory, capture_output=True)
         assert duplicate.returncode != 0, 'duplicate patch application must not be accepted'
+        if module == 'mod-ale':
+            follow = root / 'runtime/patches/mod-ale-coordination-follow.patch'
+            subprocess.run(['git', 'apply', '--check', str(follow)], cwd=directory, check=True)
+            subprocess.run(['git', 'apply', str(follow)], cwd=directory, check=True)
+            subprocess.run(['git', 'apply', '--reverse', '--check', str(follow)], cwd=directory, check=True)
+            assert subprocess.run(['git', 'apply', '--check', str(follow)], cwd=directory, capture_output=True).returncode != 0
 print('coordination exact patch application and reverse checks passed')

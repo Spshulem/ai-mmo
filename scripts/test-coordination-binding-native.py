@@ -10,6 +10,8 @@ native = (root/'runtime/native/AiMmoCoordinationNative.h').read_text()
 native = native[native.index('namespace AiMmoCoordinationNative'):]
 lua = (root/'runtime/native/AiMmoCoordinationLua.h').read_text()
 lua = lua[lua.index('namespace LuaUnit'):]
+follow_lua = (root/'runtime/native/AiMmoCoordinationFollowLua.h').read_text()
+follow_lua = follow_lua[follow_lua.index('namespace AiMmoCoordinationFollow'):]
 patch = (root/'runtime/patches/mod-playerbots-coordination-binding.patch').read_text()
 # Exercise the exact action branches that will be installed, not a rewritten
 # interpretation of their target resolution. Canonical install/build is a
@@ -27,6 +29,7 @@ assert len(branches) in (2, 3)
 source = r'''
 #include "AiMmoContinuousDuel.h"
 #include "AiMmoCoordinationBinding.h"
+#include "AiMmoCoordinationFollow.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -36,6 +39,11 @@ source = r'''
 #include <variant>
 #include <vector>
 constexpr int LANG_UNIVERSAL=0;
+using int32=int32_t;
+constexpr int FOLLOW_MOTION_TYPE=14;
+struct MotionMaster{int type=0;int GetCurrentMovementGeneratorType(){return type;}};
+struct Spline{uint32_t id=10,progress=0;bool finalized=false;uint32_t GetId(){return id;}
+ int32 timePassed(){return progress;}bool Finalized(){return finalized;}};
 struct Guid{uint64_t n=0;uint32_t GetCounter()const{return n;}uint64_t GetRawValue()const{return n;}
  bool operator==(Guid b)const{return n==b.n;}bool operator!=(Guid b)const{return n!=b.n;}};
 using ObjectGuid=Guid;using GuidVector=std::vector<Guid>;
@@ -47,6 +55,7 @@ struct Unit{
  virtual ~Unit()=default;virtual Player* ToPlayer(){return nullptr;}
  Guid GetGUID(){return{id};}bool IsInWorld(){return world;}bool IsAlive(){return alive;}
  uint32_t GetMapId(){return map;}uint32_t GetInstanceId(){return instance;}uint32_t GetPhaseMask(){return phase;}
+ float GetPositionX(){return x;}float GetPositionY(){return 0;}float GetPositionZ(){return 0;}
 };
 struct Group{Guid leader{1000};Guid GetLeaderGUID(){return leader;}Guid GetGUID(){return{500};}};
 struct Session{bool bot=true;bool IsBot(){return bot;}};
@@ -54,6 +63,8 @@ struct Player:Unit{
  Session session;Group* group=nullptr;AI* ai=nullptr;uint32_t team=0;Guid target;
  bool teleport=false,flight=false,transport=false,trade=false,attackable=true;
  bool mutateTarget=false,duplicate=false;AiMmoSoulAuthority::Ledger soulChatAuthority;
+ MotionMaster motion;Spline spline;Spline* movespline=&spline;Unit* followTarget=nullptr;
+ MotionMaster* GetMotionMaster(){return &motion;}
  Player* ToPlayer()override{return this;}Session* GetSession(){return &session;}Group* GetGroup(){return group;}
  bool IsBeingTeleported(){return teleport;}bool IsInFlight(){return flight;}
  void* GetTransport(){return transport?this:nullptr;}void* GetTradeData(){return trade?this:nullptr;}
@@ -66,16 +77,20 @@ struct AI{bool real=false;Player* master=nullptr;bool IsRealPlayer(){return real
  Context* GetAiObjectContext(){return &context;}
  Unit* GetUnit(Guid g){return units.count(g.n)?units[g.n]:nullptr;}};
 AI* GET_PLAYERBOT_AI(Player* p){return p->ai;}
+struct ServerFacade{static ServerFacade& instance(){static ServerFacade f;return f;}Unit* GetChaseTarget(Player* p){return p->followTarget;}};
 namespace ObjectAccessor{Player* FindConnectedPlayer(Guid g){auto it=units.find(g.n);return it==units.end()?nullptr:it->second->ToPlayer();}}
 using Value=std::variant<std::string,uint64_t,Player*>;
-struct lua_State{std::map<int,Value> args;std::string snapshot;double observed=0;bool result=false;int nils=0;};
-void lua_pushnil(lua_State* l){++l->nils;}void lua_pushnumber(lua_State* l,double n){l->observed=n;}
+struct lua_State{std::map<int,Value> args;std::string snapshot,pendingText;double observed=0;bool result=false,text=false;int nils=0,tables=0;
+ std::map<std::string,std::string> strings;std::map<std::string,double> numbers;};
+void lua_pushnil(lua_State* l){++l->nils;}void lua_pushnumber(lua_State* l,double n){l->observed=n;l->text=false;}
+void lua_newtable(lua_State* l){++l->tables;}void lua_pushstring(lua_State* l,char const* s){l->pendingText=s;l->text=true;}
+void lua_setfield(lua_State* l,int,char const* key){if(l->text)l->strings[key]=l->pendingText;else l->numbers[key]=l->observed;}
 namespace ALE{
  template<class T>T CHECKVAL(lua_State* l,int i){return std::get<T>(l->args.at(i));}
  template<class T>T* CHECKOBJ(lua_State* l,int i){return std::get<T*>(l->args.at(i));}
  void Push(lua_State* l,bool v){l->result=v;}void Push(lua_State* l,std::string const& v){l->snapshot=v;}
 }
-''' + native + r'''
+''' + native + follow_lua + r'''
 struct AttackFixture{
  Player* bot;AI* botAI;Context* context=&::context;
  bool Attack(Unit* p){if(!p)return false;++attacks;attacked=p->id;return true;}
@@ -173,6 +188,25 @@ int main(){
  changed.args[7]=protectedScope->observed+10000;
  assert(LuaUnit::IssueSoulCoordinationCommand(&changed,&bot)==1&&!changed.result&&attacks==count);
  assert(!AiMmoSoulAuthority::Command("do attack my target")&&!AiMmoSoulAuthority::Command("do follow"));
+ bot.id=1;
+ auto follow=AiMmoCoordinationNative::Capture(&bot,&leader,"do follow");assert(follow);
+ follow->decision=decision();follow->observed-=2000;follow->expires=follow->observed+45000;
+ bot.followTarget=&leader;bot.motion.type=FOLLOW_MOTION_TYPE;
+ auto sample=AiMmoCoordinationFollow::SampleBody(&bot,&leader,*follow);
+ assert(sample.scope&&sample.following&&sample.px==20&&sample.motion==10);
+ bot.followTarget=&master;assert(!AiMmoCoordinationFollow::SampleBody(&bot,&leader,*follow).following);bot.followTarget=&leader;
+ auto initial=sample;initial.wall-=1500;initial.steady-=1500;
+ AiMmoCoordinationFollow::ledger.Begin(*follow,initial);
+ AiMmoCoordinationFollow::DispatchedNative(*follow,true);
+ auto* track=AiMmoCoordinationFollow::ledger.Get(1,follow->generation,follow->decision);assert(track);
+ auto moving=sample;moving.wall-=1000;moving.steady-=1000;moving.x=4;moving.motion=11;moving.progress=500;track->Observe(moving);
+ auto arrived=moving;arrived.wall+=500;arrived.steady+=500;arrived.x=11;arrived.progress=1000;track->Observe(arrived);assert(track->Read());
+ lua_State receipt;receipt.args={{2,&leader},{3,follow->decision}};
+ assert(LuaUnit::ReadSoulCoordinationFollow(&receipt,&bot)==1&&receipt.tables==1);
+ assert(receipt.strings["decision_id"]==follow->decision&&receipt.strings["target_guid"]=="1000");
+ assert(receipt.numbers["arrived_at_ms"]==arrived.wall&&receipt.numbers["actor_displacement"]==11);
+ leader.instance=3;lua_State replaced;replaced.args=receipt.args;
+ assert(LuaUnit::ReadSoulCoordinationFollow(&replaced,&bot)==1&&replaced.nils==1);leader.instance=0;
  bot.id=101;assert(!AiMmoCoordinationNative::Capture(&bot,&leader,"do follow"));
 }
 '''

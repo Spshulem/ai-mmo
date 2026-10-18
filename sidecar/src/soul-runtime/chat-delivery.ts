@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { SoulLifeEventSchema } from './continuous-life.ts';
 import type { Pool,RowDataPacket } from 'mysql2/promise';
 import { createHash } from 'node:crypto';
+import {inspectCoordinationFollows} from './coordination-follow.ts';
 
 const uint=z.number().int().nonnegative().max(0xffffffff),positive=uint.refine(n=>n>0);
 const clock=z.number().int().positive().safe();
@@ -93,5 +94,11 @@ export function summarizeChatDeliveries(rows:Record<string,any>[],window:{fromMs
 }
 export async function inspectChatDeliveries(db:Pick<Pool,'query'>,window:{fromMs:number;toMs:number;bootId:string;cohort:number[]}){
   const [rows]=await db.query<RowDataPacket[]>(CHAT_DELIVERY_SQL,[window.toMs,window.toMs,window.cohort,window.fromMs,window.toMs]);
-  return summarizeChatDeliveries(rows,window);
+  const speech=summarizeChatDeliveries(rows,window),follow=await inspectCoordinationFollows(db,window);
+  const complete=speech.targeted_whisper_native_dispatches>0&&speech.public_say_native_dispatches>0&&
+    speech.own_committed_reassessments===speech.targeted_whisper_native_dispatches+speech.public_say_native_dispatches&&
+    follow.grounded_action_links>0&&!speech.truncated&&!follow.truncated&&speech.rejected_witnesses===0&&follow.rejected_witnesses===0;
+  return {...speech,grounded_action_links:follow.grounded_action_links,consented_follow:follow,
+    status:complete?'native_lifecycle_observed':'coverage_gap',lifecycle_certified:complete,
+    missing_witnesses:speech.missing_witnesses.filter(w=>w!=='grounded_consented_action_link'||follow.grounded_action_links===0)};
 }
