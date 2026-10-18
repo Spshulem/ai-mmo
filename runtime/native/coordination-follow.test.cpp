@@ -10,9 +10,15 @@ int main(){
     auto good=ready();good.Observe(at(2000,8));assert(!good.Read());good.Observe(at(2500,11));assert(good.Read());
     auto original=good.Read();good.Observe(at(90000,999));assert(good.Read()->finish.wall==original->finish.wall);
     for(int mode=0;mode<9;++mode){auto t=ready();auto s=at(2000,11);
-        if(mode==0)s.scope=false;if(mode==1)s.following=false;if(mode==2)s.motion=12;
-        if(mode==3)s.progress=400;if(mode==4)s.steady=4000;if(mode==5)s.px=10;
-        if(mode==6)s.x=100;if(mode==7)s.wall=46000;if(mode==8)s.x=NAN;
+        if(mode==0)s.scope=false;
+        if(mode==1)s.following=false;
+        if(mode==2)s.motion=12;
+        if(mode==3)s.progress=400;
+        if(mode==4)s.steady=4000;
+        if(mode==5)s.px=10;
+        if(mode==6)s.x=100;
+        if(mode==7)s.wall=46000;
+        if(mode==8)s.x=NAN;
         t.Observe(s);t.Observe(at(2500,11));assert(!t.Read());}
     Track failed(request(),start());failed.Dispatched(false);failed.Observe(at(1500,4));failed.Observe(at(2000,11));assert(!failed.Read());
     auto old=at(1500,4);old.motion=10;Track noNew(request(),start());noNew.Dispatched(true);noNew.Observe(old);noNew.Observe(at(2000,11));assert(!noNew.Read());
