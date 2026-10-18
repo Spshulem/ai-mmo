@@ -68,3 +68,19 @@ diff --git a/src/Ai/Base/Actions/FollowActions.cpp b/src/Ai/Base/Actions/FollowA
      {
          if (fTarget->HasUnitState(UNIT_STATE_IN_FLIGHT))
              return false;
+@@ -277,7 +290,14 @@
+     }
+
+     float distance = 0.f;
+-    if (!target.empty())
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do follow"))
++    {
++        auto* leader = AiMmoCoordinationNative::PeekLeader(bot, *binding);
++        if (!leader) return false;
++        distance = bot->GetDistance(leader);
++    }
++    else if (!target.empty())
+     {
+         distance = AI_VALUE2(float, "distance", target);
+     }

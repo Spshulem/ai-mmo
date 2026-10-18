@@ -59,6 +59,14 @@ bool FollowAction::Execute(Event /*event*/)
     {
         if (fTarget->HasUnitState(UNIT_STATE_IN_FLIGHT))
             return false;
+// Omitted unrelated source.
+    }
+
+    float distance = 0.f;
+    if (!target.empty())
+    {
+        distance = AI_VALUE2(float, "distance", target);
+    }
 ''',
     },
 }

@@ -199,7 +199,7 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-coordination-binding.patch" \
   "src/Ai/Base/Actions/AttackAction.cpp" 'AiMmoCoordinationNative::TakeLeader' \
   "src/Ai/Base/Actions/FollowActions.cpp" 'AiMmoCoordinationNative::TakeLeader' \
-  "src/Ai/Base/Actions/FollowActions.cpp" 'AiMmoCoordinationNative::PeekLeader'
+  "src/Ai/Base/Actions/FollowActions.cpp" 'distance = bot->GetDistance(leader);'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-chat-audience.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"

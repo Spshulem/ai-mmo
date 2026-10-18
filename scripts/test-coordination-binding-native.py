@@ -23,11 +23,12 @@ for i, line in enumerate(added):
             depth+=added[end].count('{')-added[end].count('}')
             if depth==0:
                 branches.append('\n'.join(added[i:end+1]));break
-assert len(branches) == 2
+assert len(branches) in (2, 3)
 source = r'''
 #include "AiMmoContinuousDuel.h"
 #include "AiMmoCoordinationBinding.h"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <optional>
@@ -42,7 +43,7 @@ template<class T>struct Slot{T value;void Set(T v){value=v;}};
 struct Context{template<class T>Slot<T>* GetValue(char const*){static Slot<T> slot;return &slot;}} context;
 struct Player;struct AI;
 struct Unit{
- uint32_t id=0,map=0,instance=0,phase=1;bool world=true,alive=true;
+ uint32_t id=0,map=0,instance=0,phase=1;float x=0;bool world=true,alive=true;
  virtual ~Unit()=default;virtual Player* ToPlayer(){return nullptr;}
  Guid GetGUID(){return{id};}bool IsInWorld(){return world;}bool IsAlive(){return alive;}
  uint32_t GetMapId(){return map;}uint32_t GetInstanceId(){return instance;}uint32_t GetPhaseMask(){return phase;}
@@ -56,6 +57,7 @@ struct Player:Unit{
  Player* ToPlayer()override{return this;}Session* GetSession(){return &session;}Group* GetGroup(){return group;}
  bool IsBeingTeleported(){return teleport;}bool IsInFlight(){return flight;}
  void* GetTransport(){return transport?this:nullptr;}void* GetTradeData(){return trade?this:nullptr;}
+ float GetDistance(Unit* p){return std::abs(x-p->x);}
  uint32_t GetTeamId(){return team;}Guid GetTarget(){return target;}bool IsValidAttackTarget(Unit*){return attackable;}
  void Whisper(std::string const&,int,Player*);
 };
@@ -90,13 +92,21 @@ struct FollowFixture{
   return bot->ai->master&&Follow(bot->ai->master);
  }
 };
+struct FollowUsefulFixture{
+ Player* bot;float formationDistance=0;
+ bool Allows(){
+  float distance=formationDistance;
+''' + (branches[2] if len(branches)>2 else '') + r'''
+  return distance>8;
+ }
+};
 void Player::Whisper(std::string const& command,int,Player* receiver){
  assert(receiver==this);
  // Existing enrolled native chat permission rejects these do-commands without
  // its own permit. This adapter must not open, bypass or modify that gate.
  if(AiMmoSoulAuthority::Selected(id))return;
  if(mutateTarget)ObjectAccessor::FindConnectedPlayer(group->leader)->target={997};
- auto act=[&]{if(command=="do attack my target")AttackFixture{this,ai}.Execute();else FollowFixture{this}.Execute();};
+ auto act=[&]{if(command=="do attack my target")AttackFixture{this,ai}.Execute();else if(FollowUsefulFixture{this}.Allows())FollowFixture{this}.Execute();};
  act();if(duplicate)act();
 }
 ''' + lua + r'''
@@ -106,7 +116,7 @@ int main(){
  setenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS",cohort.c_str(),1);
  setenv("AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS","2",1);
  AiMmoContinuousDuel::BindBoot("00000000-0000-4000-8000-000000000001");
- Player bot,leader,master;bot.id=1;leader.id=1000;master.id=999;leader.target={998};master.target={997};
+ Player bot,leader,master;bot.id=1;leader.id=1000;master.id=999;leader.target={998};master.target={997};leader.x=20;
  Unit enemy,other;enemy.id=998;other.id=997;
  units={{1,&bot},{1000,&leader},{999,&master},{998,&enemy},{997,&other}};
  Group group;bot.group=leader.group=&group;AI ai;bot.ai=&ai;ai.master=&master;
@@ -144,6 +154,13 @@ int main(){
    bot.world=leader.alive=bot.session.bot=true;bot.teleport=leader.flight=bot.transport=leader.trade=false;
    leader.instance=leader.team=0;leader.phase=1;group.leader={1000};ai.real=false;
   }
+ }
+ // A nearby actual leader is not useful even when the old formation is far.
+ {
+  auto scope=AiMmoCoordinationNative::Capture(&bot,&leader,"do follow");assert(scope);
+  scope->decision=decision();scope->expires=scope->observed+10000;
+  AiMmoCoordinationBinding::Dispatch dispatch(*scope,scope->observed,true);assert(dispatch.Admitted());
+  leader.x=4;assert(!(FollowUsefulFixture{&bot,100}.Allows()));leader.x=20;
  }
  auto r=AiMmoCoordinationNative::Capture(&bot,&leader,"do attack my target");assert(r);
  lua_State changed;changed.args={{2,&leader},{3,std::string("do attack my target")},{4,decision()},
