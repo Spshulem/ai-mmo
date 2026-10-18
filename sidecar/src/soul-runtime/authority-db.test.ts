@@ -1,7 +1,8 @@
 import '../test-env.ts';
 import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import mysql,{type Pool} from 'mysql2/promise';
-import {createAuthorityRoute} from './authority-route.ts';
+import {createAuthorityRoute as authorityRoute} from './authority-route.ts';
+import {CURRENT_NATIVE_BODY_SQL,readCurrentNativeBody} from './current-native-body.ts';
 import {inspectAuthority} from './authority-inspector.ts';
 import {digest} from './authority.ts';
 import {ContinuousLifeStore} from './continuous-life-store.ts';
@@ -11,6 +12,16 @@ import type {AuctionSnapshot} from '../owned-auction-receipt.ts';
 import {inspectGameplayCoverage} from './gameplay-coverage.ts';
 import type {PurchaseSnapshot} from './auction-purchase.ts';
 import type {PickupSnapshot} from './auction-pickup.ts';
+
+// Exercise the real native-body query against an owned character fixture,
+// never a real realm row or a fabricated legacy session registration.
+const createAuthorityRoute:typeof authorityRoute=(...args)=>{
+  args[6]=async(db,soul,body)=>readCurrentNativeBody({execute:((sql:string,values:any[])=>{
+    if(sql!==CURRENT_NATIVE_BODY_SQL)throw new Error('unexpected_native_fixture_query');
+    return db.execute(sql.replace('acore_characters.characters','authority_native_body_fixture'),values);
+  }) as any},soul,body);
+  return authorityRoute(...args);
+};
 
 // Opt-in remote integration suite. Copies TABLE STRUCTURE, never realm rows.
 // All mutations occur in a randomly named test database that this process owns.
@@ -31,6 +42,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     const migration=await Bun.file(process.env.AUTHORITY_MIGRATION_PATH??new URL('../../../sql/ai_mmo/039_soul_decision_authority.sql',import.meta.url)).text();
     await db.query(migration);
+    await db.query('CREATE TABLE authority_native_body_fixture(guid BIGINT UNSIGNED PRIMARY KEY,online TINYINT NOT NULL)');
     await db.query("INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone) VALUES(1,1,1,'AuthorityFixture',?,'alliance','fixture')",[JSON.stringify({vibe:'cautious'})]);
     // Derive required mapping defaults from native schema; no live character is used.
     await db.query("INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class) VALUES(1,101,1,1,1)");
@@ -49,6 +61,21 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     options:[{action:'invite',description:'Attempt a party invitation to this player'}]});
   const post=(app:ReturnType<typeof createAuthorityRoute>,path:string,body:unknown)=>app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const infer=(choice='accept')=>(async()=>({parsed:{choice,action:choice==='accept'?'invite':null,say:choice==='accept'?'I can try inviting you.':'Not right now.',reason:'current preference'},tokensIn:12,tokensOut:8})) as typeof completeStructured;
+  const nativeBody=async(boot:string,now:number)=>{
+    await db.query('INSERT INTO authority_native_body_fixture(guid,online) VALUES(101,1) ON DUPLICATE KEY UPDATE online=1');
+    await db.query("DELETE FROM soul_life_event WHERE dedupe_key LIKE 'authority-body-fixture:%'");
+    await db.query(`INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)
+      ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,now-20000]);
+    const id=crypto.randomUUID(),payload={recovery:{map_id:0,instance_id:0,generation:3,native_generation:7,
+      home_map_id:0,in_dungeon:false,grouped:false,can_return_home:true,at_home:true},
+      dungeon_observation:{character_guid:101,actor_generation:3,native_generation:7}};
+    await db.query(`INSERT INTO soul_life_event(event_id,source_kind,source_identity,source_boot_id,dedupe_key,
+      event_kind,actor_soul_id,actor_generation,occurred_at_ms,observed_at_ms,audience,authority,
+      payload_version,payload_hash,payload_json) VALUES(?,'native','worldserver.quest',?,?,'quest.snapshot',1,3,?,?,'self','observed',1,?,?)`,
+      [id,boot,'authority-body-fixture:'+boot,now,now,digest(payload),JSON.stringify(payload)]);
+    const [[legacy]]=await db.query<any[]>('SELECT COUNT(*) n FROM soul_native_actor_session WHERE soul_id=1');
+    expect(Number(legacy.n)).toBe(0);
+  };
   test('earned auction native outcomes and own reassessment commit once without dispatch or inference',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
       SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
@@ -116,8 +143,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       const boot=crypto.randomUUID(),current=Date.now();
       await db.query(`INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)
         ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,current-20000]);
-      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
-        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,current,'0'.repeat(64)]);
+      await nativeBody(boot,current);
       const collectionOffer={source:'native_auction_mail',listing_decision_id:id,boot_id:boot,
         character_guid:101,native_generation:7,actor_generation:3,observed_at_ms:current,
         native_snapshot:'fixture-exact-mail-and-wallet',mailbox_guid:'123',mail_id:9041,auction_id:9030,
@@ -232,8 +258,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         [listingId,'0'.repeat(64),'0'.repeat(64),JSON.stringify(listing)]);
       await db.query(`INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)
         ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,now-10000]);
-      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
-        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,now,'0'.repeat(64)]);
+      await nativeBody(boot,now);
       expect((await post(app,'/decide',q)).status).toBe(409);expect(reads).toBe(0);
       process.env.AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED='1';
       for(const change of [{auction_id:31},{boot_id:crypto.randomUUID()},{observed_at_ms:now-45001}])
@@ -330,8 +355,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         [purchaseId,digest(pq),digest(pq.snapshot),JSON.stringify(pq),JSON.stringify(purchase),now-10000,now+45000]);
       await db.query(`INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)
         ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),started_ms=VALUES(started_ms)`,[boot,now-20000]);
-      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
-        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,now,'0'.repeat(64)]);
+      await nativeBody(boot,now);
       expect((await post(app,'/decide',q)).status).toBe(409);expect(reads).toBe(0);
       process.env.AI_MMO_SOUL_AUCTION_PICKUP_ENABLED='1';
       for(const change of [{mail_id:41},{boot_id:crypto.randomUUID()},{observed_at_ms:now-45001}])
@@ -692,8 +716,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
       const boot=crypto.randomUUID(),id=crypto.randomUUID(),now=Date.now(),snapshot='7:101:0:55:0:0:1:0:0';
       await db.query('UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1',[boot,now-10000]);
-      await db.query(`INSERT INTO soul_native_actor_session(soul_id,character_guid,boot_id,generation,sequence_number,online,observed_ms,payload_hash)
-        VALUES(1,101,?,3,1,1,?,?) ON DUPLICATE KEY UPDATE boot_id=VALUES(boot_id),generation=3,online=1,observed_ms=VALUES(observed_ms)`,[boot,now,'0'.repeat(64)]);
+      await nativeBody(boot,now);
       await db.query(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,request_hash,snapshot_hash,request_json,
         result_json,state,created_at,deadline) VALUES(?,1,101,101,?,?,?,?,'observed',FROM_UNIXTIME(?/1000),NOW())`,
         [id,'0'.repeat(64),digest(snapshot),JSON.stringify({snapshot}),JSON.stringify({choice:'accept',action:'queue_warsong',dispatch_outcome:'issued'}),now-3000]);

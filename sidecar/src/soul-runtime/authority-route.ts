@@ -25,6 +25,7 @@ import { AuctionPurchaseWitnessSchema,purchaseMatchesListing,purchaseMatchesCons
 import { AuctionPickupWitnessSchema,pickupMatchesPurchase,pickupMatchesConsent,
   pickupMailCurrent,readPickupSnapshot,reconcilePickup,type AuctionPickupOffer } from './auction-pickup.ts';
 import { SoulLifeEventSchema } from './continuous-life.ts';
+import { readCurrentNativeBody } from './current-native-body.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
@@ -58,7 +59,8 @@ const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGu
 };
 
 export function createAuthorityRoute(getDb=pool, infer=completeStructured, completedPvp=verifyPvpCompletion,
-  auctionSnapshot=readAuctionSnapshot,purchaseSnapshot=readPurchaseSnapshot,pickupSnapshot=readPickupSnapshot) {
+  auctionSnapshot=readAuctionSnapshot,purchaseSnapshot=readPurchaseSnapshot,pickupSnapshot=readPickupSnapshot,
+  currentBody=readCurrentNativeBody) {
   const app=new Hono();
   app.post('/decide',zValidator('json',AuthorityRequestSchema),async c=>{
     const q=c.req.valid('json'), db=getDb(), conn=await db.getConnection();
@@ -79,12 +81,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           config.cohort.length!==100||new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
           await conn.rollback();return c.json({error:'pickup_disabled_or_outside_fixed_cohort'},409);
         }
-        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
-          CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_runtime r
-          JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
-          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[mapping[0].soul_id,q.character_guid]);
-        const actor=actors[0];
-        if(!actor||actor.boot_id!==o.boot_id||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
+        const actor=await currentBody(conn,Number(mapping[0].soul_id),q.character_guid);
+        if(!actor||actor.boot_id!==o.boot_id||actor.native_generation!==o.native_generation||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
           Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
           o.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-o.observed_at_ms>45000||
           !await verifiedPickupPurchase(conn,o,Number(mapping[0].soul_id))){
@@ -109,14 +107,10 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         }
         const [listings]=await conn.execute<RowDataPacket[]>('SELECT * FROM soul_authority_decision WHERE decision_id=?',[o.listing_decision_id]);
         const listing=listings[0];
-        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
-          CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_runtime r
-          JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
-          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[mapping[0].soul_id,q.character_guid]);
-        const actor=actors[0];
+        const actor=await currentBody(conn,Number(mapping[0].soul_id),q.character_guid);
         if(!listing||Number(listing.soul_id)===Number(mapping[0].soul_id)||
           !config.cohort.includes(Number(listing.soul_id))||!purchaseMatchesListing(o,listing)||
-          !actor||actor.boot_id!==o.boot_id||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
+          !actor||actor.boot_id!==o.boot_id||actor.native_generation!==o.native_generation||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
           Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
           o.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-o.observed_at_ms>45000){
           await conn.rollback();return c.json({error:'purchase_opportunity_not_current'},409);
@@ -139,12 +133,9 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         const [listings]=await conn.execute<RowDataPacket[]>('SELECT * FROM soul_authority_decision WHERE decision_id=?',
           [o.listing_decision_id]);
         const listing=listings[0];
-        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
-          UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_native_runtime r JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
-          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[mapping[0].soul_id,q.character_guid]);
-        const actor=actors[0];
+        const actor=await currentBody(conn,Number(mapping[0].soul_id),q.character_guid);
         if(!listing||Number(listing.soul_id)!==Number(mapping[0].soul_id)||!collectionMatchesSale(o,listing)||
-          !actor||actor.boot_id!==o.boot_id||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
+          !actor||actor.boot_id!==o.boot_id||actor.native_generation!==o.native_generation||Number(actor.generation)!==o.actor_generation||Number(actor.online)!==1||
           Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
           o.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-o.observed_at_ms>45000){
           await conn.rollback();return c.json({error:'collection_opportunity_not_current'},409);
@@ -312,13 +303,9 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           config.cohort.length!==100||!config.cohort.includes(Number(row.soul_id))){
           await conn.rollback();return c.json({recorded:false,error:'pvp_witness_scope'},409);
         }
-        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT r.boot_id,r.started_ms,
-          UNIX_TIMESTAMP(NOW(3))*1000 now_ms,s.generation,s.online,s.observed_ms
-          FROM soul_native_runtime r JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
-          WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[row.soul_id,q.character_guid]);
-        const actor=actors[0];
+        const actor=await currentBody(conn,Number(row.soul_id),q.character_guid);
         try {
-          if(!actor)throw new Error('actor_absent');
+          if(!actor||actor.native_generation!==q.native_witness.native_generation)throw new Error('actor_absent_or_changed');
           nativeWitness=validatePvpNativeWitness(q.native_witness,{characterGuid:q.character_guid,snapshot:q.snapshot,
             instanceId:q.instance_id,phase:q.phase,createdAtMs:Number(row.created_ms),nowMs:Number(actor.now_ms),
             bootId:String(actor.boot_id),bootStartedMs:Number(actor.started_ms),actorGeneration:Number(actor.generation),
@@ -366,12 +353,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         !config.cohort.includes(Number(listings[0].soul_id))||!purchaseMatchesListing(w,listings[0],false)){
         await conn.rollback();return c.json({recorded:false,reason:'purchase_listing_mismatch'},409);
       }
-      const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
-        CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_runtime r
-        JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
-        WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[row.soul_id,w.character_guid]);
-      const actor=actors[0];
-      if(!actor||actor.boot_id!==w.boot_id||Number(actor.generation)!==w.actor_generation||Number(actor.online)!==1||
+      const actor=await currentBody(conn,Number(row.soul_id),w.character_guid);
+      if(!actor||actor.boot_id!==w.boot_id||actor.native_generation!==w.native_generation||Number(actor.generation)!==w.actor_generation||Number(actor.online)!==1||
         Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
         w.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-w.observed_at_ms>300000){
         await conn.rollback();return c.json({recorded:false,reason:'purchase_actor_not_current'},409);
@@ -422,12 +405,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       }
       const purchase=await verifiedPickupPurchase(conn,w,Number(row.soul_id));
       if(!purchase){await conn.rollback();return c.json({recorded:false,reason:'pickup_purchase_mismatch'},409);}
-      const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
-        CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_runtime r
-        JOIN soul_native_actor_session s ON s.boot_id=r.boot_id
-        WHERE r.singleton=1 AND s.soul_id=? AND s.character_guid=?`,[row.soul_id,w.character_guid]);
-      const actor=actors[0];
-      if(!actor||actor.boot_id!==w.boot_id||Number(actor.generation)!==w.actor_generation||Number(actor.online)!==1||
+      const actor=await currentBody(conn,Number(row.soul_id),w.character_guid);
+      if(!actor||actor.boot_id!==w.boot_id||actor.native_generation!==w.native_generation||Number(actor.generation)!==w.actor_generation||Number(actor.online)!==1||
         Number(actor.observed_ms)>Number(actor.now_ms)||Number(actor.now_ms)-Number(actor.observed_ms)>120000||
         w.observed_at_ms>Number(actor.now_ms)||Number(actor.now_ms)-w.observed_at_ms>300000){
         await conn.rollback();return c.json({recorded:false,reason:'pickup_actor_not_current'},409);
@@ -482,13 +461,9 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           phase:result.auction_phase,auction_id:prior?.auction,collection_verified:false});
       }
       if(collection){
-        const [actors]=await conn.execute<RowDataPacket[]>(`SELECT s.generation,s.online,s.observed_ms,r.boot_id,
-          CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms FROM soul_native_actor_session s
-          JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=s.boot_id
-          WHERE s.soul_id=? AND s.character_guid=?`,[row.soul_id,journal.owner]);
-        const actor=actors[0];
+        const actor=await currentBody(conn,Number(row.soul_id),journal.owner);
         try{
-          if(!prior||!actor)throw new Error('missing_collection_binding');
+          if(!prior||!actor||actor.native_generation!==collection.native_generation)throw new Error('missing_collection_binding');
           validateCollectionContext(collection,{boot:actor.boot_id,body:journal.owner,generation:Number(actor.generation),
             online:Number(actor.online)===1,actorObservedMs:Number(actor.observed_ms),nowMs:Number(actor.now_ms)});
         }catch{await conn.rollback();return c.json({recorded:false,reason:'auction_collection_actor_not_current'},409);}
