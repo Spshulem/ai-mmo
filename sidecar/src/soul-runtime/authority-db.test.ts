@@ -518,12 +518,12 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
   test('native directed speech atomically persists exact metadata, inbox and private-only memory without replay',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
       SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
-    const ids:string[]=[];
+    const ids:string[]=[],boots:string[]=[];
     try{
       process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
       process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
       for(const channel of ['whisper','say'] as const){
-        const now=Date.now(),boot=crypto.randomUUID(),id=crypto.randomUUID();ids.push(id);
+        const now=Date.now(),boot=crypto.randomUUID(),id=crypto.randomUUID();ids.push(id);boots.push(boot);
         await nativeBody(boot,now);
         const o={format:'native-directed-chat-context-v1' as const,boot_id:boot,channel,snapshot:'',
           character_guid:101,native_generation:7,recipient_guid:202,recipient_native_generation:8,
@@ -569,6 +569,10 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
         await db.query('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
       }
       await db.query("DELETE FROM memory WHERE content IN ('speech transaction fixture','speech reply fixture')");
+      for(const boot of boots){
+        await db.query('DELETE FROM soul_life_event WHERE dedupe_key=?',['authority-body-fixture:'+boot]);
+        await db.query('DELETE FROM soul_native_runtime WHERE singleton=1 AND boot_id=?',[boot]);
+      }
       for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
     }
   });
