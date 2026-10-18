@@ -33,8 +33,11 @@ export function decisionsBody(input: JevRequest) {
     // shared offered_actions. Avoid duplicating them in large option sets;
     // retain every context fact, candidate, uncertainty and reflection criterion.
     // Inputs still above the unchanged bound fail closed before reservation.
-    action.instructions += " Choice descriptions reference their exact definitions in shared input.offered_actions; read those definitions before choosing.";
-    action.choices = action.choices.map(({ value }) => ({ value, description: `offered_actions[${JSON.stringify(value)}]` }));
+    // Use the exact key, with the lookup path stated once above the choices.
+    // Repeating a JSON-escaped path per choice can itself push ordinary 22-choice
+    // snapshots over the bound. Keep the documented description string field.
+    action.instructions += " Each choice's description is its exact key in shared input.offered_actions; read that definition before choosing.";
+    action.choices = action.choices.map(({ value }) => ({ value, description: value }));
   }
   return body;
 }
