@@ -43,6 +43,24 @@ Still required: durable listing receipt reconciliation, demand-driven buyers, pu
 
 ## Read-only native reconciliation
 
+The complete-stack native handler now retains a bounded, read-only listing
+witness: original item GUID and quantity, auction identity, body/native epoch,
+boot, exact quote, deposit and before/after wallet. It records after the normal
+transaction is submitted and explicitly does not certify database durability.
+The ledger cannot submit an auction or replay a packet. The Lua reader refuses
+human-controlled actors and stale boot/body evidence.
+
+New loot observations retain their original native body identity in the durable
+pre-dispatch journal. Reconciliation requires that original identity, the
+independently admitted exact earned stock, fresh continuous-body evidence and
+matching persisted auction/item/inventory/wallet before projecting
+`auction.native_listing_verified` into the seller's own inbox atomically.
+Legacy journals remain readable but cannot acquire retroactive body attribution.
+The coverage reader counts this stage and its committed Luna reassessment
+separately. It does not join unrelated purchases or collections into a sale;
+the complete joined settlement and sustained production acceptance remain
+separate gates. No trial marker is rearmed by this observation path.
+
 `bun run scripts/reconcile-owned-auction.ts --intent <private-intent.json>` reads
 the native trial intent and verifies the exact auction/item/owner/count/quote,
 inventory removal and recorded deposit. Save its output privately. On later

@@ -9,6 +9,9 @@ import { collectionMatchesConsent } from "./auction-collection-choice.ts";
 import { AuctionPurchaseWitnessSchema,purchaseMatchesConsent } from './auction-purchase.ts';
 import { AuctionPickupWitnessSchema,pickupMatchesConsent } from './auction-pickup.ts';
 import { digest } from "./authority.ts";
+import {AuctionJournalSchema,auctionJournalMatches} from './auction-reconciliation.ts';
+import {AuctionListingWitnessSchema,listingMatchesOrigin} from './auction-listing.ts';
+import {NativeListingReceipt,EarnedAuctionIntent} from '../owned-auction-receipt.ts';
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -87,6 +90,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
   const bg = { accepted: 0, dispatched: 0, entered: 0, native_end_observed: 0, persisted_result_projected: 0, reassessed: 0,
     boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0 };
   const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0,
+    native_boot_body_listings:0,listing_reassessed:0,rejected_listing_witnesses:0,
     native_seller_wallet_collections: 0, collection_reassessed: 0, rejected_collection_witnesses: 0,
     independently_consented_collections: 0, independent_collection_reassessed: 0,
     buyer_choices:0,buyer_dispatches:0,need_grounded_native_purchases:0,purchase_reassessed:0,rejected_purchase_witnesses:0,
@@ -126,6 +130,21 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     ah.dispatched++;
     if (!row.intent_hash || !Number(row.listed)) continue;
     ah.earned_listing++;
+    const listingResult=decode(row.result_json??{});
+    if(listingResult.auction_native_listing){
+      try{
+        const w=AuctionListingWitnessSchema.parse(listingResult.auction_native_listing);
+        const j=AuctionJournalSchema.parse(JSON.stringify(listingResult.auction_listing_journal));
+        const receipt=NativeListingReceipt.parse(listingResult.auction_listing_receipt);
+        if(!window.cohort.includes(Number(row.soul_id))||w.boot_id!==window.bootId||
+          w.observed_at_ms<window.fromMs||w.observed_at_ms>window.toMs||
+          !Number(row.native_listing_projected)||!auctionJournalMatches(j,{...row,created_seconds:Number(row.created_seconds)})||
+          !listingMatchesOrigin(w,j,receipt)||row.snapshot_hash!==digest(decode(row.request_json).snapshot)||
+          row.intent_hash!==digest(EarnedAuctionIntent.parse(j)))throw Error('listing_window_or_origin_binding');
+        ah.native_boot_body_listings++;
+        if(Number(row.listing_reassessed))ah.listing_reassessed++;
+      }catch{ah.rejected_listing_witnesses++;}
+    }
     if (!["sale_mail_verified", "seller_wallet_collected"].includes(row.phase) ||
         (!Number(row.sale_mail) && !Number(row.collection_event))) continue;
     ah.buyer_delivery_and_available_seller_mail++;
@@ -201,7 +220,9 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
         ...(ah.native_usable_inventory_pickups&&!ah.pickup_reassessed?["buyer_pickup_reassessment"]:[]),
         ...(ah.need_grounded_native_purchases&&!ah.purchase_reassessed?["buyer_purchase_reassessment"]:[]),
         ...(ah.native_seller_wallet_collections ? [] : ["seller_wallet_collection_and_net_fee_receipt"]),
-        ...(ah.need_grounded_native_purchases?["native_listing_boot_body_attribution"]:["native_listing_and_buyer_boot_body_attribution"]),
+        ...(ah.native_boot_body_listings?[]:["native_listing_boot_body_attribution"]),
+        ...(ah.native_boot_body_listings&&!ah.listing_reassessed?["native_listing_reassessment"]:[]),
+        "joined_single_auction_settlement_and_all_reassessments",
         ...(ah.independently_consented_collections?[]:["independent_collection_choice"]),
         ...(ah.independently_consented_collections&&!ah.independent_collection_reassessed?["collection_choice_reassessment"]:[])] },
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
@@ -237,7 +258,8 @@ export const DUEL_COVERAGE_SQL = `SELECT l.*, UNIX_TIMESTAMP(l.issued_at)*1000 i
   WHERE l.adapter='duel' AND l.boot_id=? AND l.soul_id IN (?) AND l.issued_at>=FROM_UNIXTIME(?/1000)
     AND l.issued_at<=FROM_UNIXTIME(?/1000) ORDER BY l.issued_at,l.lease_id LIMIT 1001`;
 
-export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.character_guid,UNIX_TIMESTAMP(d.created_at)*1000 created_ms,
+export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.character_guid,d.player_guid,d.state,
+  d.snapshot_hash,d.request_json,d.result_json,FLOOR(UNIX_TIMESTAMP(d.created_at)) created_seconds,UNIX_TIMESTAMP(d.created_at)*1000 created_ms,
   JSON_UNQUOTE(JSON_EXTRACT(d.request_json,'$.snapshot')) request_snapshot,
   JSON_EXTRACT(d.result_json,'$.pvp_native_entry') native_entry,
   JSON_EXTRACT(d.result_json,'$.pvp_native_terminal') native_terminal,
@@ -251,6 +273,14 @@ export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.characte
   MAX(e.event_kind='pvp.entered') entered, MAX(e.event_kind='pvp.completed') completed,
   MAX(e.event_kind='pvp.completed' AND JSON_EXTRACT(e.payload_json,'$.persisted_match_receipt_verified')=TRUE) persisted_result,
   MAX(e.event_kind='auction.listing_verified') listed, MAX(e.event_kind='auction.sale_mail_verified') sale_mail,
+  MAX(e.event_kind='auction.native_listing_verified' AND JSON_EXTRACT(e.payload_json,'$.listing_custody_and_deposit_verified')=TRUE
+    AND JSON_EXTRACT(e.payload_json,'$.native_listing')=JSON_EXTRACT(d.result_json,'$.auction_native_listing')
+    AND JSON_EXTRACT(e.payload_json,'$.native_origin')=JSON_EXTRACT(d.result_json,'$.auction_listing_journal.native_origin')) native_listing_projected,
+  MAX(e.event_kind='auction.native_listing_verified' AND EXISTS
+    (SELECT 1 FROM soul_life_decision r WHERE r.trigger_event_id=e.event_id AND r.soul_id=d.soul_id
+      AND r.state='committed' AND r.model='gpt-5.6-luna' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))
+      AND UNIX_TIMESTAMP(r.committed_at)*1000<=?)) listing_reassessed,
   MAX(e.event_kind='auction.seller_wallet_collected') collection_event,
   MAX(e.event_kind='auction.seller_wallet_collected' AND JSON_EXTRACT(e.payload_json,'$.wallet_collection_verified')=TRUE
     AND JSON_EXTRACT(e.payload_json,'$.native_collection')=JSON_EXTRACT(d.result_json,'$.auction_collection_receipt')) collection_witness_projected,
@@ -282,9 +312,9 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
   const window = { fromMs, toMs, bootId: String(runtime[0].boot_id), cohort: config.cohort };
   const [duels] = await db.query<RowDataPacket[]>(DUEL_COVERAGE_SQL, [window.bootId, config.cohort, fromMs, toMs]);
   const [battlegrounds] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
-    [toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
+    [toMs, toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
   const [auctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
-    [toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
+    [toMs, toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
   const ids=auctions.slice(0,LIMIT).flatMap(row=>{
     try{const parsed=AuctionCollectionWitnessSchema.safeParse(decode(row.native_collection));
       return parsed.success&&parsed.data.collection_decision_id?[parsed.data.collection_decision_id]:[];

@@ -529,6 +529,15 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionCollectionLua.h"' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionCollectionWitness", &LuaPlayer::ReadSoulAuctionCollectionWitness }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoAuctionCollectNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionListing.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoAuctionListing.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionListingLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionListingLua.h"
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-auction-listing-witness.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.h" '#include "AiMmoAuctionListing.h"' \
+  "src/server/game/Entities/Player/Player.h" 'AiMmoAuctionListing::Ledger soulAuctionListing;' \
+  "src/server/game/Handlers/AuctionHouseHandler.cpp" '_player->soulAuctionListing.Record('
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-listing-witness.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionListingLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulAuctionListingWitness", &LuaPlayer::ReadSoulAuctionListingWitness }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionCollectLua.h"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-collection-execution.patch" --unidiff-zero \
   "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionCollectLua.h"' \

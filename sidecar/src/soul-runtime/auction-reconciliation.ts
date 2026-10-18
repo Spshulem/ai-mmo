@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { EarnedAuctionIntent, reconcileOwnedAuction, type AuctionSnapshot } from "../owned-auction-receipt.ts";
 import { SoulLifeEventSchema } from "./continuous-life.ts";
+import { AuctionListingOriginSchema } from './auction-listing.ts';
 
 // The authenticated native producer supplies its durable pre-dispatch journal,
 // not a listing/sale claim. All economic outcome data is read from native DB.
@@ -14,6 +15,7 @@ export const AuctionJournalSchema = z.string().min(1).max(2048).transform((raw, 
   bid: z.number().int().positive(), buyout: z.number().int().positive(),
   observed_at: z.number().int().positive(), attempt_at: z.number().int().positive(),
   money_before: z.number().int().nonnegative().max(0xffffffff),
+  native_origin: AuctionListingOriginSchema.optional(),
 }).strict()).refine(v => EarnedAuctionIntent.safeParse(v).success);
 export type AuctionJournal = z.infer<typeof AuctionJournalSchema>;
 

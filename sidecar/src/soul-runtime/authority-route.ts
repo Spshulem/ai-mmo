@@ -19,6 +19,7 @@ import { pvpLifeEvent } from './pvp-life.ts';
 import { PvpNativeWitnessSchema, validatePvpNativeWitness } from './pvp-witness.ts';
 import { AuctionJournalSchema, auctionJournalMatches, auctionOutcomeEvent, readAuctionSnapshot } from './auction-reconciliation.ts';
 import { AuctionCollectionWitnessSchema, validateCollectionContext } from './auction-collection.ts';
+import { AuctionListingWitnessSchema, listingMatchesOrigin, validateListingContext } from './auction-listing.ts';
 import { collectionMatchesSale, collectionMatchesConsent } from './auction-collection-choice.ts';
 import { AuctionPurchaseWitnessSchema,purchaseMatchesListing,purchaseMatchesConsent,
   purchaseListingCurrent,readPurchaseSnapshot,reconcilePurchase } from './auction-purchase.ts';
@@ -428,7 +429,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   app.post('/auction-reconcile',zValidator('json',z.object({intent_json:AuctionJournalSchema,
-    native_collection:AuctionCollectionWitnessSchema.optional()}).strict()),async c=>{
+    native_collection:AuctionCollectionWitnessSchema.optional(),native_listing:AuctionListingWitnessSchema.optional()}).strict()),async c=>{
     const journal=c.req.valid('json').intent_json,db=getDb(),conn=await db.getConnection();
     try{
       await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -482,8 +483,37 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       }
       const snapshot=await auctionSnapshot(conn,journal,prior);
       const outcome=reconcileOwnedAuction(intent,snapshot,prior,collection);
+      const listing=c.req.valid('json').native_listing;
+      let listingRecorded=false;
+      if(listing&&result.auction_native_listing&&digest(listing)!==digest(result.auction_native_listing)){
+        await conn.rollback();return c.json({recorded:false,reason:'auction_listing_witness_conflict'},409);
+      }
+      if(listing&&!result.auction_native_listing&&outcome.state==='listing_verified'){
+        try{validateListingContext(listing,await currentBody(conn,Number(row.soul_id),journal.owner));}
+        catch{await conn.rollback();return c.json({recorded:false,reason:'auction_listing_actor_not_current'},409);}
+        if(!listingMatchesOrigin(listing,journal,outcome.receipt)){
+          await conn.rollback();return c.json({recorded:false,reason:'auction_listing_origin_mismatch'},409);
+        }
+        if(snapshot.sellerWalletCopper!==listing.wallet_after_copper){
+          await conn.rollback();return c.json({recorded:false,phase:'listing_wallet_persistence_unconfirmed'});
+        }
+        await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
+          '$.auction_native_listing',CAST(? AS JSON),'$.auction_listing_journal',CAST(? AS JSON)) WHERE decision_id=?`,
+          [JSON.stringify(listing),JSON.stringify(journal),journal.decision_id]);
+        await new ContinuousLifeStore(db).ingest(SoulLifeEventSchema.parse({event_id:crypto.randomUUID(),soul_id:Number(row.soul_id),
+          source:{kind:'system',identity:'authority.auction',boot_id:journal.decision_id},
+          dedupe_key:`auction:${journal.decision_id}:native_listing_verified`,kind:'auction.native_listing_verified',
+          actor_soul_id:Number(row.soul_id),actor_generation:null,occurred_at_ms:listing.observed_at_ms,
+          observed_at_ms:snapshot.nowMs??snapshot.now*1000,audience:'self',authority:'observed',payload_version:1,
+          payload:{authority_decision_id:journal.decision_id,native_listing:listing,native_origin:journal.native_origin,
+            auction_id:listing.auction_id,listing_custody_and_deposit_verified:true,
+            full_economy_lifecycle_certified:false,available_adapters:[],fresh_choice_required:true}}),conn);
+        listingRecorded=true;
+      }
       if(result.auction_phase===outcome.state&&!(outcome.state==='sale_mail_verified'&&!result.auction_sale_receipt)){
-        await conn.rollback();return c.json({recorded:true,already_recorded:true,phase:outcome.state,auction_id:prior?.auction});
+        if(listingRecorded)await conn.commit();else await conn.rollback();
+        return c.json({recorded:true,already_recorded:!listingRecorded,phase:outcome.state,auction_id:prior?.auction,
+          native_listing_verified:listingRecorded||Boolean(result.auction_native_listing)});
       }
       const event=auctionOutcomeEvent(Number(row.soul_id),journal,outcome,snapshot.nowMs??snapshot.now*1000,prior?.auction);
       if(!event){await conn.rollback();return c.json({recorded:false,phase:outcome.state});}

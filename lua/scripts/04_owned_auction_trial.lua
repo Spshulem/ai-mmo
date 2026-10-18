@@ -33,6 +33,29 @@ function T.reconcile(now,readJournal)
     end
     if type(raw)~='string' or #raw<2 or #raw>2048 then return false end
     local request={intent_json=raw}
+    -- The native handler's exact item receipt is evidence, never a submission.
+    -- Only journals that captured the body at the original loot event can bind
+    -- it; do not retrofit today's identity onto an older unbound journal.
+    if type(AI_MMO.production_decode)=='function' then
+        pcall(function()
+            local journal=AI_MMO.production_decode(raw)
+            local C,N=AI_MMO.chat_runtime,AI_MMO.native_sessions
+            local origin=type(journal)=='table' and journal.native_origin
+            if type(origin)~='table' or not C or not N or not N.ready or origin.boot_id~=N.boot_id then return end
+            for _,player in ipairs(GetPlayersInWorld() or {}) do
+                if player:GetGUIDLow()==journal.owner and AI_MMO.is_playerbot_session(player)
+                    and type(player.ReadSoulAuctionListingWitness)=='function' and C.generation(player)==origin.actor_generation then
+                    local witness=player:ReadSoulAuctionListingWitness(journal.item)
+                    if type(witness)=='table' and witness.boot_id==origin.boot_id and witness.character_guid==journal.owner
+                        and witness.item_guid==journal.item and witness.native_generation==origin.native_generation then
+                        local owned={};for key,value in pairs(witness) do owned[key]=value end
+                        owned.actor_generation=origin.actor_generation;request.native_listing=owned
+                    end
+                    return
+                end
+            end
+        end)
+    end
     -- A read of the native handler's receipt, never a mail-taking command. The
     -- original auction ID is returned by native-DB reconciliation, not guessed
     -- from wallet movement or a different sale by this character.
@@ -84,7 +107,7 @@ function T.reconcile(now,readJournal)
             -- Unadmitted/outside-cohort evidence cannot become permission. Stop
             -- this boot's read loop; a restart may independently reconcile it.
             local reason=AI_MMO.json_get_string(body or '', 'reason')
-            if reason~='auction_collection_actor_not_current' then T.reconcileEnded=true end
+            if reason~='auction_collection_actor_not_current' and reason~='auction_listing_actor_not_current' then T.reconcileEnded=true end
         end
     end)
     if not posted then T.reconcilePending=false;T.reconcileJob=nil end
@@ -99,6 +122,20 @@ local function eligible(p)
     for _,skill in ipairs(professions) do if p:HasSkill(skill) then return false end end
     if p:HasSkill(129) and p:GetSkillValue(129)<80 then return false end
     return not p:HasQuestForItem(2589)
+end
+function T.native_origin(p,now)
+    local N=AI_MMO.native_sessions
+    if not N or not N.ready or type(N.boot_id)~='string' or #N.boot_id~=36
+        or N.boot_id:find('[^0-9a-f%-]') or type(p.ReadSoulRecovery)~='function' then return nil end
+    local ok,value=pcall(function()
+        local row=p:ReadSoulRecovery();local actor=Chat.generation(p)
+        if type(row)~='table' or type(row.native_generation)~='number' or row.native_generation<1
+            or row.native_generation%1~=0 or row.native_generation>9007199254740991
+            or type(actor)~='number' or actor<0 or actor%1~=0 then return end
+        return {source='native_loot_body',boot_id=N.boot_id,character_guid=p:GetGUIDLow(),
+            actor_generation=actor,native_generation=row.native_generation,observed_at_ms=now*1000}
+    end)
+    return ok and value or nil
 end
 function T.observe(p,item,quantity,now)
     -- Only a complete newly looted linen stack; never bootstrap from inventory.
@@ -119,7 +156,8 @@ function T.observe(p,item,quantity,now)
     if n>=400 and not T.seen[id] then count('loot_capacity');return false end
     local actor=Chat.capture(p)
     if not actor then count('loot_no_session');return false end
-    T.seen[id]={owner=id,actor=actor,item=item:GetGUIDLow(),count=quantity,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now}
+    T.seen[id]={owner=id,actor=actor,item=item:GetGUIDLow(),count=quantity,bag=item:GetBagSlot(),slot=item:GetSlot(),at=now,
+        native_origin=T.native_origin(p,now)}
     count('observed')
     return true
 end
@@ -129,9 +167,12 @@ local function claim(r)
     if ok~=true and ok~=0 then return false end
     local file=io.open(path..'/intent.json','w')
     if not file then return false end
+    local origin=r.native_origin
+    local binding=origin and string.format(',"native_origin":{"source":"native_loot_body","boot_id":"%s","character_guid":%d,"actor_generation":%.0f,"native_generation":%.0f,"observed_at_ms":%.0f}',
+        origin.boot_id,origin.character_guid,origin.actor_generation,origin.native_generation,origin.observed_at_ms) or ''
     local written=file:write(string.format(
-        '{"source":"native_loot_event","decision_id":"%s","owner":%d,"item":%d,"entry":2589,"count":%d,"money_before":%d,"bid":%d,"buyout":%d,"observed_at":%d,"attempt_at":%d}\n',
-        r.decision_id,r.owner,r.item,r.count,r.money,r.bid,r.buyout,r.at,r.attempt))
+        '{"source":"native_loot_event","decision_id":"%s","owner":%d,"item":%d,"entry":2589,"count":%d,"money_before":%d,"bid":%d,"buyout":%d,"observed_at":%d,"attempt_at":%d%s}\n',
+        r.decision_id,r.owner,r.item,r.count,r.money,r.bid,r.buyout,r.at,r.attempt,binding))
     local closed=file:close()
     return written~=nil and closed~=nil
 end
@@ -142,6 +183,12 @@ local function quote(p,auctioneer,now)
     if not r or now-r.at>3600 then count('stale');return false end
     -- Evidence belongs to the session that looted the stack, not just its GUID.
     if not Chat.resolve(r.actor) then T.seen[r.owner]=nil;return false end
+    if r.native_origin then
+        local live=T.native_origin(p,now)
+        for _,key in ipairs({'boot_id','character_guid','actor_generation','native_generation'}) do
+            if not live or live[key]~=r.native_origin[key] then count('stale');return false end
+        end
+    end
     local item=p:GetItemByPos(r.bag,r.slot)
     if not item or item:GetGUIDLow()~=r.item or item:GetEntry()~=2589
         or item:GetCount()~=r.count or item:GetOwnerGUID()~=p:GetGUID() then

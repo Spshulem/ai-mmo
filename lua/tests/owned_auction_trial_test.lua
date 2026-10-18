@@ -239,3 +239,39 @@ assert(not R.reconcileEnded and R.reconcileAuctionId==30)
 assert(calls==beforeNative,'the reader must not dispatch mail collection or another listing')
 AI_MMO.sidecar_post_async=originalPost
 print('earned auction outcome read restart, lost/stale callbacks and no execution replay PASS')
+
+-- New earned-stock evidence binds the body at loot time and cannot be rebound
+-- after a native generation change, even when its character GUID is unchanged.
+local exactBoot='00000000-0000-4000-8000-000000000001'
+AI_MMO.native_sessions={ready=true,boot_id=exactBoot}
+local nativeGeneration=7
+function p:ReadSoulRecovery()return {native_generation=nativeGeneration}end
+T=fresh();assert(T.observe(p,item,3,now))
+assert(T.seen[7].native_origin.native_generation==7)
+nativeGeneration=8
+local beforeChanged=calls
+assert(not T.request(p,auctioneer,now,claim) and calls==beforeChanged)
+nativeGeneration=7
+local oldOpen,oldExecute=io.open,os.execute
+local savedJournal
+io.open=function(_,mode)
+    assert(mode=='w')
+    return {write=function(self,raw)savedJournal=raw;return self end,close=function()return true end}
+end
+os.execute=function()return true end
+T=fresh();assert(T.observe(p,item,3,now));T.poll(now)
+assert(savedJournal:match('"native_origin"') and savedJournal:find(exactBoot,1,true))
+assert(savedJournal:match('"native_generation":7') and savedJournal:match('"observed_at_ms":10000'))
+io.open,os.execute=oldOpen,oldExecute
+local witness={boot_id=exactBoot,character_guid=7,item_guid=77,native_generation=7}
+function p:ReadSoulAuctionListingWitness(guid)assert(guid==77);return witness end
+AI_MMO.production_decode=function()return {owner=7,item=77,native_origin={boot_id=exactBoot,
+    native_generation=7,actor_generation=AI_MMO.chat_runtime.generation(p)}}end
+AI_MMO.sidecar_post_async=function(path,body,_,callback)sent=body;reply=callback end
+R=fresh();assert(R.reconcile(1,function()return '{"fixture":true}'end))
+assert(sent.native_listing.item_guid==77 and witness.actor_generation==nil)
+reply(409,{reason='auction_listing_actor_not_current'});assert(not R.reconcileEnded)
+witness.native_generation=8
+assert(R.reconcile(61,function()return '{"fixture":true}'end));assert(sent.native_listing==nil)
+AI_MMO.sidecar_post_async=originalPost
+print('earned listing original body, native epoch fence, durable origin and read-only witness PASS')

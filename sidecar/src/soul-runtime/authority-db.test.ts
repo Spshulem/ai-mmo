@@ -76,6 +76,69 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     const [[legacy]]=await db.query<any[]>('SELECT COUNT(*) n FROM soul_native_actor_session WHERE soul_id=1');
     expect(Number(legacy.n)).toBe(0);
   };
+  test('native listing origin, committed custody and own inbox are atomic without legacy enrollment',async()=>{
+    const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
+      SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
+    const id=crypto.randomUUID(),boot=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-5;
+    const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
+      bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000,
+      native_origin:{source:'native_loot_body',boot_id:boot,character_guid:101,actor_generation:3,
+        native_generation:7,observed_at_ms:(now-10)*1000}};
+    const q={decision_id:id,character_guid:101,player_guid:101,channel:'activity',
+      snapshot:`101|9020|2|255|23|${now-10}|40|80|2000|90|scope`,
+      economic_observation:{source:'native_loot_and_inventory',item_id:2589,stack_count:2,wallet_copper:2000,retained_count:40}};
+    const snapshot:AuctionSnapshot={now:now+5,nowMs:Date.now(),sellerWalletCopper:null,
+      auctions:[{id:9030,itemguid:9020,itemowner:101,startbid:40,buyoutprice:80,deposit:10}],
+      item:{guid:9020,owner_guid:101,itemEntry:2589,count:2},inventoryOwners:[],mails:[],attachments:[]};
+    const witness={format:'native-auction-listing-v1',evidence_source:'native_auction_sell_item',boot_id:boot,
+      character_guid:101,actor_generation:3,native_generation:7,observed_at_ms:now*1000+500,
+      auction_id:9030,item_guid:9020,item_id:2589,quantity:2,bid_copper:40,buyout_copper:80,
+      deposit_copper:10,wallet_before_copper:2000,wallet_after_copper:1990,durability_verified:false};
+    try{
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      await nativeBody(boot,Date.now());
+      await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+        request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
+        VALUES(?,1,101,101,?,?,?,?,'observed',FROM_UNIXTIME(?),NOW(3))`,
+        [id,digest(q),digest(q.snapshot),JSON.stringify(q),JSON.stringify({choice:'accept',action:'list_auction',dispatch_outcome:'issued'}),now]);
+      const app=createAuthorityRoute(()=>db,(async()=>{throw Error('listing evidence must not infer')}) as typeof completeStructured,
+        undefined,async()=>snapshot);
+      const send=(w=witness,j:any=journal)=>post(app,'/auction-reconcile',{intent_json:JSON.stringify(j),native_listing:w});
+      expect(await(await send()).json()).toMatchObject({recorded:false,phase:'listing_wallet_persistence_unconfirmed'});
+      expect((await send({...witness,boot_id:crypto.randomUUID()})).status).toBe(409);
+      expect((await send({...witness,item_guid:9021})).status).toBe(409);
+      expect((await send(witness,{...journal,native_origin:undefined})).status).toBe(409);
+      snapshot.sellerWalletCopper=1990;
+      await db.query(`CREATE TRIGGER auction_listing_fixture_failure BEFORE INSERT ON soul_event_inbox
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture listing inbox failure'`);
+      expect((await send()).status).toBe(500);
+      const [[rolledBack]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+      const value=typeof rolledBack.result_json==='string'?JSON.parse(rolledBack.result_json):rolledBack.result_json;
+      expect(value.auction_native_listing).toBeUndefined();expect(value.auction_phase).toBeUndefined();
+      await db.query('DROP TRIGGER auction_listing_fixture_failure');
+      expect((await send()).status).toBe(200);
+      expect(await(await send()).json()).toMatchObject({already_recorded:true,native_listing_verified:true});
+      expect((await send({...witness,observed_at_ms:witness.observed_at_ms+1})).status).toBe(409);
+      const [[rows]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_life_event e JOIN soul_event_inbox i ON i.event_id=e.event_id
+        WHERE e.source_identity='authority.auction' AND e.source_boot_id=? AND i.soul_id=1`,[id]);
+      expect(Number(rows.n)).toBe(2);
+      const coverage=await inspectGameplayCoverage(db);
+      expect(coverage.auction_settlement.native_boot_body_listings).toBe(1);
+      expect(coverage.auction_settlement.listing_reassessed).toBe(0);
+      expect(coverage.auction_settlement.rejected_listing_witnesses).toBe(0);
+      expect(coverage.auction_settlement.missing_witnesses).not.toContain('native_listing_boot_body_attribution');
+      expect(coverage.auction_settlement.missing_witnesses).toContain('joined_single_auction_settlement_and_all_reassessments');
+      expect(coverage.exact_head_gameplay_certified).toBe(false);
+    }finally{
+      await db.query('DROP TRIGGER IF EXISTS auction_listing_fixture_failure');
+      await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE e.source_identity='authority.auction' AND e.source_boot_id=?`,[id]);
+      await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);
+      await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
+      for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+    }
+  });
   test('earned auction native outcomes and own reassessment commit once without dispatch or inference',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
       SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
