@@ -79,7 +79,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
   test('native listing origin, committed custody and own inbox are atomic without legacy enrollment',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
       SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
-    const id=crypto.randomUUID(),boot=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-5;
+    const id=crypto.randomUUID(),reassessmentId=crypto.randomUUID(),boot=crypto.randomUUID(),now=Math.floor(Date.now()/1000)-5;
     const journal={decision_id:id,source:'native_loot_event',owner:101,item:9020,entry:2589,count:2,
       bid:40,buyout:80,observed_at:now-10,attempt_at:now,money_before:2000,
       native_origin:{source:'native_loot_body',boot_id:boot,character_guid:101,actor_generation:3,
@@ -130,8 +130,28 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       expect(coverage.auction_settlement.missing_witnesses).not.toContain('native_listing_boot_body_attribution');
       expect(coverage.auction_settlement.missing_witnesses).toContain('joined_single_auction_settlement_and_all_reassessments');
       expect(coverage.exact_head_gameplay_certified).toBe(false);
+      const [[event]]=await db.query<any[]>(`SELECT e.event_id,e.observed_at_ms,i.inbox_id FROM soul_life_event e
+        JOIN soul_event_inbox i ON i.event_id=e.event_id AND i.soul_id=1
+        WHERE e.source_boot_id=? AND e.event_kind='auction.native_listing_verified'`,[id]);
+      const result={evidence:[event.event_id]};
+      await db.query(`INSERT INTO soul_life_decision(decision_id,soul_id,inbox_id,trigger_event_id,
+        expected_state_version,expected_motivation_version,result_json,result_hash,state,model,committed_at)
+        VALUES(?,1,?,?,0,0,?,?,'evaluated','gpt-5.6-luna',NOW(3))`,
+        [reassessmentId,event.inbox_id,event.event_id,JSON.stringify(result),digest(result)]);
+      expect((await inspectGameplayCoverage(db)).auction_settlement.listing_reassessed).toBe(0);
+      await db.query("UPDATE soul_life_decision SET state='committed',model='typed-fixture' WHERE decision_id=?",[reassessmentId]);
+      expect((await inspectGameplayCoverage(db)).auction_settlement.listing_reassessed).toBe(0);
+      await db.query("UPDATE soul_life_decision SET model='gpt-5.6-luna',result_json=? WHERE decision_id=?",
+        [JSON.stringify({evidence:[]}),reassessmentId]);
+      expect((await inspectGameplayCoverage(db)).auction_settlement.listing_reassessed).toBe(0);
+      await db.query('UPDATE soul_life_decision SET result_json=? WHERE decision_id=?',[JSON.stringify(result),reassessmentId]);
+      expect((await inspectGameplayCoverage(db)).auction_settlement.listing_reassessed).toBe(1);
+      await db.query('UPDATE soul_life_decision SET committed_at=FROM_UNIXTIME(?/1000) WHERE decision_id=?',
+        [Number(event.observed_at_ms)-1,reassessmentId]);
+      expect((await inspectGameplayCoverage(db)).auction_settlement.listing_reassessed).toBe(0);
     }finally{
       await db.query('DROP TRIGGER IF EXISTS auction_listing_fixture_failure');
+      await db.query('DELETE FROM soul_life_decision WHERE decision_id=?',[reassessmentId]);
       await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
         WHERE e.source_identity='authority.auction' AND e.source_boot_id=?`,[id]);
       await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.auction' AND source_boot_id=?",[id]);

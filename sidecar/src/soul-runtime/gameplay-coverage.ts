@@ -12,6 +12,7 @@ import { digest } from "./authority.ts";
 import {AuctionJournalSchema,auctionJournalMatches} from './auction-reconciliation.ts';
 import {AuctionListingWitnessSchema,listingMatchesOrigin} from './auction-listing.ts';
 import {NativeListingReceipt,EarnedAuctionIntent} from '../owned-auction-receipt.ts';
+import {joinAuctionSettlements,type SettlementStages} from './auction-settlement.ts';
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -72,6 +73,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     catch { if (row.state === "completed") rejected++; }
   }
   const seen = new Set<string>();
+  const settlementStages:SettlementStages={listings:[],collections:[],purchases:[],pickups:[]};
   for (const a of witnesses.values()) {
     const b = witnesses.get(a.binding.peerLeaseId);
     if (!b || duplicates.has(a.binding.leaseId) || duplicates.has(b.binding.leaseId) || seen.has(a.binding.pairId)) continue;
@@ -143,6 +145,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
           row.intent_hash!==digest(EarnedAuctionIntent.parse(j)))throw Error('listing_window_or_origin_binding');
         ah.native_boot_body_listings++;
         if(Number(row.listing_reassessed))ah.listing_reassessed++;
+        settlementStages.listings.push({id:row.decision_id,soul:Number(row.soul_id),w,
+          reassessed:Number(row.listing_reassessed)===1});
       }catch{ah.rejected_listing_witnesses++;}
     }
     if (!["sale_mail_verified", "seller_wallet_collected"].includes(row.phase) ||
@@ -164,6 +168,9 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
           lifeDigest(decode(choice.result_json).native_collection)===lifeDigest(w)){
           ah.independently_consented_collections++;
           if(Number(choice.reassessed))ah.independent_collection_reassessed++;
+          settlementStages.collections.push({listingId:row.decision_id,soul:Number(row.soul_id),w,
+            reassessed:Number(row.collection_reassessed)===1,choiceReassessed:Number(choice.reassessed)===1,
+            sale:listingResult.auction_sale_receipt??{}});
         }
       }catch{ah.rejected_collection_witnesses++;}
     }
@@ -183,6 +190,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
         throw new Error('purchase_window_or_consent_binding');
       ah.need_grounded_native_purchases++;
       if(Number(row.reassessed))ah.purchase_reassessed++;
+      settlementStages.purchases.push({soul:Number(row.soul_id),w,mailId:result.purchase_mail_id,
+        reassessed:Number(row.reassessed)===1});
     }catch{ah.rejected_purchase_witnesses++;}
   }
   for(const row of (input.pickups??[]).slice(0,LIMIT)){
@@ -200,11 +209,13 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
         throw new Error('pickup_window_or_consent_binding');
       ah.native_usable_inventory_pickups++;
       if(Number(row.reassessed))ah.pickup_reassessed++;
+      settlementStages.pickups.push({soul:Number(row.soul_id),w,reassessed:Number(row.reassessed)===1});
     }catch{ah.rejected_pickup_witnesses++;}
   }
   const truncated = { duel: input.duels.length > LIMIT, battleground: input.battlegrounds.length > LIMIT,
     auction: input.auctions.length > LIMIT,auction_purchase:(input.purchases??[]).length>LIMIT,
     auction_pickup:(input.pickups??[]).length>LIMIT };
+  const settlements=joinAuctionSettlements(settlementStages);
   return { captured_at: new Date(window.toMs).toISOString(), window_start: new Date(window.fromMs).toISOString(),
     window_end: new Date(window.toMs).toISOString(), cohort_size: 100, native_boot_id: window.bootId,
     coverage_version: 1, bounded_row_limit: LIMIT, truncated, exact_head_gameplay_certified: false,
@@ -214,7 +225,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     battleground: { status: "coverage_gap", ...bg,
       missing_witnesses: [...(bg.boot_body_bound_score_results ? [] : ["native_boot_and_body_bound_match_receipt"]),
         ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]), "grounded_callout_to_action"] },
-    auction_settlement: { status: "coverage_gap", ...ah,
+    auction_settlement: { status: settlements.joined_settlements_all_reassessed ? "native_lifecycle_observed" : "coverage_gap", ...ah,...settlements,
       missing_witnesses: [...(ah.need_grounded_native_purchases?[]:["buyer_need_and_funded_purchase"]),
         ...(ah.native_usable_inventory_pickups?[]:["independently_chosen_buyer_mail_pickup_and_usable_inventory"]),
         ...(ah.native_usable_inventory_pickups&&!ah.pickup_reassessed?["buyer_pickup_reassessment"]:[]),
@@ -222,7 +233,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
         ...(ah.native_seller_wallet_collections ? [] : ["seller_wallet_collection_and_net_fee_receipt"]),
         ...(ah.native_boot_body_listings?[]:["native_listing_boot_body_attribution"]),
         ...(ah.native_boot_body_listings&&!ah.listing_reassessed?["native_listing_reassessment"]:[]),
-        "joined_single_auction_settlement_and_all_reassessments",
+        ...(settlements.joined_settlements_all_reassessed?[]:["joined_single_auction_settlement_and_all_reassessments"]),
         ...(ah.independently_consented_collections?[]:["independent_collection_choice"]),
         ...(ah.independently_consented_collections&&!ah.independent_collection_reassessed?["collection_choice_reassessment"]:[])] },
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
@@ -247,7 +258,9 @@ export const DUEL_COVERAGE_SQL = `SELECT l.*, UNIX_TIMESTAMP(l.issued_at)*1000 i
     'observed_at_ms',e.observed_at_ms,'audience',e.audience,'authority',e.authority,'payload_version',e.payload_version,
     'payload',e.payload_json) event_json,
   (SELECT MAX(UNIX_TIMESTAMP(r.committed_at)*1000) FROM soul_life_decision r
-    WHERE r.trigger_event_id=e.event_id AND r.soul_id=l.soul_id AND r.state='committed') reassessed_ms
+    WHERE r.trigger_event_id=e.event_id AND r.soul_id=l.soul_id AND r.state='committed'
+      AND r.model='gpt-5.6-luna' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))) reassessed_ms
   FROM soul_activity_execution_lease l JOIN soul_life_decision d ON d.decision_id=l.decision_id
     AND d.soul_id=l.soul_id AND d.state='committed'
   JOIN soul_activity_plan p ON p.activity_id=l.activity_id AND p.version=l.activity_version AND p.soul_id=l.soul_id
@@ -287,10 +300,12 @@ export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.characte
   MAX(e.event_kind='auction.seller_wallet_collected' AND EXISTS
     (SELECT 1 FROM soul_life_decision r WHERE r.trigger_event_id=e.event_id AND r.soul_id=d.soul_id
       AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND r.model='gpt-5.6-luna' AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))
       AND UNIX_TIMESTAMP(r.committed_at)*1000<=?)) collection_reassessed,
   MAX(e.event_kind IN ('pvp.completed','auction.sale_mail_verified','auction.seller_wallet_collected') AND EXISTS
     (SELECT 1 FROM soul_life_decision r WHERE r.trigger_event_id=e.event_id AND r.soul_id=d.soul_id
       AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND r.model='gpt-5.6-luna' AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))
       AND UNIX_TIMESTAMP(r.committed_at)*1000<=?)) reassessed
   FROM soul_authority_decision d
   LEFT JOIN soul_life_event e ON e.source_kind='system' AND e.source_identity=? AND e.source_boot_id=d.decision_id
@@ -328,6 +343,7 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_EXTRACT(e.payload_json,'$.native_collection')=JSON_EXTRACT(c.result_json,'$.native_collection')) terminal_projected,
     EXISTS(SELECT 1 FROM soul_life_event e JOIN soul_life_decision r ON r.trigger_event_id=e.event_id
       AND r.soul_id=c.soul_id AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND r.model='gpt-5.6-luna' AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))
       AND UNIX_TIMESTAMP(r.committed_at)*1000<=? WHERE e.source_kind='system'
       AND e.source_identity='authority.auction_collection' AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id
       AND e.audience='self' AND e.authority='observed' AND e.event_kind='auction.collection_settled'
@@ -344,6 +360,7 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_EXTRACT(e.payload_json,'$.native_purchase')=JSON_EXTRACT(c.result_json,'$.native_purchase')) terminal_projected,
     EXISTS(SELECT 1 FROM soul_life_event e JOIN soul_life_decision r ON r.trigger_event_id=e.event_id
       AND r.soul_id=c.soul_id AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND r.model='gpt-5.6-luna' AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))
       AND UNIX_TIMESTAMP(r.committed_at)*1000<=? WHERE e.source_kind='system'
       AND e.source_identity='authority.auction_purchase' AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id
       AND e.audience='self' AND e.authority='observed' AND e.event_kind='auction.buyer_paid_mail_delivered'
@@ -362,6 +379,7 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_EXTRACT(e.payload_json,'$.native_pickup')=JSON_EXTRACT(c.result_json,'$.native_pickup')) terminal_projected,
     EXISTS(SELECT 1 FROM soul_life_event e JOIN soul_life_decision r ON r.trigger_event_id=e.event_id
       AND r.soul_id=c.soul_id AND r.state='committed' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND r.model='gpt-5.6-luna' AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))
       AND UNIX_TIMESTAMP(r.committed_at)*1000<=? WHERE e.source_kind='system'
       AND e.source_identity='authority.auction_pickup' AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id
       AND e.audience='self' AND e.authority='observed' AND e.event_kind='auction.buyer_usable_inventory'
