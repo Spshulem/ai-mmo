@@ -17,12 +17,20 @@ int main(){
  spell.castCreated=11500;caster.Record(spell);assert(caster.Read()&&caster.Read()->castAfterDispatch==400);
  for(int fault=0;fault<17;fault++){
   Track bad(r,1100,11100,fault==0?3:0,fault!=1);bad.Dispatched(fault!=2);auto h=hit();
-  if(fault==3)h.scope=false;if(fault==4)h.target=4;if(fault==5)h.damage=0;
-  if(fault==6)h.healthAfter=h.healthBefore;if(fault==7)h.damage=11;if(fault==8)h.steady=11100;
-  if(fault==9)h.wall=r.expires;if(fault==10)h.wall+=100;if(fault==11)h.spell=133;
-  if(fault==12)h.castCreated=11500;if(fault==13){h.weapon=false;h.spell=133;h.castCreated=11000;}
+  if(fault==3)h.scope=false;
+  if(fault==4)h.target=4;
+  if(fault==5)h.damage=0;
+  if(fault==6)h.healthAfter=h.healthBefore;
+  if(fault==7)h.damage=11;
+  if(fault==8)h.steady=11100;
+  if(fault==9)h.wall=r.expires;
+  if(fault==10)h.wall+=100;
+  if(fault==11)h.spell=133;
+  if(fault==12)h.castCreated=11500;
+  if(fault==13){h.weapon=false;h.spell=133;h.castCreated=11000;}
   if(fault==14){h.weapon=false;h.spell=133;h.castCreated=h.steady+1;}
-  if(fault==15)h.weapon=false;if(fault==16)bad.Revoke();
+  if(fault==15)h.weapon=false;
+  if(fault==16)bad.Revoke();
   bad.Record(h);assert(!bad.Read());
  }
  Ledger l;l.Begin(r,1100,11100,0,true);auto* a=l.Get(1,1,r.decision);assert(a);a->Dispatched(true);
