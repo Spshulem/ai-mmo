@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { AuctionCollectionOfferSchema } from './auction-collection-choice.ts';
 import { AuctionPurchaseOfferSchema } from './auction-purchase.ts';
 import { AuctionPickupOfferSchema } from './auction-pickup.ts';
+import { ChatObservationSchema } from './chat-delivery.ts';
 
 export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
@@ -32,8 +33,12 @@ export const AuthorityRequestSchema = z.object({
   collection_observation:AuctionCollectionOfferSchema.optional(),
   purchase_observation:AuctionPurchaseOfferSchema.optional(),
   pickup_observation:AuctionPickupOfferSchema.optional(),
+  chat_observation:ChatObservationSchema.optional(),
   options: z.array(z.object({action:CapabilitySchema,description:z.string().min(1).max(500)}).strict()).max(5),
-}).strict().refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
+}).strict().refine(q=>!q.chat_observation||(q.chat_observation.channel===q.channel&&
+  q.chat_observation.character_guid===q.character_guid&&q.chat_observation.recipient_guid===q.player_guid&&
+  q.snapshot.endsWith('|'+q.chat_observation.snapshot)),'directed chat observation binding')
+  .refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
   .refine(q=>q.channel==='activity'
     ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong'].includes(o.action))
     : q.options.every(o=>!['list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')

@@ -79,6 +79,14 @@ function A.handle(p,b,message,channel,id,send)
     local pRef,bRef=Chat.capture(p),Chat.capture(b)
     if not pRef or not bRef then return true end
     local snapshot=A.snapshot(p,b)
+    local nativeContext
+    if type(b.ReadSoulDirectedChatContext)=='function' then
+        local ok,value=pcall(b.ReadSoulDirectedChatContext,b,p,channel)
+        if ok and type(value)=='table' and type(value.snapshot)=='string' then
+            value.actor_generation=Chat.generation(b);nativeContext=value
+        end
+    end
+    local requestSnapshot=nativeContext and (snapshot..'|'..nativeContext.snapshot) or snapshot
     local options=candidates(p,b)
     local lines={}
     for _,line in ipairs(Chat.context(b) or {}) do
@@ -94,16 +102,40 @@ function A.handle(p,b,message,channel,id,send)
         finish()
     end
     local function deliver(bot,player,line)
-        local ok,result=pcall(send,bot,player,line)
-        AI_MMO.sidecar_post_async('/soul/authority/delivery',{
+        local ok,result,witness=pcall(send,bot,player,line,nativeContext,id)
+        if type(witness)=='table' then witness.actor_generation=Chat.generation(bot) else witness=nil end
+        local receipt={
             decision_id=id,character_guid=key,player_guid=pRef.guid,
             outcome=ok and result==true and 'native_accepted' or 'unknown',
-        },nil,function()end)
+            native_witness=ok and result==true and witness or nil,
+        }
+        -- Retry this immutable evidence only. Never repeat speech or gameplay.
+        local tries=0
+        local publish
+        publish=function()
+            tries=tries+1
+            local finished=false
+            local function done(status)
+                if finished then return end;finished=true
+                if (not status or status==0 or status>=500 or status==408 or status==429) and tries<5 then
+                    CreateLuaEvent(publish,math.min(2^tries,30)*1000,1)
+                end
+            end
+            local invoked,queued=pcall(AI_MMO.sidecar_post_async,'/soul/authority/delivery',receipt,nil,done)
+            if not invoked or queued==false then done(0) end
+            CreateLuaEvent(function()done(0)end,12000,1)
+        end
+        publish()
     end
     local function actors()
         local player,bot=Chat.resolve(pRef),Chat.resolve(bRef)
         if pending[key]~=job or not player or not bot then return end
         if A.snapshot(player,bot)~=snapshot then return end
+        if nativeContext then
+            local ok,current=pcall(bot.ReadSoulDirectedChatContext,bot,player,channel)
+            if not ok or type(current)~='table' or current.snapshot~=nativeContext.snapshot
+                or Chat.generation(bot)~=nativeContext.actor_generation then return end
+        end
         if channel=='say' then
             local selected=player:GetSelection()
             if not selected or selected:GetGUIDLow()~=key or not Chat.near(player,bot,25) then return end
@@ -113,7 +145,8 @@ function A.handle(p,b,message,channel,id,send)
     Chat.attend(b,120)
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
         decision_id=id,character_guid=key,player_guid=p:GetGUIDLow(),channel=channel,
-        message=message,snapshot=snapshot,context=table.concat(lines,'\n'):sub(1,4000),options=options,
+        message=message,snapshot=requestSnapshot,chat_observation=nativeContext,
+        context=table.concat(lines,'\n'):sub(1,4000),options=options,
     },nil,function(code,raw)
         if pending[key]~=job or job.stage~='deciding' then return end
         job.stage='decided'
@@ -132,7 +165,7 @@ function A.handle(p,b,message,channel,id,send)
         if not action or not fresh[action] then unavailable('That action is no longer available; nothing was dispatched.');return end
         job.stage='claiming'
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
-            decision_id=id,character_guid=key,player_guid=pRef.guid,snapshot=snapshot,
+            decision_id=id,character_guid=key,player_guid=pRef.guid,snapshot=requestSnapshot,
         },nil,function(claimCode,claimRaw)
             if pending[key]~=job or job.stage~='claiming' then return end
             job.stage='claimed'

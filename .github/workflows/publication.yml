@@ -37,6 +37,7 @@ jobs:
           python3 scripts/test-pvp-retrial.py
           python3 scripts/test-pvp-trial.py
           python3 scripts/test-soul-pvp-witness.py
+          python3 scripts/test-directed-chat-native.py
           python3 scripts/test-auction-collection-native.py
           python3 scripts/test-auction-collect-native.py
           python3 scripts/test-auction-purchase-native.py

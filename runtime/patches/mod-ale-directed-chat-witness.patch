@@ -1,0 +1,13 @@
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -8,1 +8,2 @@
+ #define UNITMETHODS_H
++#include "AiMmoChatDeliveryLua.h"
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -436,1 +436,3 @@
+     { "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer },
++    { "ReadSoulDirectedChatContext", &LuaUnit::ReadSoulDirectedChatContext },
++    { "SendSoulDirectedChat", &LuaUnit::SendSoulDirectedChat },

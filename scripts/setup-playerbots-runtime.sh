@@ -129,6 +129,7 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoSoulAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoGathering.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoChatDeliveryLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoChatDeliveryLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailbox.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonMailbox.h"
 for header in AiMmoDungeonEncounterAuthority AiMmoDungeonEncounterMailbox AiMmoDungeonEncounterGate AiMmoDungeonEncounterTransport AiMmoDungeonEncounterReplay; do
@@ -181,6 +182,10 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whi
   "src/LuaEngine/LuaFunctions.cpp" '"SendWhisperToPlayer"'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-whisper-eligibility.patch" \
   "src/LuaEngine/methods/UnitMethods.h" "target->isAcceptWhispers()"
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-directed-chat-witness.patch" \
+  "src/LuaEngine/methods/UnitMethods.h" '#include "AiMmoChatDeliveryLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDirectedChatContext",' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "SendSoulDirectedChat",'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-chat-audience.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"

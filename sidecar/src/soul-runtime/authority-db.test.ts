@@ -12,6 +12,7 @@ import type {AuctionSnapshot} from '../owned-auction-receipt.ts';
 import {inspectGameplayCoverage} from './gameplay-coverage.ts';
 import type {PurchaseSnapshot} from './auction-purchase.ts';
 import type {PickupSnapshot} from './auction-pickup.ts';
+import {chatSnapshot} from './chat-delivery.ts';
 
 // Exercise the real native-body query against an owned character fixture,
 // never a real realm row or a fabricated legacy session registration.
@@ -512,6 +513,63 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       for(const [key,value] of Object.entries(prior)) {
         if(value===undefined)delete process.env[key];else process.env[key]=value;
       }
+    }
+  });
+  test('native directed speech atomically persists exact metadata, inbox and private-only memory without replay',async()=>{
+    const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
+      SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
+    const ids:string[]=[];
+    try{
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      for(const channel of ['whisper','say'] as const){
+        const now=Date.now(),boot=crypto.randomUUID(),id=crypto.randomUUID();ids.push(id);
+        await nativeBody(boot,now);
+        const o={format:'native-directed-chat-context-v1' as const,boot_id:boot,channel,snapshot:'',
+          character_guid:101,native_generation:7,recipient_guid:202,recipient_native_generation:8,
+          actor_generation:3,map_id:0,instance_id:0,phase_mask:1,recipient_map_id:0,recipient_instance_id:0,
+          recipient_phase_mask:1,observed_at_ms:now-2000};o.snapshot=chatSnapshot(o);
+        const q={...request(id),channel,message:'speech transaction fixture',snapshot:'scope|'+o.snapshot,
+          chat_observation:o,options:[]};
+        const w={...o,format:'native-directed-chat-delivery-v1',decision_id:id,observed_at_ms:now-500,
+          evidence_source:channel==='whisper'?'native_target_whisper_packet':'native_public_say_dispatch',client_read_verified:false};
+        await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+          request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
+          VALUES(?,1,101,202,?,?,?,?,'ready',FROM_UNIXTIME(?/1000),TIMESTAMPADD(SECOND,45,NOW(3)))`,
+          [id,digest(q),digest(q.snapshot),JSON.stringify(q),JSON.stringify({choice:'decline',action:null,
+            say:'speech reply fixture',reason:'Own choice'}),now-1500]);
+        const app=createAuthorityRoute(()=>db,(async()=>{throw Error('delivery must not infer')}) as typeof completeStructured);
+        const receipt={decision_id:id,character_guid:101,player_guid:202,outcome:'native_accepted',native_witness:w};
+        expect((await post(app,'/delivery',{...receipt,native_witness:{...w,recipient_guid:203}})).status).toBe(409);
+        await db.query(`CREATE TRIGGER chat_delivery_fixture_failure BEFORE INSERT ON soul_event_inbox
+          FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture speech inbox failure'`);
+        expect((await post(app,'/delivery',receipt)).status).toBe(500);
+        const [[rolledBack]]=await db.query<any[]>('SELECT result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+        const value=typeof rolledBack.result_json==='string'?JSON.parse(rolledBack.result_json):rolledBack.result_json;
+        expect(value.chat_native_delivery).toBeUndefined();expect(value.delivery_outcome).toBeUndefined();
+        await db.query('DROP TRIGGER chat_delivery_fixture_failure');
+        expect(await(await post(app,'/delivery',receipt)).json()).toMatchObject({recorded:true,native_delivery_verified:true,client_read_certified:false});
+        expect(await(await post(app,'/delivery',receipt)).json()).toMatchObject({recorded:false,already_recorded:true,native_delivery_verified:true});
+        expect((await post(app,'/delivery',{...receipt,native_witness:{...w,observed_at_ms:now-499}})).status).toBe(409);
+        const coverage=(await inspectGameplayCoverage(db)).chat_to_action;
+        expect(coverage[channel==='whisper'?'targeted_whisper_native_dispatches':'public_say_native_dispatches']).toBe(1);
+        expect(coverage.own_committed_reassessments).toBe(0);expect(coverage.grounded_action_links).toBe(0);
+        const [[inboxes]]=await db.query<any[]>(`SELECT COUNT(*) n FROM soul_life_event e JOIN soul_event_inbox i
+          ON i.event_id=e.event_id WHERE e.source_identity='authority.chat_delivery' AND e.source_boot_id=?`,[id]);
+        expect(Number(inboxes.n)).toBe(1);
+      }
+      const [[memory]]=await db.query<any[]>("SELECT COUNT(*) n FROM memory WHERE content IN ('speech transaction fixture','speech reply fixture')");
+      expect(Number(memory.n)).toBe(2); // Whisper pair only, not public say and not retries.
+    }finally{
+      await db.query('DROP TRIGGER IF EXISTS chat_delivery_fixture_failure');
+      for(const id of ids){
+        await db.query(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+          WHERE e.source_identity='authority.chat_delivery' AND e.source_boot_id=?`,[id]);
+        await db.query("DELETE FROM soul_life_event WHERE source_identity='authority.chat_delivery' AND source_boot_id=?",[id]);
+        await db.query('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
+      }
+      await db.query("DELETE FROM memory WHERE content IN ('speech transaction fixture','speech reply fixture')");
+      for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
     }
   });
   test('serialized inference, single claim, duplicate receipt and private delivery memory',async()=>{

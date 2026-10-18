@@ -27,13 +27,15 @@ import { AuctionPickupWitnessSchema,pickupMatchesPurchase,pickupMatchesConsent,
   pickupMailCurrent,readPickupSnapshot,reconcilePickup,type AuctionPickupOffer } from './auction-pickup.ts';
 import { SoulLifeEventSchema } from './continuous-life.ts';
 import { readCurrentNativeBody } from './current-native-body.ts';
+import {ChatDeliveryWitnessSchema,chatSnapshot,validateChatDelivery,chatDeliveryEvent} from './chat-delivery.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
 const receiptSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),outcome:z.enum(['issued','rejected','unknown'])}).strict();
-const deliverySchema=receiptSchema.extend({outcome:z.enum(['native_accepted','unknown'])});
+const deliverySchema=receiptSchema.extend({outcome:z.enum(['native_accepted','unknown']),
+  native_witness:ChatDeliveryWitnessSchema.optional()});
 const pvpProgressSchema=claimSchema.extend({source:z.enum(['native_bg_snapshot','native_pvpstats']),
   phase:z.enum(['entered','completed']),instance_id:z.number().int().positive().max(0xffffffff),
   native_witness:PvpNativeWitnessSchema.optional()}).strict();
@@ -76,6 +78,16 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(same[0]) {await conn.rollback();return c.json({error:same[0].request_hash===digest(q)?'decision_already_received':'decision_id_conflict'},409);}
       const [busy]=await conn.execute<RowDataPacket[]>("SELECT decision_id FROM soul_authority_decision WHERE soul_id=? AND state IN ('thinking','ready','claimed') AND deadline>NOW(3) LIMIT 1",[mapping[0].soul_id]);
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
+      if(q.chat_observation){
+        const o=q.chat_observation,config=jevConfig(),actor=await currentBody(conn,Number(mapping[0].soul_id),q.character_guid);
+        if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
+          new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))||
+          !actor||o.boot_id!==actor.boot_id||o.native_generation!==actor.native_generation||
+          o.actor_generation!==actor.generation||o.snapshot!==chatSnapshot(o)||
+          o.observed_at_ms<actor.started_ms||o.observed_at_ms>actor.now_ms||actor.now_ms-o.observed_at_ms>10000){
+          await conn.rollback();return c.json({error:'chat_context_not_current'},409);
+        }
+      }
       if(q.pickup_observation){
         const o=q.pickup_observation,config=jevConfig();
         if(process.env.AI_MMO_SOUL_AUCTION_PICKUP_ENABLED!=='1'||config.mode!=='hybrid'||config.samplePercent!==0||
@@ -243,21 +255,43 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
     try {
       await conn.beginTransaction();
       const [rows]=await conn.execute<RowDataPacket[]>(
-        "SELECT * FROM soul_authority_decision WHERE decision_id=? AND character_guid=? AND player_guid=? FOR UPDATE",
+        "SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms FROM soul_authority_decision WHERE decision_id=? AND character_guid=? AND player_guid=? FOR UPDATE",
         [q.decision_id,q.character_guid,q.player_guid]);
       const row=rows[0],result=row&&decode(row.result_json);
-      if(!row||!result||!['ready','claimed','observed'].includes(row.state)||result.delivery_outcome){
+      if(!row||!result||!['ready','claimed','observed'].includes(row.state)){
         await conn.rollback();return c.json({recorded:false});
       }
-      await conn.execute("UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,'$.delivery_outcome',?) WHERE decision_id=?",[q.outcome,q.decision_id]);
       const request=AuthorityRequestSchema.parse(decode(row.request_json));
+      if(result.delivery_outcome){
+        if(q.native_witness&&(!result.chat_native_delivery||digest(result.chat_native_delivery)!==digest(q.native_witness))){
+          await conn.rollback();return c.json({recorded:false,error:'chat_delivery_conflict'},409);
+        }
+        await conn.rollback();return c.json({recorded:false,already_recorded:true,
+          native_delivery_verified:!!result.chat_native_delivery,client_read_certified:false});
+      }
+      let witness;
+      if(q.native_witness){
+        const config=jevConfig(),actor=await currentBody(conn,Number(row.soul_id),q.character_guid);
+        try{
+          if(q.outcome!=='native_accepted'||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
+            new Set(config.cohort).size!==100||!config.cohort.includes(Number(row.soul_id))||!actor||
+            actor.boot_id!==q.native_witness.boot_id||actor.native_generation!==q.native_witness.native_generation||
+            actor.generation!==q.native_witness.actor_generation||actor.started_ms>q.native_witness.observed_at_ms||
+            row.request_hash!==digest(request)||row.snapshot_hash!==digest(request.snapshot))throw Error('chat_delivery_current_body');
+          witness=validateChatDelivery(q.native_witness,request,Number(row.created_ms),actor.now_ms);
+        }catch{await conn.rollback();return c.json({recorded:false,error:'chat_native_witness_invalid'},409);}
+        await conn.execute(`UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,
+          '$.chat_native_delivery',CAST(? AS JSON)) WHERE decision_id=?`,[JSON.stringify(witness),q.decision_id]);
+        await new ContinuousLifeStore(getDb()).ingest(chatDeliveryEvent(Number(row.soul_id),witness),conn);
+      }
+      await conn.execute("UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,'$.delivery_outcome',?) WHERE decision_id=?",[q.outcome,q.decision_id]);
       // Save the actual pair exchange only after native transport acceptance.
       // Neither this nor speech itself certifies the promised gameplay outcome.
       if(q.outcome==='native_accepted'&&request.channel==='whisper') {
         await conn.execute("INSERT INTO memory(player_guid,soul_id,speaker,content) VALUES (?,?,'player',?),(?,?,'soul',?)",
           [q.player_guid,row.soul_id,request.message,q.player_guid,row.soul_id,result.say]);
       }
-      await conn.commit();return c.json({recorded:true,client_read_certified:false});
+      await conn.commit();return c.json({recorded:true,native_delivery_verified:!!witness,client_read_certified:false});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   app.post('/pvp-idle',zValidator('json',PvpIdleSchema),async c=>{

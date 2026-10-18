@@ -176,6 +176,18 @@ local function ReemitSay(bot, message, directed)
     end
 end
 
+local function SendWitnessedReply(bot,target,text,channel,context,id)
+    local safe=AI_MMO.client_text(text)
+    if channel=='say' then MarkSyntheticSay(bot,safe) end
+    local ok,accepted,witness=pcall(bot.SendSoulDirectedChat,bot,target,channel,safe,id,
+        context.snapshot,context.observed_at_ms)
+    if not ok or accepted~=true then
+        if channel=='say' then ConsumeSyntheticSay(bot,safe) end
+        return false
+    end
+    return true,witness
+end
+
 -- Report only observable present state. A profession/persona is not an active
 -- job, and movement does not establish farming or progress toward a goal.
 local function ActivityReply(bot,msg)
@@ -237,7 +249,10 @@ local function HandleHumanSay(player,msg,chatType,language)
         Chat.attend(bot,120)
         print(string.format('[ai-mmo] directed say received correlation=%s bot=%d bytes=%d',correlation,botRef.guid,#msg))
         if AI_MMO.soul_authority and AI_MMO.soul_authority.enabled(bot) then
-            AI_MMO.soul_authority.handle(player,bot,msg,'say',correlation,function(b,_,line)return ReemitSay(b,line,true)end)
+            AI_MMO.soul_authority.handle(player,bot,msg,'say',correlation,function(b,p,line,context,id)
+                if context then return SendWitnessedReply(b,p,line,'say',context,id) end
+                return ReemitSay(b,line,true)
+            end)
             return
         end
         if AI_MMO.soul_duel and AI_MMO.soul_duel.handle(player,bot,msg,correlation) then return end
@@ -375,10 +390,12 @@ RegisterPlayerEvent(19, function(_event, sender, msg, _type, _lang, receiver)
         if not soulId or not sender or not receiver then return end
         Chat.attend(receiver,120)
         if AI_MMO.soul_authority and AI_MMO.soul_authority.enabled(receiver) then
-            AI_MMO.soul_authority.handle(sender,receiver,msg,'whisper',correlationId,function(b,p,line)
-                local delivered=SendWhisperFromBot(b,p,line)
+            AI_MMO.soul_authority.handle(sender,receiver,msg,'whisper',correlationId,function(b,p,line,context,id)
+                local delivered,witness
+                if context then delivered,witness=SendWitnessedReply(b,p,line,'whisper',context,id)
+                else delivered=SendWhisperFromBot(b,p,line) end
                 deliveryOutcome(soulId,delivered and 'native_accepted' or 'native_rejected')
-                return delivered
+                return delivered,witness
             end)
             return
         end

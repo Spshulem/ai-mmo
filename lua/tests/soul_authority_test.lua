@@ -98,3 +98,46 @@ assert(sent[#sent]:find('could not be claimed'),'claim failure was silently drop
 assert(#dispatches==before)
 delayClaim=false
 print('PASS soul authority: accept, refusal, failure, stale state, overlap and duplicate callback')
+
+-- Native speech metadata follows the original callback; transport retries must
+-- never invoke that callback (or native gameplay) for a second time.
+local nativeSnapshot,nativeSends='boot:whisper:2:7:1:8',0
+Chat=AI_MMO.chat_runtime
+Chat.generation=function()return 3 end
+function b:ReadSoulDirectedChatContext(_,channel)
+ return {snapshot=nativeSnapshot,channel=channel,observed_at_ms=10000,native_generation=7}
+end
+local priorPost=AI_MMO.sidecar_post_async
+local deliveryRows,deliveryAttempts={},0
+timers={}
+function CreateLuaEvent(fn,delay)timers[#timers+1]={fn=fn,delay=delay};return #timers end
+AI_MMO.sidecar_post_async=function(path,body,unused,cb)
+ if path=='/soul/authority/delivery' then
+  deliveryAttempts=deliveryAttempts+1;deliveryRows[#deliveryRows+1]=body
+  cb(deliveryAttempts==1 and 503 or 200,{})
+  return true
+ end
+ return priorPost(path,body,unused,cb)
+end
+local function witnessed(_,_,_,context,id)
+ nativeSends=nativeSends+1
+ assert(context.snapshot==nativeSnapshot and context.actor_generation==3)
+ return true,{decision_id=id,boot_id='boot',character_guid=2,recipient_guid=1,snapshot=nativeSnapshot}
+end
+phase='decline'
+AI_MMO.soul_authority.handle(p,b,'hello','whisper','speech-retry',witnessed)
+assert(nativeSends==1 and deliveryAttempts==1 and deliveryRows[1].native_witness.actor_generation==3)
+local retry
+for _,timer in ipairs(timers)do if timer.delay==2000 then retry=timer.fn;break end end
+assert(retry);retry()
+assert(nativeSends==1 and deliveryAttempts==2 and deliveryRows[1]==deliveryRows[2],'speech replayed or evidence changed')
+assert(deliveryRows[1].native_witness.decision_id=='speech-retry')
+phase='delayed'
+AI_MMO.soul_authority.handle(p,b,'hello','whisper','speech-stale',witnessed)
+old=requests[#requests]
+assert(old.body.chat_observation.snapshot==nativeSnapshot)
+assert(old.body.snapshot:sub(-#nativeSnapshot)==nativeSnapshot)
+nativeSnapshot='new-boot:whisper:2:9:1:8'
+old.cb(200,{choice='decline',say='no'})
+assert(nativeSends==1,'changed native body or boot spoke a stale response')
+print('PASS native speech: exact callback attribution, immutable retry without resend and stale-native rejection')
