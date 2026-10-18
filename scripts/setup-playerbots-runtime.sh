@@ -138,6 +138,9 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationNative.h" "$RUNTIM
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCoordinationLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationFollow.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoCoordinationFollow.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationFollowLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCoordinationFollowLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationAttack.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoCoordinationAttack.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationAttackNative.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoCoordinationAttackNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationAttackLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCoordinationAttackLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailbox.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonMailbox.h"
 for header in AiMmoDungeonEncounterAuthority AiMmoDungeonEncounterMailbox AiMmoDungeonEncounterGate AiMmoDungeonEncounterTransport AiMmoDungeonEncounterReplay; do
@@ -200,6 +203,8 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/LuaFunctions.cpp" '{ "IssueSoulCoordinationCommand",'
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-coordination-follow.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulCoordinationFollow",'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-coordination-attack.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulCoordinationAttack",'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-coordination-binding.patch" \
   "src/Ai/Base/Actions/AttackAction.cpp" 'AiMmoCoordinationNative::TakeLeader' \
   "src/Ai/Base/Actions/FollowActions.cpp" 'AiMmoCoordinationNative::TakeLeader' \
@@ -528,6 +533,12 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonEncounterDefeatNative.h
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-encounter-defeat.patch" --unidiff-zero \
   "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoDungeonEncounterDefeatNative.h"' \
   "src/server/game/Entities/Unit/Unit.cpp" 'ScopedNativeDefeat soulNativeDefeat(killer, victim, attackType, spellProto, spell);'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-coordination-attack.patch" \
+  "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoCoordinationAttackNative.h"' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'auto soulCoordinationImpact = AiMmoCoordinationAttack::BeforeDamage' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim);' \
+  "src/server/game/Spells/Spell.h" 'uint64 AiMmoCreatedSteady() const' \
+  "src/server/game/Spells/Spell.h" 'uint64 const m_aiMmoCreatedSteady = AiMmoSpellCompletion::ClockNow();'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonEncounterNative.h"' \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;'

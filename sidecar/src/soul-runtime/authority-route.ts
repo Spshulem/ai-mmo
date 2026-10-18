@@ -29,6 +29,7 @@ import { SoulLifeEventSchema } from './continuous-life.ts';
 import { readCurrentNativeBody } from './current-native-body.ts';
 import {ChatDeliveryWitnessSchema,chatSnapshot,validateChatDelivery,chatDeliveryEvent} from './chat-delivery.ts';
 import {CoordinationFollowWitnessSchema,validateCoordinationFollow,coordinationFollowEvent} from './coordination-follow.ts';
+import {CoordinationAttackWitnessSchema,validateCoordinationAttack,coordinationAttackEvent} from './coordination-attack.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
@@ -333,6 +334,39 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         '$.dispatch_outcome','issued','$.native_follow',CAST(? AS JSON)) WHERE decision_id=?`,[JSON.stringify(q.native_witness),q.decision_id]);
       await new ContinuousLifeStore(getDb()).ingest(coordinationFollowEvent(Number(row.soul_id),q.native_witness),conn);
       await conn.commit();return c.json({recorded:true,native_follow_verified:true,reassessment_required:true});
+    }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+  });
+  app.post('/coordination-attack',zValidator('json',receiptSchema.omit({outcome:true}).extend({
+    native_witness:CoordinationAttackWitnessSchema}).strict()),async c=>{
+    const q=c.req.valid('json'),conn=await getDb().getConnection();
+    try{
+      await conn.beginTransaction();
+      const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms,
+        UNIX_TIMESTAMP(deadline)*1000 deadline_ms FROM soul_authority_decision
+        WHERE decision_id=? AND character_guid=? AND player_guid=? FOR UPDATE`,[q.decision_id,q.character_guid,q.player_guid]);
+      const row=rows[0],result=row&&decode(row.result_json);
+      if(result?.native_attack){
+        const same=digest(result.native_attack)===digest(q.native_witness);
+        await conn.rollback();return c.json({recorded:false,already_recorded:same,native_attack_verified:same},same?200:409);
+      }
+      try{
+        const config=jevConfig(),request=AuthorityRequestSchema.parse(decode(row?.request_json));
+        const actor=row&&await currentBody(conn,Number(row.soul_id),q.character_guid);
+        if(!row||!['claimed','observed'].includes(row.state)||result?.choice!=='accept'||result?.action!=='coordinate'||
+          ![undefined,'issued','unknown'].includes(result.dispatch_outcome)||result.native_follow||
+          config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||new Set(config.cohort).size!==100||
+          !config.cohort.includes(Number(row.soul_id))||!actor||actor.boot_id!==q.native_witness.boot_id||
+          actor.native_generation!==q.native_witness.native_generation||actor.generation!==q.native_witness.actor_generation||
+          actor.started_ms>q.native_witness.started_at_ms||row.request_hash!==digest(request)||row.snapshot_hash!==digest(request.snapshot))
+          throw Error('attack_authority_binding');
+        validateCoordinationAttack(q.native_witness,request,Number(row.created_ms),Number(row.deadline_ms),actor.now_ms);
+      }catch{await conn.rollback();return c.json({recorded:false,error:'native_attack_invalid'},409);}
+      // Atomic own-event publication. A later generic /receipt cannot overwrite
+      // this observed row, even if its asynchronous dispatch report arrives last.
+      await conn.execute(`UPDATE soul_authority_decision SET state='observed',result_json=JSON_SET(result_json,
+        '$.dispatch_outcome','issued','$.native_attack',CAST(? AS JSON)) WHERE decision_id=?`,[JSON.stringify(q.native_witness),q.decision_id]);
+      await new ContinuousLifeStore(getDb()).ingest(coordinationAttackEvent(Number(row.soul_id),q.native_witness),conn);
+      await conn.commit();return c.json({recorded:true,native_attack_verified:true,reassessment_required:true});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   app.post('/pvp-idle',zValidator('json',PvpIdleSchema),async c=>{

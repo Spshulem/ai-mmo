@@ -54,6 +54,13 @@ local function make(id,opt)
    return {format='native-consented-follow-arrival-v1',decision_id=id,player_guid=peer.id,arrived_at_ms=2500}
   end
  end
+ if opt.attack_witness then
+  function p:ReadSoulCoordinationAttack(peer,id)
+   self.witness_reads=(self.witness_reads or 0)+1
+   if opt.no_damage then return nil end
+   return {format='native-consented-target-damage-v1',decision_id=id,player_guid=peer.id,damage_at_ms=2500}
+  end
+ end
  function p:SendChatMessageToPlayer(chatType,_lang,text,recipient)lines[#lines+1]={from=self.id,to=recipient.id,text=text,chat_type=chatType}end
  return p
 end
@@ -158,9 +165,15 @@ end
 local authorityRequests,delayed={},{}
 local mode='independent'
 local followPosts={}
+local attackPosts={}
 AI_MMO.sidecar_post_async=function(path,body,_,callback)
  if path=='/playerbot/coordination-event'then receipts[#receipts+1]=body;callback(200,{});return end
  authorityRequests[#authorityRequests+1]={path=path,body=body}
+ if path=='/soul/authority/coordination-attack'then
+  attackPosts[#attackPosts+1]=body
+  callback(mode=='attack_delivery_retry' and #attackPosts==1 and 503 or 200,{})
+  return
+ end
  if path=='/soul/authority/coordination-follow'then
   followPosts[#followPosts+1]=body
   callback(mode=='follow_delivery_retry' and #followPosts==1 and 503 or 200,{})
@@ -264,6 +277,17 @@ assert(followPosts[1]==followPosts[2] and followPosts[1].native_witness.actor_ge
 mode='independent';followPosts={}
 bound=bound_trial(870,'follow me',{bot=true,bound=true,follow_witness=true,native_denied=true})
 assert(not bound.witness_reads and #followPosts==0,'failed dispatch cannot be converted into a movement witness')
+mode='attack_delivery_retry';attackPosts={}
+bound=bound_trial(880,'attack my target',{bot=true,bound=true,attack_witness=true})
+assert(bound.bound_calls==1 and bound.witness_reads==1 and #attackPosts==2,
+ 'native impact transport retries the frozen receipt, never redispatches the attack')
+assert(attackPosts[1]==attackPosts[2] and attackPosts[1].native_witness.actor_generation==3,
+ 'native damage and original generation are immutable during retry')
+mode='independent';attackPosts={}
+bound=bound_trial(890,'attack my target',{bot=true,bound=true,attack_witness=true,no_damage=true})
+assert(bound.bound_calls==1 and #attackPosts==0,'dispatch or target selection without native health loss cannot become evidence')
+bound=bound_trial(900,'attack my target',{bot=true,bound=true,attack_witness=true,native_denied=true})
+assert(not bound.witness_reads and #attackPosts==0,'rejected command cannot produce attack witness')
 mode='independent'
 os.getenv=originalGetenv
 

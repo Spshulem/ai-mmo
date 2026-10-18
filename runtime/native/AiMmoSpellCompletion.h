@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <chrono>
 #include <memory>
 
 // A retained observation of one native Spell, not permission to cast and not
@@ -14,6 +15,11 @@ public:
     // A stable observation identity, not a reused Spell address or permission.
     // Timing observers may attach late, but can count only subsequent progress.
     uint64_t Identity() const { return identity; }
+    static uint64_t ClockNow()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
     State Read() const { return state.load(); }
     void Complete(bool succeeded)
     {

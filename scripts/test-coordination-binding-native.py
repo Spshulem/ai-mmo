@@ -12,6 +12,10 @@ lua = (root/'runtime/native/AiMmoCoordinationLua.h').read_text()
 lua = lua[lua.index('namespace LuaUnit'):]
 follow_lua = (root/'runtime/native/AiMmoCoordinationFollowLua.h').read_text()
 follow_lua = follow_lua[follow_lua.index('namespace AiMmoCoordinationFollow'):]
+attack_native = (root/'runtime/native/AiMmoCoordinationAttackNative.h').read_text()
+attack_native = attack_native[attack_native.index('namespace AiMmoCoordinationAttack'):]
+attack_lua = (root/'runtime/native/AiMmoCoordinationAttackLua.h').read_text()
+attack_lua = attack_lua[attack_lua.index('namespace AiMmoCoordinationAttack'):]
 patch = (root/'runtime/patches/mod-playerbots-coordination-binding.patch').read_text()
 # Exercise the exact action branches that will be installed, not a rewritten
 # interpretation of their target resolution. Canonical install/build is a
@@ -30,6 +34,8 @@ source = r'''
 #include "AiMmoContinuousDuel.h"
 #include "AiMmoCoordinationBinding.h"
 #include "AiMmoCoordinationFollow.h"
+#include "AiMmoCoordinationAttack.h"
+#include "AiMmoSpellCompletion.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -57,19 +63,21 @@ template<class T>struct Slot{T value;void Set(T v){value=v;}};
 struct Context{template<class T>Slot<T>* GetValue(char const*){static Slot<T> slot;return &slot;}} context;
 struct Player;struct AI;
 struct Unit{
- uint32_t id=0,map=0,instance=0,phase=1;float x=0;bool world=true,alive=true;
+ uint32_t id=0,map=0,instance=0,phase=1,health=100;float x=0;bool world=true,alive=true,removing=false;
  virtual ~Unit()=default;virtual Player* ToPlayer(){return nullptr;}
  Guid GetGUID(){return{id};}bool IsInWorld(){return world;}bool IsAlive(){return alive;}
+ bool IsDuringRemoveFromWorld(){return removing;}uint32_t GetHealth(){return health;}
  uint32_t GetMapId(){return map;}uint32_t GetInstanceId(){return instance;}uint32_t GetPhaseMask(){return phase;}
  float GetPositionX(){return x;}float GetPositionY(){return 0;}float GetPositionZ(){return 0;}
 };
 struct Group{Guid leader{1000};Guid GetLeaderGUID(){return leader;}Guid GetGUID(){return{500};}};
-struct Session{bool bot=true;bool IsBot(){return bot;}};
+struct Session{bool bot=true,logout=false;bool IsBot(){return bot;}bool isLogingOut(){return logout;}};
 struct Player:Unit{
  Session session;Group* group=nullptr;AI* ai=nullptr;uint32_t team=0;Guid target;
  bool teleport=false,flight=false,transport=false,trade=false,attackable=true;
  bool mutateTarget=false,duplicate=false;AiMmoSoulAuthority::Ledger soulChatAuthority;
  MotionMaster motion;Spline spline;Spline* movespline=&spline;Unit* followTarget=nullptr;
+ Unit* victim=nullptr;Unit* GetVictim(){return victim;}
  MotionMaster* GetMotionMaster(){return &motion;}
  Player* ToPlayer()override{return this;}Session* GetSession(){return &session;}Group* GetGroup(){return group;}
  bool IsBeingTeleported(){return teleport;}bool IsInFlight(){return flight;}
@@ -88,6 +96,15 @@ AI* GET_PLAYERBOT_AI(Player* p){return p->ai;}
 struct ServerFacade{static ServerFacade& instance(){static ServerFacade f;return f;}
  Unit* GetChaseTarget(Player* p){return p->motion.type==CHASE_MOTION_TYPE?p->followTarget:nullptr;}};
 namespace ObjectAccessor{Player* FindConnectedPlayer(Guid g){auto it=units.find(g.n);return it==units.end()?nullptr:it->second->ToPlayer();}}
+enum DamageEffectType{DIRECT_DAMAGE,SPELL_DIRECT_DAMAGE,DOT,NODAMAGE};
+struct CleanDamage{};struct SpellInfo{uint32_t Id=133;};
+struct Spell{
+ struct Targets{Guid target;Guid GetUnitTargetGUID()const{return target;}}m_targets;
+ Unit* caster=nullptr;Unit* original=nullptr;SpellInfo const* info=nullptr;bool triggered=false;uint64_t created=0;
+ Unit* GetCaster()const{return caster;}Unit* GetOriginalCaster()const{return original;}
+ SpellInfo const* GetSpellInfo()const{return info;}bool IsTriggered()const{return triggered;}
+ uint64_t AiMmoCreatedSteady()const{return created;}
+};
 using Value=std::variant<std::string,uint64_t,Player*>;
 struct lua_State{std::map<int,Value> args;std::string snapshot,pendingText;double observed=0;bool result=false,text=false;int nils=0,tables=0;
  std::map<std::string,std::string> strings;std::map<std::string,double> numbers;};
@@ -99,7 +116,7 @@ namespace ALE{
  template<class T>T* CHECKOBJ(lua_State* l,int i){return std::get<T*>(l->args.at(i));}
  void Push(lua_State* l,bool v){l->result=v;}void Push(lua_State* l,std::string const& v){l->snapshot=v;}
 }
-''' + native + follow_lua + r'''
+''' + native + follow_lua + attack_native + attack_lua + r'''
 struct AttackFixture{
  Player* bot;AI* botAI;Context* context=&::context;
  bool Attack(Unit* p){if(!p)return false;++attacks;attacked=p->id;return true;}
@@ -216,6 +233,42 @@ int main(){
  assert(receipt.numbers["arrived_at_ms"]==arrived.wall&&receipt.numbers["actor_displacement"]==11);
  leader.instance=3;lua_State replaced;replaced.args=receipt.args;
  assert(LuaUnit::ReadSoulCoordinationFollow(&replaced,&bot)==1&&replaced.nils==1);leader.instance=0;
+ // Actual before/after impact functions and actual Lua serialization. These
+ // are native doubles, not invented live gameplay evidence.
+ bot.victim=&enemy;CleanDamage clean;SpellInfo info;
+ for(int fault=0;fault<24;fault++){
+  auto attack=AiMmoCoordinationNative::Capture(&bot,&leader,"do attack my target");assert(attack);
+  attack->decision=decision();attack->observed-=2000;attack->expires=attack->observed+45000;
+  auto now=AiMmoContinuousDuel::Now(),tick=AiMmoSpellCompletion::ClockNow();
+  AiMmoCoordinationAttack::ledger=AiMmoCoordinationAttack::Ledger{};
+  AiMmoCoordinationAttack::ledger.Begin(*attack,now-500,tick-500,0,true);
+  AiMmoCoordinationAttack::DispatchedNative(*attack,true);
+  Spell spell;spell.caster=spell.original=&bot;spell.info=&info;spell.m_targets.target=enemy.GetGUID();spell.created=tick-100;
+  bool weapon=fault==0||fault==1;DamageEffectType type=weapon?DIRECT_DAMAGE:SPELL_DIRECT_DAMAGE;
+  Unit* attacker=&bot;Unit* victim=&enemy;
+  switch(fault){case 3:spell.created=tick-600;break;case 4:spell.triggered=true;break;
+   case 5:spell.caster=&leader;break;case 6:spell.original=&leader;break;case 7:spell.m_targets.target={997};break;
+   case 8:type=DOT;break;case 9:type=NODAMAGE;break;case 10:bot.session.bot=false;break;
+   case 11:bot.session.logout=true;break;case 12:bot.removing=true;break;case 13:bot.victim=&other;break;
+   case 14:leader.target={997};break;case 15:enemy.instance=1;break;case 16:enemy.phase=2;break;
+   case 17:bot.trade=true;break;case 18:leader.alive=false;break;case 19:attacker=&other;break;}
+  auto token=AiMmoCoordinationAttack::BeforeDamage(attacker,victim,type,weapon?&clean:nullptr,weapon?nullptr:&info,weapon?nullptr:&spell);
+  if(fault==1){enemy.health=0;enemy.alive=false;bot.victim=nullptr;leader.target={0};}
+  else if(fault!=20)enemy.health=90;
+  if(fault==21)leader.instance=1;
+  if(fault==22){bot.soulChatAuthority.~Ledger();new(&bot.soulChatAuthority) AiMmoSoulAuthority::Ledger();}
+  if(fault==23){auto newer=*attack;newer.command="do follow";newer.decision=decision();
+   AiMmoCoordinationAttack::ledger.Begin(newer,now,tick,0,true);}
+  AiMmoCoordinationAttack::AfterDamage(token,attacker,victim);
+  auto* track=AiMmoCoordinationAttack::ledger.Get(1,attack->generation,attack->decision);
+  assert(track);assert(bool(track->Read())==(fault<3));
+  if(fault<3){lua_State damage;damage.args={{2,&leader},{3,attack->decision}};
+   assert(LuaUnit::ReadSoulCoordinationAttack(&damage,&bot)==1&&damage.tables==1);
+   assert(damage.strings["format"]=="native-consented-target-damage-v1"&&damage.strings["target_guid"]=="998");
+   assert(damage.numbers["damage"]==(fault==1?100:10)&&damage.numbers["spell_id"]==(fault==2?133:0));}
+  enemy.health=100;enemy.alive=true;enemy.phase=1;enemy.instance=0;bot.victim=&enemy;leader.target={998};
+  bot.session.bot=true;bot.session.logout=bot.removing=bot.trade=false;leader.alive=true;leader.instance=0;
+ }
  bot.id=101;assert(!AiMmoCoordinationNative::Capture(&bot,&leader,"do follow"));
 }
 '''

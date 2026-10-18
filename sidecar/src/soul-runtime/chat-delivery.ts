@@ -92,13 +92,15 @@ export function summarizeChatDeliveries(rows:Record<string,any>[],window:{fromMs
     missing_witnesses:[...(whispers?[]:['boot_body_bound_targeted_whisper']),...(say?[]:['boot_body_bound_public_say']),
       ...(reassessed<whispers+say?['own_delivery_reassessment']:[]),'grounded_consented_action_link']};
 }
-export async function inspectChatDeliveries(db:Pick<Pool,'query'>,window:{fromMs:number;toMs:number;bootId:string;cohort:number[]}){
+export async function inspectChatDeliveries(db:Pick<Pool,'query'>,window:{fromMs:number;toMs:number;bootId:string;cohort:number[]},
+  attack={native_target_impacts:0,own_committed_reassessments:0,grounded_action_links:0,rejected_witnesses:0,truncated:false}){
   const [rows]=await db.query<RowDataPacket[]>(CHAT_DELIVERY_SQL,[window.toMs,window.toMs,window.cohort,window.fromMs,window.toMs]);
   const speech=summarizeChatDeliveries(rows,window),follow=await inspectCoordinationFollows(db,window);
   const complete=speech.targeted_whisper_native_dispatches>0&&speech.public_say_native_dispatches>0&&
     speech.own_committed_reassessments===speech.targeted_whisper_native_dispatches+speech.public_say_native_dispatches&&
-    follow.grounded_action_links>0&&!speech.truncated&&!follow.truncated&&speech.rejected_witnesses===0&&follow.rejected_witnesses===0;
-  return {...speech,grounded_action_links:follow.grounded_action_links,consented_follow:follow,
+    follow.grounded_action_links+attack.grounded_action_links>0&&!speech.truncated&&!follow.truncated&&!attack.truncated&&
+    speech.rejected_witnesses===0&&follow.rejected_witnesses===0&&attack.rejected_witnesses===0;
+  return {...speech,grounded_action_links:follow.grounded_action_links+attack.grounded_action_links,consented_follow:follow,consented_attack:attack,
     status:complete?'native_lifecycle_observed':'coverage_gap',lifecycle_certified:complete,
-    missing_witnesses:speech.missing_witnesses.filter(w=>w!=='grounded_consented_action_link'||follow.grounded_action_links===0)};
+    missing_witnesses:speech.missing_witnesses.filter(w=>w!=='grounded_consented_action_link'||follow.grounded_action_links+attack.grounded_action_links===0)};
 }

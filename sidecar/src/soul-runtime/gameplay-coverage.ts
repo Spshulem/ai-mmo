@@ -15,6 +15,7 @@ import {NativeListingReceipt,EarnedAuctionIntent} from '../owned-auction-receipt
 import {joinAuctionSettlements,type SettlementStages} from './auction-settlement.ts';
 import {inspectChatDeliveries} from './chat-delivery.ts';
 import {inspectNativeTime} from './native-time.ts';
+import {inspectCoordinationAttacks,type summarizeCoordinationAttacks} from './coordination-attack.ts';
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -61,7 +62,8 @@ function duelWitness(row: Row, window: CoverageWindow) {
     reassessed: Number(row.reassessed_ms) >= event.observed_at_ms && Number(row.reassessed_ms) <= window.toMs };
 }
 
-export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels: Row[]; battlegrounds: Row[]; auctions: Row[]; purchases?:Row[]; pickups?:Row[] }) {
+export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels: Row[]; battlegrounds: Row[]; auctions: Row[]; purchases?:Row[]; pickups?:Row[];
+  attackEvidence?:ReturnType<typeof summarizeCoordinationAttacks> }) {
   const { window } = input;
   if (!Number.isSafeInteger(window.fromMs) || !Number.isSafeInteger(window.toMs) || window.fromMs >= window.toMs ||
       window.toMs - window.fromMs > 86_400_000 || window.cohort.length !== 100 || new Set(window.cohort).size !== 100 ||
@@ -92,7 +94,8 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     } catch { rejected++; }
   }
   const bg = { accepted: 0, dispatched: 0, entered: 0, native_end_observed: 0, persisted_result_projected: 0, reassessed: 0,
-    boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0 };
+    boot_body_bound_score_results: 0, combat_participants: 0, rejected_score_witnesses: 0,
+    grounded_callout_matches:0,joined_reassessed_match_lifecycles:0 };
   const ah = { accepted: 0, dispatched: 0, earned_listing: 0, buyer_delivery_and_available_seller_mail: 0, reassessed: 0,
     native_boot_body_listings:0,listing_reassessed:0,rejected_listing_witnesses:0,
     native_seller_wallet_collections: 0, collection_reassessed: 0, rejected_collection_witnesses: 0,
@@ -124,6 +127,18 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
         const contribution=pvpScoreContribution(entry,terminal);
         bg.boot_body_bound_score_results++;
         if(contribution.combat_participation_observed)bg.combat_participants++;
+        // A nearby callout or another match's scoreboard cannot close this
+        // gate. Join this participant's own committed damage reassessment to
+        // the exact boot/body/generations/map/instance and entry-terminal window.
+        const linked=input.attackEvidence?.links.some(({soulId,w,scope})=>soulId===Number(row.soul_id)&&
+          w.boot_id===entry.boot_id&&w.character_guid===entry.character_guid&&
+          w.actor_generation===entry.actor_generation&&w.native_generation===entry.native_generation&&
+          scope.map_id===489&&scope.instance_id===entry.instance_id&&w.observed_at_ms>=entry.observed_at_ms&&
+          w.started_at_ms>=entry.observed_at_ms&&w.damage_at_ms<terminal.observed_at_ms&&
+          w.damage<=contribution.damage_done);
+        if(linked)bg.grounded_callout_matches++;
+        if(linked&&contribution.combat_participation_observed&&Number(row.native_entry_projected)===1&&
+          Number(row.native_terminal_reassessed)===1)bg.joined_reassessed_match_lifecycles++;
       }catch{bg.rejected_score_witnesses++;}
     }
   }
@@ -224,9 +239,13 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     duel: { status: reassessedPairs ? "native_lifecycle_observed" : "unverified", leases: Math.min(input.duels.length, LIMIT),
       reciprocal_native_completions: pairs, both_reassessed: reassessedPairs, rejected_completion_witnesses: rejected,
       next_gate: reassessedPairs ? "exact_head_and_sustained_window_verification" : "two_luna_consents_bilateral_native_result_and_both_reassessments" },
-    battleground: { status: "coverage_gap", ...bg,
+    battleground: { status: bg.joined_reassessed_match_lifecycles&&!truncated.battleground&&
+      !input.attackEvidence?.truncated&&!input.attackEvidence?.rejected_witnesses&&bg.rejected_score_witnesses===0
+      ? "native_lifecycle_observed" : "coverage_gap", ...bg,
       missing_witnesses: [...(bg.boot_body_bound_score_results ? [] : ["native_boot_and_body_bound_match_receipt"]),
-        ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]), "grounded_callout_to_action"] },
+        ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]),
+        ...(bg.grounded_callout_matches?[]:["grounded_callout_to_action"]),
+        ...(bg.grounded_callout_matches&&!bg.joined_reassessed_match_lifecycles?["same_match_native_events_and_own_reassessment"]:[])] },
     auction_settlement: { status: settlements.joined_settlements_all_reassessed ? "native_lifecycle_observed" : "coverage_gap", ...ah,...settlements,
       missing_witnesses: [...(ah.need_grounded_native_purchases?[]:["buyer_need_and_funded_purchase"]),
         ...(ah.native_usable_inventory_pickups?[]:["independently_chosen_buyer_mail_pickup_and_usable_inventory"]),
@@ -286,6 +305,11 @@ export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.characte
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.auction_intent_hash')) intent_hash,
   JSON_UNQUOTE(JSON_EXTRACT(d.result_json,'$.auction_phase')) auction_phase,
   MAX(e.event_kind='pvp.entered') entered, MAX(e.event_kind='pvp.completed') completed,
+  MAX(e.event_kind='pvp.entered' AND JSON_EXTRACT(e.payload_json,'$.native_match_witness')=JSON_EXTRACT(d.result_json,'$.pvp_native_entry')) native_entry_projected,
+  MAX(e.event_kind='pvp.completed' AND JSON_EXTRACT(e.payload_json,'$.native_match_witness')=JSON_EXTRACT(d.result_json,'$.pvp_native_terminal') AND EXISTS
+    (SELECT 1 FROM soul_life_decision r WHERE r.trigger_event_id=e.event_id AND r.soul_id=d.soul_id
+      AND r.state='committed' AND r.model='gpt-5.6-luna' AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
+      AND UNIX_TIMESTAMP(r.committed_at)*1000<=? AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id)))) native_terminal_reassessed,
   MAX(e.event_kind='pvp.completed' AND JSON_EXTRACT(e.payload_json,'$.persisted_match_receipt_verified')=TRUE) persisted_result,
   MAX(e.event_kind='auction.listing_verified') listed, MAX(e.event_kind='auction.sale_mail_verified') sale_mail,
   MAX(e.event_kind='auction.native_listing_verified' AND JSON_EXTRACT(e.payload_json,'$.listing_custody_and_deposit_verified')=TRUE
@@ -329,9 +353,9 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
   const window = { fromMs, toMs, bootId: String(runtime[0].boot_id), cohort: config.cohort };
   const [duels] = await db.query<RowDataPacket[]>(DUEL_COVERAGE_SQL, [window.bootId, config.cohort, fromMs, toMs]);
   const [battlegrounds] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
-    [toMs, toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
+    [toMs, toMs, toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
   const [auctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
-    [toMs, toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
+    [toMs, toMs, toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
   const ids=auctions.slice(0,LIMIT).flatMap(row=>{
     try{const parsed=AuctionCollectionWitnessSchema.safeParse(decode(row.native_collection));
       return parsed.success&&parsed.data.collection_decision_id?[parsed.data.collection_decision_id]:[];
@@ -391,9 +415,11 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_UNQUOTE(JSON_EXTRACT(c.result_json,'$.action'))='take_auction_item'
       AND c.created_at>=FROM_UNIXTIME(?/1000) AND c.created_at<=FROM_UNIXTIME(?/1000)
     ORDER BY c.created_at,c.decision_id LIMIT 1001`,[toMs,toMs,config.cohort,fromMs,toMs]);
-  const chat_to_action=await inspectChatDeliveries(db,window);
+  const attackEvidence=await inspectCoordinationAttacks(db,window);
+  const {links:_,...attackSummary}=attackEvidence;
+  const chat_to_action=await inspectChatDeliveries(db,window,attackSummary);
   const nativeTime=await inspectNativeTime(db,window);
-  return {...summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,pickups,
+  return {...summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,pickups,attackEvidence,
     auctions: auctions.map(row => {
       let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
       return {...row,phase:row.auction_phase,collection_choice:choice};

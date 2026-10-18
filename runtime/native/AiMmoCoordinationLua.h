@@ -1,6 +1,7 @@
 #pragma once
 #include "AiMmoCoordinationNative.h"
 #include "AiMmoCoordinationFollowLua.h"
+#include "AiMmoCoordinationAttackLua.h"
 
 namespace LuaUnit
 {
@@ -30,8 +31,10 @@ inline int IssueSoulCoordinationCommand(lua_State* L,Unit* unit)
     // Preserve self-command routing and the separate native chat gate. Never
     // forge a whisper from the human, reassign the master, or open a permit.
     AiMmoCoordinationFollow::BeginNative(bot,peer,*r);
+    AiMmoCoordinationAttack::BeginNative(bot,peer,*r);
     bot->Whisper(command,LANG_UNIVERSAL,bot);
     AiMmoCoordinationFollow::DispatchedNative(*r,dispatch.Succeeded());
+    AiMmoCoordinationAttack::DispatchedNative(*r,dispatch.Succeeded());
     // This is a native action return only, NOT physical completion evidence.
     ALE::Push(L,dispatch.Succeeded());return 1;
 }

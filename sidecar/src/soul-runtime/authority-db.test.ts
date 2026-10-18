@@ -14,6 +14,7 @@ import type {PurchaseSnapshot} from './auction-purchase.ts';
 import type {PickupSnapshot} from './auction-pickup.ts';
 import {chatSnapshot} from './chat-delivery.ts';
 import {inspectCoordinationFollows} from './coordination-follow.ts';
+import {inspectCoordinationAttacks} from './coordination-attack.ts';
 
 // Exercise the real native-body query against an owned character fixture,
 // never a real realm row or a fabricated legacy session registration.
@@ -153,6 +154,62 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
         WHERE e.source_identity='authority.coordination_follow' AND e.source_boot_id=?`,[id]);
       await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.coordination_follow' AND source_boot_id=?",[id]);
+      await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
+      for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+    }
+  });
+  test('native agreed attack atomically survives dispatch races, retry and own inbox failure',async()=>{
+    const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
+      SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};
+    const id=crypto.randomUUID(),boot=crypto.randomUUID(),now=Date.now(),reassessment=crypto.randomUUID();
+    const snapshot=`${boot}:101:7:202:8:0:0:1:1:18446744073709551614:202:do attack my target`;
+    const q={...request(id),channel:'party',message:'Attack my target',snapshot:'original-callout|'+snapshot,
+      options:[{action:'coordinate',description:'Attempt one observed attack'}]};
+    const w={format:'native-consented-target-damage-v1',decision_id:id,boot_id:boot,snapshot,character_guid:101,
+      player_guid:202,native_generation:7,peer_native_generation:8,actor_generation:3,target_guid:'202',
+      observed_at_ms:now-3000,started_at_ms:now-2000,damage_at_ms:now-1000,expires_at_ms:now+43000,
+      health_before:100,health_after:90,damage:10,spell_id:0,cast_after_dispatch_ms:0,impact_elapsed_ms:1000,source:'native_weapon_health_loss'};
+    try{
+      process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+      process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
+      await nativeBody(boot,now);
+      await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+        request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
+        VALUES(?,1,101,202,?,?,?,?,'claimed',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
+        [id,digest(q),digest(q.snapshot),JSON.stringify(q),JSON.stringify({choice:'accept',action:'coordinate',say:'I can try.',reason:'own choice'}),now-2900,w.expires_at_ms]);
+      const app=createAuthorityRoute(()=>db,(async()=>{throw Error('evidence must not infer')}) as typeof completeStructured);
+      const send=(witness=w)=>post(app,'/coordination-attack',{decision_id:id,character_guid:101,player_guid:202,native_witness:witness});
+      expect((await send({...w,boot_id:crypto.randomUUID()})).status).toBe(409);
+      expect((await send({...w,expires_at_ms:w.expires_at_ms+1})).status).toBe(409);
+      await db.query(`CREATE TRIGGER coordination_attack_fixture_failure BEFORE INSERT ON soul_event_inbox
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture attack inbox failure'`);
+      expect((await send()).status).toBe(500);
+      const [[rolled]]=await db.query<any[]>('SELECT state,result_json FROM soul_authority_decision WHERE decision_id=?',[id]);
+      expect(rolled.state).toBe('claimed');
+      expect((typeof rolled.result_json==='string'?JSON.parse(rolled.result_json):rolled.result_json).native_attack).toBeUndefined();
+      await db.query('DROP TRIGGER coordination_attack_fixture_failure');
+      const replies=await Promise.all([send(),send()]);expect(replies.map(r=>r.status)).toEqual([200,200]);
+      expect(await(await send()).json()).toMatchObject({already_recorded:true,native_attack_verified:true});
+      expect((await send({...w,damage_at_ms:w.damage_at_ms+1})).status).toBe(409);
+      expect(await(await post(app,'/receipt',{decision_id:id,character_guid:101,player_guid:202,outcome:'rejected'})).json()).toMatchObject({recorded:false});
+      const window={fromMs:now-4000,toMs:Date.now()+1000,bootId:boot,cohort:[1]};
+      expect(await inspectCoordinationAttacks(db,window)).toMatchObject({native_target_impacts:1,grounded_action_links:0});
+      const [events]=await db.query<any[]>(`SELECT e.event_id,i.inbox_id FROM soul_life_event e JOIN soul_event_inbox i
+        ON i.event_id=e.event_id AND i.soul_id=1 WHERE e.source_identity='authority.coordination_attack' AND e.source_boot_id=?`,[id]);
+      expect(events).toHaveLength(1);const event=events[0],result={evidence:[event.event_id]};
+      await db.query(`INSERT INTO soul_life_decision(decision_id,soul_id,inbox_id,trigger_event_id,
+        expected_state_version,expected_motivation_version,result_json,result_hash,state,model,committed_at)
+        VALUES(?,1,?,?,0,0,?,?,'committed','gpt-5.6-luna',NOW(3))`,
+        [reassessment,event.inbox_id,event.event_id,JSON.stringify(result),digest(result)]);
+      expect((await inspectCoordinationAttacks(db,window)).grounded_action_links).toBe(1);
+      await db.query("UPDATE soul_life_decision SET model='typed-fixture' WHERE decision_id=?",[reassessment]);
+      expect((await inspectCoordinationAttacks(db,window)).grounded_action_links).toBe(0);
+    }finally{
+      await db.query('DROP TRIGGER IF EXISTS coordination_attack_fixture_failure');
+      await db.query('DELETE FROM soul_life_decision WHERE decision_id=?',[reassessment]);
+      await db.execute(`DELETE i FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE e.source_identity='authority.coordination_attack' AND e.source_boot_id=?`,[id]);
+      await db.execute("DELETE FROM soul_life_event WHERE source_identity='authority.coordination_attack' AND source_boot_id=?",[id]);
       await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);
       for(const [key,value] of Object.entries(settings)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
     }
