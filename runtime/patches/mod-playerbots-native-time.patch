@@ -1,0 +1,9 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -13,1 +13,2 @@
+ #include "AiMmoContinuousDuelNative.h"
++#include "AiMmoNativeTimeNative.h"
+@@ -278,1 +279,2 @@
+     AiMmoDungeonAuthority::Pulse(this);
++    AiMmoNativeTime::Pulse(this,elapsed);

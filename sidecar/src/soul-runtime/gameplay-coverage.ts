@@ -14,6 +14,7 @@ import {AuctionListingWitnessSchema,listingMatchesOrigin} from './auction-listin
 import {NativeListingReceipt,EarnedAuctionIntent} from '../owned-auction-receipt.ts';
 import {joinAuctionSettlements,type SettlementStages} from './auction-settlement.ts';
 import {inspectChatDeliveries} from './chat-delivery.ts';
+import {inspectNativeTime} from './native-time.ts';
 
 const LIMIT = 1000;
 const decode = (v: any): any => typeof v === "string" ? JSON.parse(v) : v;
@@ -391,9 +392,10 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND c.created_at>=FROM_UNIXTIME(?/1000) AND c.created_at<=FROM_UNIXTIME(?/1000)
     ORDER BY c.created_at,c.decision_id LIMIT 1001`,[toMs,toMs,config.cohort,fromMs,toMs]);
   const chat_to_action=await inspectChatDeliveries(db,window);
+  const nativeTime=await inspectNativeTime(db,window);
   return {...summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,pickups,
     auctions: auctions.map(row => {
       let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
       return {...row,phase:row.auction_phase,collection_choice:choice};
-    }) }),chat_to_action};
+    }) }),chat_to_action,productive_action_hours:nativeTime};
 }

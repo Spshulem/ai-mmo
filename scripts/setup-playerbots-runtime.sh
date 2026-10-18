@@ -128,6 +128,9 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoSoulAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoGathering.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTime.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoNativeTime.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTimeNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoNativeTimeNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTimeLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoNativeTimeLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoChatDeliveryLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoChatDeliveryLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
@@ -613,6 +616,10 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestExecutionLua.h" "$RUNTIME
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionTravelLua.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution }'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-native-time.patch" \
+  "src/Bot/PlayerbotAI.cpp" 'AiMmoNativeTime::Pulse(this,elapsed);'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-native-time.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulNativeTime", &LuaPlayer::ReadSoulNativeTime }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-revocation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "RevokeOwnedQuestExecution", &LuaPlayer::RevokeOwnedQuestExecution }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-travel.patch" \

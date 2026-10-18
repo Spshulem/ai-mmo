@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import {NativeTimeSchema,NativeTimeConflict,ingestNativeTime} from './native-time.ts';
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { Pool } from "mysql2/promise";
@@ -363,6 +364,10 @@ export function startContinuousLifeWorker(
 
 export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer = completeStructured) {
   const route = new Hono();
+  route.post('/native-time',zValidator('json',NativeTimeSchema),async c=>{
+    try{return c.json(await ingestNativeTime(getDb(),c.req.valid('json')),202);}
+    catch(error){if(error instanceof NativeTimeConflict)return c.json({error:error.message},409);throw error;}
+  });
   route.post("/dungeon-encounters/cast-action",zValidator("json",DungeonEncounterCastActionSchema),async c=>{
     if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1")return c.json({error:"dungeon_encounter_unavailable"},409);
     try{return c.json(await authorizeDungeonEncounterCastAction(getDb(),c.req.valid("json"),gatheringObservationCohort(jevConfig())))}

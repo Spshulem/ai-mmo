@@ -86,6 +86,14 @@ class Lease
     uint64_t admitted=0;
     bool acceptanceUsed=false;
 public:
+    // Read-only current owner. Active() is deliberately not used by telemetry:
+    // it can retire gameplay authority as a side effect.
+    std::optional<Request> ObserveCurrent(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner) const
+    {
+        if(!current||now<admitted||now>=current->expires||revoked.count(owner)||
+            current->quest!=quest||current->group!=group||current->commitment!=owner)return {};
+        return current;
+    }
     // Observation only. Exact current acquisition authority must already exist;
     // neither recording nor reading can admit, retire, renew or replay it.
     bool RecordAcquisition(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner,
