@@ -1,5 +1,5 @@
 import {describe,expect,test} from 'bun:test';
-import {NativeTimeSchema,NativeTimeConflict,nativeTimeId,validateNativeTimeLease,summarizeNativeTime,ingestNativeTime} from './native-time.ts';
+import {NativeTimeSchema,NativeTimeConflict,nativeTimeId,validateNativeTimeLease,validateNativeDuelTime,summarizeNativeTime,ingestNativeTime} from './native-time.ts';
 import {jevConfig} from '../jev.ts';
 const boot='11111111-1111-4111-a111-111111111111',lease='22222222-2222-4222-a222-222222222222';
 const receipt=()=>({format:'native-update-intervals-v1' as const,boot_id:boot,soul_id:1,character_guid:101,
@@ -13,7 +13,64 @@ const castReceipt=()=>({...receipt(),format:'native-update-intervals-v2' as cons
   productive_navigation_ms:500,productive_casting_ms:500,actions:[
     {...receipt().actions[0],adapter:'gather' as const,kind:'navigation' as const,milliseconds:500},
     {...receipt().actions[0],adapter:'gather' as const,kind:'gather_cast' as const,milliseconds:500}]});
+const peerLease='33333333-3333-4333-a333-333333333333',pairId='44444444-4444-4444-a444-444444444444';
+const duelReceipt=()=>({...receipt(),format:'native-update-intervals-v3' as const,productive_navigation_ms:0,
+  productive_casting_ms:1000,productive_duel_casting_ms:1000,actions:[{...receipt().actions[0],
+    adapter:'duel' as const,kind:'duel_cast' as const,target_id:102,pair_id:pairId,peer_lease_id:peerLease,peer_native_generation:10}]});
+const duelRows=()=>{
+  const b={pairId,leaseId:lease,peerLeaseId:peerLease,bootId:boot,soulId:1,peerSoulId:2,activityId:'a',activityVersion:1,
+    characterGuid:101,peerCharacterGuid:102,actorGeneration:4,peerActorGeneration:5,nativeGeneration:9,peerNativeGeneration:10,
+    mapId:0,actorPhaseMask:1,peerPhaseMask:1,issuedAtMs:125000,dispatchAuthorizedAtMs:0,expiresAtMs:200000};
+  const p={...b,leaseId:peerLease,peerLeaseId:lease,soulId:2,peerSoulId:1,activityId:'b',characterGuid:102,peerCharacterGuid:101,
+    actorGeneration:5,peerActorGeneration:4,nativeGeneration:10,peerNativeGeneration:9};
+  const pair={pair_id:pairId,bindings:[b,p]};
+  return [b,p].map(v=>({lease_id:v.leaseId,boot_id:boot,soul_id:v.soulId,character_guid:v.characterGuid,
+    actor_generation:v.actorGeneration,adapter:'duel',target_id:v.peerCharacterGuid,issued_ms:125000,expiry_ms:200000,
+    state:'acknowledged',consent_state:'committed',decision_soul_id:v.soulId,activity_id:v.activityId,activity_version:1,
+    claim_detail:{pair_json:JSON.stringify(pair)},dispatch_detail:{pair_id:pairId},authorized_ms:128000}));
+};
 describe('native time evidence',()=>{
+  test('v3 duel casting is separate, conserves time and cannot masquerade as old coverage',()=>{
+    const r=duelReceipt();expect(NativeTimeSchema.safeParse(r).success).toBe(true);
+    for(const change of [{productive_duel_casting_ms:0},{productive_casting_ms:999},{format:'native-update-intervals-v2'},
+      {actions:[{...r.actions[0],kind:'navigation'}]},{actions:[{...r.actions[0],peer_lease_id:lease}]},
+      {actions:[{...r.actions[0],peer_native_generation:0}]},{actions:[{...r.actions[0],adapter:'quest'}]}])
+      expect(NativeTimeSchema.safeParse({...r,...change}).success).toBe(false);
+    const summary=summarizeNativeTime([{soul_id:1,buckets:1,online_ms:3000,eligible_ms:2000,productive_ms:0,
+      casting_ms:1000,duel_casting_ms:1000,first_ms:120000,last_ms:180000,discarded:0}],{cohort,fromMs:120000,toMs:180000});
+    expect(summary.observed_productive_duel_casting_hours).toBe(1000/3600000);
+    expect(summary.observed_productive_hours_lower_bound).toBe(1000/3600000);
+    expect(summary.productive_hours).toBeNull();expect(summary.lifecycle_certified).toBe(false);
+  });
+  test('duel timing requires both original committed consents and dispatch markers',()=>{
+    const r=duelReceipt();expect(()=>validateNativeDuelTime(r,r.actions[0]!,duelRows())).not.toThrow();
+    for(const index of [0,1])for(const change of [{lease_id:crypto.randomUUID()},{consent_state:'thinking'},
+      {decision_soul_id:99},{boot_id:crypto.randomUUID()},{actor_generation:99},{target_id:99},
+      {authorized_ms:130001},{authorized_ms:124999},{dispatch_detail:{pair_id:crypto.randomUUID()}},
+      {activity_id:'other'},{activity_version:2},{state:'issued'}, {expiry_ms:200001}]){
+      const rows=duelRows();Object.assign(rows[index]!,change);
+      expect(()=>validateNativeDuelTime(r,r.actions[0]!,rows)).toThrow(NativeTimeConflict);
+    }
+    for(const rows of [[],duelRows().slice(0,1),[...duelRows(),duelRows()[0]!]])
+      expect(()=>validateNativeDuelTime(r,r.actions[0]!,rows)).toThrow(NativeTimeConflict);
+    expect(()=>validateNativeDuelTime({...r,native_generation:10},r.actions[0]!,duelRows())).toThrow(NativeTimeConflict);
+    expect(()=>validateNativeDuelTime(r,{...r.actions[0]!,peer_native_generation:11},duelRows())).toThrow(NativeTimeConflict);
+  });
+  test('actual ingest path checks bilateral evidence before inserting duel timing',async()=>{
+    const r=duelReceipt();let pair=duelRows(),inserts=0,stored:any=null;
+    const conn={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},query:async(sql:string,args:any[])=>{
+      if(sql.includes('FROM soul_playerbot'))return [[{soul_id:1}]];
+      if(sql.includes('JOIN soul_life_decision'))return [pair];
+      if(sql.includes('FROM soul_activity_execution_lease'))return [[duelRows()[0]]];
+      if(sql.includes('INSERT IGNORE')){inserts++;stored??=args[4];return [{}];}
+      if(sql.includes('SELECT detail_json'))return [[{detail_json:stored}]];
+      throw Error('unexpected_query');
+    }};
+    const db={getConnection:async()=>conn} as any,config={...jevConfig(),mode:'hybrid' as const,samplePercent:0,cohort};
+    await ingestNativeTime(db,r,config,180001);expect(inserts).toBe(1);
+    pair=pair.slice(0,1);await expect(ingestNativeTime(db,r,config,180001)).rejects.toThrow('duel_pair');
+    expect(inserts).toBe(1);
+  });
   test('versioned casting intervals preserve navigation separately and conserve total time',()=>{
     expect(NativeTimeSchema.safeParse(castReceipt()).success).toBe(true);
     const cast=castReceipt();

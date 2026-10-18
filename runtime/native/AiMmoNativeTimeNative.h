@@ -1,10 +1,34 @@
 #pragma once
 #include "AiMmoNativeTime.h"
 #include "AiMmoContinuousDuel.h"
+#include "AiMmoContinuousDuelNative.h"
 #include "MoveSpline.h"
 #include "Spell.h"
 namespace AiMmoNativeTime
 {
+inline void CaptureDuelCast(PlayerbotAI* ai,Sample& s)
+{
+    Player* p=ai?ai->GetBot():nullptr;
+    auto* peer=p&&p->duel?p->duel->Opponent:nullptr;
+    if(!s.eligible||!p||!peer||!AiMmoContinuousDuel::Enabled()||
+        !AiMmoContinuousDuel::Safe(p,true)||!AiMmoContinuousDuel::Safe(peer,true)||
+        !AiMmoContinuousDuel::CurrentNativePair(p,peer,s.wall)||
+        p->soulDuel.phase!="started"||peer->soulDuel.phase!="started"||
+        p->duel->State!=DUEL_STATE_IN_PROGRESS||peer->duel->State!=DUEL_STATE_IN_PROGRESS||
+        p->isMoving()||!p->IsWithinLOSInMap(peer))return;
+    auto const& r=p->soulDuel.request;
+    auto* cast=p->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if(!cast||cast->getState()!=SPELL_STATE_PREPARING||!cast->GetSpellInfo()||
+        cast->GetSpellInfo()->IsPositive()||cast->GetCaster()!=p||cast->GetOriginalCaster()!=p||cast->IsTriggered()||
+        cast->m_targets.GetUnitTargetGUID()!=peer->GetGUID()||cast->GetCastTimeRemaining()<=0||
+        !p->soulDuel.startedSteady||p->soulDuel.startedSteady!=peer->soulDuel.startedSteady||
+        cast->AiMmoCreatedSteady()<=p->soulDuel.startedSteady||cast->AiMmoCreatedSteady()>s.steady)return;
+    auto observation=cast->ObserveAiMmoCompletion();
+    if(!observation||observation->Read()!=AiMmoSpellCompletion::State::Pending)return;
+    s.lease=r.lease;s.adapter="duel";s.target=r.peer;s.expires=r.expires;
+    s.pair=r.pair;s.peerLease=r.peerLease;s.peerGeneration=r.peerGeneration;
+    s.casting=true;s.cast=observation->Identity();s.spell=cast->GetSpellInfo()->Id;s.remaining=cast->GetCastTimeRemaining();
+}
 inline Sample Capture(PlayerbotAI* ai)
 {
     Player* p=ai?ai->GetBot():nullptr;
@@ -20,6 +44,7 @@ inline Sample Capture(PlayerbotAI* ai)
     s.eligible=s.online&&p->IsAlive()&&p->GetMap()&&!ai->HasRealPlayerMaster()&&
         !p->IsBeingTeleported()&&!p->IsInFlight()&&!p->GetTransport()&&!p->GetTradeData();
     s.map=p->GetMapId();s.phase=p->GetPhaseMask();s.x=p->GetPositionX();s.y=p->GetPositionY();s.z=p->GetPositionZ();
+    CaptureDuelCast(ai,s);
     if(s.eligible&&!p->IsInCombat()&&!p->GetGroup()&&!p->InBattleground()&&!p->duel){
         bool walking=!p->IsNonMeleeSpellCast(false)&&p->movespline&&!p->movespline->Finalized();
         auto const* q=std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);

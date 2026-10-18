@@ -14,6 +14,26 @@ int main(){
     auto end=harvest(200);end.wall=180000;end.steady+=60000;cast.Observe(end,100);
     auto observed=cast.Read("boot",2);assert(observed.size()==1&&observed[0].casting==100&&observed[0].productive==0);
     assert(observed[0].actions.size()==1&&observed[0].actions[0].kind=="gather_cast");
+    auto duelCast=[&](uint64_t t){auto s=harvest(t);s.adapter="duel";s.pair="pair";s.peerLease="peer-lease";
+        s.peerGeneration=3;return s;};
+    Ledger duel;duel.Observe(duelCast(100),100);duel.Observe(duelCast(200),100);
+    auto duelEnd=duelCast(200);duelEnd.wall=180000;duelEnd.steady+=60000;duel.Observe(duelEnd,100);
+    auto duelRows=duel.Read("boot",2);assert(duelRows[0].casting==100&&duelRows[0].duelCasting==100&&duelRows[0].productive==0);
+    assert(duelRows[0].actions[0].kind=="duel_cast"&&duelRows[0].actions[0].peerLease=="peer-lease");
+    for(int fault=0;fault<9;fault++){
+        Ledger d;auto a=duelCast(100),b=duelCast(200);d.Observe(a,100);
+        if(fault==0)b.pair="different";
+        if(fault==1)b.peerLease="different";
+        if(fault==2)b.peerGeneration++;
+        if(fault==3)b.peerLease=b.lease;
+        if(fault==4)b.pair.clear();
+        if(fault==5)b.peerGeneration=0;
+        if(fault==6)b.cast++;
+        if(fault==7)b.remaining=a.remaining;
+        if(fault==8){b.casting=false;b.moving=true;}
+        d.Observe(b,100);b.wall=180000;b.steady+=60000;d.Observe(b,100);
+        auto rows=d.Read("boot",2);assert(rows[0].casting==0&&rows[0].duelCasting==0&&rows[0].productive==0);
+    }
     Ledger mixed;auto walk1=sample(100),walk2=sample(200);walk1.adapter=walk2.adapter="gather";
     mixed.Observe(walk1,100);mixed.Observe(walk2,100);
     auto castStart=harvest(300),castNext=harvest(400);castStart.x=castNext.x=walk2.x;

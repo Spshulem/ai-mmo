@@ -63,6 +63,7 @@ public:
     Request request;
     std::string phase = "idle", reason;
     uint64_t admittedAt = 0, requestedAt = 0, startedAt = 0, endedAt = 0, arbiter = 0;
+    uint64_t startedSteady = 0; // Observation fence; never grants combat authority.
     uint32_t winner = 0;
     int endType = -1;
     bool damageFinish = false, castAttempted = false, acceptanceAttempted = false;
@@ -79,7 +80,7 @@ public:
     {
         if (!CanAdmit(r, now, ready)) return false;
         seen.insert(r.lease); request = r; admittedAt = now;
-        requestedAt = startedAt = endedAt = arbiter = 0; winner = 0; endType = -1;
+        requestedAt = startedAt = startedSteady = endedAt = arbiter = 0; winner = 0; endType = -1;
         damageFinish = castAttempted = acceptanceAttempted = false; reason.clear(); phase = "admitted";
         return true;
     }
@@ -119,6 +120,8 @@ inline void StartedPair(Ledger& a, Ledger& b, uint64_t now)
         !a.arbiter || a.arbiter != b.arbiter || now < a.requestedAt || now < b.requestedAt ||
         now >= a.request.expires || now >= b.request.expires) return;
     a.startedAt = b.startedAt = now; a.phase = b.phase = "started";
+    a.startedSteady = b.startedSteady = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 inline void EndPair(Ledger& a, Ledger& b, uint64_t now, int type, uint32_t winner)
 {

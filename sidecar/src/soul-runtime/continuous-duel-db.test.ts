@@ -5,6 +5,8 @@ import { ContinuousLifeStore } from "./continuous-life-store.ts";
 import { claimDuelPair, authorizeDuelPairDispatch, listDuelPairs } from "./continuous-duel-store.ts";
 import { type DuelPeerObservation } from "./continuous-duel.ts";
 import { type DuelPairLease } from "./continuous-duel-store.ts";
+import {ingestNativeTime,inspectNativeTime} from './native-time.ts';
+import {jevConfig} from '../jev.ts';
 
 describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real MySQL paired authority',()=>{
   const schema=`ai_mmo_duel_test_${crypto.randomUUID().replaceAll('-','')}`,boot=crypto.randomUUID();
@@ -82,6 +84,31 @@ describe.skipIf(process.env.CONTINUOUS_DUEL_DB_TEST!=="1")('continuous duel real
       authority:'observed',audience:'self',payload_version:1,payload:{execution_lease_id:b.leaseId,
         activity_id:b.activityId,activity_version:b.activityVersion,duel_receipt:receipts[i],peer_duel_receipt:receipts[1-i]}}));
   }
+  test('v3 native time joins actual independent pair claims and both dispatch markers in MySQL',async()=>{
+    const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
+    const authorized=await authorizeDuelPairDispatch(fixture,{...fresh(f),pair_id:pair.pair_id},cohort);
+    const b=authorized.bindings[0],start=Math.ceil(Math.max(...authorized.bindings.map(x=>x.dispatchAuthorizedAtMs))/60000)*60000;
+    // Isolated receipt fixture uses a completed-minute test clock; this neither
+    // waits on nor mutates native gameplay and is not a live cast certificate.
+    const r={format:'native-update-intervals-v3',boot_id:boot,soul_id:b.soulId,character_guid:b.characterGuid,
+      actor_generation:b.actorGeneration,native_generation:b.nativeGeneration,start_ms:start,end_ms:start+60000,
+      online_ms:2000,eligible_ms:1500,productive_navigation_ms:0,productive_casting_ms:500,productive_duel_casting_ms:500,
+      discarded_samples:0,actions:[{kind:'duel_cast',adapter:'duel',lease_id:b.leaseId,peer_lease_id:b.peerLeaseId,
+        pair_id:b.pairId,peer_native_generation:b.peerNativeGeneration,target_id:b.peerCharacterGuid,
+        expires_at_ms:b.expiresAtMs,from_ms:start+100,to_ms:start+600,milliseconds:500}]};
+    const config={...jevConfig(),mode:'hybrid' as const,samplePercent:0,cohort:[...cohort]},now=start+60001;
+    const results=await Promise.all([ingestNativeTime(db,r,config,now),ingestNativeTime(db,r,config,now)]);
+    expect(results[0].event_id).toBe(results[1].event_id);
+    const measured=await inspectNativeTime(db,{bootId:boot,fromMs:start,toMs:start+60000,cohort:[...cohort]});
+    expect(measured.observed_productive_duel_casting_hours).toBe(500/3600000);
+    expect(measured.observed_productive_hours_lower_bound).toBe(500/3600000);
+    expect(measured.lifecycle_certified).toBe(false);
+    await expect(ingestNativeTime(db,{...r,actions:[{...r.actions[0],peer_native_generation:99}]},config,now)).rejects.toThrow('duel_pair');
+    await db.query("DELETE FROM soul_activity_event WHERE event_type='duel.pair.dispatch_authorized' AND correlation_id=?",[b.peerLeaseId]);
+    await expect(ingestNativeTime(db,r,config,now)).rejects.toThrow('duel_pair');
+    const [events]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_event WHERE event_type='native.time.minute' AND soul_id=?",[b.soulId]);
+    expect(Number(events[0].n)).toBe(1);
+  });
   test('bilateral native receipts settle only each actual actor event; both independent reassessments and replay are atomic',async()=>{
     const f=await approvedPair(),pair=await claimDuelPair(fixture,fresh(f),cohort);
     const authorized=await authorizeDuelPairDispatch(fixture,{...fresh(f),pair_id:pair.pair_id},cohort);
