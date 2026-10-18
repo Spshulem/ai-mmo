@@ -41,7 +41,13 @@ source = r'''
 constexpr int LANG_UNIVERSAL=0;
 using int32=int32_t;
 constexpr int FOLLOW_MOTION_TYPE=14;
-struct MotionMaster{int type=0;int GetCurrentMovementGeneratorType(){return type;}};
+constexpr int CHASE_MOTION_TYPE=15;
+struct Unit;struct Player;
+struct MovementGenerator{virtual ~MovementGenerator()=default;virtual int GetMovementGeneratorType(){return 0;}};
+template<class T>struct FollowMovementGenerator:MovementGenerator{
+ Unit* target=nullptr;int GetMovementGeneratorType()override{return FOLLOW_MOTION_TYPE;}Unit* GetTarget()const{return target;}};
+struct MotionMaster{int type=0;MovementGenerator idle;FollowMovementGenerator<Player> follow;
+ int GetCurrentMovementGeneratorType(){return type;}MovementGenerator* top(){return type==FOLLOW_MOTION_TYPE?&follow:&idle;}};
 struct Spline{uint32_t id=10,progress=0;bool finalized=false;uint32_t GetId(){return id;}
  int32 timePassed(){return progress;}bool Finalized(){return finalized;}};
 struct Guid{uint64_t n=0;uint32_t GetCounter()const{return n;}uint64_t GetRawValue()const{return n;}
@@ -77,7 +83,10 @@ struct AI{bool real=false;Player* master=nullptr;bool IsRealPlayer(){return real
  Context* GetAiObjectContext(){return &context;}
  Unit* GetUnit(Guid g){return units.count(g.n)?units[g.n]:nullptr;}};
 AI* GET_PLAYERBOT_AI(Player* p){return p->ai;}
-struct ServerFacade{static ServerFacade& instance(){static ServerFacade f;return f;}Unit* GetChaseTarget(Player* p){return p->followTarget;}};
+// Pinned ServerFacade only exposes CHASE targets, never FOLLOW. Keep this
+// distinction in the double: using it for follow used to pass an unreal mock.
+struct ServerFacade{static ServerFacade& instance(){static ServerFacade f;return f;}
+ Unit* GetChaseTarget(Player* p){return p->motion.type==CHASE_MOTION_TYPE?p->followTarget:nullptr;}};
 namespace ObjectAccessor{Player* FindConnectedPlayer(Guid g){auto it=units.find(g.n);return it==units.end()?nullptr:it->second->ToPlayer();}}
 using Value=std::variant<std::string,uint64_t,Player*>;
 struct lua_State{std::map<int,Value> args;std::string snapshot,pendingText;double observed=0;bool result=false,text=false;int nils=0,tables=0;
@@ -191,10 +200,10 @@ int main(){
  bot.id=1;
  auto follow=AiMmoCoordinationNative::Capture(&bot,&leader,"do follow");assert(follow);
  follow->decision=decision();follow->observed-=2000;follow->expires=follow->observed+45000;
- bot.followTarget=&leader;bot.motion.type=FOLLOW_MOTION_TYPE;
+ bot.followTarget=&leader;bot.motion.follow.target=&leader;bot.motion.type=FOLLOW_MOTION_TYPE;
  auto sample=AiMmoCoordinationFollow::SampleBody(&bot,&leader,*follow);
  assert(sample.scope&&sample.following&&sample.px==20&&sample.motion==10);
- bot.followTarget=&master;assert(!AiMmoCoordinationFollow::SampleBody(&bot,&leader,*follow).following);bot.followTarget=&leader;
+ bot.motion.follow.target=&master;assert(!AiMmoCoordinationFollow::SampleBody(&bot,&leader,*follow).following);bot.motion.follow.target=&leader;
  auto initial=sample;initial.wall-=1500;initial.steady-=1500;
  AiMmoCoordinationFollow::ledger.Begin(*follow,initial);
  AiMmoCoordinationFollow::DispatchedNative(*follow,true);

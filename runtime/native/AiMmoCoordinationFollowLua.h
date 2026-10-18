@@ -3,7 +3,7 @@
 #include "AiMmoCoordinationNative.h"
 #include "MoveSpline.h"
 #include "MotionMaster.h"
-#include "ServerFacade.h"
+#include "TargetedMovementGenerator.h"
 
 namespace AiMmoCoordinationFollow
 {
@@ -16,9 +16,12 @@ inline Sample SampleBody(Player* bot,Player* peer,AiMmoCoordinationBinding::Requ
     if(!s.scope)return s;
     s.x=bot->GetPositionX();s.y=bot->GetPositionY();s.z=bot->GetPositionZ();
     s.px=peer->GetPositionX();s.py=peer->GetPositionY();s.pz=peer->GetPositionZ();
-    auto* target=ServerFacade::instance().GetChaseTarget(bot);
-    s.following=bot->GetMotionMaster()->GetCurrentMovementGeneratorType()==FOLLOW_MOTION_TYPE&&
-        target&&target->GetGUID()==peer->GetGUID();
+    // ServerFacade::GetChaseTarget intentionally returns null for FOLLOW.
+    // Read the actual player follow generator after checking its native type.
+    auto* generator=bot->GetMotionMaster()->top();
+    auto* target=generator&&generator->GetMovementGeneratorType()==FOLLOW_MOTION_TYPE?
+        static_cast<FollowMovementGenerator<Player> const*>(generator)->GetTarget():nullptr;
+    s.following=target&&target->GetGUID()==peer->GetGUID();
     if(bot->movespline){s.motion=bot->movespline->GetId();s.progress=std::max<int32>(0,bot->movespline->timePassed());s.finalized=bot->movespline->Finalized();}
     return s;
 }
