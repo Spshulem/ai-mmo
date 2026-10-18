@@ -38,6 +38,9 @@ jobs:
           python3 scripts/test-pvp-trial.py
           python3 scripts/test-soul-pvp-witness.py
           python3 scripts/test-directed-chat-native.py
+          python3 scripts/test-coordination-binding-native.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/coordination-binding.test.cpp -o /tmp/ai-mmo-coordination-binding-test
+          /tmp/ai-mmo-coordination-binding-test
           c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/native-time.test.cpp -o /tmp/ai-mmo-native-time-test
           /tmp/ai-mmo-native-time-test
           python3 scripts/test-auction-collection-native.py

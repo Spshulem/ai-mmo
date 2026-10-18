@@ -1,0 +1,13 @@
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -14,1 +14,2 @@
+ #include "AiMmoChatDeliveryLua.h"
++#include "AiMmoCoordinationLua.h"
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -465,1 +465,3 @@
+     { "SendSoulDirectedChat", &LuaUnit::SendSoulDirectedChat },
++    { "ReadSoulCoordinationContext", &LuaUnit::ReadSoulCoordinationContext },
++    { "IssueSoulCoordinationCommand", &LuaUnit::IssueSoulCoordinationCommand },

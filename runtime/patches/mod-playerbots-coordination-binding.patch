@@ -1,0 +1,48 @@
+diff --git a/src/Ai/Base/Actions/AttackAction.cpp b/src/Ai/Base/Actions/AttackAction.cpp
+--- a/src/Ai/Base/Actions/AttackAction.cpp
++++ b/src/Ai/Base/Actions/AttackAction.cpp
+@@ -6,1 +6,2 @@
+ #include "AttackAction.h"
++#include "AiMmoCoordinationNative.h"
+@@ -32,3 +33,17 @@
+ bool AttackMyTargetAction::Execute(Event /*event*/)
+ {
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do attack my target"))
++    {
++        auto* leader = AiMmoCoordinationNative::TakeLeader(bot, *binding);
++        bool succeeded = false;
++        if (leader) {
++            ObjectGuid guid = leader->GetTarget();
++            botAI->GetAiObjectContext()->GetValue<GuidVector>("prioritized targets")->Set({guid});
++            succeeded = Attack(botAI->GetUnit(guid));
++            if (succeeded) context->GetValue<ObjectGuid>("pull target")->Set(guid);
++        }
++        AiMmoCoordinationBinding::Returned(*binding, succeeded);
++        return succeeded;
++    }
+     Player* master = GetMaster();
+diff --git a/src/Ai/Base/Actions/FollowActions.cpp b/src/Ai/Base/Actions/FollowActions.cpp
+--- a/src/Ai/Base/Actions/FollowActions.cpp
++++ b/src/Ai/Base/Actions/FollowActions.cpp
+@@ -6,1 +6,2 @@
+ #include "FollowActions.h"
++#include "AiMmoCoordinationNative.h"
+@@ -100,3 +101,11 @@
+ bool FollowAction::Execute(Event /*event*/)
+ {
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do follow"))
++    {
++        auto* leader = AiMmoCoordinationNative::TakeLeader(bot, *binding);
++        bool succeeded = leader && Follow(leader);
++        AiMmoCoordinationBinding::Returned(*binding, succeeded);
++        return succeeded;
++    }
+     Formation* formation = AI_VALUE(Formation*, "formation");
+@@ -264,1 +273,5 @@
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do follow"))
++        fTarget = AiMmoCoordinationNative::PeekLeader(bot, *binding);
++
+     if (fTarget)

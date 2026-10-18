@@ -242,7 +242,14 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const choice=ChoiceSchema.parse({choice:stored.choice,action:stored.action,say:stored.say,reason:stored.reason});
       if(choice.choice!=='accept'||!choice.action){await conn.rollback();return c.json({error:'action_not_approved'},409);}
       await conn.execute("UPDATE soul_authority_decision SET state='claimed',deadline=TIMESTAMPADD(SECOND,45,NOW(3)) WHERE decision_id=?",[q.decision_id]);
-      await conn.commit();return c.json({decision_id:q.decision_id,action:choice.action});
+      let expiresAtMs:number|undefined;
+      if(choice.action==='coordinate'){
+        const [lease]=await conn.execute<RowDataPacket[]>(
+          'SELECT UNIX_TIMESTAMP(deadline)*1000 expires_at_ms FROM soul_authority_decision WHERE decision_id=?',[q.decision_id]);
+        expiresAtMs=Number(lease[0].expires_at_ms);
+      }
+      await conn.commit();return c.json({decision_id:q.decision_id,action:choice.action,
+        ...(expiresAtMs===undefined?{}:{expires_at_ms:expiresAtMs})});
     }catch(e){await conn.rollback();throw e;}finally{conn.release();}
   });
   app.post('/receipt',zValidator('json',receiptSchema),async c=>{

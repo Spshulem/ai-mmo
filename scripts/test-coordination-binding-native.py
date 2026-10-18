@@ -1,0 +1,168 @@
+"""Actual native scope/Lua boundary with native doubles, not gameplay evidence."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+for name in ['mod-playerbots-coordination-binding.patch', 'mod-ale-coordination-binding.patch']:
+    subprocess.run(['git', 'apply', '--numstat', str(root/'runtime/patches'/name)], check=True)
+native = (root/'runtime/native/AiMmoCoordinationNative.h').read_text()
+native = native[native.index('namespace AiMmoCoordinationNative'):]
+lua = (root/'runtime/native/AiMmoCoordinationLua.h').read_text()
+lua = lua[lua.index('namespace LuaUnit'):]
+patch = (root/'runtime/patches/mod-playerbots-coordination-binding.patch').read_text()
+# Exercise the exact action branches that will be installed, not a rewritten
+# interpretation of their target resolution. Canonical install/build is a
+# separate required gate; these doubles do not certify physical gameplay.
+added = [line[1:] for line in patch.splitlines() if line.startswith('+') and not line.startswith('+++')]
+branches = []
+for i, line in enumerate(added):
+    if 'if (auto* binding' in line and i+2 < len(added) and added[i+2].strip() == '{':
+        depth=0
+        for end in range(i+2,len(added)):
+            depth+=added[end].count('{')-added[end].count('}')
+            if depth==0:
+                branches.append('\n'.join(added[i:end+1]));break
+assert len(branches) == 2
+source = r'''
+#include "AiMmoContinuousDuel.h"
+#include "AiMmoCoordinationBinding.h"
+#include <cassert>
+#include <cstdio>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <variant>
+#include <vector>
+constexpr int LANG_UNIVERSAL=0;
+struct Guid{uint64_t n=0;uint32_t GetCounter()const{return n;}uint64_t GetRawValue()const{return n;}
+ bool operator==(Guid b)const{return n==b.n;}bool operator!=(Guid b)const{return n!=b.n;}};
+using ObjectGuid=Guid;using GuidVector=std::vector<Guid>;
+template<class T>struct Slot{T value;void Set(T v){value=v;}};
+struct Context{template<class T>Slot<T>* GetValue(char const*){static Slot<T> slot;return &slot;}} context;
+struct Player;struct AI;
+struct Unit{
+ uint32_t id=0,map=0,instance=0,phase=1;bool world=true,alive=true;
+ virtual ~Unit()=default;virtual Player* ToPlayer(){return nullptr;}
+ Guid GetGUID(){return{id};}bool IsInWorld(){return world;}bool IsAlive(){return alive;}
+ uint32_t GetMapId(){return map;}uint32_t GetInstanceId(){return instance;}uint32_t GetPhaseMask(){return phase;}
+};
+struct Group{Guid leader{1000};Guid GetLeaderGUID(){return leader;}Guid GetGUID(){return{500};}};
+struct Session{bool bot=true;bool IsBot(){return bot;}};
+struct Player:Unit{
+ Session session;Group* group=nullptr;AI* ai=nullptr;uint32_t team=0;Guid target;
+ bool teleport=false,flight=false,transport=false,trade=false,attackable=true;
+ bool mutateTarget=false,duplicate=false;AiMmoSoulAuthority::Ledger soulChatAuthority;
+ Player* ToPlayer()override{return this;}Session* GetSession(){return &session;}Group* GetGroup(){return group;}
+ bool IsBeingTeleported(){return teleport;}bool IsInFlight(){return flight;}
+ void* GetTransport(){return transport?this:nullptr;}void* GetTradeData(){return trade?this:nullptr;}
+ uint32_t GetTeamId(){return team;}Guid GetTarget(){return target;}bool IsValidAttackTarget(Unit*){return attackable;}
+ void Whisper(std::string const&,int,Player*);
+};
+std::map<uint64_t,Unit*> units;int attacks=0,follows=0;uint64_t attacked=0,followed=0;
+struct AI{bool real=false;Player* master=nullptr;bool IsRealPlayer(){return real;}
+ Context* GetAiObjectContext(){return &context;}
+ Unit* GetUnit(Guid g){return units.count(g.n)?units[g.n]:nullptr;}};
+AI* GET_PLAYERBOT_AI(Player* p){return p->ai;}
+namespace ObjectAccessor{Player* FindConnectedPlayer(Guid g){auto it=units.find(g.n);return it==units.end()?nullptr:it->second->ToPlayer();}}
+using Value=std::variant<std::string,uint64_t,Player*>;
+struct lua_State{std::map<int,Value> args;std::string snapshot;double observed=0;bool result=false;int nils=0;};
+void lua_pushnil(lua_State* l){++l->nils;}void lua_pushnumber(lua_State* l,double n){l->observed=n;}
+namespace ALE{
+ template<class T>T CHECKVAL(lua_State* l,int i){return std::get<T>(l->args.at(i));}
+ template<class T>T* CHECKOBJ(lua_State* l,int i){return std::get<T*>(l->args.at(i));}
+ void Push(lua_State* l,bool v){l->result=v;}void Push(lua_State* l,std::string const& v){l->snapshot=v;}
+}
+''' + native + r'''
+struct AttackFixture{
+ Player* bot;AI* botAI;Context* context=&::context;
+ bool Attack(Unit* p){if(!p)return false;++attacks;attacked=p->id;return true;}
+ bool Execute(){
+''' + branches[0] + r'''
+  // Pinned legacy AttackMyTargetAction ignores Event and uses the AI master.
+  auto* master=botAI->master;return master&&Attack(botAI->GetUnit(master->GetTarget()));
+ }
+};
+struct FollowFixture{
+ Player* bot;bool Follow(Player* p){if(!p)return false;++follows;followed=p->id;return true;}
+ bool Execute(){
+''' + branches[1] + r'''
+  return bot->ai->master&&Follow(bot->ai->master);
+ }
+};
+void Player::Whisper(std::string const& command,int,Player* receiver){
+ assert(receiver==this);
+ // Existing enrolled native chat permission rejects these do-commands without
+ // its own permit. This adapter must not open, bypass or modify that gate.
+ if(AiMmoSoulAuthority::Selected(id))return;
+ if(mutateTarget)ObjectAccessor::FindConnectedPlayer(group->leader)->target={997};
+ auto act=[&]{if(command=="do attack my target")AttackFixture{this,ai}.Execute();else FollowFixture{this}.Execute();};
+ act();if(duplicate)act();
+}
+''' + lua + r'''
+std::string decision(){static unsigned n=0;char v[40];std::snprintf(v,sizeof(v),"00000000-0000-4000-8000-%012u",++n);return v;}
+int main(){
+ std::string cohort="1";for(int i=2;i<=100;i++)cohort+=","+std::to_string(i);
+ setenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS",cohort.c_str(),1);
+ setenv("AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS","2",1);
+ AiMmoContinuousDuel::BindBoot("00000000-0000-4000-8000-000000000001");
+ Player bot,leader,master;bot.id=1;leader.id=1000;master.id=999;leader.target={998};master.target={997};
+ Unit enemy,other;enemy.id=998;other.id=997;
+ units={{1,&bot},{1000,&leader},{999,&master},{998,&enemy},{997,&other}};
+ Group group;bot.group=leader.group=&group;AI ai;bot.ai=&ai;ai.master=&master;
+ // Reproduce the pinned legacy routing with a different consenting leader:
+ // neither action uses that leader until the scoped native branch is entered.
+ assert((AttackFixture{&bot,&ai}.Execute())&&attacked==other.id&&attacked!=leader.target.n);
+ assert((FollowFixture{&bot}.Execute())&&followed==master.id&&followed!=leader.id);
+ attacks=follows=0;attacked=followed=0;
+ for(std::string command:{"do attack my target","do follow"}){
+  lua_State read;read.args={{2,&leader},{3,command}};
+  assert(LuaUnit::ReadSoulCoordinationContext(&read,&bot)==3&&read.result&&!read.nils);
+  auto now=AiMmoContinuousDuel::Now();
+  lua_State send;send.args={{2,&leader},{3,command},{4,decision()},{5,read.snapshot},{6,uint64_t(read.observed)},{7,now+10000}};
+  bot.duplicate=true;
+  assert(LuaUnit::IssueSoulCoordinationCommand(&send,&bot)==1&&send.result);
+  if(command=="do follow")assert(follows==1&&followed==leader.id);
+  else {assert(attacks==1&&attacked==enemy.id);
+   assert(context.GetValue<GuidVector>("prioritized targets")->value.at(0).n==enemy.id);
+   assert(context.GetValue<Guid>("pull target")->value.n==enemy.id);}
+  assert(ai.master==&master&&!AiMmoCoordinationBinding::current);
+  int count=attacks+follows;
+  assert(LuaUnit::IssueSoulCoordinationCommand(&send,&bot)==1&&!send.result);
+  assert(attacks+follows==count);bot.duplicate=false;
+  for(int fault=0;fault<17;fault++){
+   lua_State bad;bad.args=send.args;bad.args[4]=decision();
+   switch(fault){case 0:bad.args[5]=std::string("changed");break;
+    case 1:bad.args[6]=now+100000;break;case 2:bad.args[6]=now-60000;break;
+    case 3:bad.args[7]=uint64_t(1);break;case 4:bad.args[7]=now+100000;break;
+    case 5:bot.world=false;break;case 6:leader.alive=false;break;case 7:bot.session.bot=false;break;
+    case 8:bot.teleport=true;break;case 9:leader.flight=true;break;case 10:bot.transport=true;break;
+    case 11:leader.trade=true;break;case 12:leader.instance=1;break;case 13:leader.phase=2;break;
+    case 14:group.leader={999};break;case 15:ai.real=true;break;case 16:leader.team=1;break;}
+   assert(LuaUnit::IssueSoulCoordinationCommand(&bad,&bot)==1&&!bad.result);
+   assert(attacks+follows==count&&!AiMmoCoordinationBinding::current);
+   bot.world=leader.alive=bot.session.bot=true;bot.teleport=leader.flight=bot.transport=leader.trade=false;
+   leader.instance=leader.team=0;leader.phase=1;group.leader={1000};ai.real=false;
+  }
+ }
+ auto r=AiMmoCoordinationNative::Capture(&bot,&leader,"do attack my target");assert(r);
+ lua_State changed;changed.args={{2,&leader},{3,std::string("do attack my target")},{4,decision()},
+  {5,r->snapshot},{6,r->observed},{7,r->observed+10000}};
+ bot.mutateTarget=true;int count=attacks;
+ assert(LuaUnit::IssueSoulCoordinationCommand(&changed,&bot)==1&&!changed.result&&attacks==count);
+ bot.mutateTarget=false;leader.target={998};bot.id=2;
+ auto protectedScope=AiMmoCoordinationNative::Capture(&bot,&leader,"do attack my target");assert(protectedScope);
+ changed.args[4]=decision();changed.args[5]=protectedScope->snapshot;changed.args[6]=protectedScope->observed;
+ changed.args[7]=protectedScope->observed+10000;
+ assert(LuaUnit::IssueSoulCoordinationCommand(&changed,&bot)==1&&!changed.result&&attacks==count);
+ assert(!AiMmoSoulAuthority::Command("do attack my target")&&!AiMmoSoulAuthority::Command("do follow"));
+ bot.id=101;assert(!AiMmoCoordinationNative::Capture(&bot,&leader,"do follow"));
+}
+'''
+with tempfile.TemporaryDirectory(prefix='ai-mmo-coordination-native-') as directory:
+    path=Path(directory)
+    (path/'test.cpp').write_text(source)
+    subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I',str(root/'runtime/native'),
+                    str(path/'test.cpp'),'-o',str(path/'test')],check=True)
+    subprocess.run([str(path/'test')],check=True)
+print('native coordination binding boundary: PASS (not gameplay certification)')

@@ -133,6 +133,9 @@ install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTimeNative.h" "$RUNTIME/
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTimeLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoNativeTimeLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoChatDeliveryLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoChatDeliveryLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationBinding.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoCoordinationBinding.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoCoordinationNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoCoordinationLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoCoordinationLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonMailbox.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoDungeonMailbox.h"
 for header in AiMmoDungeonEncounterAuthority AiMmoDungeonEncounterMailbox AiMmoDungeonEncounterGate AiMmoDungeonEncounterTransport AiMmoDungeonEncounterReplay; do
@@ -189,6 +192,14 @@ apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mo
   "src/LuaEngine/methods/UnitMethods.h" '#include "AiMmoChatDeliveryLua.h"' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulDirectedChatContext",' \
   "src/LuaEngine/LuaFunctions.cpp" '{ "SendSoulDirectedChat",'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-coordination-binding.patch" \
+  "src/LuaEngine/methods/UnitMethods.h" '#include "AiMmoCoordinationLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulCoordinationContext",' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "IssueSoulCoordinationCommand",'
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-coordination-binding.patch" \
+  "src/Ai/Base/Actions/AttackAction.cpp" 'AiMmoCoordinationNative::TakeLeader' \
+  "src/Ai/Base/Actions/FollowActions.cpp" 'AiMmoCoordinationNative::TakeLeader' \
+  "src/Ai/Base/Actions/FollowActions.cpp" 'AiMmoCoordinationNative::PeekLeader'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-chat-audience.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '"SharesChatChannel"'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-progress.patch"

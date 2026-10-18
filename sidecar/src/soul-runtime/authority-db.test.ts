@@ -77,6 +77,29 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     const [[legacy]]=await db.query<any[]>('SELECT COUNT(*) n FROM soul_native_actor_session WHERE soul_id=1');
     expect(Number(legacy.n)).toBe(0);
   };
+  test('coordination claim returns its exact durable one-use native deadline',async()=>{
+    const id=crypto.randomUUID(),q={...request(id),channel:'party',message:'Attack my target',
+      snapshot:'original-group|native-body-boot-target-scope',
+      options:[{action:'coordinate',description:'One exact observed leader-target attempt'}]};
+    const result={choice:'accept',action:'coordinate',say:'I can try that target.',reason:'fixture independent choice'};
+    try{
+      await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+        request_hash,snapshot_hash,request_json,result_json,state,deadline)
+        VALUES(?,1,101,202,?,?,?,?,'ready',TIMESTAMPADD(SECOND,15,NOW(3)))`,
+        [id,digest(q),digest(q.snapshot),JSON.stringify(q),JSON.stringify(result)]);
+      const app=createAuthorityRoute(()=>db,(async()=>{throw Error('claim must not infer')}) as typeof completeStructured);
+      const claim={decision_id:id,character_guid:101,player_guid:202,snapshot:q.snapshot};
+      expect((await post(app,'/claim',{...claim,snapshot:'other-native-target'})).status).toBe(409);
+      const response=await post(app,'/claim',claim);expect(response.status).toBe(200);
+      const value=await response.json() as {expires_at_ms:number;action:string};
+      const [[row]]=await db.query<any[]>('SELECT state,UNIX_TIMESTAMP(deadline)*1000 expires_ms,UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_authority_decision WHERE decision_id=?',[id]);
+      expect(value.action).toBe('coordinate');expect(row.state).toBe('claimed');
+      expect(value.expires_at_ms).toBe(Number(row.expires_ms));
+      expect(value.expires_at_ms-Number(row.now_ms)).toBeGreaterThan(40000);
+      expect(value.expires_at_ms-Number(row.now_ms)).toBeLessThanOrEqual(45000);
+      expect((await post(app,'/claim',claim)).status).toBe(409);
+    }finally{await db.execute('DELETE FROM soul_authority_decision WHERE decision_id=?',[id]);}
+  });
   test('native listing origin, committed custody and own inbox are atomic without legacy enrollment',async()=>{
     const settings={SOUL_JEV_MODE:process.env.SOUL_JEV_MODE,SOUL_JEV_COHORT:process.env.SOUL_JEV_COHORT,
       SOUL_JEV_SAMPLE_PERCENT:process.env.SOUL_JEV_SAMPLE_PERCENT};

@@ -354,7 +354,7 @@ local function action_complete(intent,before,after)
     end
     return moved(before,after) or (not before.combat and after.combat) or (after.target and after.target~=before.target)
 end
-local function issue(bot,speaker,channel,intent,readers,actors,reply,members,decisionId)
+local function issue(bot,speaker,channel,intent,readers,actors,reply,members,decisionId,nativeBinding,bindingRequired,expiresAt)
     local kind,command=intent.kind,command_for(intent,bot)
     local speakerRef,speakerGuid,speakerBot=Chat.capture(speaker),guid(speaker),is_bot(speaker)
     local botRef,originalGroup=Chat.capture(bot),bot:GetGroup()
@@ -364,7 +364,19 @@ local function issue(bot,speaker,channel,intent,readers,actors,reply,members,dec
         persist(bot,speaker,channel,kind,nil,'rejected',id,before,nil,readers,actors,nil,intent.objective)
         return false
     end
-    local invoked=pcall(function()bot:Whisper(command,0,bot)end)
+    local invoked
+    if bindingRequired then
+        -- A claimed relative callout must use its original native scope and
+        -- database deadline. Never fall back to the AI's unrelated master.
+        local ok,accepted=false,false
+        if nativeBinding and type(expiresAt)=='number' and bot.IssueSoulCoordinationCommand then
+            ok,accepted=pcall(function()return bot:IssueSoulCoordinationCommand(speaker,command,decisionId,
+                nativeBinding.snapshot,nativeBinding.observed_at_ms,expiresAt)end)
+        end
+        invoked=ok and accepted==true
+    else
+        invoked=pcall(function()bot:Whisper(command,0,bot)end)
+    end
     persist(bot,speaker,channel,kind,command,invoked and 'issued' or 'rejected',id,before,nil,readers,actors,nil,intent.objective)
     if not invoked then return false end
     local remaining,done=POLLS,false
@@ -397,6 +409,18 @@ local CONSENT_PENDING={}
 local function soul_controlled()
     return os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
 end
+local function native_binding(bot,speaker,intent)
+    if not intent or (intent.kind~='attack_leader_target' and intent.kind~='follow_leader') then return nil,false end
+    if not bot.ReadSoulCoordinationContext then return nil,true end
+    local ok,snapshot,observed,scoped=pcall(function()
+        return bot:ReadSoulCoordinationContext(speaker,command_for(intent,bot))
+    end)
+    -- Native code, not an inferred Lua mapping, identifies outside-cohort
+    -- actors. Preserve their existing path; never widen the fixed100 adapter.
+    if ok and scoped==false then return nil,false end
+    if not ok or type(snapshot)~='string' or snapshot=='' or type(observed)~='number' then return nil,true end
+    return {snapshot=snapshot,observed_at_ms=observed},true
+end
 local function consent_snapshot(bot,speaker,channel,intent)
     local group,members=group_members(bot)
     local speakerGroup=group_members(speaker)
@@ -407,19 +431,20 @@ local function consent_snapshot(bot,speaker,channel,intent)
     for _,member in ipairs(members)do ids[#ids+1]=guid(member)end
     if #ids>MAX_READERS then return nil end
     table.sort(ids)
+    local binding,required=native_binding(bot,speaker,intent)
     return table.concat({group_scope(group,channel,speaker),guid(bot),guid(speaker),
         bot:GetMapId(),bot:GetInstanceId(),tostring(is_leader(group,speaker)),
         tostring(selected_guid(speaker)),tostring(selected_guid(bot)),role_name(bot),
         tostring(intent and intent.kind),tostring(intent and intent.objective),
         tostring(intent and intent.quest_id),tostring(intent and command_for(intent,bot)),
         intent and intent.quest_id and tostring(bot:GetQuestStatus(intent.quest_id)) or '',
-        table.concat(ids,',')},'|'),group,members
+        table.concat(ids,','),required and (binding and binding.snapshot or 'native_relative_action_unavailable') or ''},'|'),group,members,binding,required
 end
 local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply,observedIntent)
     local key=guid(bot)
     if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return end
     local evidenceIntent=intent or observedIntent
-    local snapshot=consent_snapshot(bot,speaker,channel,evidenceIntent)
+    local snapshot,_,_,nativeBinding,bindingRequired=consent_snapshot(bot,speaker,channel,evidenceIntent)
     local botRef,speakerRef=Chat.capture(bot),Chat.capture(speaker)
     if not snapshot or not botRef or not speakerRef then return end
     local id=correlation(speaker,bot)
@@ -439,7 +464,8 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
         AI_MMO.sidecar_post_async('/soul/authority/delivery',{
             decision_id=id,character_guid=key,player_guid=guid(speaker),outcome='unknown'},nil,function()end)
     end
-    local executable=intent and (command_for(intent,bot)~=nil or intent.kind=='tank_lead' and is_tank_role(bot))
+    local executable=intent and (not bindingRequired or nativeBinding~=nil) and
+        (command_for(intent,bot)~=nil or intent.kind=='tank_lead' and is_tank_role(bot))
     local description=executable and ('Attempt one '..intent.kind..' proposal'
         ..(intent.objective and ' at '..intent.objective or '')..'. Exact native command: '
         ..(command_for(intent,bot) or 'transfer leadership to this verified tank')..'. Native eligibility will be rechecked.') or nil
@@ -475,7 +501,8 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
                 if intent.kind=='tank_lead' then
                     return transfer_tank_lead(liveGroup,liveMembers,liveSpeaker,channel,readers,{liveBot},liveBot)
                 end
-                return issue(liveBot,liveSpeaker,channel,intent,readers,actors,nil,liveMembers,id)
+                local expiresAt=AI_MMO.json_get_number and AI_MMO.json_get_number(claimed,'expires_at_ms') or nil
+                return issue(liveBot,liveSpeaker,channel,intent,readers,actors,nil,liveMembers,id,nativeBinding,bindingRequired,expiresAt)
             end)
             AI_MMO.sidecar_post_async('/soul/authority/receipt',{
                 decision_id=id,character_guid=key,player_guid=guid(liveSpeaker),

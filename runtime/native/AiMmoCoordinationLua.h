@@ -1,0 +1,35 @@
+#pragma once
+#include "AiMmoCoordinationNative.h"
+
+namespace LuaUnit
+{
+inline int ReadSoulCoordinationContext(lua_State* L,Unit* unit)
+{
+    auto* bot=unit?unit->ToPlayer():nullptr;
+    auto* peer=ALE::CHECKOBJ<Player>(L,2);
+    auto command=ALE::CHECKVAL<std::string>(L,3);
+    bool scoped=bot&&AiMmoContinuousDuel::Selected(bot->GetGUID().GetCounter());
+    auto r=AiMmoCoordinationNative::Capture(bot,peer,command);
+    if(r){ALE::Push(L,r->snapshot);lua_pushnumber(L,r->observed);}
+    else{lua_pushnil(L);lua_pushnil(L);}
+    ALE::Push(L,scoped);return 3;
+}
+inline int IssueSoulCoordinationCommand(lua_State* L,Unit* unit)
+{
+    auto* bot=unit?unit->ToPlayer():nullptr;
+    auto* peer=ALE::CHECKOBJ<Player>(L,2);
+    auto command=ALE::CHECKVAL<std::string>(L,3),id=ALE::CHECKVAL<std::string>(L,4);
+    auto snapshot=ALE::CHECKVAL<std::string>(L,5);
+    auto observed=ALE::CHECKVAL<uint64_t>(L,6),expires=ALE::CHECKVAL<uint64_t>(L,7);
+    auto r=AiMmoCoordinationNative::Capture(bot,peer,command);
+    if(!r || r->snapshot!=snapshot){ALE::Push(L,false);return 1;}
+    r->decision=id;r->observed=observed;r->expires=expires;
+    AiMmoCoordinationBinding::Dispatch dispatch(*r,AiMmoContinuousDuel::Now(),true);
+    if(!dispatch.Admitted()){ALE::Push(L,false);return 1;}
+    // Preserve self-command routing and the separate native chat gate. Never
+    // forge a whisper from the human, reassign the master, or open a permit.
+    bot->Whisper(command,LANG_UNIVERSAL,bot);
+    // This is a native action return only, NOT physical completion evidence.
+    ALE::Push(L,dispatch.Succeeded());return 1;
+}
+}
