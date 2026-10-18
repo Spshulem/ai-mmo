@@ -22,7 +22,7 @@ diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/U
          //if (attacker && victim->IsPlayer() && victim != attacker)
          //victim->ToPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_TOTAL_DAMAGE_RECEIVED, health); // pussywizard: optimization
          Unit::Kill(attacker, victim, durabilityLoss, cleanDamage ? cleanDamage->attackType : BASE_ATTACK, spellProto, damageSpell);
-+        AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim);
++        AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // lethal native impact
      }
      else
      {
@@ -30,7 +30,7 @@ diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/U
          //    victim->ToPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_TOTAL_DAMAGE_RECEIVED, damage); // pussywizard: optimization
 
          victim->ModifyHealth(- (int32)damage);
-+        AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim);
++        AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // nonlethal native impact
 
          if (damagetype == DIRECT_DAMAGE || damagetype == SPELL_DIRECT_DAMAGE)
              victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_DIRECT_DAMAGE, spellProto ? spellProto->Id : 0);

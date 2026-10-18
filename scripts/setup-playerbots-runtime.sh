@@ -536,7 +536,8 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-coordination-attack.patch" \
   "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoCoordinationAttackNative.h"' \
   "src/server/game/Entities/Unit/Unit.cpp" 'auto soulCoordinationImpact = AiMmoCoordinationAttack::BeforeDamage' \
-  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim);' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // lethal native impact' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // nonlethal native impact' \
   "src/server/game/Spells/Spell.h" 'uint64 AiMmoCreatedSteady() const' \
   "src/server/game/Spells/Spell.h" 'uint64 const m_aiMmoCreatedSteady = AiMmoSpellCompletion::ClockNow();'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
