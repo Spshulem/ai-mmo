@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 root=Path(sys.argv[1]);source=Path(__file__).resolve().parents[1]
 files={
+    'src/server/game/Spells/AiMmoSpellCompletion.h':'AiMmoSpellCompletion.h',
     'src/server/game/Entities/Player/AiMmoNativeTime.h':'AiMmoNativeTime.h',
     'modules/mod-playerbots/src/Bot/AiMmoNativeTimeNative.h':'AiMmoNativeTimeNative.h',
     'modules/mod-ale/src/LuaEngine/methods/AiMmoNativeTimeLua.h':'AiMmoNativeTimeLua.h'}

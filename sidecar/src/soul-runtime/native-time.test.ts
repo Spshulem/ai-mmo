@@ -9,7 +9,33 @@ const receipt=()=>({format:'native-update-intervals-v1' as const,boot_id:boot,so
 const binding=()=>({lease_id:lease,boot_id:boot,soul_id:1,character_guid:101,actor_generation:4,adapter:'quest',target_id:12,
   issued_ms:125000,expiry_ms:200000});
 const cohort=Array.from({length:100},(_,i)=>i+1);
+const castReceipt=()=>({...receipt(),format:'native-update-intervals-v2' as const,
+  productive_navigation_ms:500,productive_casting_ms:500,actions:[
+    {...receipt().actions[0],adapter:'gather' as const,kind:'navigation' as const,milliseconds:500},
+    {...receipt().actions[0],adapter:'gather' as const,kind:'gather_cast' as const,milliseconds:500}]});
 describe('native time evidence',()=>{
+  test('versioned casting intervals preserve navigation separately and conserve total time',()=>{
+    expect(NativeTimeSchema.safeParse(castReceipt()).success).toBe(true);
+    const cast=castReceipt();
+    for(const change of [{productive_casting_ms:501},{productive_casting_ms:9000},
+      {actions:[cast.actions[1],cast.actions[1]]},
+      {actions:[cast.actions[0],{...cast.actions[1],adapter:'quest'}]},
+      {actions:[cast.actions[0],{...cast.actions[1],kind:'combat'}]}])
+      expect(NativeTimeSchema.safeParse({...cast,...change}).success).toBe(false);
+    expect(NativeTimeSchema.safeParse({...cast,format:'native-update-intervals-v1'}).success).toBe(false);
+  });
+  test('casting totals are measured separately, never labeled navigation or full coverage',()=>{
+    const row={soul_id:1,buckets:1,online_ms:10000,eligible_ms:9000,productive_ms:1000,
+      casting_ms:2000,first_ms:120000,last_ms:180000,discarded:0};
+    const r=summarizeNativeTime([row],{cohort,fromMs:120000,toMs:180000});
+    expect(r.observed_productive_casting_hours).toBe(2000/3600000);
+    expect(r.observed_productive_navigation_hours).toBe(1000/3600000);
+    expect(r.observed_productive_hours_lower_bound).toBe(3000/3600000);
+    expect(r.covered_productive_sources).toContain('gather_cast');
+    expect(r.productive_hours).toBeNull();expect(r.lifecycle_certified).toBe(false);
+    expect(r.missing_witnesses).toContain('combat_quest_cast_and_other_adapter_productive_intervals');
+    expect(summarizeNativeTime([{...row,casting_ms:8500}],{cohort,fromMs:120000,toMs:180000}).rejected_aggregates).toBe(1);
+  });
   test('strict duration conservation and no empty-object ambiguity',()=>{
     expect(NativeTimeSchema.parse(receipt())).toEqual(receipt());
     expect(NativeTimeSchema.parse({...receipt(),productive_navigation_ms:0,actions:{}}).actions).toEqual([]);
@@ -35,7 +61,7 @@ describe('native time evidence',()=>{
     expect(r.observed_productive_navigation_hours).toBe(1000/3600000);
     expect(r.observed_eligible_hours).toBe(9000/3600000);expect(r.observed_souls).toBe(1);
     expect(r.productive_hours).toBeNull();expect(r.lifecycle_certified).toBe(false);
-    expect(r.missing_witnesses).toContain('combat_cast_and_other_adapter_productive_intervals');
+    expect(r.missing_witnesses).toContain('combat_quest_cast_and_other_adapter_productive_intervals');
     expect(summarizeNativeTime([row,row,{...row,soul_id:101}],{cohort,fromMs:120000,toMs:180000}).rejected_aggregates).toBe(2);
     expect(summarizeNativeTime([],{cohort,fromMs:120000,toMs:180000}).status).toBe('coverage_gap');
   });

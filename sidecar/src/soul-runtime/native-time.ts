@@ -5,15 +5,24 @@ import {jevConfig} from '../jev.ts';
 const clock=z.number().int().nonnegative().safe(),duration=clock.max(60000);
 const action=z.object({lease_id:z.string().uuid(),adapter:z.enum(['quest','gather']),target_id:clock.refine(n=>n>0),
   expires_at_ms:clock,from_ms:clock,to_ms:clock,milliseconds:duration.refine(n=>n>0)}).strict();
-export const NativeTimeSchema=z.object({format:z.literal('native-update-intervals-v1'),boot_id:z.string().uuid(),
+const fields={boot_id:z.string().uuid(),
   soul_id:clock.refine(n=>n>0),character_guid:clock.refine(n=>n>0),native_generation:clock.refine(n=>n>0),
   actor_generation:clock,start_ms:clock,end_ms:clock,online_ms:duration,eligible_ms:duration,
-  productive_navigation_ms:duration,discarded_samples:clock,
-  actions:z.preprocess(v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===0?[]:v,z.array(action).max(16))
-}).strict().superRefine((r,c)=>{
-  if(r.start_ms%60000||r.end_ms!==r.start_ms+60000||r.eligible_ms>r.online_ms||r.productive_navigation_ms>r.eligible_ms||
-    r.actions.reduce((n,a)=>n+a.milliseconds,0)!==r.productive_navigation_ms||
-    new Set(r.actions.map(a=>a.lease_id)).size!==r.actions.length||
+  productive_navigation_ms:duration,discarded_samples:clock};
+const actions=<T extends z.ZodTypeAny>(item:T)=>z.preprocess(
+  v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===0?[]:v,z.array(item).max(16));
+const kind=(a:{lease_id:string;kind?:'navigation'|'gather_cast'})=>a.kind??'navigation';
+export const NativeTimeSchema=z.discriminatedUnion('format',[
+  z.object({format:z.literal('native-update-intervals-v1'),...fields,actions:actions(action)}).strict(),
+  z.object({format:z.literal('native-update-intervals-v2'),...fields,productive_casting_ms:duration,
+    actions:actions(action.extend({kind:z.enum(['navigation','gather_cast'])}).strict())}).strict()
+]).superRefine((r,c)=>{
+  const casting=r.format==='native-update-intervals-v2'?r.productive_casting_ms:0;
+  if(r.start_ms%60000||r.end_ms!==r.start_ms+60000||r.eligible_ms>r.online_ms||r.productive_navigation_ms+casting>r.eligible_ms||
+    r.actions.filter(a=>kind(a)==='navigation').reduce((n,a)=>n+a.milliseconds,0)!==r.productive_navigation_ms||
+    r.actions.filter(a=>kind(a)==='gather_cast').reduce((n,a)=>n+a.milliseconds,0)!==casting||
+    r.actions.some(a=>kind(a)==='gather_cast'&&a.adapter!=='gather')||
+    new Set(r.actions.map(a=>`${a.lease_id}:${kind(a)}`)).size!==r.actions.length||
     r.actions.some(a=>a.from_ms<r.start_ms||a.to_ms>r.end_ms||a.to_ms<=a.from_ms||a.to_ms>=a.expires_at_ms||
       a.milliseconds>a.to_ms-a.from_ms))c.addIssue({code:'custom',message:'invalid_native_time_interval'});
 });
@@ -55,7 +64,7 @@ export async function ingestNativeTime(db:Pool,raw:unknown,config=jevConfig(),no
     await conn.query(`INSERT IGNORE INTO soul_activity_event
       (event_id,event_type,source,soul_id,correlation_id,summary,detail_json,occurred_at)
       VALUES (?,'native.time.minute','worldserver',?,?,?,CAST(? AS JSON),FROM_UNIXTIME(?/1000))`,
-      [id,r.soul_id,r.boot_id,'Bounded native update intervals; partial navigation coverage only',detail,r.end_ms]);
+      [id,r.soul_id,r.boot_id,'Bounded native update intervals; partial navigation and harvest-cast coverage',detail,r.end_ms]);
     const [stored]=await conn.query<RowDataPacket[]>('SELECT detail_json FROM soul_activity_event WHERE event_id=? FOR UPDATE',[id]);
     const parsed=NativeTimeSchema.safeParse(typeof stored[0]?.detail_json==='string'?JSON.parse(stored[0].detail_json):stored[0]?.detail_json);
     if(!parsed.success||JSON.stringify(parsed.data)!==detail)throw new NativeTimeConflict('native_time_replay_conflict');
@@ -66,32 +75,34 @@ export async function ingestNativeTime(db:Pool,raw:unknown,config=jevConfig(),no
 export const NATIVE_TIME_SQL=`SELECT soul_id,COUNT(*) buckets,
  SUM(JSON_EXTRACT(detail_json,'$.online_ms')) online_ms,SUM(JSON_EXTRACT(detail_json,'$.eligible_ms')) eligible_ms,
  SUM(JSON_EXTRACT(detail_json,'$.productive_navigation_ms')) productive_ms,
+ SUM(COALESCE(JSON_EXTRACT(detail_json,'$.productive_casting_ms'),0)) casting_ms,
  MIN(JSON_EXTRACT(detail_json,'$.start_ms')) first_ms,MAX(JSON_EXTRACT(detail_json,'$.end_ms')) last_ms,
  SUM(JSON_EXTRACT(detail_json,'$.discarded_samples')) discarded
  FROM soul_activity_event WHERE event_type='native.time.minute' AND source='worldserver'
  AND correlation_id=? AND soul_id IN (?) AND occurred_at>FROM_UNIXTIME(?/1000) AND occurred_at<=FROM_UNIXTIME(?/1000)
  AND JSON_EXTRACT(detail_json,'$.start_ms')>=? GROUP BY soul_id LIMIT 101`;
 export function summarizeNativeTime(rows:Record<string,any>[],window:{fromMs:number;toMs:number;cohort:number[]}){
-  let online=0,eligible=0,productive=0,buckets=0,discarded=0,last=0;
+  let online=0,eligible=0,productive=0,casting=0,buckets=0,discarded=0,last=0;
   const souls=new Set<number>(),capacity=window.cohort.length*(window.toMs-window.fromMs);
   let rejected=0;
   for(const r of rows){
-    const values=['buckets','online_ms','eligible_ms','productive_ms','first_ms','last_ms','discarded'].map(k=>Number(r[k]));
-    const [n,o,e,p,f,l,d]=values;
+    const values=['buckets','online_ms','eligible_ms','productive_ms','casting_ms','first_ms','last_ms','discarded'].map(k=>Number(k==='casting_ms'?(r[k]??0):r[k]));
+    const [n,o,e,p,c,f,l,d]=values;
     if(!window.cohort.includes(Number(r.soul_id))||souls.has(Number(r.soul_id))||values.some(v=>!Number.isSafeInteger(v)||v<0)||
-      n>1440||n*60000>window.toMs-window.fromMs||o>n*60000||e>o||p>e||f<window.fromMs||l>window.toMs){rejected++;continue;}
-    souls.add(Number(r.soul_id));online+=o;eligible+=e;productive+=p;buckets+=n;discarded+=d;last=Math.max(last,l);
+      n>1440||n*60000>window.toMs-window.fromMs||o>n*60000||e>o||p+c>e||f<window.fromMs||l>window.toMs){rejected++;continue;}
+    souls.add(Number(r.soul_id));online+=o;eligible+=e;productive+=p;casting+=c;buckets+=n;discarded+=d;last=Math.max(last,l);
   }
   return {status:rows.length?'partial_native_time_coverage':'coverage_gap',productive_hours:null,
     observed_productive_navigation_hours:productive/3600000,observed_online_hours:online/3600000,
+    observed_productive_casting_hours:casting/3600000,observed_productive_hours_lower_bound:(productive+casting)/3600000,
     observed_eligible_hours:eligible/3600000,observed_navigation_to_eligible_ratio:eligible?productive/eligible:null,
     observed_souls:souls.size,minute_receipts:buckets,discarded_samples:discarded,rejected_aggregates:rejected,
     latest_interval_end_ms:last||null,uncovered_or_offline_soul_hours:Math.max(0,capacity-online)/3600000,
     denominator_definition:'Native alive online bot update intervals excluding teleport, flight, transport, trade and human control; independent of consent/budget. Gaps are unknown, not idle.',
-    measurement:'Bounded native update lower bound; same spline advances toward exact leased quest/resource target. Combat, casts and other adapters not yet timed.',
-    covered_productive_sources:['quest_navigation','gather_navigation'],
+    measurement:'Bounded native update lower bound; exact leased quest/resource spline progress and stationary harvest-cast timer advancement on the original resource. Combat, quest casts and other adapters not yet timed.',
+    covered_productive_sources:['quest_navigation','gather_navigation','gather_cast'],
     missing_witnesses:[...(souls.size?[]:['native_time_receipts']),...(souls.size===100?[]:['all_fixed100_time_coverage']),
-      'combat_cast_and_other_adapter_productive_intervals','complete_24_hour_same_revision_window'],
+      'combat_quest_cast_and_other_adapter_productive_intervals','complete_24_hour_same_revision_window'],
     sustained_window_hours:(window.toMs-window.fromMs)/3600000,
     lease_time_or_uptime_counted_as_productive:false,lifecycle_certified:false};
 }

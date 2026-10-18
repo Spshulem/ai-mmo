@@ -46,6 +46,7 @@ jobs:
           /tmp/ai-mmo-coordination-follow-test
           c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/native-time.test.cpp -o /tmp/ai-mmo-native-time-test
           /tmp/ai-mmo-native-time-test
+          python3 scripts/test-native-cast-time.py
           python3 scripts/test-auction-collection-native.py
           python3 scripts/test-auction-collect-native.py
           python3 scripts/test-auction-purchase-native.py

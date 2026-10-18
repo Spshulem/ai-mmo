@@ -2,12 +2,13 @@
 #include "AiMmoNativeTime.h"
 #include "AiMmoContinuousDuel.h"
 #include "MoveSpline.h"
+#include "Spell.h"
 namespace AiMmoNativeTime
 {
-inline void Pulse(PlayerbotAI* ai,uint32_t elapsed)
+inline Sample Capture(PlayerbotAI* ai)
 {
     Player* p=ai?ai->GetBot():nullptr;
-    if(!p||!AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()))return;
+    if(!p||!AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()))return {};
     Sample s;
     {std::lock_guard<std::mutex> lock(AiMmoContinuousDuel::bootMutex);s.boot=AiMmoContinuousDuel::currentBoot;}
     s.body=p->GetGUID().GetCounter();s.generation=p->soulChatAuthority.Generation();s.wall=AiMmoContinuousDuel::Now();
@@ -19,25 +20,43 @@ inline void Pulse(PlayerbotAI* ai,uint32_t elapsed)
     s.eligible=s.online&&p->IsAlive()&&p->GetMap()&&!ai->HasRealPlayerMaster()&&
         !p->IsBeingTeleported()&&!p->IsInFlight()&&!p->GetTransport()&&!p->GetTradeData();
     s.map=p->GetMapId();s.phase=p->GetPhaseMask();s.x=p->GetPositionX();s.y=p->GetPositionY();s.z=p->GetPositionZ();
-    if(s.eligible&&!p->IsInCombat()&&!p->GetGroup()&&!p->InBattleground()&&!p->duel&&
-        !p->IsNonMeleeSpellCast(false)&&p->movespline&&!p->movespline->Finalized()){
+    if(s.eligible&&!p->IsInCombat()&&!p->GetGroup()&&!p->InBattleground()&&!p->duel){
+        bool walking=!p->IsNonMeleeSpellCast(false)&&p->movespline&&!p->movespline->Finalized();
         auto const* q=std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);
         auto request=q?ai->questActivity.ObserveCurrent(s.wall,q->questId,0,q->commitmentId):std::nullopt;
-        if(request&&q->pos&&q->pos.GetMapId()==s.map){
+        if(walking&&request&&q->pos&&q->pos.GetMapId()==s.map){
             s.lease=request->commitment;s.adapter="quest";s.target=request->quest;s.expires=request->expires;
             s.dx=q->pos.GetPositionX();s.dy=q->pos.GetPositionY();s.dz=q->pos.GetPositionZ();
-        }else if(!q&&p->soulGathering.phase=="walking"&&p->soulGathering.Current(s.wall,s.generation,s.map,s.phase)){
+        }else if(!q&&p->soulGathering.Current(s.wall,s.generation,s.map,s.phase)){
             auto const& r=p->soulGathering.request;auto* node=p->GetMap()->GetGameObject(ObjectGuid(r.node));
             if(node&&node->IsInWorld()&&node->isSpawned()&&node->GetSpawnId()==r.spawn&&node->GetEntry()==r.entry&&p->InSamePhase(node)){
-                s.lease=r.id;s.adapter="gather";s.target=r.spawn;s.expires=r.expires;
-                s.dx=node->GetPositionX();s.dy=node->GetPositionY();s.dz=node->GetPositionZ();
+                if(p->soulGathering.phase=="walking"&&walking){
+                    s.lease=r.id;s.adapter="gather";s.target=r.spawn;s.expires=r.expires;
+                }else if(p->soulGathering.phase=="casting"&&!p->isMoving()&&
+                    p->GetDistance(node)<=INTERACTION_DISTANCE&&p->IsWithinLOSInMap(node)){
+                    auto* cast=p->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                    if(cast&&cast->getState()==SPELL_STATE_PREPARING&&cast->GetSpellInfo()->Id==r.spell&&
+                        cast->m_targets.GetGOTargetGUID().GetRawValue()==r.node&&cast->GetCastTimeRemaining()>0){
+                        auto observation=cast->ObserveAiMmoCompletion();
+                        if(observation&&observation->Read()==AiMmoSpellCompletion::State::Pending){
+                            s.lease=r.id;s.adapter="gather";s.target=r.spawn;s.expires=r.expires;
+                            s.casting=true;s.cast=observation->Identity();s.spell=r.spell;s.remaining=cast->GetCastTimeRemaining();
+                        }
+                    }
+                }
+                if(!s.lease.empty()){s.dx=node->GetPositionX();s.dy=node->GetPositionY();s.dz=node->GetPositionZ();}
             }
         }
-        if(!s.lease.empty()){
+        if(!s.lease.empty()&&!s.casting){
             s.motion=p->movespline->GetId();s.progress=std::max<int32>(0,p->movespline->timePassed());s.moving=true;
             s.distance=std::sqrt(std::pow(s.x-s.dx,2)+std::pow(s.y-s.dy,2)+std::pow(s.z-s.dz,2));
         }
     }
-    Observe(s,elapsed);
+    return s;
+}
+inline void Pulse(PlayerbotAI* ai,uint32_t elapsed)
+{
+    auto sample=Capture(ai);
+    if(sample.body)Observe(sample,elapsed);
 }
 }
