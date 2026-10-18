@@ -8,7 +8,7 @@ diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h b/src/Ai/World/Rpg/Actio
 diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
 --- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
 +++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
-@@ -296,1 +296,16 @@
+@@ -296,3 +296,18 @@
 +// Exact acquisition observation only; never alter action or authority state.
 +void NewRpgBaseAction::RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage stage, ObjectGuid giver)
 +{
@@ -25,27 +25,42 @@ diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Act
 +        measured ? int32_t(distance * 1000.0f) : -1);
 +}
  // One soul lease authorizes one held quest, not an NPC's entire quest menu.
-@@ -500,1 +515,2 @@
+ bool NewRpgBaseAction::SoulQuestRestricted()
+ {
+@@ -498,11 +513,14 @@
+ bool NewRpgBaseAction::AcceptQuest(Quest const* quest, ObjectGuid guid)
+ {
      if (!quest || (SoulQuestRestricted() && !SoulQuestAcceptanceAllowed(quest->GetQuestId()))) return false;
 +    RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::AcceptCalled, guid);
-@@ -507,2 +523,4 @@
+     WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
+     uint32 unk1 = 0;
+     p << guid << quest->GetQuestId() << unk1;
+     p.rpos(0);
+     bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
+     bool const accepted = bot->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_INCOMPLETE ||
          bot->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE;
 +    RecordSoulQuestAcquisition(accepted ? AiMmoQuestActivity::AcquisitionStage::Accepted :
 +        AiMmoQuestActivity::AcquisitionStage::AcceptRejected, guid);
      if (accepted && SoulQuestRestricted()) botAI->questActivity.Accepted();
-@@ -715,2 +733,3 @@
+@@ -714,11 +732,14 @@
+         WorldObject* object = ObjectAccessor::GetWorldObject(*bot, npcOrGo);
          if (bot->CanInteractWithQuestGiver(object))
          {
 +            RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::InteractionReady, npcOrGo);
-@@ -720,3 +739,5 @@
+             InteractWithNpcOrGameObjectForQuest(npcOrGo);
+             ForceToWait(5000);
+             return true;
+         }
 +        RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::ApproachRequested, npcOrGo);
          return MoveWorldObjectTo(npcOrGo);
      }
 +    RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::GiverUnavailable);
      return false;
+ }
 diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
 --- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
 +++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
-@@ -384,1 +384,2 @@
+@@ -384,2 +384,3 @@
 +    RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::ActionEntered);
      if (SearchQuestGiverAndAcceptOrReward())
+         return true;
