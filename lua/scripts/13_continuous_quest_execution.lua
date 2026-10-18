@@ -14,6 +14,31 @@ end
 local function uuid(value)
     return type(value)=='string' and value:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil
 end
+local acquisitionStages={admitted_not_executed=1,action_entered=2,giver_unavailable=3,
+    approach_requested=4,interaction_ready=5,accept_called=6,accept_rejected=7,accepted=8}
+local function acquisitionTrace(value,lease,now)
+    if lease.accept_quest~=true or type(value)~='table' or value.lease_id~=lease.lease_id
+        or value.quest_id~=lease.target_id or value.expires_at_ms~=lease.expires_at_ms
+        or not integer(value.observed_at_ms,1,9007199254740991)
+        or value.observed_at_ms>=lease.expires_at_ms or value.observed_at_ms>now+999
+        or not acquisitionStages[value.stage] or not integer(value.giver_guid,0,4294967295)
+        or not integer(value.giver_entry,0,4294967295)
+        or not integer(value.distance_milliyards,-1,100000000)
+        or (value.giver_guid==0)~=(value.giver_entry==0)
+        or (value.giver_guid==0 and value.distance_milliyards~=-1)
+        or type(value.counts)~='table' or #value.counts~=8 then return nil end
+    local counts={}
+    for index=1,8 do
+        if not integer(value.counts[index],0,65535) then return nil end
+        counts[index]=value.counts[index]
+    end
+    if counts[1]~=1 or counts[8]>1 or counts[acquisitionStages[value.stage]]<1
+        or (counts[8]==1 and value.stage~='accepted') then return nil end
+    -- Copy only bounded native facts; this diagnostic supplies no new authority.
+    return {lease_id=lease.lease_id,quest_id=lease.target_id,expires_at_ms=lease.expires_at_ms,
+        observed_at_ms=value.observed_at_ms,stage=value.stage,giver_guid=value.giver_guid,
+        giver_entry=value.giver_entry,distance_milliyards=value.distance_milliyards,counts=counts}
+end
 local function resolve(candidate)
     local C=AI_MMO.chat_runtime
     for _,player in ipairs(GetPlayersInWorld() or {}) do
@@ -494,11 +519,15 @@ local function expireOne()
                 local admission='unknown'
                 local retirementReason
                 local objectiveClearAt
+                local acquisitionDiagnostic
                 if generation(player)==lease.generation and type(player.ReadOwnedQuestExecution)=='function' then
-                    local ok,status,detail,clearedAt=pcall(player.ReadOwnedQuestExecution,player,
+                    local ok,status,detail,clearedAt,acquisition=pcall(player.ReadOwnedQuestExecution,player,
                         (lease.accept_quest and 'acquire ' or 'activity ')..lease.lease_id..' '..lease.target_id..
                         ' 0 '..lease.expires_at_ms)
                     if ok and (status=='admitted' or status=='retired' or status=='unobserved') then admission=status end
+                    if ok and (status=='admitted' or status=='retired') then
+                        acquisitionDiagnostic=acquisitionTrace(acquisition,lease,now)
+                    end
                     if ok and status=='retired' and (detail=='clock_regressed' or detail=='lease_expired'
                         or detail=='quest_changed' or detail=='group_changed' or detail=='owner_changed'
                         or detail=='native_ineligible' or detail=='objective_spawn_unavailable'
@@ -519,6 +548,7 @@ local function expireOne()
                 if not lease.failure_source then
                     lease.native_retirement_reason=retirementReason
                     lease.native_objective_clear_observed_at_ms=objectiveClearAt
+                    lease.native_acquisition_trace=acquisitionDiagnostic
                 end
                 lease.failure_source=lease.failure_source or (now<lease.expires_at_ms
                     and 'native_execution_retirement' or 'native_execution_deadline')
@@ -535,6 +565,7 @@ local function expireOne()
                             outcome='failed',reason=reason,native_admission_status=lease.admission_status,
                             native_retirement_reason=lease.native_retirement_reason,
                             native_objective_clear_observed_at_ms=lease.native_objective_clear_observed_at_ms,
+                            native_acquisition_trace=lease.native_acquisition_trace,
                             eligible_target_ids={},available_adapters={},
                             evidence_source=lease.failure_source})
                     if not ok or not queued then E.active[guid]=lease end

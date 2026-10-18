@@ -1,6 +1,7 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { DungeonPreparationReceiptSchema } from "./dungeon-preparation-terminal.ts";
 import { GatheringReceiptSchema } from "./gathering.ts";
+import { questAcquisitionEvidence } from "./quest-acquisition-evidence.ts";
 
 const LIMIT = 6;
 function parsed(value: unknown): any {
@@ -61,6 +62,7 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.reason')) reason,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_retirement_reason')) retirement_reason,
     JSON_EXTRACT(e.payload_json,'$.native_objective_clear_observed_at_ms') objective_clear_at_ms,
+    JSON_EXTRACT(e.payload_json,'$.native_acquisition_trace') acquisition_trace,
     JSON_EXTRACT(e.payload_json,'$.dungeon_preparation_receipt') preparation_receipt,
     JSON_EXTRACT(e.payload_json,'$.gathering_receipt') gathering_receipt,
     JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.native_admission_status')) native_admission_status,
@@ -131,6 +133,9 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
         ? { event_id: row.event_id, phase: receipt.data.phase, reason: receipt.data.reason,
             observed_at_ms: receipt.data.observed_at_ms, queued_at_ms: receipt.data.queued_at_ms,
             gameplay_completion_observed: false as const } : null;
+      const acquisition = outcome && row.adapter==="quest" ? questAcquisitionEvidence(parsed(row.acquisition_trace),
+        {leaseId:String(row.lease_id),questId:Number(row.target_id),issuedAtMs:Number(row.issued_at_ms),
+          expiresAtMs:Number(row.expires_at_ms),terminalAtMs:Number(row.terminal_at_ms)}) : null;
       return { execution_id: row.lease_id, adapter: row.adapter, target_id: Number(row.target_id),
         lease_state: row.state, issued_at_ms: Number(row.issued_at_ms),
         preparation_outcome: preparation,
@@ -138,6 +143,7 @@ export async function readExecutionExperience(db: Pick<Pool, "execute">, soulId:
         native_outcome: outcome ? { state: outcome, event_id: row.event_id, at_ms: Number(row.terminal_at_ms), reason,
           retirement_reason: retirementReason,
           ...(clearTime === null ? {} : { objective_clear_observed_at_ms: clearTime }) } : null,
+        ...(acquisition ? { acquisition_diagnostic:acquisition } : {}),
         gathering_acquisition: outcome && gatheringBound && gathering.success ? {
           source: "historical_native_resource_inventory_acquisition", current_inventory_verified: false as const,
           items: gathering.data.acquired.map(item => ({ item_id: item.item_id, quantity: item.quantity,

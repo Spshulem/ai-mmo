@@ -85,6 +85,8 @@ jobs:
           python3 scripts/test-quest-progress-window.py
           c++ -std=c++17 -Wall -Wextra -Werror runtime/native/quest-activity.test.cpp -o /tmp/ai-mmo-quest-admission-test
           /tmp/ai-mmo-quest-admission-test
+          c++ -std=c++17 -Wall -Wextra -Werror runtime/native/quest-acquisition.test.cpp -o /tmp/ai-mmo-quest-acquisition-test
+          /tmp/ai-mmo-quest-acquisition-test
           python3 scripts/test-owned-quest-target.py
           c++ -std=c++17 -Wall -Wextra -Werror scripts/test-owned-quest-grind-scope.cpp -o /tmp/ai-mmo-owned-grind-scope-test
           /tmp/ai-mmo-owned-grind-scope-test

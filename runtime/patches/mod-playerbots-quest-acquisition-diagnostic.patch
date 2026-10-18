@@ -1,0 +1,51 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
+@@ -41,2 +41,3 @@
+     bool SoulQuestAcceptanceAllowed(uint32 questId);
++    void RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage stage, ObjectGuid giver = ObjectGuid());
+     ObjectGuid ChooseNpcOrGameObjectToInteract(bool questgiverOnly = false, float distanceLimit = 0.0f);
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+@@ -296,1 +296,16 @@
++// Exact acquisition observation only; never alter action or authority state.
++void NewRpgBaseAction::RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage stage, ObjectGuid giver)
++{
++    auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
++    if (!owned || owned->commitmentId.empty()) return;
++    uint64_t const now = std::chrono::duration_cast<std::chrono::milliseconds>(
++        std::chrono::system_clock::now().time_since_epoch()).count();
++    auto* object = giver ? ObjectAccessor::GetWorldObject(*bot, giver) : nullptr;
++    float const distance = object ? bot->GetDistance(object) : -1.0f;
++    bool const measured = object && distance >= 0.0f && distance <= 100000.0f;
++    botAI->questActivity.RecordAcquisition(now, owned->questId,
++        bot->GetGroup() ? bot->GetGroup()->GetGUID().GetCounter() : 0, owned->commitmentId, stage,
++        measured ? giver.GetCounter() : 0, measured ? object->GetEntry() : 0,
++        measured ? int32_t(distance * 1000.0f) : -1);
++}
+ // One soul lease authorizes one held quest, not an NPC's entire quest menu.
+@@ -500,1 +515,2 @@
+     if (!quest || (SoulQuestRestricted() && !SoulQuestAcceptanceAllowed(quest->GetQuestId()))) return false;
++    RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::AcceptCalled, guid);
+@@ -507,2 +523,4 @@
+         bot->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE;
++    RecordSoulQuestAcquisition(accepted ? AiMmoQuestActivity::AcquisitionStage::Accepted :
++        AiMmoQuestActivity::AcquisitionStage::AcceptRejected, guid);
+     if (accepted && SoulQuestRestricted()) botAI->questActivity.Accepted();
+@@ -715,2 +733,3 @@
+         if (bot->CanInteractWithQuestGiver(object))
+         {
++            RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::InteractionReady, npcOrGo);
+@@ -720,3 +739,5 @@
++        RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::ApproachRequested, npcOrGo);
+         return MoveWorldObjectTo(npcOrGo);
+     }
++    RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::GiverUnavailable);
+     return false;
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -384,1 +384,2 @@
++    RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::ActionEntered);
+     if (SearchQuestGiverAndAcceptOrReward())

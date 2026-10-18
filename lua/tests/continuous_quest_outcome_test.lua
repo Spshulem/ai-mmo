@@ -3,7 +3,7 @@ local now=1000
 os.time=function()return now end
 os.getenv=function(k)if k=='AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED'then return '1'end end
 local drive,phase,queued,throws,reads,generation,events,commands
-local retirementDetail,clearAt
+local retirementDetail,clearAt,acquisition
 local id='11111111-1111-4111-8111-111111111111'
 local activity='22222222-2222-4222-8222-222222222222'
 local p={}
@@ -12,9 +12,9 @@ function p:IsInWorld()return true end
 function p:Whisper(command)commands[#commands+1]=command end
 function p:ReadOwnedQuestExecution(command)
     reads=reads+1
-    assert(command=='acquire '..id..' 44 0 999000')
+    assert(command=='acquire '..id..' 44 0 999000' or command=='activity '..id..' 44 0 999000')
     if throws then error('unavailable')end
-    return phase,retirementDetail,clearAt
+    return phase,retirementDetail,clearAt,acquisition
 end
 function GetPlayersInWorld()return {p}end
 function CreateLuaEvent(fn)drive=fn end
@@ -28,7 +28,7 @@ dofile('lua/scripts/13_continuous_quest_execution.lua')
 local E=AI_MMO.continuous_quest_execution
 local function reset(value)
     phase,queued,throws,reads,generation,events,commands=value,true,false,0,7,{},{}
-    retirementDetail,clearAt=nil,nil
+    retirementDetail,clearAt,acquisition=nil,nil,nil
     E.active[1]={lease_id=id,activity_id=activity,activity_version=3,target_id=44,
         expires_at_ms=999000,soul_id=8,generation=7,accept_quest=true}
 end
@@ -95,6 +95,32 @@ reset('admitted');now=1000;retirementDetail='native_ineligible';drive()
 assert(events[1].native_retirement_reason==nil,'detail without native retirement phase is not evidence')
 now=998
 -- Fairness is independent of table iteration; one read per tick, no replay.
+local function trace()
+    return {lease_id=id,quest_id=44,expires_at_ms=999000,observed_at_ms=997500,stage='giver_unavailable',
+        giver_guid=0,giver_entry=0,distance_milliyards=-1,counts={1,2,2,0,0,0,0,0},private_text='not copied'}
+end
+reset('retired');acquisition=trace();queued=false;drive()
+assert(events[1].native_acquisition_trace.stage=='giver_unavailable')
+assert(events[1].native_acquisition_trace.private_text==nil and E.active[1])
+acquisition.stage='action_entered';acquisition.counts[2]=8;queued=true;drive()
+assert(events[2].native_acquisition_trace.stage=='giver_unavailable' and events[2].native_acquisition_trace.counts[2]==2,
+    'outbox retry cannot overwrite or alias native acquisition facts')
+for _,fault in ipairs({'lease','quest','expiry','future','stage','counter','giver','acceptance','unobserved','held'}) do
+    reset('retired');acquisition=trace()
+    if fault=='lease'then acquisition.lease_id=activity end
+    if fault=='quest'then acquisition.quest_id=45 end
+    if fault=='expiry'then acquisition.expires_at_ms=999001 end
+    if fault=='future'then acquisition.observed_at_ms=999000 end
+    if fault=='stage'then acquisition.stage='invented' end
+    if fault=='counter'then acquisition.counts[2]=65536 end
+    if fault=='giver'then acquisition.giver_guid=7 end
+    if fault=='acceptance'then acquisition.counts[8]=1 end
+    if fault=='unobserved'then phase='unobserved';now=1000 end
+    if fault=='held'then E.active[1].accept_quest=false end
+    drive();assert(events[1].native_acquisition_trace==nil,'invalid acquisition trace must not be exposed')
+    now=998
+end
+print('Exact acquisition diagnostic binding, bounded fields and durable retry PASS')
 reset('admitted')
 local p2=setmetatable({},{__index=p});function p2:GetGUIDLow()return 2 end
 local p3=setmetatable({},{__index=p});function p3:GetGUIDLow()return 3 end

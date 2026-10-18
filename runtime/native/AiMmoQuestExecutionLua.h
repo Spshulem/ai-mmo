@@ -40,6 +40,24 @@ inline int ReadOwnedQuestExecution(lua_State* L, Player* p)
     // reevaluates or retires authority and exposes no peer or mutable pointer.
     ALE::Push(L, ai->questActivity.ObserveRetirementReason(*request));
     ALE::Push(L, ai->questActivity.ObserveObjectiveClearAt(*request));
-    return 3;
+    auto trace=ai->questActivity.ObserveAcquisition(*request);
+    if(!trace)lua_pushnil(L);
+    else
+    {
+        lua_newtable(L);
+        lua_pushstring(L,request->commitment.c_str());lua_setfield(L,-2,"lease_id");
+        lua_pushnumber(L,request->quest);lua_setfield(L,-2,"quest_id");
+        lua_pushnumber(L,request->expires);lua_setfield(L,-2,"expires_at_ms");
+        lua_pushnumber(L,trace->observed);lua_setfield(L,-2,"observed_at_ms");
+        lua_pushstring(L,AiMmoQuestActivity::AcquisitionStageName(trace->stage));lua_setfield(L,-2,"stage");
+        lua_pushnumber(L,trace->giver);lua_setfield(L,-2,"giver_guid");
+        lua_pushnumber(L,trace->entry);lua_setfield(L,-2,"giver_entry");
+        lua_pushnumber(L,trace->distanceMilli);lua_setfield(L,-2,"distance_milliyards");
+        lua_newtable(L);
+        for(std::size_t i=0;i<trace->counts.size();++i)
+        {lua_pushnumber(L,trace->counts[i]);lua_rawseti(L,-2,int(i+1));}
+        lua_setfield(L,-2,"counts");
+    }
+    return 4;
 }
 }

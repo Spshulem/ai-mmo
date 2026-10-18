@@ -320,6 +320,9 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned reward routes prefer exact native finisher spawns"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-objective-clear-diagnostic.patch" \
   "src/Bot/PlayerbotAI.cpp" "Record only the exact native lease before the existing full reset"
+apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-acquisition-diagnostic.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp" "Exact acquisition observation only; never alter action or authority state" \
+  "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::ActionEntered);"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch" \
   "src/LuaEngine/methods/PlayerMethods.h" '#include "AuctionHouseMgr.h"' \
   "src/LuaEngine/methods/PlayerMethods.h" '#include "Config.h"' \

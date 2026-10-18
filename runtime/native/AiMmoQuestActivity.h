@@ -1,9 +1,34 @@
 #pragma once
 #include "AiMmoQuestControl.h"
+#include <array>
 #include <set>
 
 namespace AiMmoQuestActivity
 {
+enum class AcquisitionStage { Admitted, ActionEntered, GiverUnavailable, ApproachRequested,
+    InteractionReady, AcceptCalled, AcceptRejected, Accepted };
+inline char const* AcquisitionStageName(AcquisitionStage stage)
+{
+    switch(stage) {
+        case AcquisitionStage::Admitted:return "admitted_not_executed";
+        case AcquisitionStage::ActionEntered:return "action_entered";
+        case AcquisitionStage::GiverUnavailable:return "giver_unavailable";
+        case AcquisitionStage::ApproachRequested:return "approach_requested";
+        case AcquisitionStage::InteractionReady:return "interaction_ready";
+        case AcquisitionStage::AcceptCalled:return "accept_called";
+        case AcquisitionStage::AcceptRejected:return "accept_rejected";
+        case AcquisitionStage::Accepted:return "accepted";
+    }
+    return nullptr;
+}
+struct AcquisitionTrace
+{
+    AcquisitionStage stage=AcquisitionStage::Admitted;
+    uint64_t observed=0;
+    uint32_t giver=0,entry=0;
+    int32_t distanceMilli=-1;
+    std::array<uint32_t,8> counts{};
+};
 enum class ObjectiveClearCause { SpawnUnavailable, ObjectivePoiUnavailable, RewardPoiUnavailable,
     ObjectiveVisitNoProgress, RewardVisitNoProgress, QuestStatusEnded, FullAiReset };
 inline char const* ObjectiveClearReason(ObjectiveClearCause cause)
@@ -55,11 +80,36 @@ class Lease
     std::map<std::string,Request> seen;
     std::map<std::string,char const*> retirementReasons;
     std::map<std::string,uint64_t> objectiveClearTimes;
+    std::map<std::string,AcquisitionTrace> acquisitionTraces;
     std::set<std::string> revoked;
     std::optional<Request> current;
     uint64_t admitted=0;
     bool acceptanceUsed=false;
 public:
+    // Observation only. Exact current acquisition authority must already exist;
+    // neither recording nor reading can admit, retire, renew or replay it.
+    bool RecordAcquisition(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner,
+        AcquisitionStage stage,uint32_t giver=0,uint32_t entry=0,int32_t distanceMilli=-1)
+    {
+        if(!AcquisitionStageName(stage) || stage==AcquisitionStage::Admitted || !current || !current->acquire ||
+            current->commitment!=owner || current->quest!=quest || current->group!=group ||
+            now<admitted || now>=current->expires || revoked.count(owner) || acceptanceUsed ||
+            distanceMilli < -1 || distanceMilli > 100000000 || ((giver==0)!=(entry==0)) ||
+            (giver==0 && distanceMilli!=-1)) return false;
+        auto found=acquisitionTraces.find(owner);
+        if(found==acquisitionTraces.end() || now<found->second.observed || found->second.counts[7]) return false;
+        auto& trace=found->second;
+        trace.stage=stage;trace.observed=now;trace.giver=giver;trace.entry=entry;trace.distanceMilli=distanceMilli;
+        auto& count=trace.counts[static_cast<std::size_t>(stage)];
+        if(count<65535)++count;
+        return true;
+    }
+    std::optional<AcquisitionTrace> ObserveAcquisition(Request const& r) const
+    {
+        if(!r.acquire || std::string(Observe(r))=="unobserved")return {};
+        auto found=acquisitionTraces.find(r.commitment);
+        return found==acquisitionTraces.end()?std::optional<AcquisitionTrace>{}:found->second;
+    }
     // Diagnostic only, immediately before an existing objective clear. Never
     // retire, renew, revoke, restore or admit authority here. First cause wins.
     bool RecordObjectiveClear(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner,ObjectiveClearCause cause)
@@ -131,7 +181,9 @@ public:
         if(prior!=seen.end()) return current && current->commitment==r.commitment &&
             prior->second.quest==r.quest&&prior->second.group==r.group&&prior->second.expires==r.expires&&prior->second.acquire==r.acquire;
         if(seen.size()>=128 || current) return false;
-        seen.emplace(r.commitment,r);current=r;admitted=now;acceptanceUsed=false;return true;
+        seen.emplace(r.commitment,r);current=r;admitted=now;acceptanceUsed=false;
+        if(r.acquire){AcquisitionTrace trace;trace.observed=now;trace.counts[0]=1;acquisitionTraces.emplace(r.commitment,trace);}
+        return true;
     }
     bool Active(uint64_t now,bool eligible,uint64_t quest,uint64_t group,std::string const& owner)
     {
