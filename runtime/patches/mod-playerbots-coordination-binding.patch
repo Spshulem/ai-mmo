@@ -1,10 +1,15 @@
 diff --git a/src/Ai/Base/Actions/AttackAction.cpp b/src/Ai/Base/Actions/AttackAction.cpp
 --- a/src/Ai/Base/Actions/AttackAction.cpp
 +++ b/src/Ai/Base/Actions/AttackAction.cpp
-@@ -6,1 +6,2 @@
+@@ -4,6 +4,7 @@
+  */
+
  #include "AttackAction.h"
 +#include "AiMmoCoordinationNative.h"
-@@ -32,3 +33,17 @@
+
+ #include "CreatureAI.h"
+ #include "Event.h"
+@@ -32,6 +33,20 @@
  bool AttackMyTargetAction::Execute(Event /*event*/)
  {
 +    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
@@ -22,13 +27,21 @@ diff --git a/src/Ai/Base/Actions/AttackAction.cpp b/src/Ai/Base/Actions/AttackAc
 +        return succeeded;
 +    }
      Player* master = GetMaster();
+     if (!master)
+         return false;
+
 diff --git a/src/Ai/Base/Actions/FollowActions.cpp b/src/Ai/Base/Actions/FollowActions.cpp
 --- a/src/Ai/Base/Actions/FollowActions.cpp
 +++ b/src/Ai/Base/Actions/FollowActions.cpp
-@@ -6,1 +6,2 @@
+@@ -4,6 +4,7 @@
+  */
+
  #include "FollowActions.h"
 +#include "AiMmoCoordinationNative.h"
-@@ -100,3 +101,11 @@
+
+ #include <algorithm>
+ #include <cmath>
+@@ -100,6 +101,14 @@
  bool FollowAction::Execute(Event /*event*/)
  {
 +    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
@@ -40,9 +53,18 @@ diff --git a/src/Ai/Base/Actions/FollowActions.cpp b/src/Ai/Base/Actions/FollowA
 +        return succeeded;
 +    }
      Formation* formation = AI_VALUE(Formation*, "formation");
-@@ -264,1 +273,5 @@
+     std::string const target = formation->GetTargetName();
+
+     // Transport handling for moving transports only (boats/zeppelins).
+@@ -261,7 +270,11 @@
+     else
+         fTarget = AI_VALUE(Unit*, "group leader");
+
 +    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
 +        bot->soulChatAuthority.Generation(), "do follow"))
 +        fTarget = AiMmoCoordinationNative::PeekLeader(bot, *binding);
 +
      if (fTarget)
+     {
+         if (fTarget->HasUnitState(UNIT_STATE_IN_FLIGHT))
+             return false;

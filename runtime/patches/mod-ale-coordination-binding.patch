@@ -1,13 +1,23 @@
 diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
 --- a/src/LuaEngine/methods/UnitMethods.h
 +++ b/src/LuaEngine/methods/UnitMethods.h
-@@ -14,1 +14,2 @@
+@@ -14,6 +14,7 @@
+  * Inherits all methods from: [Object], [WorldObject]
+  */
  #include "AiMmoChatDeliveryLua.h"
 +#include "AiMmoCoordinationLua.h"
+ namespace LuaUnit
+ {
+     /**
 diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
 --- a/src/LuaEngine/LuaFunctions.cpp
 +++ b/src/LuaEngine/LuaFunctions.cpp
-@@ -465,1 +465,3 @@
+@@ -462,6 +462,8 @@
+     { "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer },
+     { "ReadSoulDirectedChatContext", &LuaUnit::ReadSoulDirectedChatContext },
      { "SendSoulDirectedChat", &LuaUnit::SendSoulDirectedChat },
 +    { "ReadSoulCoordinationContext", &LuaUnit::ReadSoulCoordinationContext },
 +    { "IssueSoulCoordinationCommand", &LuaUnit::IssueSoulCoordinationCommand },
+     { "PerformEmote", &LuaUnit::PerformEmote },
+     { "EmoteState", &LuaUnit::EmoteState },
+     { "CountPctFromCurHealth", &LuaUnit::CountPctFromCurHealth },
