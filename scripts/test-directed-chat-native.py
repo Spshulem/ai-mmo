@@ -99,6 +99,29 @@ int main(){
 '''
 with tempfile.TemporaryDirectory(prefix='ai-mmo-directed-chat-') as directory:
     path=Path(directory);(path/'boundary.cpp').write_text(source)
+    methods=path/'src/LuaEngine/methods';methods.mkdir(parents=True)
+    (methods/'UnitMethods.h').write_text('''// canonical surrounding context
+ * Inherits all methods from: [Object], [WorldObject]
+ */
+namespace LuaUnit
+{
+    /**
+    * Sets a mechanic immunity for the [Unit].
+    */
+}
+''')
+    functions=path/'src/LuaEngine/LuaFunctions.cpp'
+    names=['StopSpellCast','InterruptSpell','SendChatMessageToPlayer','SendWhisperToPlayer',
+           'PerformEmote','EmoteState','CountPctFromCurHealth']
+    functions.write_text('// canonical surrounding context\n'+''.join(
+        '    { "'+name+'", &LuaUnit::'+name+' },\n' for name in names)+'// following entries\n')
+    patch=str(root/'runtime/patches/mod-ale-directed-chat-witness.patch')
+    subprocess.run(['git','apply','--check',patch],cwd=path,check=True)
+    subprocess.run(['git','apply',patch],cwd=path,check=True)
+    subprocess.run(['git','apply','--reverse','--check',patch],cwd=path,check=True)
+    assert (methods/'UnitMethods.h').read_text().count('#include "AiMmoChatDeliveryLua.h"')==1
+    assert functions.read_text().count('{ "ReadSoulDirectedChatContext",')==1
+    assert functions.read_text().count('{ "SendSoulDirectedChat",')==1
     subprocess.run(['c++','-std=c++17','-pthread','-Wall','-Wextra','-Werror','-I'+str(root/'runtime/native'),
                     str(path/'boundary.cpp'),'-o',str(path/'boundary')],check=True)
     subprocess.run([str(path/'boundary')],check=True)
