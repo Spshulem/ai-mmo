@@ -2,11 +2,25 @@
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+import shutil
 
 root=Path(__file__).resolve().parents[1]
 runtime=Path(sys.argv[1])
-subprocess.run(['git','apply','--reverse','--check',str(root/'runtime/patches/azerothcore-coordination-attack.patch')],cwd=runtime,check=True)
 unit=(runtime/'src/server/game/Entities/Unit/Unit.cpp').read_text()
+# The timing observer is a later, separately checked insert-only patch. Verify
+# the complete stack in a disposable two-file copy; never reverse a live source
+# tree or weaken the original impact patch's exact reverse-applicability test.
+with tempfile.TemporaryDirectory(prefix='ai-mmo-impact-stack-') as directory:
+    probe=Path(directory)
+    for relative in ('src/server/game/Entities/Unit/Unit.cpp','src/server/game/Spells/Spell.h'):
+        target=probe/relative;target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(runtime/relative,target)
+    if 'auto soulTimeImpact = AiMmoNativeTime::BeforeMeleeDamage(' in unit:
+        patch=str(root/'runtime/patches/azerothcore-native-melee-time.patch')
+        subprocess.run(['git','apply','--reverse','--check','--unidiff-zero',patch],cwd=probe,check=True)
+        subprocess.run(['git','apply','--reverse','--unidiff-zero',patch],cwd=probe,check=True)
+    subprocess.run(['git','apply','--reverse','--check',str(root/'runtime/patches/azerothcore-coordination-attack.patch')],cwd=probe,check=True)
 body=unit[unit.index('uint32 Unit::DealDamage('):unit.index('void Unit::CastStop(')]
 before='auto soulCoordinationImpact = AiMmoCoordinationAttack::BeforeDamage(attacker, victim, damagetype, cleanDamage, spellProto, damageSpell);'
 after='AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim);'
