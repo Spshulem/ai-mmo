@@ -67,6 +67,14 @@ test("SQL integer strings are accepted but null, boolean and unsafe coercions ar
     }
   }
 });
+test("MySQL millisecond DECIMAL strings with an exact zero fraction preserve timestamp identity",()=>{
+  const {row,window}=fixture();row.interrupted_ms="2000.000";row.committed_ms="3000.000";
+  expect(summarizeAppraisalRecovery([row],window).status).toBe("model_retry_context_observed");
+  for(const value of ["2000.001","2e3"," 2000","2000.","NaN"]){
+    row.interrupted_ms=value;
+    expect(summarizeAppraisalRecovery([row],window).rejected_witnesses).toBe(1);
+  }
+});
 test("scope, original inbox, provenance, time, result hash and context mismatches fail closed",()=>{
   const cases=[(r:any)=>r.marker_soul_id=101,(r:any)=>r.source="coordination",
     (r:any)=>r.detail_json.source_boot_id=crypto.randomUUID(),(r:any)=>r.correlation_id="32",

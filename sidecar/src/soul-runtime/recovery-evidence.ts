@@ -16,7 +16,9 @@ export const AppraisalInterruptionSchema = z.object({
 }).strict();
 const decode = (v: unknown): any => typeof v === "string" ? JSON.parse(v) : v;
 function dbInteger(value: unknown): number {
-  if (typeof value !== "number" && !(typeof value === "string" && /^[0-9]+$/.test(value)))
+  // mysql2 preserves DECIMAL as text, including .000 after TIMESTAMP(3)*1000.
+  // Accept only an exact integral value; never round a fractional witness.
+  if (typeof value !== "number" && !(typeof value === "string" && /^[0-9]+(?:\.0+)?$/.test(value)))
     throw Error("invalid_recovery_integer");
   return integer.parse(Number(value));
 }
