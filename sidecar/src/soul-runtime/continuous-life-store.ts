@@ -1,5 +1,6 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { readDecisionProfile } from "./decision-profile.ts";
+import {recordAppraisalInterruption, type AppraisalFailureStage} from "./recovery-evidence.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
 import { acquisitionTarget, nearbyQuestHints } from "./quest-opportunities.ts";
 import { RecoveryObservationSchema } from "./recovery.ts";
@@ -825,11 +826,27 @@ export class ContinuousLifeStore {
     return result.affectedRows === 1;
   }
 
-  async degrade(inboxId: number, claimToken: string, code: string, retryAfterMs: number): Promise<boolean> {
-    const [result] = await this.db.execute<any>(`UPDATE soul_event_inbox SET state='degraded',degradation_code=?,
-      not_before=TIMESTAMPADD(MICROSECOND,?,NOW(3)),claimed_by=NULL,claim_token=NULL,lease_until=NULL
-      WHERE inbox_id=? AND state='claimed' AND claim_token=?`, [code.slice(0, 64), retryAfterMs * 1_000, inboxId, claimToken]);
-    return result.affectedRows === 1;
+  async degrade(inboxId: number, claimToken: string, code: string, retryAfterMs: number,
+    stage: AppraisalFailureStage = "appraisal"): Promise<boolean> {
+    const connection = await this.db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [rows] = await connection.execute<RowDataPacket[]>(`SELECT i.*,e.source_boot_id
+        FROM soul_event_inbox i JOIN soul_life_event e ON e.event_id=i.event_id
+        WHERE i.inbox_id=? AND i.state='claimed' AND i.claim_token=? FOR UPDATE`, [inboxId,claimToken]);
+      if (!rows[0]) { await connection.commit(); return false; }
+      const [result] = await connection.execute<any>(`UPDATE soul_event_inbox SET state='degraded',degradation_code=?,
+        not_before=TIMESTAMPADD(MICROSECOND,?,NOW(3)),claimed_by=NULL,claim_token=NULL,lease_until=NULL
+        WHERE inbox_id=? AND state='claimed' AND claim_token=?`, [code.slice(0,64),retryAfterMs*1_000,inboxId,claimToken]);
+      if (result.affectedRows !== 1) throw Error("appraisal_degradation_claim_changed");
+      // A missing observability receipt must not rearm or undo safe deferral.
+      // The extractor fails closed when no durable receipt is available.
+      try { await recordAppraisalInterruption(connection,rows[0],claimToken,stage); }
+      catch { console.warn("[continuous-life] interruption evidence unavailable"); }
+      await connection.commit();
+      return true;
+    } catch (error) { await connection.rollback(); throw error; }
+    finally { connection.release(); }
   }
 }
 

@@ -10,6 +10,7 @@ import { DungeonEncounterOfferSchema, dungeonEncounterConstraints, validateDunge
 import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
 import type { DungeonConsent } from "./dungeon-consent.ts";
 import { inspectGatheringLifecycles } from "./gathering-lifecycle.ts";
+import {inspectAppraisalRecovery} from "./recovery-evidence.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -22,7 +23,7 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     await admin.query(`CREATE DATABASE \`${schema}\``); created = true;
     db = mysql.createPool({ ...config, database: schema });
     for (const table of ["soul", "soul_player_profile", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
-      "soul_native_runtime", "soul_native_actor_session", "soul_duel_commitment", "memory"]) {
+      "soul_native_runtime", "soul_native_actor_session", "soul_duel_commitment", "memory", "soul_activity_event"]) {
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
     }
     for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql",
@@ -85,6 +86,43 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(await store.listQuestExecutionCandidates(absentBoot, cohort)).toEqual([]);
     expect(await store.listQuestExecutionCandidates(absentBoot)).toEqual([]);
     expect(await store.listQuestExecutionCandidates(absentBoot, cohort.slice(1))).toEqual([]);
+  });
+
+  test("original model failure atomically records one interruption and joins a context-preserving own retry",async()=>{
+    const [[prior]]=await db.query<any[]>("SELECT boot_id,started_ms FROM soul_native_runtime WHERE singleton=1");
+    const boot=crypto.randomUUID(),start=Date.now()-5000,store=new ContinuousLifeStore(db);
+    await db.query("UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1",[boot,start]);
+    try {
+      await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+        VALUES(91,91,91,'RecoveryEvidenceFixture','{}','alliance','fixture')`);
+      const first={...event(crypto.randomUUID(),91),audience:"self" as const,
+        source:{kind:"native" as const,identity:"worldserver.quest",boot_id:boot}};
+      await store.ingest(first);
+      const initial=await store.claim("initial-context",91);
+      await store.commit(initial!,decision(first.event_id,"wait"),{model:"gpt-5.6-luna"});
+      const second={...first,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()};
+      await store.ingest(second);
+      const original=await store.claim("failure-fixture",91);
+      const results=await Promise.all([1,2].map(()=>store.degrade(original!.inbox_id,original!.claim_token,
+        "fixture inference unavailable",60000,"luna_inference")));
+      expect(results.filter(Boolean)).toHaveLength(1);
+      const window=()=>({fromMs:start,toMs:Date.now()+1000,bootId:boot,cohort:Array.from({length:100},(_,i)=>i+1)});
+      const interrupted=await inspectAppraisalRecovery(db,window());
+      expect(interrupted.model_failure_interruptions).toBe(1);
+      expect(interrupted.own_luna_context_preserving_retries).toBe(0);
+      await db.query("UPDATE soul_event_inbox SET not_before=NOW(3) WHERE inbox_id=?",[original!.inbox_id]);
+      const retry=await new ContinuousLifeStore(db).claim("recovered-fixture",91);
+      expect(retry?.expected_motivation_version).toBe(original!.expected_motivation_version);
+      const recovered={...decision(second.event_id,"wait"),motivation:{change:"retain",evidence:[second.event_id]}};
+      expect((await store.commit(retry!,recovered,{model:"gpt-5.6-luna"})).committed).toBe(true);
+      const proof=await inspectAppraisalRecovery(db,window());
+      expect(proof.status).toBe("model_retry_context_observed");
+      expect(proof.rejected_witnesses).toBe(0);expect(proof.own_luna_context_preserving_retries).toBe(1);
+      expect(proof.lifecycle_certified).toBe(false);expect(proof.native_execution_certified).toBe(false);
+      expect(await store.degrade(original!.inbox_id,original!.claim_token,"late callback",60000,"luna_inference")).toBe(false);
+      const [[count]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_activity_event WHERE soul_id=91 AND event_type='life.appraisal.interrupted'");
+      expect(Number(count.n)).toBe(1);
+    } finally { await db.query("UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1",[prior.boot_id,prior.started_ms]); }
   });
 
   test("dedupe, atomic revision, stale retry and multi-recipient delivery", async () => {

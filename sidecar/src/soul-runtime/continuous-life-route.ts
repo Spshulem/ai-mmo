@@ -254,9 +254,11 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
   const generatedActivityId = crypto.randomUUID();
   const candidate = lifeJudgment(claim, generatedDecisionId, generatedActivityId);
   let evaluated: Awaited<ReturnType<typeof judge<z.infer<typeof SoulLifeDecisionSchema>>>> = null;
+  let failureStage: import("./recovery-evidence.ts").AppraisalFailureStage = "typed_judgment";
   try {
     evaluated = candidate ? await judgment(candidate) : null;
     const reasoningStart = performance.now();
+    failureStage = "luna_inference";
     const result = evaluated?.value ? { parsed: evaluated.value,
       tokensIn: evaluated.observation.tokens_in, tokensOut: evaluated.observation.tokens_out } : await infer({
       model: env.MODEL_CHATTER,
@@ -281,6 +283,7 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       signal: AbortSignal.timeout(35_000),
     });
     const reasoningLatency = evaluated?.value ? 0 : Math.round(performance.now() - reasoningStart);
+    failureStage = "validation";
     const parsed = SoulLifeDecisionSchema.parse(result.parsed);
     const decision = {
       ...parsed,
@@ -292,11 +295,13 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
           : generatedActivityId,
       } : null,
     };
+    failureStage = "commit";
     const committed = await store.commit(claim, decision, {
       model: evaluated?.value ? evaluated.observation.model : env.MODEL_CHATTER,
       tokens_in: result.tokensIn,
       tokens_out: result.tokensOut,
     });
+    failureStage = "telemetry";
     if (candidate && evaluated) await record(pool(), candidate, evaluated.observation, decision, committed.committed, reasoningLatency);
     return committed;
   } catch (error) {
@@ -305,7 +310,7 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       await store.deferForBudget(claim.inbox_id, claim.claim_token);
     } else {
       await store.degrade(claim.inbox_id, claim.claim_token,
-        error instanceof Error ? error.message : "appraisal_failed", 60_000);
+        error instanceof Error ? error.message : "appraisal_failed", 60_000, failureStage);
     }
     throw error;
   }

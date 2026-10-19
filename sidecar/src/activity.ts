@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "mysql2/promise";
 
 export const SOUL_ACTIVITY_TYPES = [
+  "life.appraisal.interrupted",
   "judgment.evaluated",
   "party.departure.dispatch_authorized",
   "duel.pair.claimed",
