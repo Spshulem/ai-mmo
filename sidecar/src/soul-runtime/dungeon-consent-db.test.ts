@@ -246,6 +246,59 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       motivation:{change:"retain",evidence:[terminal.event_id]},evidence:[terminal.event_id]};
     expect((await store.commit(reassessment!,choice,{model:"gpt-5.6-luna"})).committed).toBe(true);
   });
+  test("historical expiry and delayed preparation outcomes reach one own reassessment without replay", async () => {
+    const f=await approvedRun(),run=await claimDungeonRun(fixture,f.input,cohort);
+    const input={...f.input,run_constraint:run.run_constraint};
+    const dispatch=await commitDungeonDispatch(fixture,input,cohort);
+    // Isolated historical fixture: move the complete original authority window
+    // into the past, including its immutable run and admission timestamps.
+    // No wall-clock mocks or changes to any live database are involved.
+    const issued=Date.now()-360000,expires=issued+240000;
+    for(const b of dispatch.run.bindings)b.expires_at_ms=expires;
+    const leases=dispatch.run.bindings.map(b=>b.lease_id);
+    await db.query(`UPDATE soul_activity_execution_lease SET state='expired',issued_at=FROM_UNIXTIME(?/1000),
+      expires_at=FROM_UNIXTIME(?/1000) WHERE lease_id IN (?)`,[issued,expires,leases]);
+    await db.query(`UPDATE soul_activity_event SET detail_json=JSON_SET(detail_json,'$.run_json',?),
+      occurred_at=FROM_UNIXTIME(?/1000) WHERE correlation_id IN (?)
+      AND event_type IN ('dungeon.run.claimed','dungeon.run.dispatch_committed')`,
+      [JSON.stringify(dispatch.run),issued,leases]);
+    await db.query(`UPDATE soul_life_decision SET committed_at=FROM_UNIXTIME(?/1000) WHERE decision_id IN (?)`,
+      [issued-1,f.decisions.map(d=>d.decision_id)]);
+    await db.query(`UPDATE soul_activity_plan SET expires_at=FROM_UNIXTIME(?/1000) WHERE activity_id IN (?)`,
+      [expires,f.decisions.map(d=>d.activity.activity_id)]);
+    const native=encodeDungeonPreparation(dispatch,issued),store=new ContinuousLifeStore(fixture);
+    for(let i=0;i<2;i++){
+      const member=native.members[i]!,expired=i===0,at=expired?expires:expires-1;
+      const reason=expired?"preparation_lease_expired":"formed_group_or_instance_observed";
+      const terminal={...f.events[i],event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+        kind:expired?"dungeon.preparation.failed":"dungeon.preparation.ended",
+        occurred_at_ms:at,observed_at_ms:Date.now(),payload:{
+          execution_lease_id:member.lease_id,activity_id:member.activity_id,activity_version:member.activity_version,
+          dungeon_id:6,reason,available_adapters:[],dungeon_preparation_receipt:{
+            lease_id:member.lease_id,run_id:native.run_id,dispatch_id:native.dispatch_id,boot_id:boot,
+            character_guid:member.character_guid,native_generation:member.native_generation,
+            expires_at_ms:expires,observed_at_ms:at,queued_at_ms:issued+1,
+            phase:expired?"expired":"preparation_ended",reason,
+            evidence_source:"native_dungeon_preparation",gameplay_completion_observed:false}}};
+      expect((await store.ingest(terminal)).duplicate).toBe(false);
+      expect((await store.ingest(terminal)).duplicate).toBe(true);
+      await expect(store.ingest({...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID()})).rejects.toThrow();
+      const reassessment=await store.claim("late-preparation-fixture",member.soul_id);
+      expect(reassessment?.event.event_id).toBe(terminal.event_id);
+      const choice={...f.decisions[i],decision_id:crypto.randomUUID(),disposition:"wait",activity:null,
+        motivation:{change:"retain",evidence:[terminal.event_id]},evidence:[terminal.event_id]};
+      expect((await store.commit(reassessment!,choice,{model:"gpt-5.6-luna"})).committed).toBe(true);
+      const [[lease]]=await db.query<any[]>(`SELECT state,terminal_event_id,UNIX_TIMESTAMP(expires_at)*1000 expiry_ms
+        FROM soul_activity_execution_lease WHERE lease_id=?`,[member.lease_id]);
+      expect(lease.state).toBe("failed");expect(lease.terminal_event_id).toBe(terminal.event_id);
+      expect(Number(lease.expiry_ms)).toBe(expires);
+      const [[inbox]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_event_inbox WHERE event_id=? AND soul_id=?",
+        [terminal.event_id,member.soul_id]);expect(Number(inbox.n)).toBe(1);
+    }
+    await expect(commitDungeonDispatch(fixture,input,cohort)).rejects.toThrow();
+    await expect(claimDungeonRun(fixture,f.input,cohort)).rejects.toThrow();
+    expect(await states(f)).toEqual(["failed","failed","expired","expired","expired"]);
+  });
   test("dispatch denies unclaimed, wrong-run, cancelled and freshly changed native identity", async () => {
     const f = await approvedRun();
     await expect(commitDungeonDispatch(fixture, { ...f.input, run_constraint: f.decisions[0].activity.scope.constraints[0] }, cohort)).rejects.toThrow();

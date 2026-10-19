@@ -34,7 +34,13 @@ export async function settleDungeonPreparationTerminal(connection:PoolConnection
     !run || run.execution_available!==false || !Array.isArray(run.bindings) || run.bindings.length!==5 ||
     dispatch.boot_id!==row.boot_id || dispatch.native_outcome_observed!==false ||
     lifeDigest(decode(dispatch.run_json))!==lifeDigest(run))throw new Error("dungeon_preparation_terminal_binding_mismatch");
-  const encoded=encodeDungeonPreparation({run,dispatch_id:dispatch.dispatch_id,boot_id:row.boot_id,native_execution_observed:false});
+  // Reconstruct the immutable dispatch at its original admission time. An
+  // expiry receipt necessarily arrives after the execution window; delivery
+  // latency must not erase it or prevent idempotent settlement/reassessment.
+  // This never submits a dispatch or renews authority. Receipt execution times
+  // are still checked against the original persisted lease below.
+  const encoded=encodeDungeonPreparation({run,dispatch_id:dispatch.dispatch_id,boot_id:row.boot_id,
+    native_execution_observed:false},Number(row.issued_ms));
   const own=encoded.members.find(m=>m.lease_id===row.lease_id);
   if(!own || own.soul_id!==event.soul_id || own.character_guid!==Number(row.character_guid) ||
     own.actor_generation!==event.actor_generation || own.activity_id!==row.activity_id ||
