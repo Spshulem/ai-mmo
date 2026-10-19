@@ -30,10 +30,10 @@ local w=run().native_quest_witness
 assert(w.character_guid==101 and w.actor_generation==7 and w.boot_id==boot and w.lease_id==id)
 assert(w.objective_complete_at_ms==999500 and w.reward_observed_at_ms==1000000 and w.rewarded)
 assert(w.level==12 and w.xp==500)
-for _,change in ipairs({function()phase='unobserved'end,function()phase='revoked'end,
+for _,change in ipairs({function()phase='unobserved'end,function()phase='revoked'end,function()phase='retired'end,
     function()completed=0 end,function()completed=1001000 end,function()completed='999500'end,
     function()rewarded=false end,function()now=1010 end,function()now=1009.5 end})do
     assert(run(change).native_quest_witness==nil,'unbound/missing/expired reward must stay uncertified')
 end
-assert(run(function()phase='retired'end).native_quest_witness,'immutable first completion survives native retirement')
+assert(run(function()phase='retired'end).native_quest_witness==nil,'historical completion is not current reward authority')
 print('Quest reward witness exact body, original lease, native completion and boundary checks PASS')

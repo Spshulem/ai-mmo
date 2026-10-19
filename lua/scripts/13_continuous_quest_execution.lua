@@ -127,7 +127,7 @@ function E.decorate_completion(player,quest,payload,observedAt)
         local ok,phase,_,_,_,completeAt=pcall(player.ReadOwnedQuestExecution,player,
             (lease.accept_quest and 'acquire ' or 'activity ')..lease.lease_id..' '..quest..' 0 '..lease.expires_at_ms)
         local readOk,rewarded=pcall(player.GetQuestRewardStatus,player,quest)
-        if ok and (phase=='admitted' or phase=='retired') and readOk and rewarded==true
+        if ok and phase=='admitted' and readOk and rewarded==true
             and integer(completeAt,1,9007199254740991) and completeAt<lease.expires_at_ms and completeAt<=now+999
             and integer(payload.level,1,80) and integer(payload.xp,0,4294967295) then
             payload.native_quest_witness={lease_id=lease.lease_id,quest_id=quest,character_guid=guid,
