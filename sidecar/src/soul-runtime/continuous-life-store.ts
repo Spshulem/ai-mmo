@@ -106,6 +106,7 @@ export interface QuestExecutionCandidate {
   character_guid: number;
   actor_generation: number;
   expires_at_ms?: number;
+  fixed_cohort_execution?: true;
   adapter?: "return_home" | "leave_instance" | "gather" | "leave_party";
   target_id?: number;
 }
@@ -372,8 +373,11 @@ export class ContinuousLifeStore {
     } finally { if (!transaction) connection.release(); }
   }
 
-  async listQuestExecutionCandidates(bootId: string): Promise<QuestExecutionCandidate[]> {
-    const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation,
+  async listQuestExecutionCandidates(bootId: string, cohortSoulIds: number[] = []): Promise<QuestExecutionCandidate[]> {
+    const cohort = cohortSoulIds.length === 100 && new Set(cohortSoulIds).size === 100 &&
+      cohortSoulIds.every(id => Number.isSafeInteger(id) && id > 0) ? cohortSoulIds : [];
+    const read = async (filter: string, ids: number[], limit: 5 | 15 | 20) => {
+      const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation,
       UNIX_TIMESTAMP(a.expires_at)*1000 expires_at_ms
       FROM soul_activity_plan a
       JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
@@ -382,9 +386,22 @@ export class ContinuousLifeStore {
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
-      ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT 20`, [bootId, bootId]);
+      ${filter} ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT ${limit}`, [bootId, bootId, ...ids]);
+      return rows;
+    };
+    // Reserve a small wider-population page for its unchanged one-claim slot.
+    // More than one candidate allows native protected actors to be skipped.
+    // The fixed cohort must not spend its finite consent window behind
+    // thousands of other approved plans.
+    // This metadata is not authority: every individual claim still revalidates.
+    const marks = cohort.map(() => "?").join(",");
+    const rows = cohort.length ? (await Promise.all([
+      read(`AND a.soul_id IN (${marks})`, cohort, 15),
+      read(`AND a.soul_id NOT IN (${marks})`, cohort, 5),
+    ])).flat() : await read("", [], 20);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       actor_generation: Number(row.actor_generation),
+      ...(cohort.includes(Number(row.soul_id)) ? { fixed_cohort_execution: true as const } : {}),
       ...(Number.isSafeInteger(Number(row.expires_at_ms)) && Number(row.expires_at_ms) > 0
         ? { expires_at_ms: Number(row.expires_at_ms) } : {}),
       ...(row.adapter === "gather" ? { target_id: Number((json(row.scope_json) as any)?.target_ids?.[0]) } : {}),

@@ -593,12 +593,12 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     const bootId = c.req.valid("query").boot_id;
     const store = new ContinuousLifeStore(getDb());
     const jev = jevConfig();
+    const gatheringCohort = gatheringObservationCohort(jev);
     const [candidates, bootstrapCandidates, revocations] = await Promise.all([
-      store.listQuestExecutionCandidates(bootId),
+      store.listQuestExecutionCandidates(bootId, [...gatheringCohort]),
       store.listQuestBootstrapCandidates(bootId, jev.mode === "hybrid" ? jev.cohort : []),
       store.listQuestExecutionRevocations(bootId),
     ]);
-    const gatheringCohort = gatheringObservationCohort(jev);
     return c.json({ boot_id: bootId,
       candidates: candidates.filter(candidate => candidate.adapter === "leave_party"
         ? process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1" && gatheringCohort.has(candidate.soul_id)

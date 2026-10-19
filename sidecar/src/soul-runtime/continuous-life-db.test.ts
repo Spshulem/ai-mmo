@@ -76,6 +76,16 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     evidence: [eventId],
   });
 
+  test("execution priority queries preserve real MySQL boot fencing in all page modes", async () => {
+    const store = new ContinuousLifeStore(db), absentBoot = crypto.randomUUID();
+    const cohort = Array.from({ length: 100 }, (_, i) => i + 1);
+    // Exercise both parameterized IN/NOT IN pages against the real engine.
+    // The isolated runtime cannot match this boot, even if live bodies exist.
+    expect(await store.listQuestExecutionCandidates(absentBoot, cohort)).toEqual([]);
+    expect(await store.listQuestExecutionCandidates(absentBoot)).toEqual([]);
+    expect(await store.listQuestExecutionCandidates(absentBoot, cohort.slice(1))).toEqual([]);
+  });
+
   test("dedupe, atomic revision, stale retry and multi-recipient delivery", async () => {
     const store = new ContinuousLifeStore(db);
     const first = event();

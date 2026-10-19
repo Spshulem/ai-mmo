@@ -392,6 +392,33 @@ describe("continuous soul life contracts", () => {
     expect(parameters).toEqual(Array(2).fill("00000000-0000-4000-8000-000000000010"));
   });
 
+  test("fixed100 execution has a bounded priority page and one independent wider slot", async () => {
+    const queries: Array<{sql:string,args:unknown[]}> = [], ids=Array.from({length:100},(_,i)=>i+1);
+    const store=new ContinuousLifeStore({execute:async(sql:string,args:unknown[])=>{
+      queries.push({sql,args});
+      return [[{soul_id:sql.includes("NOT IN")?101:7,character_guid:101,actor_generation:4}],[]];
+    }} as never);
+    const result=await store.listQuestExecutionCandidates("boot",ids);
+    expect(result.map(r=>[r.soul_id,r.fixed_cohort_execution])).toEqual([[7,true],[101,undefined]]);
+    expect(queries).toHaveLength(2);
+    expect(queries[0]!.sql).toContain("AND a.soul_id IN (");
+    expect(queries[0]!.sql).toContain("ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT 15");
+    expect(queries[1]!.sql).toContain("AND a.soul_id NOT IN (");
+    expect(queries[1]!.sql).toContain("ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT 5");
+    for(const query of queries){
+      expect(query.args).toEqual(["boot","boot",...ids]);
+      expect(query.sql).toContain("a.state='approved' AND a.expires_at>NOW(3)");
+      expect(query.sql).toContain("c.online=1");
+    }
+    for(const invalid of [[],ids.slice(1),Array(100).fill(7),[0,...ids.slice(1)]]){
+      queries.length=0;
+      expect((await store.listQuestExecutionCandidates("boot",invalid))[0]!.fixed_cohort_execution).toBeUndefined();
+      expect(queries).toHaveLength(1);
+      expect(queries[0]!.sql).toContain("LIMIT 20");
+      expect(queries[0]!.args).toEqual(["boot","boot"]);
+    }
+  });
+
   test("a newer observed body generation retires predecessor plans and leases before appraisal", async () => {
     const statements: Array<{ sql: string; args: unknown[] }> = [];
     const connection = {

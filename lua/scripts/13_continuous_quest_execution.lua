@@ -384,6 +384,8 @@ local function poll()
         end
         local candidateCount=#result.candidates
         local candidateAdmitted=false
+        local cohortClaims,otherClaims=0,0
+        local seenBodies={}
         -- A thirty-second independent consent cannot wait behind five-minute
         -- quest plans. Deadline is scheduling metadata only: every claim still
         -- repeats the exact scope/body/boot/consent checks. Legacy/equal-deadline
@@ -404,9 +406,13 @@ local function poll()
         for offset=1,candidateCount do
             local index=order[offset].index
             local candidate=result.candidates[index]
+            local fixed=type(candidate)=='table' and candidate.fixed_cohort_execution==true
             if type(candidate)=='table' and integer(candidate.soul_id,1,4294967295)
                 and integer(candidate.character_guid,1,4294967295)
-                and integer(candidate.actor_generation,0,9007199254740991) then
+                and integer(candidate.actor_generation,0,9007199254740991)
+                and not seenBodies[candidate.character_guid]
+                and ((fixed and cohortClaims<5) or (not fixed and otherClaims<1)) then
+                seenBodies[candidate.character_guid]=true
                 local player=resolve(candidate)
                 if player then
                     local admitted
@@ -423,7 +429,13 @@ local function poll()
                         end
                     elseif generation(player)==candidate.actor_generation then admitted=claim(player,candidate.soul_id,boot)
                     else admitted=snapshot(player,candidate,boot) end
-                    if admitted then E.candidateCursor=index;candidateAdmitted=true;break end
+                    if admitted then
+                        E.candidateCursor=index;candidateAdmitted=true
+                        -- Bounded throughput, not wider authority: independently
+                        -- approved fixed-cohort actors get up to five claims;
+                        -- all other/legacy candidates retain one per poll.
+                        if fixed then cohortClaims=cohortClaims+1 else otherClaims=otherClaims+1 end
+                    end
                 end
             end
         end
