@@ -39,8 +39,9 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     if (db) await db.end();
     if (admin) { if (created && /^ai_mmo_dungeon_test_[a-f0-9]{32}$/.test(schema)) await admin.query(`DROP DATABASE \`${schema}\``); await admin.end(); }
   }, 30000);
-  async function approvedRun(model = "gpt-5.6-luna") {
-    const souls = Array.from({ length: 5 }, () => ++nextSoul), run = `dungeon_run:${crypto.randomUUID()}`;
+  async function approvedRun(model = "gpt-5.6-luna", firstSoul?: number) {
+    const souls = Array.from({ length: 5 }, (_, i) => firstSoul === undefined ? ++nextSoul : firstSoul + i),
+      run = `dungeon_run:${crypto.randomUUID()}`;
     const store = new ContinuousLifeStore(fixture), events: any[] = [], decisions: any[] = [], started=Date.now();
     const observations= souls.map((soul,i)=>({ character_guid:soul+100,actor_generation:7,native_generation:22+i,
       dungeon_id:6,dungeon_map_id:36,level:20,minimum_level:15,maximum_level:25,team_id:0,talent_points:11,
@@ -247,7 +248,10 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     expect((await store.commit(reassessment!,choice,{model:"gpt-5.6-luna"})).committed).toBe(true);
   });
   test("historical expiry and delayed preparation outcomes reach one own reassessment without replay", async () => {
-    const f=await approvedRun(),run=await claimDungeonRun(fixture,f.input,cohort);
+    // This case has its own fixed100 in the isolated schema. Do not consume
+    // the existing suite's finite 100 fixture identities or widen any cohort.
+    const cohort=new Set(Array.from({length:100},(_,i)=>1001+i));
+    const f=await approvedRun("gpt-5.6-luna",1001),run=await claimDungeonRun(fixture,f.input,cohort);
     const input={...f.input,run_constraint:run.run_constraint};
     const dispatch=await commitDungeonDispatch(fixture,input,cohort);
     // Isolated historical fixture: move the complete original authority window
