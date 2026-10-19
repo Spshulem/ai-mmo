@@ -19,7 +19,7 @@ const entry={format:'native-warsong-score-v1',boot_id:boot,actor_generation:3,na
   character_guid:101,instance_id:17,map_id:489,observed_at_ms:900,match_elapsed_ms:800,phase:'entered',
   match_in_progress:true,winner_pvp_team_id:null,damage_done:5,healing_done:0,killing_blows:0,evidence_source:'native_battleground_scoreboard'};
 const bg={choice:'accept',action:'queue_warsong',dispatch:'issued',soul_id:1,character_guid:101,
-  created_ms:500,request_snapshot:'7:101:0:55:0:0:1:0:0',instance_id:17,entered:1,completed:1,phase:'completed',
+  created_ms:500,request_snapshot:'7:101:0:15:0:0:1:0:0',instance_id:17,entered:1,completed:1,phase:'completed',
   native_entry_projected:1,native_terminal_reassessed:1,native_entry:entry,
   native_terminal:{...entry,phase:'completed',observed_at_ms:5500,match_elapsed_ms:5400,match_in_progress:false,
     winner_pvp_team_id:1,damage_done:100}};

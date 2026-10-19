@@ -112,7 +112,7 @@ test("BG native score chain covers body/boot and contribution, never substitutes
     match_in_progress:true,winner_pvp_team_id:null,damage_done:10,healing_done:0,killing_blows:0,
     evidence_source:'native_battleground_scoreboard'};
   const row={choice:'accept',action:'queue_warsong',dispatch:'issued',soul_id:1,character_guid:101,
-    created_ms:1000,request_snapshot:'7:101:0:55:0:0:1:0:0',instance_id:17,entered:1,completed:1,phase:'completed',
+    created_ms:1000,request_snapshot:'7:101:0:15:0:0:1:0:0',instance_id:17,entered:1,completed:1,phase:'completed',
     native_entry:entry,native_terminal:{...entry,observed_at_ms:20000,match_elapsed_ms:19000,phase:'completed',
       match_in_progress:false,winner_pvp_team_id:1,damage_done:100}};
   f.battlegrounds=[row];

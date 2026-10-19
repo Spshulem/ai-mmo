@@ -1,8 +1,16 @@
 import {expect,test} from 'bun:test';
-import {reconcilePvpIdle,type PvpIdleOutcome} from './pvp-reconciliation.ts';
+import {PvpIdleSchema,reconcilePvpIdle,type PvpIdleOutcome} from './pvp-reconciliation.ts';
 
 const q={character_guid:101,boot_id:crypto.randomUUID(),observed_ms:300000,
-  snapshot:'1:101:0:55:0:0:1:0:0',source:'native_warsong_idle' as const};
+  snapshot:'1:101:0:15:0:0:1:0:0',source:'native_warsong_idle' as const};
+test('native idle ingress accepts only the approved bracket and exact body outside an instance',()=>{
+  for(const level of [10,15,19])for(const team of [0,1])
+    expect(PvpIdleSchema.safeParse({...q,snapshot:`1:101:${team}:${level}:0:0:1:0:0`}).success).toBe(true);
+  for(const level of [0,9,20,49,50,55,59,60,80])
+    expect(PvpIdleSchema.safeParse({...q,snapshot:`1:101:0:${level}:0:0:1:0:0`}).success).toBe(false);
+  for(const snapshot of ['1:102:0:15:0:0:1:0:0','1:101:2:15:0:0:1:0:0','1:101:0:15:489:17:1:0:0'])
+    expect(PvpIdleSchema.safeParse({...q,snapshot}).success).toBe(false);
+});
 const attempt=()=>({decision_id:crypto.randomUUID(),created_ms:100000,deadline_ms:200000,entered_ms:250000,
   result_json:{pvp_phase:'entered',pvp_instance:17,pvp_observed_at:'2026-10-06 00:00:00.123',dispatch_outcome:'issued'}});
 async function run(rows:ReturnType<typeof attempt>[],verify=async()=>true,proof=q){

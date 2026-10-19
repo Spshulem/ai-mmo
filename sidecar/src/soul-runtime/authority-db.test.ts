@@ -871,7 +871,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     const choose=(async(input)=>{calls++;history=JSON.parse(input.user).recent_pvp_attempts;return {
       parsed:{choice:'accept',action:'queue_warsong',say:'I can try.',reason:'one match fits'},tokensIn:12,tokensOut:8};}) as typeof completeStructured;
     const app=createAuthorityRoute(()=>db,choose);
-    const snapshot='1:101:0:55:0:0:1:0:0';
+    const snapshot='1:101:0:15:0:0:1:0:0';
     const q={...request(),player_guid:101,channel:'activity',snapshot,
       options:[{action:'queue_warsong',description:'Attempt one solo Warsong queue'}]};
     expect((await post(app,'/decide',q)).status).toBe(200);
@@ -882,8 +882,9 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     await db.query("UPDATE soul_authority_decision SET created_at=NOW()-INTERVAL 2 HOUR,deadline=NOW()-INTERVAL 1 HOUR");
     for(const bad of [
       {...proof(),boot_id:crypto.randomUUID()}, {...proof(),observed_ms:Date.now()-20000},
-      {...proof(),observed_ms:Date.now()+30000}, {...proof(),snapshot:'1:999:0:55:0:0:1:0:0'},
-      {...proof(),snapshot:'1:101:0:55:489:17:1:0:0'}, {...proof(),source:'clock_timeout'},
+      {...proof(),observed_ms:Date.now()+30000}, {...proof(),snapshot:'1:999:0:15:0:0:1:0:0'},
+      {...proof(),snapshot:'1:101:0:15:489:17:1:0:0'}, {...proof(),source:'clock_timeout'},
+      {...proof(),snapshot:'1:101:0:55:0:0:1:0:0'},
     ]) expect((await post(app,'/pvp-idle',bad)).status).toBeGreaterThanOrEqual(400);
     expect((await post(app,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(409);
     const restart=createAuthorityRoute(()=>db,choose);
@@ -913,7 +914,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
   test('lost Lua match observer recovers a durable native receipt once with atomic own reassessment',async()=>{
     // Test database only; no live/native queue or gameplay actions are sent.
     await db.query('DELETE FROM soul_authority_decision');
-    const boot=crypto.randomUUID(),id=crypto.randomUUID(),snapshot='1:101:0:55:0:0:1:0:0';
+    const boot=crypto.randomUUID(),id=crypto.randomUUID(),snapshot='1:101:0:15:0:0:1:0:0';
     await db.execute('UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1',[boot,Date.now()-10000]);
     const result={choice:'accept',action:'queue_warsong',dispatch_outcome:'issued'};
     await db.execute(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
@@ -996,7 +997,7 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     try{
       process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_SAMPLE_PERCENT='0';
       process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
-      const boot=crypto.randomUUID(),id=crypto.randomUUID(),now=Date.now(),snapshot='7:101:0:55:0:0:1:0:0';
+      const boot=crypto.randomUUID(),id=crypto.randomUUID(),now=Date.now(),snapshot='7:101:0:15:0:0:1:0:0';
       await db.query('UPDATE soul_native_runtime SET boot_id=?,started_ms=? WHERE singleton=1',[boot,now-10000]);
       await nativeBody(boot,now);
       await db.query(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,request_hash,snapshot_hash,request_json,

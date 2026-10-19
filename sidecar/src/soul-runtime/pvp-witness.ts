@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// Match the native fixed100 pilot's approved 10-19 bracket and idle instance.
+export const WARSONG_PILOT_SNAPSHOT = /^\d+:\d+:[01]:1\d:\d+:0:\d+:\d+:\d+$/;
+
 const u32 = z.number().int().nonnegative().max(0xffffffff);
 const time = z.number().int().positive().safe();
 /** Native scoreboard observation, not a queue receipt or permission to act. */
@@ -34,7 +37,7 @@ export function validatePvpNativeWitness(raw: unknown, binding: {
 }, prior?: unknown): PvpNativeWitness {
   const w = PvpNativeWitnessSchema.parse(raw);
   const parts = binding.snapshot.split(":");
-  if (!/^\d+:\d+:[01]:5\d:\d+:0:\d+:\d+:\d+$/.test(binding.snapshot) ||
+  if (!WARSONG_PILOT_SNAPSHOT.test(binding.snapshot) ||
       Number(parts[0]) !== w.native_generation || Number(parts[1]) !== w.character_guid ||
       ![binding.createdAtMs,binding.nowMs,binding.bootStartedMs,binding.actorGeneration,binding.actorObservedMs]
         .every(Number.isSafeInteger) ||

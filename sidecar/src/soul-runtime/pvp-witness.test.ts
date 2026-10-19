@@ -3,7 +3,7 @@ import { validatePvpNativeWitness, pvpScoreContribution, type PvpNativeWitness }
 
 function fixture() {
   const bootId=crypto.randomUUID();
-  const binding={characterGuid:101,snapshot:"7:101:0:55:0:0:1:0:0",instanceId:17,phase:"entered",
+  const binding={characterGuid:101,snapshot:"7:101:0:15:0:0:1:0:0",instanceId:17,phase:"entered",
     createdAtMs:1000,nowMs:5000,bootId,bootStartedMs:500,actorGeneration:3,actorOnline:true,actorObservedMs:4999};
   const entry:PvpNativeWitness={format:"native-warsong-score-v1",boot_id:bootId,actor_generation:3,native_generation:7,
     character_guid:101,instance_id:17,map_id:489,observed_at_ms:4000,match_elapsed_ms:3000,phase:"entered",
@@ -23,8 +23,15 @@ test("wrong body, boot, generation, scope, clock or stale actor fail closed",()=
   const f=fixture();
   for(const change of [{characterGuid:102},{instanceId:18},{bootId:crypto.randomUUID()},{actorGeneration:4},
     {actorOnline:false},{nowMs:3000},{nowMs:20001},{actorObservedMs:5001},{bootStartedMs:1001},
-    {snapshot:"8:101:0:55:0:0:1:0:0"},{snapshot:"7:101:0:80:0:0:1:0:0"}])
+    {snapshot:"8:101:0:15:0:0:1:0:0"},{snapshot:"7:101:0:80:0:0:1:0:0"}])
     expect(()=>validatePvpNativeWitness(f.entry,{...f.binding,...change})).toThrow();
+});
+test("scoreboard admission uses the same bounded bracket as idle ingress",()=>{
+  const f=fixture();
+  for(const level of [10,15,19])
+    expect(validatePvpNativeWitness(f.entry,{...f.binding,snapshot:`7:101:0:${level}:0:0:1:0:0`})).toEqual(f.entry);
+  for(const level of [9,20,50,55,59,80])
+    expect(()=>validatePvpNativeWitness(f.entry,{...f.binding,snapshot:`7:101:0:${level}:0:0:1:0:0`})).toThrow();
 });
 test("terminal needs an earlier same-match entry and monotonic counters",()=>{
   const f=fixture(),binding={...f.binding,phase:"completed",nowMs:21000};
