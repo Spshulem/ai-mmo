@@ -9,6 +9,7 @@ import { createDuelRoute } from "./duel.ts";
 import { DungeonEncounterOfferSchema, dungeonEncounterConstraints, validateDungeonEncounterConsentSet } from "./dungeon-encounter-consent.ts";
 import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.ts";
 import type { DungeonConsent } from "./dungeon-consent.ts";
+import { inspectGatheringLifecycles } from "./gathering-lifecycle.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -431,6 +432,10 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       VALUES(5,5,5,'GatheringFixture','{}','alliance','fixture')`);
     await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(5,105,5,1,1,20)`);
     const [[runtime]] = await db.query<any[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1");
+    const originalBoot = runtime.boot_id;
+    runtime.boot_id = crypto.randomUUID();
+    await db.query('UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1', [runtime.boot_id]);
+    try {
     const store = new ContinuousLifeStore(db);
     const observation = { ...event(crypto.randomUUID(), 5), source: { kind: "native" as const, identity: "worldserver.quest", boot_id: runtime.boot_id },
       kind: "quest.snapshot", audience: "self" as const,
@@ -459,11 +464,12 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     await expect(store.claimQuestExecution(input)).rejects.toThrow("execution_unavailable"); // An active attempt is not reissued.
     const receipt = { lease_id: lease.lease_id, phase: "completed", reason: "native_resource_inventory_acquisition", node_guid: 9,
       spawn_id: 15, entry: 1731, map_id: 0, actor_phase_mask: 1, native_generation: 7, expires_at_ms: lease.expires_at_ms,
-      acquired: [{ item_id: 2770, quantity: 2, item_guid: "80", acquired_at_ms: Date.now(), in_inventory: true }],
+      acquired: [{ item_id: 2770, quantity: 2, item_guid: "80000000000000001", acquired_at_ms: Date.now(), in_inventory: true }],
       evidence_source: "native_resource_inventory_acquisition" };
     const terminal = { ...observation, event_id: crypto.randomUUID(), dedupe_key: `gathering:${lease.lease_id}:terminal`, kind: "gathering.completed",
       occurred_at_ms: Date.now(), observed_at_ms: Date.now(), payload: { resource_spawn_id: 15, execution_lease_id: lease.lease_id,
-        activity_id: lease.activity_id, activity_version: lease.activity_version, gathering_receipt: receipt, available_adapters: [] } };
+        activity_id: lease.activity_id, activity_version: lease.activity_version, gathering_receipt: receipt, available_adapters: [],
+        native_admission_status: 'admitted', evidence_source: 'native_resource_inventory_acquisition' } };
     await expect(store.ingest({ ...terminal, payload: { ...terminal.payload, gathering_receipt: { ...receipt, native_generation: 8 } } }))
       .rejects.toThrow("gathering_receipt_scope_mismatch");
     await store.ingest(terminal); await store.ingest(terminal);
@@ -474,11 +480,23 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       items:[{item_id:2770,quantity:2}]});
     const reflection = await store.claim("gathering-reflection", 5);
     expect(reflection?.event.event_id).toBe(terminal.event_id);
-    await store.commit(reflection!, decision(terminal.event_id, "wait"));
+    await store.commit(reflection!, decision(terminal.event_id, "wait"), { model: "gpt-5.6-luna" });
     const [[outcome]] = await db.query<any[]>(`SELECT l.state,(SELECT COUNT(*) FROM soul_event_inbox WHERE event_id=?) deliveries,
       (SELECT COUNT(*) FROM soul_life_decision WHERE trigger_event_id=? AND state='committed') reassessed
       FROM soul_activity_execution_lease l WHERE lease_id=?`, [terminal.event_id, terminal.event_id, lease.lease_id]);
     expect(outcome).toMatchObject({ state: "completed", deliveries: 1, reassessed: 1 });
+    const window = { fromMs: observation.occurred_at_ms - 1000, toMs: Date.now() + 1000,
+      bootId: runtime.boot_id, cohort: Array.from({ length: 100 }, (_, i) => i + 1) };
+    expect(await inspectGatheringLifecycles(db, window)).toMatchObject({ lifecycle_certified: true,
+      joined_reassessed_lifecycles: 1, native_inventory_acquisitions: 1, acquired_item_units: 2,
+      own_luna_reassessments: 1, rejected_witnesses: 0 });
+    await db.query("UPDATE soul_life_decision SET model='gpt-6-luna:decisions' WHERE trigger_event_id=?", [terminal.event_id]);
+    expect((await inspectGatheringLifecycles(db, window)).lifecycle_certified).toBe(false);
+    await db.query("UPDATE soul_life_decision SET model='gpt-5.6-luna' WHERE trigger_event_id=?", [terminal.event_id]);
+    expect((await inspectGatheringLifecycles(db, { ...window, bootId: crypto.randomUUID() })).committed_scoped_leases).toBe(0);
+    } finally {
+      await db.query('UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1', [originalBoot]);
+    }
   });
 
   test("duel terminal receipt and appraisal delivery are atomic and replay-safe in MySQL", async () => {
