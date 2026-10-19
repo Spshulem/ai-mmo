@@ -351,6 +351,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-acquisition-diagnostic.patch" \
   "src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp" "Exact acquisition observation only; never alter action or authority state" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "RecordSoulQuestAcquisition(AiMmoQuestActivity::AcquisitionStage::ActionEntered);"
+apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-quest-reward-witness.patch" \
+  "src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp" "questActivity.RecordObjectiveComplete(now, questID,"
 apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-owned-auction.patch" \
   "src/LuaEngine/methods/PlayerMethods.h" '#include "AuctionHouseMgr.h"' \
   "src/LuaEngine/methods/PlayerMethods.h" '#include "Config.h"' \

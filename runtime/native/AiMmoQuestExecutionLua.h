@@ -58,6 +58,7 @@ inline int ReadOwnedQuestExecution(lua_State* L, Player* p)
         {lua_pushnumber(L,trace->counts[i]);lua_rawseti(L,-2,int(i+1));}
         lua_setfield(L,-2,"counts");
     }
-    return 4;
+    ALE::Push(L, ai->questActivity.ObserveObjectiveCompleteAt(*request));
+    return 5;
 }
 }

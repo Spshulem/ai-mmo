@@ -15,6 +15,7 @@ import {NativeListingReceipt,EarnedAuctionIntent} from '../owned-auction-receipt
 import {joinAuctionSettlements,type SettlementStages} from './auction-settlement.ts';
 import {inspectChatDeliveries} from './chat-delivery.ts';
 import {inspectNativeTime} from './native-time.ts';
+import {inspectQuestLifecycles} from './quest-lifecycle.ts';
 import {inspectCoordinationAttacks,type summarizeCoordinationAttacks} from './coordination-attack.ts';
 
 const LIMIT = 1000;
@@ -419,9 +420,10 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
   const {links:_,...attackSummary}=attackEvidence;
   const chat_to_action=await inspectChatDeliveries(db,window,attackSummary);
   const nativeTime=await inspectNativeTime(db,window);
+  const quest=await inspectQuestLifecycles(db,window);
   return {...summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,pickups,attackEvidence,
     auctions: auctions.map(row => {
       let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
       return {...row,phase:row.auction_phase,collection_choice:choice};
-    }) }),chat_to_action,productive_action_hours:nativeTime};
+    }) }),chat_to_action,productive_action_hours:nativeTime,quest};
 }

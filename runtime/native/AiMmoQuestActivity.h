@@ -80,12 +80,28 @@ class Lease
     std::map<std::string,Request> seen;
     std::map<std::string,char const*> retirementReasons;
     std::map<std::string,uint64_t> objectiveClearTimes;
+    std::map<std::string,uint64_t> objectiveCompleteTimes;
     std::map<std::string,AcquisitionTrace> acquisitionTraces;
     std::set<std::string> revoked;
     std::optional<Request> current;
     uint64_t admitted=0;
     bool acceptanceUsed=false;
 public:
+    // Observation only: record an actual native COMPLETE status immediately
+    // before the existing reward operation. Never grants or renews authority.
+    bool RecordObjectiveComplete(uint64_t now,uint64_t quest,uint64_t group,
+        std::string const& owner,bool complete)
+    {
+        if(!complete || !ObserveCurrent(now,quest,group,owner)) return false;
+        objectiveCompleteTimes.emplace(owner,now); // First observation is immutable.
+        return true;
+    }
+    uint64_t ObserveObjectiveCompleteAt(Request const& r) const
+    {
+        if(std::string(Observe(r))=="unobserved") return 0;
+        auto found=objectiveCompleteTimes.find(r.commitment);
+        return found==objectiveCompleteTimes.end()?0:found->second;
+    }
     // Read-only current owner. Active() is deliberately not used by telemetry:
     // it can retire gameplay authority as a side effect.
     std::optional<Request> ObserveCurrent(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner) const

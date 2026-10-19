@@ -312,7 +312,7 @@ RegisterPlayerEvent(63,function(_,p,quest)
     if not ok or not lease or q~=lease.target_id or lease.generation~=lifeGeneration(p)
         or os.time()*1000>=lease.expires_at_ms then return end
     R.enqueue_native_event(p,lease.soul_id,'quest.accepted','quest:execution:'..lease.lease_id..':accepted',{
-        quest_id=q,execution_lease_id=lease.lease_id,activity_id=lease.activity_id,
+        quest_id=q,character_guid=p:GetGUIDLow(),execution_lease_id=lease.lease_id,activity_id=lease.activity_id,
         activity_version=lease.activity_version,evidence_source='native_quest_accept',
         eligible_target_ids={},available_adapters={}})
 end)
@@ -334,7 +334,7 @@ RegisterPlayerEvent(54,function(_,p,questId)
         -- Player or consumes a newer activity after expiry/login/replanning.
         local execution=AI_MMO.continuous_quest_execution
         if execution and type(execution.decorate_completion)=='function' then
-            pcall(execution.decorate_completion,p,q,payload)
+            pcall(execution.decorate_completion,p,q,payload,actor.occurred_at_ms)
         end
         local function record(soul)
             if type(soul)~='number' or soul<=0 then return end

@@ -109,13 +109,33 @@ local function disable(player,generation)
     return ok
 end
 
-function E.decorate_completion(player,quest,payload)
+function E.decorate_completion(player,quest,payload,observedAt)
     local guid=player:GetGUIDLow()
     local lease=E.active[guid]
     if not lease or lease.target_id~=quest or lease.generation~=generation(player) then return false end
     payload.execution_lease_id=lease.lease_id
     payload.activity_id=lease.activity_id
     payload.activity_version=lease.activity_version
+    -- Copy the native pre-reward completion observation plus actual post-reward
+    -- character state while the original hook/body/lease still owns this event.
+    -- A missing witness never fabricates progress or replays reward execution.
+    local now=observedAt or os.time()*1000
+    -- Lua's event clock has one-second precision. Require its entire second to
+    -- fit inside the original lease rather than backdating a boundary reward.
+    if integer(now,1,9007199254740991) and now<=os.time()*1000 and now+999<lease.expires_at_ms
+        and type(player.ReadOwnedQuestExecution)=='function' then
+        local ok,phase,_,_,_,completeAt=pcall(player.ReadOwnedQuestExecution,player,
+            (lease.accept_quest and 'acquire ' or 'activity ')..lease.lease_id..' '..quest..' 0 '..lease.expires_at_ms)
+        local readOk,rewarded=pcall(player.GetQuestRewardStatus,player,quest)
+        if ok and (phase=='admitted' or phase=='retired') and readOk and rewarded==true
+            and integer(completeAt,1,9007199254740991) and completeAt<lease.expires_at_ms and completeAt<=now+999
+            and integer(payload.level,1,80) and integer(payload.xp,0,4294967295) then
+            payload.native_quest_witness={lease_id=lease.lease_id,quest_id=quest,character_guid=guid,
+                actor_generation=lease.generation,boot_id=AI_MMO.native_sessions.boot_id,
+                objective_complete_at_ms=completeAt,reward_observed_at_ms=now,
+                level=payload.level,xp=payload.xp,rewarded=true,evidence_source='native_owned_quest_reward'}
+        end
+    end
     E.active[guid]=nil
     E.fenced[guid]=nil
     disable(player,generation(player))

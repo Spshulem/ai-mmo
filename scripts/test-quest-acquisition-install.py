@@ -25,4 +25,8 @@ assert search.index('bot->CanInteractWithQuestGiver(object)')<search.index('Acqu
 assert search.index('AcquisitionStage::ApproachRequested')<search.index('MoveWorldObjectTo(npcOrGo)')<search.index('AcquisitionStage::GiverUnavailable')
 assert search.rstrip().endswith('return false;\n}')
 assert base.count('RecordSoulQuestAcquisition(')==6 and action.count('RecordSoulQuestAcquisition(')==1
+reward=base.split('bool NewRpgBaseAction::TurnInQuest(',1)[1].split('uint32 NewRpgBaseAction::BestRewardIndex',1)[0]
+assert reward.index('SoulQuestRewardAllowed')<reward.index('CanRewardQuest')<reward.index('RecordObjectiveComplete(')<reward.index('HandleQuestgiverChooseRewardOpcode')
+assert 'bot->GetQuestStatus(questID) == QUEST_STATUS_COMPLETE' in reward
+assert base.count('questActivity.RecordObjectiveComplete(')==1
 print('Exact acquisition observation hooks preserve native acceptance, movement and authority gates PASS')
