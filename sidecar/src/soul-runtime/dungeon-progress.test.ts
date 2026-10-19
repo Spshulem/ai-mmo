@@ -68,7 +68,7 @@ test("foreign scope, peer evidence, fabricated preparation, mask-only and old bo
     f=>{f.progress.preparation_lease_id=crypto.randomUUID()},f=>{f.progress.boot_id=crypto.randomUUID()},
     f=>{f.progress.queued_at_ms=2500},f=>{f.observation.native_generation++},f=>{f.observation.actor_generation++},
     f=>{f.observation.member_character_guids[4]=106},f=>{f.observation.character_guid=102},
-    f=>{f.event.actor_soul_id=2},f=>{f.event.audience="party"},f=>{f.event.authority="reported" as any},
+    f=>{f.event.actor_soul_id=2},f=>{f.event.audience="group"},f=>{f.event.authority="reported" as any},
     f=>{f.event.kind="dungeon.run.completed"},f=>{f.progress.completed_mask=5},
     f=>{f.event.payload.gameplay_certified=true},f=>{f.row.mapped_guid=102},
     f=>{f.row.preparation_event.kind="dungeon.preparation.failed"},

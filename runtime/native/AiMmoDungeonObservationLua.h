@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoDungeonRole.h"
+#include "AiMmoDungeonProposal.h"
 #include "Group.h"
 #include "Creature.h"
 #include "InstanceScript.h"

@@ -27,7 +27,7 @@ function owned(r:Row,w:CoverageWindow){
   if(!times.every(Number.isSafeInteger)||times[0]!<w.fromMs||times[0]!>w.toMs||times[1]!<=times[0]!||
     r.boot_id!==w.bootId||!w.cohort.includes(Number(r.soul_id))||r.consent_model!=="gpt-5.6-luna"||
     r.parent_id!==r.decision_id||d.decision_id!==r.decision_id||d.disposition!=="commit"||
-    d.activity?.activity_id!==r.activity_id||d.activity.adapter!==r.adapter||!same(d.activity.scope,decode(r.plan_scope))||
+    !d.activity||d.activity.activity_id!==r.activity_id||d.activity.adapter!==r.adapter||!same(d.activity.scope,decode(r.plan_scope))||
     t.soul_id!==Number(r.soul_id)||t.actor_soul_id!==t.soul_id||t.actor_generation!==Number(r.actor_generation)||
     t.source.kind!=="native"||t.source.identity!=="worldserver.quest"||t.source.boot_id!==w.bootId||
     t.authority!=="observed"||t.audience!=="self"||Number(r.character_guid)!==Number(r.mapped_guid)||
