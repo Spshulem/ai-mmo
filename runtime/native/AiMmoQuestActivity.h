@@ -1,6 +1,7 @@
 #pragma once
 #include "AiMmoQuestControl.h"
 #include <array>
+#include <chrono>
 #include <set>
 
 namespace AiMmoQuestActivity
@@ -84,7 +85,7 @@ class Lease
     std::map<std::string,AcquisitionTrace> acquisitionTraces;
     std::set<std::string> revoked;
     std::optional<Request> current;
-    uint64_t admitted=0;
+    uint64_t admitted=0,admittedSteady=0;
     bool acceptanceUsed=false;
 public:
     // Observation only: record an actual native COMPLETE status immediately
@@ -109,6 +110,10 @@ public:
         if(!current||now<admitted||now>=current->expires||revoked.count(owner)||
             current->quest!=quest||current->group!=group||current->commitment!=owner)return {};
         return current;
+    }
+    uint64_t ObserveAdmittedSteady(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner) const
+    {
+        return ObserveCurrent(now,quest,group,owner)?admittedSteady:0;
     }
     // Observation only. Exact current acquisition authority must already exist;
     // neither recording nor reading can admit, retire, renew or replay it.
@@ -206,6 +211,8 @@ public:
             prior->second.quest==r.quest&&prior->second.group==r.group&&prior->second.expires==r.expires&&prior->second.acquire==r.acquire;
         if(seen.size()>=128 || current) return false;
         seen.emplace(r.commitment,r);current=r;admitted=now;acceptanceUsed=false;
+        admittedSteady=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
         if(r.acquire){AcquisitionTrace trace;trace.observed=now;trace.counts[0]=1;acquisitionTraces.emplace(r.commitment,trace);}
         return true;
     }

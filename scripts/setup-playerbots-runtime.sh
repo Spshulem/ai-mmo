@@ -129,6 +129,8 @@ checkout_repo "$RUNTIME/modules/mod-ah-bot" "$MOD_AHBOT_URL" "$MOD_AHBOT_REF"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoSoulAuthority.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoSoulAuthority.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoGathering.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoGathering.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTime.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoNativeTime.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeMeleeImpactNative.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoNativeMeleeImpactNative.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeCombatTimeNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoNativeCombatTimeNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTimeNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoNativeTimeNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoNativeTimeLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoNativeTimeLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoContinuousDuel.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoContinuousDuel.h"
@@ -542,6 +544,11 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-coordi
   "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // nonlethal native impact' \
   "src/server/game/Spells/Spell.h" 'uint64 AiMmoCreatedSteady() const' \
   "src/server/game/Spells/Spell.h" 'uint64 const m_aiMmoCreatedSteady = AiMmoSpellCompletion::ClockNow();'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-native-melee-time.patch" --unidiff-zero \
+  "src/server/game/Entities/Unit/Unit.cpp" '#include "AiMmoNativeMeleeImpactNative.h"' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'auto soulTimeImpact = AiMmoNativeTime::BeforeMeleeDamage' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoNativeTime::AfterMeleeDamage(soulTimeImpact, attacker, victim); // lethal timing witness' \
+  "src/server/game/Entities/Unit/Unit.cpp" 'AiMmoNativeTime::AfterMeleeDamage(soulTimeImpact, attacker, victim); // nonlethal timing witness'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-encounter-mailbox.patch" --unidiff-zero \
   "src/Bot/PlayerbotAI.cpp" '#include "AiMmoDungeonEncounterNative.h"' \
   "src/Bot/PlayerbotAI.cpp" 'if (AiMmoDungeonEncounterAuthority::Pulse(this)) return;'

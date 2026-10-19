@@ -92,4 +92,57 @@ int main(){
     Ledger replay;replay.Observe(sample(100),100);replay.Observe(sample(200),100);replay.Observe(sample(200),100);
     replay.Observe(sample(60000),100);assert(replay.Read("boot",2)[0].productive==100);
     assert(replay.Read("boot",2)[0].productive==100);
+    auto combat=[](uint64_t t){auto s=sample(t);s.moving=false;s.melee=true;s.enemy=12345;s.x=0;return s;};
+    auto impact=[](Ledger& ledger,Sample const& s,uint64_t t){
+        auto token=ledger.MeleeScope(s.body,s.generation,s.enemy,s.wall+t);assert(token);
+        assert(ledger.RecordMeleeImpact(*token,s.wall+t,s.steady+t,5));
+    };
+    auto flush=[](Ledger& ledger,Sample s){s.wall=180000;s.steady+=60000;ledger.Observe(s,100);return ledger.Read(s.boot,s.generation);};
+    Ledger melee;melee.Observe(combat(100),100);impact(melee,combat(100),50);melee.Observe(combat(200),100);
+    for(uint64_t t=300;t<=600;t+=100)melee.Observe(combat(t),100);
+    impact(melee,combat(600),50);melee.Observe(combat(700),100);
+    auto strikes=flush(melee,combat(700));
+    assert(strikes[0].melee==450&&strikes[0].productive==0&&strikes[0].casting==0);
+    assert(strikes[0].actions[0].kind=="quest_melee"&&strikes[0].actions[0].from==120200&&strikes[0].actions[0].to==120650);
+    assert(strikes[0].actions[0].enemy==12345);
+    for(int fault=0;fault<16;fault++){
+        Ledger m;auto a= combat(100),b=combat(200),c=combat(300);m.Observe(a,100);
+        if(fault!=0)impact(m,a,50);
+        m.Observe(b,100);
+        if(fault==1)c.lease="other";
+        if(fault==2)c.target++;
+        if(fault==3)c.enemy++;
+        if(fault==4)c.moving=true;
+        if(fault==5)c.casting=true;
+        if(fault==6)c.melee=false;
+        if(fault==7)c.eligible=false;
+        if(fault==8)c.online=false;
+        if(fault==9)c.expires=c.wall;
+        if(fault==10)c.map++;
+        if(fault==11)c.phase++;
+        if(fault==12)c.x=1;
+        if(fault==13)c.steady+=5000;
+        if(fault!=14){
+            auto token=m.MeleeScope(b.body,b.generation,b.enemy,b.wall+50);assert(token);
+            if(fault==15)token->lease="stale";
+            bool recorded=m.RecordMeleeImpact(*token,b.wall+50,b.steady+50,5);
+            assert(recorded==(fault!=15));
+        }
+        m.Observe(c,100);auto rows=flush(m,c);assert(rows[0].melee==0);
+    }
+    Ledger idle;idle.Observe(combat(100),100);impact(idle,combat(100),50);idle.Observe(combat(200),100);
+    for(uint64_t t=300;t<=6200;t+=100)idle.Observe(combat(t),100);
+    impact(idle,combat(6200),50);idle.Observe(combat(6300),100);
+    assert(flush(idle,combat(6300))[0].melee==0); // Long cooldown cannot invent productive time.
+    Ledger missed;missed.Observe(combat(100),100);auto missing=missed.MeleeScope(1,2,12345,120150);assert(missing);
+    assert(!missed.RecordMeleeImpact(*missing,120150,10150,0));
+    assert(!missed.MeleeScope(1,2,12345,121101));assert(!missed.MeleeScope(1,3,12345,120150));
+    auto questCast=[&](uint64_t t){auto s=harvest(t);s.adapter="quest";s.enemy=12345;return s;};
+    Ledger quest;quest.Observe(questCast(100),100);quest.Observe(questCast(200),100);
+    auto questRows=flush(quest,questCast(200));
+    assert(questRows[0].casting==100&&questRows[0].questCasting==100&&questRows[0].actions[0].kind=="quest_cast");
+    auto paired=[&](uint64_t t){auto s=combat(t);s.adapter="duel";s.pair="pair";s.peerLease="peer-lease";s.peerGeneration=3;return s;};
+    Ledger dm;dm.Observe(paired(100),100);impact(dm,paired(100),50);dm.Observe(paired(200),100);
+    impact(dm,paired(200),50);dm.Observe(paired(300),100);
+    auto duelMelee=flush(dm,paired(300));assert(duelMelee[0].melee==50&&duelMelee[0].duelMelee==50);
 }

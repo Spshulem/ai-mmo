@@ -7,7 +7,7 @@ root=Path(__file__).resolve().parents[1]
 native=(root/'runtime/native/AiMmoNativeTimeNative.h').read_text()
 # This harness covers Capture's existing harvest path. The separately executed
 # test-native-duel-time.py covers the actual CaptureDuelCast and pair binding.
-native='namespace AiMmoNativeTime {\ninline void CaptureDuelCast(PlayerbotAI*,Sample&){}\n'+native[native.index('inline Sample Capture'):]
+native='namespace AiMmoNativeTime {\ninline void CaptureDuelCast(PlayerbotAI*,Sample&){}\ninline void CaptureDuelMelee(PlayerbotAI*,Sample&){}\ninline void CaptureQuestCombat(PlayerbotAI*,Sample&){}\n'+native[native.index('inline Sample Capture'):]
 source=r'''
 #include "AiMmoNativeTime.h"
 #include "AiMmoSpellCompletion.h"

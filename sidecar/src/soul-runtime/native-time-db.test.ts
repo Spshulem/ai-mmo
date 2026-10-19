@@ -35,6 +35,33 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST!=='1')('native productive ti
     productive_navigation_ms:500,productive_casting_ms:500,discarded_samples:0,
     actions:['navigation','gather_cast'].map(kind=>({kind,lease_id:lease,adapter:'gather',target_id:12,
       expires_at_ms:start+180000,from_ms:start+1000,to_ms:start+2000,milliseconds:500}))});
+  test('v4 quest combat crosses real lease, JSON, replay and aggregate boundaries',async()=>{
+    const from=start-120000,end=from+60000,questLease=crypto.randomUUID();
+    await db.query(`INSERT INTO soul_activity_execution_lease
+      (lease_id,activity_id,activity_version,decision_id,soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,issued_at,expires_at)
+      VALUES(?,?,1,?,1,'quest',12,?,101,4,'completed',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
+      [questLease,crypto.randomUUID(),crypto.randomUUID(),boot,from,end+60000]);
+    const r={format:'native-update-intervals-v4',boot_id:boot,soul_id:1,character_guid:101,native_generation:9,
+      actor_generation:4,start_ms:from,end_ms:end,online_ms:10000,eligible_ms:9000,productive_navigation_ms:0,
+      productive_casting_ms:500,productive_duel_casting_ms:0,productive_quest_casting_ms:500,
+      productive_melee_ms:1000,productive_duel_melee_ms:0,discarded_samples:0,
+      actions:[{kind:'quest_cast',milliseconds:500},{kind:'quest_melee',milliseconds:1000}].map(a=>({...a,
+        lease_id:questLease,adapter:'quest',target_id:12,execution_target_guid:'17379390962022744065',
+        expires_at_ms:end+60000,from_ms:from+1000,to_ms:from+3000}))};
+    const both=await Promise.all([ingestNativeTime(db,r,config),ingestNativeTime(db,r,config)]);
+    expect(both[0].event_id).toBe(both[1].event_id);
+    const measured=await inspectNativeTime(db,{bootId:boot,fromMs:from,toMs:end,cohort});
+    expect(measured.minute_receipts).toBe(1);expect(measured.rejected_aggregates).toBe(0);
+    expect(measured.observed_productive_quest_casting_hours).toBe(500/3600000);
+    expect(measured.observed_productive_melee_hours).toBe(1000/3600000);
+    expect(measured.observed_productive_hours_lower_bound).toBe(1500/3600000);
+    expect(measured.lifecycle_certified).toBe(false);
+    await expect(ingestNativeTime(db,{...r,actions:r.actions.map(a=>({...a,execution_target_guid:'17379390962022744066'}))},config))
+      .rejects.toThrow('replay_conflict');
+    await expect(ingestNativeTime(db,{...r,actor_generation:5},config)).rejects.toThrow('lease_binding');
+    // Retain the original legacy tests' one-row assertions and isolated scope.
+    await db.query('DELETE FROM soul_activity_event WHERE event_id=?',[both[0].event_id]);
+  });
   test('native v2 receipts conserve per-kind time through actual JSON SQL and immutable retries',async()=>{
     const r=receipt();
     const both=await Promise.all([ingestNativeTime(db,r,config),ingestNativeTime(db,r,config)]);

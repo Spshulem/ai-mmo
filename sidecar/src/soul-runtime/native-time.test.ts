@@ -30,6 +30,54 @@ const duelRows=()=>{
     claim_detail:{pair_json:JSON.stringify(pair)},dispatch_detail:{pair_id:pairId},authorized_ms:128000}));
 };
 describe('native time evidence',()=>{
+  test('v4 quest cast and hit-bounded melee preserve precise target GUIDs and separate totals',()=>{
+    const r={...receipt(),format:'native-update-intervals-v4',productive_navigation_ms:0,productive_casting_ms:500,
+      productive_duel_casting_ms:0,productive_quest_casting_ms:500,productive_melee_ms:1000,productive_duel_melee_ms:0,
+      actions:[{...receipt().actions[0],kind:'quest_cast',milliseconds:500,execution_target_guid:'17379390962022744065'},
+        {...receipt().actions[0],kind:'quest_melee',milliseconds:1000,execution_target_guid:'17379390962022744065'}]};
+    expect(NativeTimeSchema.safeParse(r).success).toBe(true);
+    for(const change of [{productive_casting_ms:1500},{productive_quest_casting_ms:0},{productive_melee_ms:0},
+      {productive_duel_melee_ms:1000},{eligible_ms:1499},{format:'native-update-intervals-v3'},
+      {actions:[{...r.actions[0],execution_target_guid:17379390962022744065},r.actions[1]]},
+      {actions:[{...r.actions[0],execution_target_guid:'18446744073709551616'},r.actions[1]]},
+      {actions:[{...r.actions[0],execution_target_guid:'not-a-guid'},r.actions[1]]},
+      {actions:[{...r.actions[0],execution_target_guid:'0'},r.actions[1]]}])
+      expect(NativeTimeSchema.safeParse({...r,...change}).success).toBe(false);
+    const differentTargets={...r,productive_melee_ms:2000,actions:[...r.actions,
+      {...r.actions[1],execution_target_guid:'17379390962022744066'}]};
+    expect(NativeTimeSchema.safeParse(differentTargets).success).toBe(true);
+    expect(NativeTimeSchema.safeParse({...differentTargets,actions:[...r.actions,r.actions[1]]}).success).toBe(false);
+    const row={soul_id:1,buckets:1,online_ms:10000,eligible_ms:9000,productive_ms:0,casting_ms:500,
+      quest_casting_ms:500,melee_ms:1000,duel_melee_ms:0,first_ms:120000,last_ms:180000,discarded:0};
+    const summary=summarizeNativeTime([row],{cohort,fromMs:120000,toMs:180000});
+    expect(summary.observed_productive_quest_casting_hours).toBe(500/3600000);
+    expect(summary.observed_productive_melee_hours).toBe(1000/3600000);
+    expect(summary.observed_productive_hours_lower_bound).toBe(1500/3600000);
+    expect(summary.productive_hours).toBeNull();expect(summary.lifecycle_certified).toBe(false);
+    for(const change of [{duel_melee_ms:1001},{quest_casting_ms:501},{melee_ms:8501},{melee_ms:-1}])
+      expect(summarizeNativeTime([{...row,...change}],{cohort,fromMs:120000,toMs:180000}).rejected_aggregates).toBe(1);
+  });
+  test('v4 duel melee ingests only with BOTH exact original consents',async()=>{
+    const base=duelReceipt(),r={...base,format:'native-update-intervals-v4',productive_casting_ms:0,
+      productive_duel_casting_ms:0,productive_quest_casting_ms:0,productive_melee_ms:1000,productive_duel_melee_ms:1000,
+      actions:[{...base.actions[0],kind:'duel_melee',execution_target_guid:'102'}]};
+    expect(NativeTimeSchema.safeParse(r).success).toBe(true);
+    let pair=duelRows(),inserts=0,stored:any=null;
+    const conn={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},query:async(sql:string,args:any[])=>{
+      if(sql.includes('FROM soul_playerbot'))return [[{soul_id:1}]];
+      if(sql.includes('JOIN soul_life_decision'))return [pair];
+      if(sql.includes('FROM soul_activity_execution_lease'))return [[duelRows()[0]]];
+      if(sql.includes('INSERT IGNORE')){inserts++;stored??=args[4];return [{}];}
+      if(sql.includes('SELECT detail_json'))return [[{detail_json:stored}]];
+      throw Error('unexpected_query');
+    }};
+    const db={getConnection:async()=>conn} as any,config={...jevConfig(),mode:'hybrid' as const,samplePercent:0,cohort};
+    await ingestNativeTime(db,r,config,180001);expect(inserts).toBe(1);
+    await expect(ingestNativeTime(db,{...r,actions:[{...r.actions[0],execution_target_guid:'103'}]},config,180001))
+      .rejects.toThrow('duel_owner');
+    pair=pair.slice(0,1);await expect(ingestNativeTime(db,r,config,180001)).rejects.toThrow('duel_pair');
+    expect(inserts).toBe(1);
+  });
   test('v3 duel casting is separate, conserves time and cannot masquerade as old coverage',()=>{
     const r=duelReceipt();expect(NativeTimeSchema.safeParse(r).success).toBe(true);
     for(const change of [{productive_duel_casting_ms:0},{productive_casting_ms:999},{format:'native-update-intervals-v2'},
@@ -90,7 +138,7 @@ describe('native time evidence',()=>{
     expect(r.observed_productive_hours_lower_bound).toBe(3000/3600000);
     expect(r.covered_productive_sources).toContain('gather_cast');
     expect(r.productive_hours).toBeNull();expect(r.lifecycle_certified).toBe(false);
-    expect(r.missing_witnesses).toContain('combat_quest_cast_and_other_adapter_productive_intervals');
+    expect(r.missing_witnesses).toContain('other_adapter_productive_intervals');
     expect(summarizeNativeTime([{...row,casting_ms:8500}],{cohort,fromMs:120000,toMs:180000}).rejected_aggregates).toBe(1);
   });
   test('strict duration conservation and no empty-object ambiguity',()=>{
@@ -118,7 +166,7 @@ describe('native time evidence',()=>{
     expect(r.observed_productive_navigation_hours).toBe(1000/3600000);
     expect(r.observed_eligible_hours).toBe(9000/3600000);expect(r.observed_souls).toBe(1);
     expect(r.productive_hours).toBeNull();expect(r.lifecycle_certified).toBe(false);
-    expect(r.missing_witnesses).toContain('combat_quest_cast_and_other_adapter_productive_intervals');
+    expect(r.missing_witnesses).toContain('other_adapter_productive_intervals');
     expect(summarizeNativeTime([row,row,{...row,soul_id:101}],{cohort,fromMs:120000,toMs:180000}).rejected_aggregates).toBe(2);
     expect(summarizeNativeTime([],{cohort,fromMs:120000,toMs:180000}).status).toBe('coverage_gap');
   });
