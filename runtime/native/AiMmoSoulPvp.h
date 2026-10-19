@@ -46,4 +46,11 @@ inline bool Selected(char const* alliance, char const* horde, std::uint32_t guid
     for(unsigned i=0;i<own.size;++i) if(own.ids[i]==guid) return true;
     return false;
 }
+inline bool PilotEligible(char const* alliance, char const* horde, bool fixedCohort,
+    std::uint32_t guid, unsigned team, unsigned level)
+{
+    // The approved pilot is one bounded bracket inside the existing fixed100.
+    // A roster entry never substitutes for cohort membership or native readiness.
+    return fixedCohort && level>=10 && level<=19 && Selected(alliance,horde,guid,team);
+}
 }

@@ -17,13 +17,14 @@ inline bool SoulWarsongReady(Player* p)
     auto const* quest=ai ? std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data) : nullptr;
     return ai && !ai->IsRealPlayer() && !ai->HasRealPlayerMaster() &&
         !ai->auctionTravel.Active() && !ai->rendezvousTarget && !ai->reagentTravel.valid && (!quest || quest->commitmentId.empty()) &&
-        AiMmoSoulPvp::Selected(std::getenv("AI_MMO_SOUL_PVP_ALLIANCE_GUIDS"),
-            std::getenv("AI_MMO_SOUL_PVP_HORDE_GUIDS"),p->GetGUID().GetCounter(),p->GetTeamId()) &&
+        AiMmoSoulPvp::PilotEligible(std::getenv("AI_MMO_SOUL_PVP_ALLIANCE_GUIDS"),
+            std::getenv("AI_MMO_SOUL_PVP_HORDE_GUIDS"),AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()),
+            p->GetGUID().GetCounter(),p->GetTeamId(),p->GetLevel()) &&
         AiMmoSoulPvp::NativeIdle(p) && p->IsAlive() &&
         !p->IsInCombat() && !p->IsNonMeleeSpellCast(false) && !p->GetGroup() &&
         !p->GetTradeData() && !p->IsInFlight() && !p->IsBeingTeleported() &&
         p->GetMap() &&
-        !p->GetMap()->IsDungeon() && p->GetLevel()>=50 && p->GetLevel()<=59 &&
+        !p->GetMap()->IsDungeon() &&
         sLFGMgr->GetState(p->GetGUID())==lfg::LFG_STATE_NONE &&
         sWorldUpdateTime.GetLastUpdateTime()<=500 && sWorldUpdateTime.GetPercentile(95)<=1000;
 }

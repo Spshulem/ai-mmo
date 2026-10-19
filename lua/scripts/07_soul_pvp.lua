@@ -69,7 +69,7 @@ function P.request(p,now)
         message='A native Warsong queue opportunity is available. Decide whether you want to play one match or continue your current work.',
         context=('Source: native eligibility, not player demand or an invitation. Queue time, opponents and completion are unknown. Current activity: '..
             (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable')):sub(1,4000),
-        options={{action='queue_warsong',description='Attempt a solo queue for one Warsong Gulch match in the level 50-59 bracket. Native Playerbots executes queue/entry and combat; this is not consent to subsequent matches.'}},
+        options={{action='queue_warsong',description='Attempt a solo queue for one Warsong Gulch match in the level 10-19 bracket. Native Playerbots executes queue/entry and combat; this is not consent to subsequent matches.'}},
     },nil,function(code,body)
         if not live() or job.stage~='deciding' then return end
         job.stage='decided'

@@ -26,6 +26,8 @@ AI_MMO.sidecar_post_async=function(path,body,_,callback)
     elseif path:match('/decide$') then
         assert(body.channel=='activity' and body.player_guid==body.character_guid)
         assert(body.options[1].action=='queue_warsong')
+        assert(body.options[1].description:match('level 10%-19 bracket'), 'consent must describe the approved native bracket')
+        assert(not body.options[1].description:match('50%-59'), 'old bracket cannot be silently substituted')
         if delayed then delayed.callback=callback;return end
         callback(response=='error' and 503 or 200,{choice=response,action=response=='accept' and 'queue_warsong' or nil})
     elseif path:match('/claim$') then

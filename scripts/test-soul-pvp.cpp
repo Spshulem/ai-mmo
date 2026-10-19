@@ -35,4 +35,14 @@ int main() {
     assert(!Selected("1,2,3,4,5,6,7,8,9,10,12","11",10,0));
     assert(!Selected("1","bad",1,0));
     assert(!Selected("1","-2",1,0));
+    for(unsigned level:{10,11,19}) {
+        assert(PilotEligible("1","2",true,1,0,level));
+        assert(PilotEligible("1","2",true,2,1,level));
+        assert(!PilotEligible("1","2",false,1,0,level));
+        assert(!PilotEligible("1","2",true,1,1,level));
+        assert(!PilotEligible("1","2",true,3,0,level));
+    }
+    for(unsigned level:{0,9,20,49,50,59,60,80})assert(!PilotEligible("1","2",true,1,0,level));
+    assert(!PilotEligible("1,2,3,4,5,6,7,8,9,10,12","11",true,1,0,10));
+    assert(!PilotEligible("1","1",true,1,0,10));
 }
