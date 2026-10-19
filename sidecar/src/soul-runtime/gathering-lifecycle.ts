@@ -38,7 +38,7 @@ export function summarizeGatheringLifecycles(rows: Row[], window: Window) {
           row.boot_id !== window.bootId || !window.cohort.includes(Number(row.soul_id)) || row.adapter !== "gather" ||
           Number(row.mapped_guid) !== Number(row.character_guid) || row.consent_state !== "committed" || !soloModels.has(row.consent_model) ||
           row.parent_id !== row.decision_id || d.decision_id !== row.decision_id || d.disposition !== "commit" ||
-          d.activity?.activity_id !== row.activity_id || d.activity.adapter !== "gather" ||
+          d.activity === null || d.activity.activity_id !== row.activity_id || d.activity.adapter !== "gather" ||
           lifeDigest(d.activity.scope) !== lifeDigest(decode(row.plan_scope)) || d.activity.scope.target_ids[0] !== Number(row.target_id) ||
           !d.evidence.includes(trigger.event_id) || trigger.source.boot_id !== row.boot_id || trigger.source.kind !== "native" ||
           trigger.source.identity !== "worldserver.quest" || trigger.authority !== "observed" || trigger.audience !== "self" ||
