@@ -148,7 +148,18 @@ local function enqueueLifeEvent(actor,soul,kind,dedupe,payload,nativeOccurred)
                 and type(nativeOccurred)=='number' and nativeOccurred<receipt.expires_at_ms)
                 or (kind=='dungeon.encounter.failed' and receipt.defeat==nil
                     and (receipt.phase=='denied' or receipt.phase=='cancelled' or receipt.phase=='expired' or receipt.phase=='failed')))
-        if not (party or duel or preparation or encounter or loot or lootTerminal) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
+        local instance=payload.dungeon_run_observation
+        local progress=type(instance)=='table' and instance.run_progress
+        local dungeonRun=(kind=='dungeon.run.progress' or kind=='dungeon.run.completed') and type(progress)=='table'
+            and instance.character_guid==actor.guid and instance.actor_generation==actor.generation
+            and instance.gameplay_completion_observed==false and instance.encounter_authority_available==false
+            and instance.evidence_source=='native_dungeon_instance_membership'
+            and progress.boot_id==boot and progress.observed_at_ms==nativeOccurred and progress.execution_available==false
+            and progress.evidence_source=='native_loaded_encounter_catalog_and_mask'
+            and payload.gameplay_certified==false and payload.completion_scope=='own_native_catalog_observation'
+            and type(progress.required_mask)=='number' and progress.required_mask>0
+            and ((kind=='dungeon.run.completed')==(progress.completed_mask==progress.required_mask))
+        if not (party or duel or preparation or encounter or loot or lootTerminal or dungeonRun) or type(nativeOccurred)~='number' or nativeOccurred~=math.floor(nativeOccurred)
             or nativeOccurred<0 or nativeOccurred>now+999 then return false end
         occurred=nativeOccurred;now=math.max(now,occurred)
     end

@@ -452,6 +452,7 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-sou
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-gathering-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulGatheringObservation", &LuaPlayer::ReadSoulGatheringObservation }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonObservationLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonObservationLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonProgress.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonProgress.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonRole.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonRole.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonReadiness.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonReadiness.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-dungeon-observation.patch" \

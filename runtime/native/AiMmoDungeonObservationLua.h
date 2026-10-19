@@ -2,6 +2,9 @@
 #include "AiMmoDungeonRole.h"
 #include "Group.h"
 #include "Creature.h"
+#include "InstanceScript.h"
+#include "ObjectMgr.h"
+#include "AiMmoDungeonProgress.h"
 #include <iomanip>
 #include <sstream>
 #include <set>
@@ -99,6 +102,55 @@ inline int ReadSoulDungeonInstanceObservation(lua_State* L, Player* p)
     flag("alive",p->IsAlive());flag("in_combat",p->IsInCombat());
     flag("encounter_authority_available",false);flag("gameplay_completion_observed",false);
     lua_pushstring(L,"native_dungeon_instance_membership");lua_setfield(L,-2,"evidence_source");
+    // Preserve the original native preparation provenance after its authority
+    // has ended. Never re-admit/revoke/extend anything from this read. Each body
+    // must observe its own entry; a roster is not proof of peer presence.
+    auto prepared = p->soulDungeonMail.Read();
+    auto* script = p->GetInstanceScript();
+    auto const* entries = sObjectMgr->GetDungeonEncounterList(36, Difficulty(0));
+    if (!prepared || prepared->phase != "preparation_ended" || prepared->cancel ||
+        prepared->reason != "formed_group_or_instance_observed" || !prepared->queuedAt ||
+        prepared->observed < prepared->queuedAt || prepared->observed >= prepared->request.expires ||
+        prepared->request.body != p->GetGUID().GetCounter() || prepared->request.boot != AiMmoDungeonAuthority::NativeBoot() ||
+        prepared->request.dungeon != 6 || prepared->request.map != 36 ||
+        p->GetMap()->GetDifficulty() != Difficulty(0) || !script || !entries || entries->size() > 32)
+        return 1;
+    auto const& original = prepared->request;
+    std::set<uint32> originalRoster;
+    AiMmoDungeonAuthority::Member const* own = nullptr;
+    for (auto const& member : original.roster)
+    {
+        originalRoster.insert(member.body);
+        if (member.body == original.body) own = &member;
+    }
+    if (originalRoster != roster || !own || own->generation != p->soulChatAuthority.Generation()) return 1;
+    std::vector<AiMmoDungeonProgress::Encounter> catalog;
+    for (auto const* entry : *entries)
+    {
+        if (!entry || !entry->dbcEntry) return 1;
+        catalog.push_back({entry->dbcEntry->id, entry->dbcEntry->encounterIndex,
+            uint32(entry->creditType), entry->creditEntry, entry->lastEncounterDungeon});
+    }
+    auto progress = AiMmoDungeonProgress::Validate(std::move(catalog), script->GetCompletedEncounterMask());
+    if (!progress) return 1;
+    lua_newtable(L);
+    auto string=[L](char const* key,std::string const& value){lua_pushstring(L,value.c_str());lua_setfield(L,-2,key);};
+    string("run_id",original.run);string("dispatch_id",original.dispatch);string("boot_id",original.boot);
+    string("preparation_lease_id",own->lease);
+    number("preparation_expires_at_ms",original.expires);number("queued_at_ms",prepared->queuedAt);
+    number("preparation_ended_at_ms",prepared->observed);number("observed_at_ms",AiMmoContinuousDuel::Now());
+    number("difficulty",0);number("required_mask",progress->requiredMask);
+    number("final_mask",progress->finalMask);number("completed_mask",progress->completedMask);
+    string("evidence_source","native_loaded_encounter_catalog_and_mask");
+    flag("execution_available",false);
+    lua_newtable(L);int encounterIndex=1;
+    for (auto const& entry : progress->encounters)
+    {
+        lua_newtable(L);number("encounter_id",entry.id);number("encounter_index",entry.index);
+        number("credit_type",entry.creditType);number("credit_entry",entry.creditEntry);
+        number("last_encounter_dungeon",entry.lastDungeon);lua_rawseti(L,-2,encounterIndex++);
+    }
+    lua_setfield(L,-2,"encounters");lua_setfield(L,-2,"run_progress");
     return 1;
 }
 

@@ -18,6 +18,7 @@ import {inspectNativeTime} from './native-time.ts';
 import {inspectQuestLifecycles} from './quest-lifecycle.ts';
 import {inspectGatheringLifecycles} from './gathering-lifecycle.ts';
 import {inspectAppraisalRecovery} from './recovery-evidence.ts';
+import {inspectDungeonLifecycles} from './dungeon-lifecycle.ts';
 import {inspectCoordinationAttacks,type summarizeCoordinationAttacks} from './coordination-attack.ts';
 
 const LIMIT = 1000;
@@ -425,9 +426,10 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
   const quest=await inspectQuestLifecycles(db,window);
   const gathering=await inspectGatheringLifecycles(db,window);
   const restart_model_failure_recovery=await inspectAppraisalRecovery(db,window);
+  const dungeon=await inspectDungeonLifecycles(db,window);
   return {...summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,pickups,attackEvidence,
     auctions: auctions.map(row => {
       let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
       return {...row,phase:row.auction_phase,collection_choice:choice};
-    }) }),chat_to_action,productive_action_hours:nativeTime,quest,gathering,restart_model_failure_recovery};
+    }) }),chat_to_action,productive_action_hours:nativeTime,quest,gathering,restart_model_failure_recovery,dungeon};
 }

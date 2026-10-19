@@ -7,6 +7,7 @@ import { encodeDungeonPreparation } from "./dungeon-native-transport.ts";
 import { createContinuousLifeRoute } from "./continuous-life-route.ts";
 import { hydrateDungeonPreparationOffer, dungeonPreparationOfferingEnabled } from "./dungeon-offer.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
+import {inspectDungeonLifecycles} from "./dungeon-lifecycle.ts";
 
 describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-consent real MySQL transaction", () => {
   const schema = `ai_mmo_dungeon_test_${crypto.randomUUID().replaceAll("-", "")}`, boot = crypto.randomUUID();
@@ -298,6 +299,36 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
       expect(Number(lease.expiry_ms)).toBe(expires);
       const [[inbox]]=await db.query<any[]>("SELECT COUNT(*) n FROM soul_event_inbox WHERE event_id=? AND soul_id=?",
         [terminal.event_id,member.soul_id]);expect(Number(inbox.n)).toBe(1);
+      if(!expired){
+        const observed=Date.now();
+        const progress={...terminal,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),kind:"dungeon.run.completed",
+          occurred_at_ms:observed,observed_at_ms:observed,payload:{available_adapters:[],gameplay_certified:false,
+            completion_scope:"own_native_catalog_observation",dungeon_run_observation:{
+              character_guid:member.character_guid,actor_generation:member.actor_generation,native_generation:member.native_generation,
+              dungeon_id:6,map_id:36,instance_id:44,group_guid:55,actor_phase_mask:1,
+              member_character_guids:native.members.map(m=>m.character_guid),native_role:member.native_role,
+              alive:true,in_combat:false,encounter_authority_available:false,gameplay_completion_observed:false,
+              evidence_source:"native_dungeon_instance_membership",run_progress:{run_id:native.run_id,dispatch_id:native.dispatch_id,
+                boot_id:boot,preparation_lease_id:member.lease_id,preparation_expires_at_ms:expires,
+                queued_at_ms:issued+1,preparation_ended_at_ms:at,observed_at_ms:observed,difficulty:0,
+                required_mask:1,completed_mask:1,final_mask:1,execution_available:false,
+                evidence_source:"native_loaded_encounter_catalog_and_mask",
+                encounters:[{encounter_id:123,encounter_index:0,credit_type:0,credit_entry:456,last_encounter_dungeon:6}]}}}};
+        expect((await store.ingest(progress)).duplicate).toBe(false);
+        expect((await store.ingest(progress)).duplicate).toBe(true);
+        const own=await store.claim("run-own-observation-fixture",member.soul_id);
+        expect(own?.event.event_id).toBe(progress.event_id);
+        expect((await store.commit(own!,{...choice,decision_id:crypto.randomUUID(),
+          motivation:{change:"retain",evidence:[progress.event_id]},evidence:[progress.event_id]},
+          {model:"gpt-5.6-luna"})).committed).toBe(true);
+        const changed=structuredClone(progress);changed.event_id=crypto.randomUUID();changed.dedupe_key=crypto.randomUUID();
+        changed.payload.dungeon_run_observation.run_progress.run_id=crypto.randomUUID();
+        await expect(store.ingest(changed)).rejects.toThrow("dungeon_run_event_origin_mismatch");
+        const [[preserved]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_execution_lease WHERE lease_id=?",[member.lease_id]);
+        expect(preserved).toEqual({state:"failed",terminal_event_id:terminal.event_id});
+        const report=await inspectDungeonLifecycles(fixture,{fromMs:issued-1000,toMs:Date.now()+1000,bootId:boot,cohort:[...cohort]});
+        expect(report.lifecycle_certified).toBe(false); // One mask never certifies a five-member run.
+      }
     }
     await expect(commitDungeonDispatch(fixture,input,cohort)).rejects.toThrow();
     await expect(claimDungeonRun(fixture,f.input,cohort)).rejects.toThrow();

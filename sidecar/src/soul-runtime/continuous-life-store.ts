@@ -11,6 +11,7 @@ import { isDungeonEncounterTerminal } from "./dungeon-encounter-terminal.ts";
 import { lockDungeonEncounterTerminalRuntime,settleDungeonEncounterTerminal } from "./dungeon-encounter-terminal-store.ts";
 import { lockDungeonPreparationRuntime,settleDungeonPreparationTerminal } from "./dungeon-preparation-terminal-store.ts";
 import {isDungeonLootTerminal} from "./dungeon-loot-terminal.ts";
+import {isDungeonRunEvent,validateStoredDungeonRunEvent} from "./dungeon-run-event.ts";
 import {lockDungeonLootTerminalRuntime,settleDungeonLootTerminal} from "./dungeon-loot-terminal-store.ts";
 import { isContinuousDuelTerminal, lockDuelTerminalPair, settleDuelTerminal } from "./continuous-duel-store.ts";
 import {
@@ -232,12 +233,13 @@ export class ContinuousLifeStore {
     try {
       if (!transaction) await connection.beginTransaction();
       const duelPair = isContinuousDuelTerminal(event) ? await lockDuelTerminalPair(connection,event) : null;
-      if(isDungeonPreparationTerminal(event))await lockDungeonPreparationRuntime(connection,event);
+      if(isDungeonPreparationTerminal(event)||isDungeonRunEvent(event))await lockDungeonPreparationRuntime(connection,event);
       if(isDungeonEncounterTerminal(event))await lockDungeonEncounterTerminalRuntime(connection,event);
       if(isDungeonLootTerminal(event))await lockDungeonLootTerminalRuntime(connection,event);
       const [souls] = await connection.execute<RowDataPacket[]>("SELECT id FROM soul WHERE id=?", [event.soul_id]);
       if (!souls[0]) throw new LifeClaimError("inbox_unavailable");
       const life = await ensureLifeState(connection, event.soul_id);
+      if(isDungeonRunEvent(event))await validateStoredDungeonRunEvent(connection,event);
       const [existing] = await connection.execute<EventRow[]>(`SELECT * FROM soul_life_event
         WHERE event_id=? OR (source_kind=? AND source_identity=? AND source_boot_id=? AND dedupe_key=?)
         FOR UPDATE`, [event.event_id, event.source.kind, event.source.identity, event.source.boot_id, event.dedupe_key]);

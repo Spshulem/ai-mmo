@@ -80,3 +80,24 @@ assert(encounter(player,true)==nil and scans==beforeScans,'no target lookup with
 instance.in_combat=false;player.ReadSoulDungeonEncounterObservation=nil
 assert(encounter(player,true)==nil,'old runtime cannot fabricate creature observations')
 print('Exact own hostile-target grounding, hex precision, cohort isolation and bounded scans PASS; not encounter permission')
+
+local boot='11111111-1111-4111-8111-111111111111'
+instance.run_progress={run_id='22222222-2222-4222-8222-222222222222',boot_id=boot,
+    observed_at_ms=100000,required_mask=5,completed_mask=0,execution_available=false,
+    evidence_source='native_loaded_encounter_catalog_and_mask'}
+local sent,admitted={},false
+AI_MMO.soul_progress={enqueue_native_event=function(_,soul,kind,key,payload,at)
+    sent[#sent+1]={soul=soul,kind=kind,key=key,payload=copy(payload),at=at};return admitted
+end}
+local progress=AI_MMO.continuous_quest_execution.dungeon_run_progress
+assert(progress(player,1,boot,false)==false and #sent==0,'outside cohort never observes or emits')
+assert(progress(player,1,boot,true)==false and #sent==1,'rejected outbox is retryable')
+admitted=true;assert(progress(player,1,boot,true)==true and #sent==2)
+assert(sent[2].kind=='dungeon.run.progress' and sent[2].payload.gameplay_certified==false)
+assert(progress(player,1,boot,true)==false and #sent==2,'same mask is enqueued once')
+instance.run_progress.completed_mask=5;instance.run_progress.observed_at_ms=100001
+assert(progress(player,1,boot,true)==true and #sent==3)
+assert(sent[3].kind=='dungeon.run.completed' and sent[3].at==100001)
+assert(sent[3].payload.dungeon_run_observation.gameplay_completion_observed==false,'own full mask is not full run acceptance')
+assert(progress(player,1,'changed-boot',true)==false and #sent==3)
+print('Own run progress and terminal observation, no peer certification and bounded outbox deduplication PASS')

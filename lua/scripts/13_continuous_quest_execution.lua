@@ -334,6 +334,34 @@ function E.dungeon_encounter_observation(player,enabled,expectedGuid)
     return ok and result or nil
 end
 
+-- Publish only this body's catalog observations. The completed event means
+-- this owner observed the native full mask, not that the five-life goal passed.
+-- The sidecar joins original consents, entries, actions, loot and own memories.
+E.dungeonProgressSent=E.dungeonProgressSent or {}
+function E.dungeon_run_progress(player,soul,boot,enabled)
+    if enabled~=true then return false end
+    local own=E.dungeon_instance_observation(player,true)
+    local p=own and own.run_progress
+    if type(p)~='table' or p.boot_id~=boot or p.execution_available~=false
+        or p.evidence_source~='native_loaded_encounter_catalog_and_mask'
+        or type(p.run_id)~='string' or #p.run_id~=36
+        or not integer(p.observed_at_ms,1,9007199254740991)
+        or not integer(p.completed_mask,0,4294967295) or not integer(p.required_mask,1,4294967295) then return false end
+    local R=AI_MMO.soul_progress
+    if not R or type(R.enqueue_native_event)~='function' then return false end
+    local identity=boot..':'..p.run_id..':'..own.character_guid..':'..own.actor_generation..':'..own.instance_id..':'..own.group_guid
+    local prior=E.dungeonProgressSent[soul]
+    if not prior or prior.identity~=identity then prior={identity=identity,masks={}};E.dungeonProgressSent[soul]=prior end
+    if prior.masks[p.completed_mask] then return false end
+    local kind=p.completed_mask==p.required_mask and 'dungeon.run.completed' or 'dungeon.run.progress'
+    local ok,queued=pcall(R.enqueue_native_event,player,soul,kind,
+        'dungeon:run:'..identity..':mask:'..p.completed_mask,
+        {dungeon_run_observation=own,completion_scope='own_native_catalog_observation',gameplay_certified=false,
+            available_adapters={}},p.observed_at_ms)
+    if ok and queued==true then prior.masks[p.completed_mask]=true;return true end
+    return false
+end
+
 local function snapshot(player,candidate,boot)
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
@@ -360,6 +388,7 @@ local function snapshot(player,candidate,boot)
             and row.actor_generation==actorGeneration and type(row.loot_observation)=='table' then loot=row end
     end
     local coordinator=AI_MMO.continuous_dungeon_encounter
+    E.dungeon_run_progress(player,candidate.soul_id,boot,candidate.observe_dungeon)
     if encounter and coordinator and type(coordinator.observe_group)=='function'
         and coordinator.observe_group(player,candidate.soul_id,boot,encounter) then
         E.snapshots[key]=os.time();return true

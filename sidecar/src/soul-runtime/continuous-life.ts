@@ -230,6 +230,9 @@ stock, another gathering permission or auction consent. current_inventory_verifi
 Its preparation_outcome is only the end of finite dungeon queue preparation, never a completed dungeon,
 instance arrival, encounter, boss or loot. Reassess independently; no next activity or permission is implied.
 dungeon_instance_observation is this body's actual Deadmines instance and native five-member roster.
+Its optional run_progress is the native loaded encounter catalog and instance mask bound to your original preparation.
+dungeon.run.completed means YOU observed the full instance mask, not that your peers were present, killed anything,
+received loot, or reflected. Remember only your own observed experience; full-run acceptance is a separate audit.
 It proves neither peers' presence/readiness/consent nor authority, encounter progress, boss deaths or loot.
 Do not turn membership into an execution plan: encounter authority is unavailable until separately offered.
 Only a separately offered dungeon_encounter adapter with dungeon_encounter_offer permits your own

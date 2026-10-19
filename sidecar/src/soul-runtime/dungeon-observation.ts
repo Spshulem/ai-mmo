@@ -1,4 +1,5 @@
 import { z } from "zod";
+import {DungeonProgressSchema} from "./dungeon-progress.ts";
 
 export const DungeonObservationSchema = z.object({
   character_guid: z.number().int().safe().positive().max(0xffffffff), native_generation: z.number().int().safe().nonnegative(),
@@ -27,6 +28,7 @@ export const DungeonInstanceObservationSchema=z.object({
   member_character_guids:z.array(bodyId).length(5),native_role:z.enum(["tank","healer","damage","unknown"]),
   alive:z.boolean(),in_combat:z.boolean(),encounter_authority_available:z.literal(false),
   gameplay_completion_observed:z.literal(false),evidence_source:z.literal("native_dungeon_instance_membership"),
+  run_progress:DungeonProgressSchema.optional(),
 }).strict().refine(row=>row.member_character_guids.includes(row.character_guid) &&
   row.member_character_guids.every((id,i,ids)=>i===0 || id>ids[i-1]!));
 

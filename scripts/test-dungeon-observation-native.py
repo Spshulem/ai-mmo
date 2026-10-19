@@ -29,6 +29,12 @@ for required in ('ReadSoulDungeonInstanceObservation(L,p)', 'ALE::CHECKOBJ<Creat
                  'target->GetGUID().GetRawValue()', 'std::setw(16)', 'lua_pushstring(L,guid.str().c_str())'):
     assert required in target_observer, required
 assert 'lua_pushnumber(L,target->GetGUID()' not in target_observer
+for required in ('sObjectMgr->GetDungeonEncounterList(36, Difficulty(0))', 'script->GetCompletedEncounterMask()',
+                 'p->soulDungeonMail.Read()', 'prepared->phase != "preparation_ended"',
+                 'originalRoster != roster', 'own->generation != p->soulChatAuthority.Generation()',
+                 'AiMmoDungeonProgress::Validate', '"run_progress"', '"preparation_lease_id"'):
+    assert required in instance, required
+assert 'SaveData(' not in instance and 'SetCompletedEncountersMask(' not in instance
 assert setup.index('mod-ale-gathering-observation.patch') < setup.index('mod-ale-dungeon-observation.patch')
 with tempfile.TemporaryDirectory(prefix='aimmo-dungeon-observation-install-') as directory:
     work = Path(directory)
