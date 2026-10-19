@@ -1,7 +1,7 @@
 local hooks={}
 function RegisterPlayerEvent(id,fn)hooks[id]=fn end
 AI_MMO={is_playerbot_session=function(p)return not p.human end,cached_playerbot_soul=function()return 1 end,
-    chat_runtime={attending=function(p)return p.attention end}}
+    chat_runtime={MAX_PLAYERS=3000,attending=function(p)return p.attention end}}
 local function bot(id)
     local p={level=10,xp=0,moving=true}
     function p:GetGUIDLow()return id end
