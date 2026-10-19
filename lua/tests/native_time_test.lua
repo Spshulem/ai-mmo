@@ -74,4 +74,37 @@ late(202,'{"recorded":true}')
 assert(AI_MMO.native_time.accepted==accepted,'late response cannot acknowledge a replaced attempt')
 assert(gameplay==0)
 print('native time full100 cold-cache, starved-timer, bounded lookup and lost-response recovery passed')
+
+-- Failed native reads and dependency/boot waits must be observable without
+-- logging payloads or changing admission, retries, or gameplay.
+local actualPrint,logs=print,{}
+print=function(message)logs[#logs+1]=message end
+world={};local mode='empty'
+GetPlayerByGUID=function(guid)
+    return {GetGUIDLow=function()return guid end,ReadSoulNativeTime=function()
+        if mode=='error' then error('private payload must never be logged') end
+        if mode=='empty' then return {} end
+        return {{boot_id='wrong-private-boot',native_generation=3,character_guid=guid,start_ms=120000}}
+    end}
+end
+AI_MMO={chat_runtime={generation=function()return 4 end},native_sessions={boot_id='boot'},
+    cached_playerbot_soul=function()return 9 end,
+    sidecar_post_async=function()error('no invalid receipt may be posted')end}
+dofile('lua/scripts/13_native_time.lua')
+local observer=AI_MMO.native_time
+local function drive()now=now+1;world[1]()end
+drive();assert(observer.empty_reads==4 and observer.native_rows==0)
+mode='error';drive();assert(observer.read_errors==4)
+mode='mismatch';drive();assert(observer.boot_mismatches==4 and observer.native_rows==4)
+AI_MMO.native_sessions=nil;drive();assert(observer.dependency_waits==1)
+AI_MMO.native_sessions={boot_id='boot'}
+AI_MMO.cached_playerbot_soul=function()error('private mapping failure')end
+drive();assert(observer.tick_errors==1)
+now=now+60;world[1]();world[1]();assert(#logs==1,'one aggregate per minute across both callback lanes')
+assert(logs[1]:find('empty_reads=4',1,true) and logs[1]:find('read_errors=4',1,true))
+assert(logs[1]:find('boot_mismatches=4',1,true) and logs[1]:find('dependency_waits=1',1,true))
+assert(not logs[1]:find('private',1,true) and not logs[1]:find('character_guid',1,true))
+assert(observer.accepted==0 and observer.failures==0 and gameplay==0)
+print=actualPrint
+print('native time aggregate diagnostics preserve privacy, callback bounds and no gameplay authority')
 os.getenv,os.time=actualEnv,actualTime
