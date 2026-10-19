@@ -5,6 +5,7 @@
 #include "MoveSpline.h"
 #include "Spell.h"
 #include "AiMmoNativeCombatTimeNative.h"
+#include "AiMmoNativeFollowTimeNative.h"
 namespace AiMmoNativeTime
 {
 inline void CaptureDuelCast(PlayerbotAI* ai,Sample& s)
@@ -48,6 +49,7 @@ inline Sample Capture(PlayerbotAI* ai)
     CaptureDuelCast(ai,s);
     CaptureDuelMelee(ai,s);
     CaptureQuestCombat(ai,s);
+    CaptureCoordinationFollow(ai,s);
     if(s.eligible&&s.lease.empty()&&!p->IsInCombat()&&!p->GetGroup()&&!p->InBattleground()&&!p->duel){
         bool walking=!p->IsNonMeleeSpellCast(false)&&p->movespline&&!p->movespline->Finalized();
         auto const* q=std::get_if<NewRpgInfo::DoQuest>(&ai->rpgInfo.data);

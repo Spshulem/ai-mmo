@@ -14,7 +14,8 @@ export const CoordinationFollowWitnessSchema=z.object({format:z.literal('native-
   initial_distance:z.number().finite().gt(10),final_distance:z.number().finite().min(0).max(10),
   actor_displacement:z.number().finite().min(2)}).strict();
 export type CoordinationFollowWitness=z.infer<typeof CoordinationFollowWitnessSchema>;
-export function followScope(w:CoordinationFollowWitness){
+export function followScope(w:Pick<CoordinationFollowWitness,'snapshot'|'boot_id'|'character_guid'|'native_generation'|
+  'player_guid'|'peer_native_generation'|'target_guid'>){
   const p=w.snapshot.split(':');
   if(p.length!==12||p[0]!==w.boot_id||p[1]!==String(w.character_guid)||p[2]!==String(w.native_generation)||
     p[3]!==String(w.player_guid)||p[4]!==String(w.peer_native_generation)||p[10]!==w.target_guid||p[11]!=='do follow'||

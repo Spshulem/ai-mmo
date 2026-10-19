@@ -3,6 +3,8 @@ import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import mysql,{type Pool} from 'mysql2/promise';
 import {ingestNativeTime,inspectNativeTime,type NativeTime} from './native-time.ts';
 import {jevConfig} from '../jev.ts';
+import {digest} from './authority.ts';
+import {CURRENT_NATIVE_BODY_SQL,readCurrentNativeBody} from './current-native-body.ts';
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST!=='1')('native productive time isolated MySQL',()=>{
   const schema=`ai_mmo_native_time_test_${crypto.randomUUID().replaceAll('-','')}`;
@@ -14,8 +16,11 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST!=='1')('native productive ti
       user:process.env.MYSQL_USER??'root',password:process.env.MYSQL_PASSWORD,connectionLimit:4};
     admin=mysql.createPool(connection);await admin.query(`CREATE DATABASE \`${schema}\``);created=true;
     db=mysql.createPool({...connection,database:schema});
-    for(const table of ['soul_playerbot','soul_native_runtime','soul_activity_event','soul_activity_execution_lease'])
+    for(const table of ['soul_playerbot','soul_native_runtime','soul_activity_event','soul_activity_execution_lease',
+      'soul_authority_decision','soul_life_event'])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
+    await db.query('CREATE TABLE native_time_body_fixture(guid BIGINT UNSIGNED PRIMARY KEY,online TINYINT NOT NULL)');
+    await db.query('INSERT INTO native_time_body_fixture VALUES(101,1)');
     await db.query('INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level) VALUES(1,101,1,1,1,20)');
     await db.query('INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)',[boot,start-60000]);
     await db.query(`INSERT INTO soul_activity_execution_lease
@@ -35,6 +40,51 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST!=='1')('native productive ti
     productive_navigation_ms:500,productive_casting_ms:500,discarded_samples:0,
     actions:['navigation','gather_cast'].map(kind=>({kind,lease_id:lease,adapter:'gather',target_id:12,
       expires_at_ms:start+180000,from_ms:start+1000,to_ms:start+2000,milliseconds:500}))});
+  test('v5 original authority, current-body SQL, immutable JSON retry and aggregate are real database boundaries',async()=>{
+    const from=start-180000,end=from+60000,id=crypto.randomUUID(),now=Date.now();
+    const snapshot=`${boot}:101:9:202:10:0:0:1:1:18446744073709551614:202:do follow`;
+    const q={decision_id:id,character_guid:101,player_guid:202,channel:'party',snapshot:'callout|'+snapshot,
+      options:[{action:'coordinate'}]};
+    const result={choice:'accept',action:'coordinate',dispatch_outcome:'issued'};
+    await db.query(`INSERT INTO soul_authority_decision(decision_id,soul_id,character_guid,player_guid,
+      request_hash,snapshot_hash,request_json,result_json,state,created_at,deadline)
+      VALUES(?,1,101,202,?,?,?,?,'observed',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
+      [id,digest(q),digest(q.snapshot),JSON.stringify(q),JSON.stringify(result),from+1100,from+45000]);
+    await db.query('UPDATE soul_native_runtime SET started_ms=? WHERE singleton=1',[from-60000]);
+    const payload={recovery:{map_id:0,instance_id:0,generation:4,native_generation:9,home_map_id:0,
+      in_dungeon:false,grouped:true,can_return_home:true,at_home:true},
+      dungeon_observation:{character_guid:101,actor_generation:4,native_generation:9}};
+    await db.query(`INSERT INTO soul_life_event(event_id,source_kind,source_identity,source_boot_id,dedupe_key,
+      event_kind,actor_soul_id,actor_generation,occurred_at_ms,observed_at_ms,audience,authority,payload_version,payload_hash,payload_json)
+      VALUES(?,'native','worldserver.quest',?,?,'quest.snapshot',1,4,?,?,'self','observed',1,?,?)`,
+      [crypto.randomUUID(),boot,'time-body:'+id,now,now,digest(payload),JSON.stringify(payload)]);
+    const currentBody:typeof readCurrentNativeBody=(conn,soul,body)=>readCurrentNativeBody({execute:((sql:string,args:any[])=>{
+      if(sql!==CURRENT_NATIVE_BODY_SQL)throw Error('unexpected_body_query');
+      return conn.execute(sql.replace('acore_characters.characters','native_time_body_fixture'),args);
+    }) as any},soul,body);
+    const r={format:'native-update-intervals-v5',boot_id:boot,soul_id:1,character_guid:101,native_generation:9,actor_generation:4,
+      start_ms:from,end_ms:end,online_ms:2000,eligible_ms:1500,productive_navigation_ms:1000,productive_casting_ms:0,
+      productive_duel_casting_ms:0,productive_quest_casting_ms:0,productive_melee_ms:0,productive_duel_melee_ms:0,
+      productive_follow_navigation_ms:1000,discarded_samples:0,actions:[{kind:'follow_navigation',adapter:'coordination',
+        decision_id:id,snapshot,target_id:202,peer_native_generation:10,observed_at_ms:from+1000,dispatched_at_ms:from+1200,
+        expires_at_ms:from+45000,from_ms:from+2000,to_ms:from+3000,milliseconds:1000}]};
+    const ingest=(raw:unknown=r)=>ingestNativeTime(db,raw,config,Date.now(),currentBody);
+    const both=await Promise.all([ingest(),ingest()]);expect(both[0].event_id).toBe(both[1].event_id);
+    const measured=await inspectNativeTime(db,{bootId:boot,fromMs:from,toMs:end,cohort});
+    expect(measured.minute_receipts).toBe(1);expect(measured.rejected_aggregates).toBe(0);
+    expect(measured.observed_productive_follow_navigation_hours).toBe(1000/3600000);
+    expect(measured.observed_productive_hours_lower_bound).toBe(1000/3600000);expect(measured.lifecycle_certified).toBe(false);
+    await expect(ingest({...r,productive_follow_navigation_ms:999,productive_navigation_ms:999,
+      actions:[{...r.actions[0],milliseconds:999}]})).rejects.toThrow('replay_conflict');
+    await expect(ingest({...r,actor_generation:5})).rejects.toThrow('follow_authority');
+    await db.query("UPDATE soul_authority_decision SET result_json=JSON_SET(result_json,'$.choice','decline') WHERE decision_id=?",[id]);
+    await expect(ingest()).rejects.toThrow('follow_authority');
+    await db.query('UPDATE soul_authority_decision SET result_json=? WHERE decision_id=?',[JSON.stringify(result),id]);
+    await db.query('UPDATE native_time_body_fixture SET online=0 WHERE guid=101');
+    await expect(ingest()).rejects.toThrow('follow_authority');
+    await db.query('UPDATE native_time_body_fixture SET online=1 WHERE guid=101');
+    await db.query('DELETE FROM soul_activity_event WHERE event_id=?',[both[0].event_id]);
+  });
   test('v4 quest combat crosses real lease, JSON, replay and aggregate boundaries',async()=>{
     const from=start-120000,end=from+60000,questLease=crypto.randomUUID();
     await db.query(`INSERT INTO soul_activity_execution_lease

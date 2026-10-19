@@ -6,6 +6,34 @@ Sample sample(uint64_t t){Sample s;s.boot="boot";s.body=1;s.generation=2;s.wall=
     s.online=s.eligible=s.moving=true;s.phase=1;s.lease="lease";s.adapter="quest";s.target=9;s.expires=200000;
     s.motion=5;s.progress=t;s.x=double(t)/1000;s.distance=100-s.x;return s;}
 int main(){
+    auto follow=[](uint64_t t){auto s=sample(t);s.lease.clear();s.adapter="coordination";s.decision="decision";
+        s.snapshot="original-scope";s.observed=119000;s.dispatched=120000;s.expires=160000;s.peerGeneration=4;return s;};
+    Ledger following;following.Observe(follow(100),100);following.Observe(follow(200),100);
+    auto followingEnd=follow(60000);following.Observe(followingEnd,100);
+    auto followed=following.Read("boot",2);assert(followed[0].follow==100&&followed[0].productive==100);
+    assert(followed[0].actions[0].lease.empty()&&followed[0].actions[0].decision=="decision"&&
+        followed[0].actions[0].kind=="follow_navigation");
+    for(int fault=0;fault<16;fault++){
+        Ledger f;auto a=follow(100),b=follow(200);f.Observe(a,100);
+        if(fault==0)b.decision="other";
+        if(fault==1)b.snapshot="other";
+        if(fault==2)b.peerGeneration++;
+        if(fault==3)b.observed++;
+        if(fault==4)b.dispatched++;
+        if(fault==5)b.lease="synthetic";
+        if(fault==6)b.motion++;
+        if(fault==7)b.distance=a.distance;
+        if(fault==8)b.progress=a.progress;
+        if(fault==9)b.x=100;
+        if(fault==10)b.dx=1;
+        if(fault==11)b.expires=b.wall;
+        if(fault==12)b.melee=true;
+        if(fault==13)b.casting=true;
+        if(fault==14)b.eligible=false;
+        if(fault==15)b.steady+=2000;
+        f.Observe(b,100);b.wall=180000;b.steady+=60000;f.Observe(b,100);
+        auto rows=f.Read("boot",2);assert(rows[0].follow==0&&rows[0].productive==0);
+    }
     AiMmoSpellCompletion cast1,cast2;
     assert(cast1.Identity()!=0&&cast1.Identity()!=cast2.Identity());
     auto harvest=[](uint64_t t){auto s=sample(t);s.adapter="gather";s.moving=false;s.casting=true;

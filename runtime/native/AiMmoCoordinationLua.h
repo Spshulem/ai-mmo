@@ -2,6 +2,7 @@
 #include "AiMmoCoordinationNative.h"
 #include "AiMmoCoordinationFollowLua.h"
 #include "AiMmoCoordinationAttackLua.h"
+#include "AiMmoCoordinationTime.h"
 
 namespace LuaUnit
 {
@@ -32,7 +33,12 @@ inline int IssueSoulCoordinationCommand(lua_State* L,Unit* unit)
     // forge a whisper from the human, reassign the master, or open a permit.
     AiMmoCoordinationFollow::BeginNative(bot,peer,*r);
     AiMmoCoordinationAttack::BeginNative(bot,peer,*r);
+    auto originalMotion=bot->movespline?bot->movespline->GetId():0;
+    {std::lock_guard<std::mutex> lock(AiMmoCoordinationTime::mutex);
+        AiMmoCoordinationTime::ledger.Begin(*r,AiMmoContinuousDuel::Now());}
     bot->Whisper(command,LANG_UNIVERSAL,bot);
+    {std::lock_guard<std::mutex> lock(AiMmoCoordinationTime::mutex);
+        AiMmoCoordinationTime::ledger.Returned(*r,originalMotion,AiMmoContinuousDuel::Now(),dispatch.Succeeded());}
     AiMmoCoordinationFollow::DispatchedNative(*r,dispatch.Succeeded());
     AiMmoCoordinationAttack::DispatchedNative(*r,dispatch.Succeeded());
     // This is a native action return only, NOT physical completion evidence.

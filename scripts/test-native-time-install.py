@@ -6,9 +6,11 @@ files={
     'src/server/game/Entities/Player/AiMmoContinuousDuel.h':'AiMmoContinuousDuel.h',
     'src/server/game/Spells/AiMmoSpellCompletion.h':'AiMmoSpellCompletion.h',
     'src/server/game/Entities/Player/AiMmoNativeTime.h':'AiMmoNativeTime.h',
+    'src/server/game/Entities/Player/AiMmoCoordinationTime.h':'AiMmoCoordinationTime.h',
     'src/server/game/Entities/Player/AiMmoNativeMeleeImpactNative.h':'AiMmoNativeMeleeImpactNative.h',
     'modules/mod-playerbots/src/Bot/AiMmoNativeCombatTimeNative.h':'AiMmoNativeCombatTimeNative.h',
     'modules/mod-playerbots/src/Bot/AiMmoNativeTimeNative.h':'AiMmoNativeTimeNative.h',
+    'modules/mod-playerbots/src/Bot/AiMmoNativeFollowTimeNative.h':'AiMmoNativeFollowTimeNative.h',
     'modules/mod-ale/src/LuaEngine/methods/AiMmoNativeTimeLua.h':'AiMmoNativeTimeLua.h'}
 for path,name in files.items():
     assert (root/path).read_bytes()==(source/'runtime/native'/name).read_bytes(),path
@@ -20,6 +22,7 @@ assert lua.count('{ "ReadSoulNativeTime", &LuaPlayer::ReadSoulNativeTime },')==1
 observer=(source/'runtime/native/AiMmoNativeTimeNative.h').read_text()
 observer+=(source/'runtime/native/AiMmoNativeCombatTimeNative.h').read_text()
 observer+=(source/'runtime/native/AiMmoNativeMeleeImpactNative.h').read_text()
+observer+=(source/'runtime/native/AiMmoNativeFollowTimeNative.h').read_text()
 for forbidden in ['.Admit(','.Active(','.Revoke(','.Retire(','.Drive(','.Execute(','.CastSpell(','.MovePoint(']:
     assert forbidden not in observer,forbidden
 assert observer.count('CaptureDuelCast(ai,s);')==1

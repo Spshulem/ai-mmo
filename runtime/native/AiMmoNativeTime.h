@@ -26,6 +26,8 @@ struct Sample
     uint32_t body=0, map=0, phase=0;
     bool online=false, eligible=false, moving=false,casting=false,melee=false;
     double x=0,y=0,z=0,distance=0,dx=0,dy=0,dz=0;
+    std::string decision,snapshot;
+    uint64_t observed=0,dispatched=0;
 };
 struct Action
 {
@@ -35,12 +37,15 @@ struct Action
     std::string pair,peerLease;
     uint64_t peerGeneration=0;
     uint64_t enemy=0;
+    std::string decision,snapshot;
+    uint64_t observed=0,dispatched=0;
 };
 struct Bucket
 {
     std::string boot;
     uint64_t generation=0,start=0,online=0,eligible=0,productive=0,discarded=0;
     uint64_t casting=0,duelCasting=0,questCasting=0,melee=0,duelMelee=0;
+    uint64_t follow=0;
     uint32_t body=0;
     std::vector<Action> actions;
 };
@@ -55,17 +60,19 @@ class Ledger
     {
         return a.boot==b.boot&&a.body==b.body&&a.generation==b.generation&&a.lease==b.lease&&
             a.adapter==b.adapter&&a.target==b.target&&a.expires==b.expires&&a.enemy==b.enemy&&
-            a.map==b.map&&a.phase==b.phase&&a.pair==b.pair&&a.peerLease==b.peerLease&&a.peerGeneration==b.peerGeneration;
+            a.map==b.map&&a.phase==b.phase&&a.pair==b.pair&&a.peerLease==b.peerLease&&a.peerGeneration==b.peerGeneration&&
+            a.decision==b.decision&&a.snapshot==b.snapshot&&a.observed==b.observed&&a.dispatched==b.dispatched;
     }
     bool AddAction(Sample const& s,std::string const& kind,uint64_t from,uint64_t to,uint64_t duration)
     {
         if(!duration||to<=from||duration>to-from)return false;
         auto found=std::find_if(current.actions.begin(),current.actions.end(),[&](Action const& a){
             return a.lease==s.lease&&a.adapter==s.adapter&&a.target==s.target&&a.expires==s.expires&&a.kind==kind&&
-                a.pair==s.pair&&a.peerLease==s.peerLease&&a.peerGeneration==s.peerGeneration&&a.enemy==s.enemy;});
+                a.pair==s.pair&&a.peerLease==s.peerLease&&a.peerGeneration==s.peerGeneration&&a.enemy==s.enemy&&
+                a.decision==s.decision&&a.snapshot==s.snapshot&&a.observed==s.observed&&a.dispatched==s.dispatched;});
         if(found==current.actions.end()&&current.actions.size()<16){
             current.actions.push_back({s.lease,s.adapter,s.target,s.expires,from,to,0,kind,
-                s.pair,s.peerLease,s.peerGeneration,s.enemy});
+                s.pair,s.peerLease,s.peerGeneration,s.enemy,s.decision,s.snapshot,s.observed,s.dispatched});
             found=std::prev(current.actions.end());
         }
         if(found==current.actions.end()){current.discarded++;return false;}
@@ -111,11 +118,14 @@ public:
         bool eligible=s.online&&previous.online&&s.eligible&&previous.eligible&&
             s.map==previous.map&&s.phase==previous.phase;
         if(eligible)current.eligible+=duration;
-        bool bound=eligible&&!s.lease.empty()&&s.lease==previous.lease&&s.adapter==previous.adapter&&
+        bool follow=s.adapter=="coordination"&&s.lease.empty()&&!s.decision.empty()&&!s.snapshot.empty()&&s.peerGeneration&&
+            s.observed&&s.dispatched>=s.observed&&previous.wall>=s.dispatched&&s.wall<s.observed+60000&&
+            s.expires>s.dispatched&&s.expires-s.dispatched<=45000&&SameAuthority(s,previous);
+        bool bound=eligible&&(!s.lease.empty()||follow)&&s.lease==previous.lease&&s.adapter==previous.adapter&&
             s.target&&s.target==previous.target&&s.expires==previous.expires&&s.wall<s.expires&&
             s.dx==previous.dx&&s.dy==previous.dy&&s.dz==previous.dz;
         double displacement=std::sqrt(std::pow(s.x-previous.x,2)+std::pow(s.y-previous.y,2)+std::pow(s.z-previous.z,2));
-        bool navigation=bound&&(s.adapter=="quest"||s.adapter=="gather")&&!s.casting&&!previous.casting&&s.moving&&previous.moving&&s.motion&&s.motion==previous.motion&&
+        bool navigation=bound&&(s.adapter=="quest"||s.adapter=="gather"||follow)&&!s.melee&&!previous.melee&&!s.casting&&!previous.casting&&s.moving&&previous.moving&&s.motion&&s.motion==previous.motion&&
             s.progress>previous.progress&&s.progress-previous.progress<=MaxGap&&
             std::isfinite(displacement)&&displacement>0.001&&displacement<=20.0*duration/1000.0&&
             std::isfinite(s.distance)&&std::isfinite(previous.distance)&&s.distance>=0&&s.distance+0.001<previous.distance;
@@ -130,11 +140,11 @@ public:
             s.spell&&s.spell==previous.spell&&s.remaining&&previous.remaining>s.remaining&&
             previous.remaining-s.remaining<=duration+25&&std::isfinite(displacement)&&displacement<=0.001;
         if(navigation||casting){
-            std::string kind=casting?(duel?"duel_cast":questCast?"quest_cast":"gather_cast"):"navigation";
+            std::string kind=casting?(duel?"duel_cast":questCast?"quest_cast":"gather_cast"):follow?"follow_navigation":"navigation";
             auto measured=std::min(duration,casting?previous.remaining-s.remaining:s.progress-previous.progress);
             if(AddAction(s,kind,previous.wall,s.wall,measured)){
                 if(casting){current.casting+=measured;if(duel)current.duelCasting+=measured;if(questCast)current.questCasting+=measured;}
-                else current.productive+=measured;
+                else {current.productive+=measured;if(follow)current.follow+=measured;}
             }
         }
         bool melee=bound&&(s.adapter=="quest"||duel)&&s.melee&&previous.melee&&s.enemy&&

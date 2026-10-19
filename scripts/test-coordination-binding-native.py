@@ -16,6 +16,8 @@ attack_native = (root/'runtime/native/AiMmoCoordinationAttackNative.h').read_tex
 attack_native = attack_native[attack_native.index('namespace AiMmoCoordinationAttack'):]
 attack_lua = (root/'runtime/native/AiMmoCoordinationAttackLua.h').read_text()
 attack_lua = attack_lua[attack_lua.index('namespace AiMmoCoordinationAttack'):]
+follow_time = (root/'runtime/native/AiMmoNativeFollowTimeNative.h').read_text()
+follow_time = follow_time[follow_time.index('namespace AiMmoNativeTime'):]
 patch = (root/'runtime/patches/mod-playerbots-coordination-binding.patch').read_text()
 # Exercise the exact action branches that will be installed, not a rewritten
 # interpretation of their target resolution. Canonical install/build is a
@@ -33,6 +35,8 @@ assert len(branches) in (2, 3)
 source = r'''
 #include "AiMmoContinuousDuel.h"
 #include "AiMmoCoordinationBinding.h"
+#include "AiMmoCoordinationTime.h"
+#include "AiMmoNativeTime.h"
 #include "AiMmoCoordinationFollow.h"
 #include "AiMmoCoordinationAttack.h"
 #include "AiMmoSpellCompletion.h"
@@ -75,6 +79,8 @@ struct Session{bool bot=true,logout=false;bool IsBot(){return bot;}bool isLoging
 struct Player:Unit{
  Session session;Group* group=nullptr;AI* ai=nullptr;uint32_t team=0;Guid target;
  bool teleport=false,flight=false,transport=false,trade=false,attackable=true;
+ bool combat=false,casting=false;void* duel=nullptr;
+ bool IsInCombat(){return combat;}bool IsNonMeleeSpellCast(bool){return casting;}
  bool mutateTarget=false,duplicate=false;AiMmoSoulAuthority::Ledger soulChatAuthority;
  MotionMaster motion;Spline spline;Spline* movespline=&spline;Unit* followTarget=nullptr;
  Unit* victim=nullptr;Unit* GetVictim(){return victim;}
@@ -87,10 +93,11 @@ struct Player:Unit{
  void Whisper(std::string const&,int,Player*);
 };
 std::map<uint64_t,Unit*> units;int attacks=0,follows=0;uint64_t attacked=0,followed=0;
-struct AI{bool real=false;Player* master=nullptr;bool IsRealPlayer(){return real;}
+struct AI{bool real=false;Player* master=nullptr;Player* bot=nullptr;Player* GetBot(){return bot;}bool IsRealPlayer(){return real;}
  Context* GetAiObjectContext(){return &context;}
  Unit* GetUnit(Guid g){return units.count(g.n)?units[g.n]:nullptr;}};
 AI* GET_PLAYERBOT_AI(Player* p){return p->ai;}
+using PlayerbotAI=AI;
 // Pinned ServerFacade only exposes CHASE targets, never FOLLOW. Keep this
 // distinction in the double: using it for follow used to pass an unreal mock.
 struct ServerFacade{static ServerFacade& instance(){static ServerFacade f;return f;}
@@ -116,7 +123,7 @@ namespace ALE{
  template<class T>T* CHECKOBJ(lua_State* l,int i){return std::get<T*>(l->args.at(i));}
  void Push(lua_State* l,bool v){l->result=v;}void Push(lua_State* l,std::string const& v){l->snapshot=v;}
 }
-''' + native + follow_lua + attack_native + attack_lua + r'''
+''' + native + follow_lua + attack_native + attack_lua + follow_time + r'''
 struct AttackFixture{
  Player* bot;AI* botAI;Context* context=&::context;
  bool Attack(Unit* p){if(!p)return false;++attacks;attacked=p->id;return true;}
@@ -160,7 +167,7 @@ int main(){
  Player bot,leader,master;bot.id=1;leader.id=1000;master.id=999;leader.target={998};master.target={997};leader.x=20;
  Unit enemy,other;enemy.id=998;other.id=997;
  units={{1,&bot},{1000,&leader},{999,&master},{998,&enemy},{997,&other}};
- Group group;bot.group=leader.group=&group;AI ai;bot.ai=&ai;ai.master=&master;
+ Group group;bot.group=leader.group=&group;AI ai;bot.ai=&ai;ai.master=&master;ai.bot=&bot;
  // Reproduce the pinned legacy routing with a different consenting leader:
  // neither action uses that leader until the scoped native branch is entered.
  assert((AttackFixture{&bot,&ai}.Execute())&&attacked==other.id&&attacked!=leader.target.n);
@@ -233,6 +240,43 @@ int main(){
  assert(receipt.numbers["arrived_at_ms"]==arrived.wall&&receipt.numbers["actor_displacement"]==11);
  leader.instance=3;lua_State replaced;replaced.args=receipt.args;
  assert(LuaUnit::ReadSoulCoordinationFollow(&replaced,&bot)==1&&replaced.nils==1);leader.instance=0;
+ // Execute the actual v5 follow capture; no HTTP/command return counts time.
+ for(int fault=0;fault<22;fault++){
+  auto scope=AiMmoCoordinationNative::Capture(&bot,&leader,"do follow");assert(scope);
+  scope->decision=decision();scope->expires=scope->observed+44000;
+  AiMmoCoordinationTime::ledger=AiMmoCoordinationTime::Ledger{};
+  AiMmoCoordinationTime::ledger.Begin(*scope,scope->observed);
+  AiMmoCoordinationTime::ledger.Returned(*scope,10,scope->observed,true);
+  bot.spline.id=11;bot.motion.type=FOLLOW_MOTION_TYPE;bot.motion.follow.target=&leader;
+  AiMmoNativeTime::Sample s;s.body=1;s.boot=scope->boot;s.generation=scope->generation;s.wall=scope->observed+100;s.eligible=true;
+  if(fault==1)s.eligible=false;
+  if(fault==2)s.lease="original-other-lease";
+  if(fault==3)bot.duel=&bot;
+  if(fault==4)bot.combat=true;
+  if(fault==5)bot.casting=true;
+  if(fault==6)bot.spline.finalized=true;
+  if(fault==7)bot.spline.id=10;
+  if(fault==8)s.boot="other";
+  if(fault==9)s.generation++;
+  if(fault==10)s.wall=scope->expires;
+  if(fault==11)leader.instance=1;
+  if(fault==12)leader.phase=2;
+  if(fault==13)group.leader={999};
+  if(fault==14)bot.motion.type=CHASE_MOTION_TYPE;
+  if(fault==15)bot.motion.follow.target=&master;
+  if(fault==16)bot.teleport=true;
+  if(fault==17)leader.alive=false;
+  if(fault==18)s.wall=scope->observed+1001;
+  if(fault==19)bot.session.bot=false;
+  if(fault==20){AiMmoCoordinationTime::ledger.ObserveMotion(1,scope->generation,scope->decision,scope->observed+50,12);}
+  if(fault==21)ai.real=true;
+  AiMmoNativeTime::CaptureCoordinationFollow(&ai,s);assert((!s.decision.empty())==(fault==0));
+  if(fault==0){assert(s.adapter=="coordination"&&s.lease.empty()&&s.target==1000&&s.snapshot==scope->snapshot&&
+    s.expires==scope->expires&&s.moving&&s.motion==11&&s.peerGeneration==scope->peerGeneration);}
+  bot.duel=nullptr;bot.combat=bot.casting=bot.teleport=bot.spline.finalized=ai.real=false;
+  bot.session.bot=leader.alive=true;leader.instance=0;leader.phase=1;group.leader={1000};
+  bot.spline.id=10;bot.motion.type=FOLLOW_MOTION_TYPE;bot.motion.follow.target=&leader;
+ }
  // Actual before/after impact functions and actual Lua serialization. These
  // are native doubles, not invented live gameplay evidence.
  bot.victim=&enemy;CleanDamage clean;SpellInfo info;
