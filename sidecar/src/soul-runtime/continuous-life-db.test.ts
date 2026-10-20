@@ -93,6 +93,8 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const store=new ContinuousLifeStore(db),now=Date.now();
     await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
       VALUES(92,92,92,'RouteRetryFixture','{}','alliance','fixture')`);
+    await db.query(`INSERT INTO soul_playerbot(soul_id,character_guid,account_id,race,class,level)
+      VALUES(92,192,92,1,1,20)`);
     const location={map:1,zone:141,x:10,y:20,z:30,source:"persisted_character_position"};
     const quest={id:45,stage:"objectives_incomplete",progress:[{kind:"item",slot:1,current:0,required:1}],
       objective_route_hint:null,minimum_reward_poi_distance_yards:null};
