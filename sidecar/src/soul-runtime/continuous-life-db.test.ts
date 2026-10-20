@@ -11,6 +11,7 @@ import { SoulLifeEventSchema, SoulLifeDecisionSchema } from "./continuous-life.t
 import type { DungeonConsent } from "./dungeon-consent.ts";
 import { inspectGatheringLifecycles } from "./gathering-lifecycle.ts";
 import {inspectAppraisalRecovery} from "./recovery-evidence.ts";
+import {deferUnavailableQuestRoutes} from "./quest-route-retry.ts";
 
 describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul life MySQL lifecycle", () => {
   const schema = `ai_mmo_life_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -86,6 +87,39 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(await store.listQuestExecutionCandidates(absentBoot, cohort)).toEqual([]);
     expect(await store.listQuestExecutionCandidates(absentBoot)).toEqual([]);
     expect(await store.listQuestExecutionCandidates(absentBoot, cohort.slice(1))).toEqual([]);
+  });
+
+  test("native unavailable-route deferral uses real MySQL target, body and original terminal bindings",async()=>{
+    const store=new ContinuousLifeStore(db),now=Date.now();
+    await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+      VALUES(92,92,92,'RouteRetryFixture','{}','alliance','fixture')`);
+    const location={map:1,zone:141,x:10,y:20,z:30,source:"persisted_character_position"};
+    const quest={id:45,stage:"objectives_incomplete",progress:[{kind:"item",slot:1,current:0,required:1}],
+      objective_route_hint:null,minimum_reward_poi_distance_yards:null};
+    const observed={...event(crypto.randomUUID(),92),kind:"quest.snapshot",audience:"self" as const,
+      payload:{eligible_target_ids:[45],available_adapters:["quest"],eligible_quests:[quest],character_location:location}};
+    await store.ingest(observed);
+    const planned=decision(observed.event_id);
+    await store.commit((await store.claim("route-retry",92))!,planned);
+    const lease=crypto.randomUUID();
+    await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
+      soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,issued_at,expires_at)
+      VALUES(?,?,1,?,92,'quest',45,'boot-1',192,1,'issued',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
+      [lease,planned.activity!.activity_id,planned.decision_id,now-5000,now+295000]);
+    const ended={...observed,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),kind:"quest.execution.failed",
+      payload:{...observed.payload,quest_id:45,execution_lease_id:lease,activity_id:planned.activity!.activity_id,
+        activity_version:1,reason:"native_lease_retired",native_retirement_reason:"objective_poi_unavailable",
+        native_objective_clear_observed_at_ms:now-1000}};
+    await store.ingest(ended);
+    expect((await deferUnavailableQuestRoutes(db,observed,192)).payload.eligible_target_ids).toEqual([]);
+    for(const change of [{actor_generation:2},{source:{...observed.source,boot_id:"other-boot"}},{soul_id:2,actor_soul_id:2}])
+      expect((await deferUnavailableQuestRoutes(db,{...observed,...change},192)).payload.eligible_target_ids).toEqual([45]);
+    expect((await deferUnavailableQuestRoutes(db,observed,193)).payload.eligible_target_ids).toEqual([45]);
+    await db.query(`UPDATE soul_life_event SET payload_json=JSON_SET(payload_json,'$.activity_version',99) WHERE event_id=?`,[ended.event_id]);
+    expect((await deferUnavailableQuestRoutes(db,observed,192)).payload.eligible_target_ids).toEqual([45]);
+    await db.query(`UPDATE soul_life_event SET payload_json=JSON_SET(payload_json,'$.activity_version',1) WHERE event_id=?`,[ended.event_id]);
+    await db.query("UPDATE soul_activity_execution_lease SET state='completed' WHERE lease_id=?",[lease]);
+    expect((await deferUnavailableQuestRoutes(db,observed,192)).payload.eligible_target_ids).toEqual([45]);
   });
 
   test("original model failure atomically records one interruption and joins a context-preserving own retry",async()=>{

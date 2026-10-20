@@ -174,6 +174,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
         gathering_observations: event.payload.gathering_observations,
         gathering_execution_receipt: event.payload.gathering_execution_receipt,
         character_location: event.payload.character_location,
+        quest_route_deferrals: event.payload.quest_route_deferrals,
         ...(!continuing ? { available_adapters: event.payload.available_adapters,
           recovery: event.payload.recovery, duel_observations: event.payload.duel_observations,
           party_departure: event.payload.party_departure } : {}),

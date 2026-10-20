@@ -18,6 +18,7 @@ import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
 import { jevConfig } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints, nearbyKillRouteHints, killRouteHint } from "./quest-opportunities.ts";
+import { deferUnavailableQuestRoutes } from "./quest-route-retry.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 import { GatheringObservationSchema, gatheringExecutionBodies } from "./gathering.ts";
 import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./party-departure.ts";
@@ -107,7 +108,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
   // persisted observations, not a live readiness check or execution authority.
   const [bodies] = await db.execute<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid,
       c.level character_level,c.class character_class,c.race character_race,
-      c.map character_map,c.zone character_zone
+      c.map character_map,c.zone character_zone,c.position_x,c.position_y,c.position_z
     FROM soul_playerbot p
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
     JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
@@ -194,7 +195,9 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
       if (mapped[0]) duels.push(peer);
     }
   }
-  return SoulLifeEventSchema.parse({
+  const position = z.object({ position_x: z.number().finite(), position_y: z.number().finite(),
+    position_z: z.number().finite() }).safeParse(body);
+  const hydrated = SoulLifeEventSchema.parse({
     ...event,
     payload: {
       ...event.payload,
@@ -204,6 +207,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
         source: "persisted_character_record" } : null,
       character_location: location.success
         ? { map: location.data.character_map, zone: location.data.character_zone,
+          ...(position.success ? { x: position.data.position_x, y: position.data.position_y, z: position.data.position_z } : {}),
           source: "persisted_character_position" } : null,
       quest_execution_constraints: { lease_window_ms: 300_000, reward_route_same_map_only: true,
         native_path_required: true, recovery_teleport_allowed: false,
@@ -244,6 +248,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
         ...(encounterOffer ? ["dungeon_encounter"] : []),...(loot?["dungeon_loot"]:[])],
     },
   });
+  return body ? deferUnavailableQuestRoutes(db, hydrated, Number(body.character_guid)) : hydrated;
 }
 
 export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: Infer, workerId: string, soulId?: number,
