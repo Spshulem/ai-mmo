@@ -4,6 +4,16 @@ local P={pending=0,jobs={},active={},cooldown={},sequence=0,cursor=0}
 AI_MMO.soul_pvp=P
 local Chat=AI_MMO.chat_runtime
 local cohort={}
+local function claim_deadline(body,job,now)
+    if type(body)~='string' then return nil end
+    local raw=body:match('"claim_expires_at_ms"%s*:%s*(%d+)%s*[,}]')
+    local deadline=raw and tonumber(raw) or nil
+    -- The sidecar reports its existing deadline; this never creates or renews
+    -- consent. Missing metadata keeps the old immediate-only behavior.
+    if not deadline or deadline<=now*1000 or
+        deadline>(now+16)*1000 or deadline%1~=0 then return nil end
+    return math.min(deadline,job.deadline*1000)
+end
 local function parse(value,team)
     if not value or value=='' then return true end
     local n=0
@@ -54,7 +64,8 @@ function P.request(p,now)
     end
     local function current()
         local fresh=Chat.resolve(actor)
-        if live() and fresh and fresh:ReadSoulWarsongOpportunity()==snapshot then return fresh end
+        if live() and fresh and AI_MMO.native_sessions==native and native.ready and native.boot_id==job.boot and
+            fresh:ReadSoulWarsongOpportunity()==snapshot then return fresh end
     end
     local function receipt(outcome)
         job.outcome=outcome;job.receiptPending=true
@@ -73,9 +84,25 @@ function P.request(p,now)
     },nil,function(code,body)
         if not live() or job.stage~='deciding' then return end
         job.stage='decided'
-        if not current() or code~=200 or AI_MMO.json_get_string(body or '', 'choice')~='accept' or
+        if code~=200 or AI_MMO.json_get_string(body or '', 'choice')~='accept' or
             AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then finish();return end
-        job.stage='claiming'
+        job.claimDeadline=claim_deadline(body,job,os.time())
+        if type(body)=='string' and body:find('"claim_expires_at_ms"',1,true) and not job.claimDeadline then finish();return end
+        job.stage='accepted'
+        job.advance=function()
+        if not live() or job.stage~='accepted' then return end
+        if job.claimDeadline and os.time()*1000>=job.claimDeadline then finish();return end
+        local fresh=Chat.resolve(actor)
+        if not fresh or AI_MMO.native_sessions~=native or not native.ready or native.boot_id~=job.boot then finish();return end
+        local observed=fresh:ReadSoulWarsongOpportunity()
+        if observed~=snapshot then
+            -- No authority exists yet. A transient busy/packet/load condition
+            -- may recover inside this original window, but changed scope ends
+            -- the attempt and a missing deadline cannot authorize waiting.
+            if observed~=nil or not job.claimDeadline then finish() end
+            return
+        end
+        job.stage='claiming' -- one attempt; never retry a failed/uncertain claim
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
             decision_id=id,character_guid=guid,player_guid=guid,snapshot=snapshot,
         },nil,function(status,result)
@@ -91,6 +118,8 @@ function P.request(p,now)
             print('[ai-mmo] soul_pvp queue_dispatch='..outcome)
             finish()
         end)
+        end
+        job.advance()
     end)
     end
     -- Reconcile the native absence before asking for another choice. This also
@@ -110,6 +139,16 @@ function P.request(p,now)
     end)
     CreateLuaEvent(finish,60000,1)
     return true
+end
+
+function P.advance(now)
+    for _,job in pairs(P.jobs) do
+        if now>=job.deadline then job.finish()
+        elseif job.stage=='accepted' then
+            local ok=pcall(job.advance)
+            if not ok then job.finish() end
+        end
+    end
 end
 
 function P.observe(guid,job)
@@ -170,9 +209,7 @@ function P.observe(guid,job)
 end
 
 function P.tick(players,now)
-    for _,job in pairs(P.jobs) do
-        if now>=job.deadline then job.finish() end
-    end
+    P.advance(now)
     for guid,job in pairs(P.active) do pcall(P.observe,guid,job) end
     local total=math.min(#players,Chat.MAX_PLAYERS)
     if total==0 then return end
@@ -187,14 +224,16 @@ function P.tick(players,now)
     end
 end
 if next(cohort) then
-    local nextPoll=0
+    local nextPoll,nextAdvance=0,0
     local function drive()
         local now=os.time()
+        -- At most two accepted jobs; do not scan the population every second.
+        if now>=nextAdvance then nextAdvance=now+1;P.advance(now) end
         if now<nextPoll then return end
         nextPoll=now+15
         P.tick(GetPlayersInWorld() or {},now)
     end
     print('[ai-mmo] soul_pvp loaded; independent_queue_choices=true; cohort_cap=20; world_update_recovery=true')
-    CreateLuaEvent(drive,15000,0)
+    CreateLuaEvent(drive,1000,0)
     RegisterServerEvent(13,drive)
 end

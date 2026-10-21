@@ -226,7 +226,18 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         [JSON.stringify({...choice,model:evaluated?.value?evaluated.observation.model:env.MODEL_CHATTER,tokens_in:output.tokensIn,tokens_out:output.tokensOut}),choice.action?'ready':'observed',q.decision_id]);
       if(candidate&&evaluated) await recordJudgment(db,candidate,evaluated.observation,choice,updated.affectedRows===1,reasoningLatency);
       if(updated.affectedRows!==1) return c.json({error:'decision_expired'},409);
-      return c.json({...choice,decision_id:q.decision_id});
+      let claimExpiresAtMs:number|undefined;
+      if(choice.action==='queue_warsong'){
+        // Return the original persisted ready deadline. Native may wait for
+        // identical-scope readiness, but cannot renew consent or retry a claim.
+        const [ready]=await db.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(deadline)*1000 expires_at_ms
+          FROM soul_authority_decision WHERE decision_id=? AND state='ready' AND deadline>NOW(3)`,[q.decision_id]);
+        claimExpiresAtMs=Number(ready[0]?.expires_at_ms);
+        if(!Number.isSafeInteger(claimExpiresAtMs)||claimExpiresAtMs<=0)
+          return c.json({error:'approval_not_current'},409);
+      }
+      return c.json({...choice,decision_id:q.decision_id,
+        ...(claimExpiresAtMs===undefined?{}:{claim_expires_at_ms:claimExpiresAtMs})});
     }catch(e){
       if(candidate&&evaluated) await recordJudgment(db,candidate,evaluated.observation,null,false,0);
       await db.execute("UPDATE soul_authority_decision SET state='failed' WHERE decision_id=? AND state='thinking'",[q.decision_id]);

@@ -174,6 +174,7 @@ jobs:
           lua5.2 lua/tests/owned_auction_pickup_test.lua
           lua5.2 lua/tests/owned_auction_travel_test.lua
           lua5.2 lua/tests/soul_pvp_test.lua
+          lua5.2 lua/tests/soul_pvp_admission_test.lua
           lua5.2 lua/tests/continuous_life_quest_bridge_test.lua
           lua5.2 lua/tests/continuous_life_delivery_recovery_test.lua
           lua5.2 lua/tests/heartbeat_transport_test.lua

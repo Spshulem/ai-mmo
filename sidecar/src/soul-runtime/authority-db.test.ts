@@ -808,7 +808,14 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
     // only fixture history, never a live realm timestamp or authority permit.
     await db.query("UPDATE soul_authority_decision SET created_at=TIMESTAMPADD(SECOND,-901,NOW(3))");
     const app=createAuthorityRoute(()=>db,choose);
-    expect((await post(app,'/decide',q)).status).toBe(200);
+    const accepted=await post(app,'/decide',q);
+    expect(accepted.status).toBe(200);
+    const acceptedBody=await accepted.json() as {claim_expires_at_ms:number};
+    const [[readyDeadline]]=await db.query<any[]>(`SELECT UNIX_TIMESTAMP(deadline)*1000 expires_ms,
+      UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_authority_decision WHERE decision_id=?`,[q.decision_id]);
+    expect(acceptedBody.claim_expires_at_ms).toBe(Number(readyDeadline.expires_ms));
+    expect(acceptedBody.claim_expires_at_ms-Number(readyDeadline.now_ms)).toBeGreaterThan(0);
+    expect(acceptedBody.claim_expires_at_ms-Number(readyDeadline.now_ms)).toBeLessThanOrEqual(15000);
     const claim={decision_id:q.decision_id,character_guid:101,player_guid:101,snapshot:q.snapshot};
     expect((await post(app,'/claim',claim)).status).toBe(200);
     expect((await post(app,'/receipt',{...claim,snapshot:undefined,outcome:'issued'})).status).toBe(200);
