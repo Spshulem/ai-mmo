@@ -63,7 +63,7 @@ const RuntimeEvent = MatchIdentity.extend({
   entity_id: z.string().min(1).max(128).nullable().optional(),
   native_guid: z.string().regex(/^\d+$/).max(20).nullable().optional(),
   observed_at_ms: z.number().int().nonnegative(),
-  payload: z.record(z.unknown()).default({}),
+  payload: z.record(z.string(), z.unknown()).default({}),
 }).strict();
 const EventBatch = z.object({
   events: z.array(RuntimeEvent).min(1).max(100),

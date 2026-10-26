@@ -28,7 +28,7 @@ export const SoulLifeEventSchema = z.object({
   audience: z.enum(["self", "private", "group", "public"]),
   authority: z.enum(["observed", "claimed", "interpreted"]),
   payload_version: z.number().int().min(1).max(65535),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 }).strict()
   .refine((event) => event.observed_at_ms >= event.occurred_at_ms, "observation predates occurrence")
   .refine((event) => event.audience !== "self" || event.actor_soul_id === event.soul_id,

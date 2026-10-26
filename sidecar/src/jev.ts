@@ -22,7 +22,7 @@ export const JevResponseSchema = z.object({
   model: z.literal(JEV_MODEL),
   answers: z.object({
     action: z.object({ type: z.literal("choice"), choice: z.string(), confidence: probability,
-      probabilities: z.record(probability) }),
+      probabilities: z.record(z.string(), probability) }),
     revise: z.object({ type: z.literal("noul"), noul: probability }),
     reflect: z.object({ type: z.literal("noul"), noul: probability }),
   }),
