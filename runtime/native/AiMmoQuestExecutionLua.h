@@ -6,6 +6,13 @@
 
 namespace LuaPlayer
 {
+inline void PushOwnedQuestTimestamp(lua_State* L, uint64_t value)
+{
+    // ALE::Push(uint64_t) creates userdata. The Lua witness consumers require
+    // numeric milliseconds; never round an out-of-range value into evidence.
+    if (value > 9007199254740991ULL) lua_pushnil(L);
+    else lua_pushnumber(L, static_cast<double>(value));
+}
 inline int RevokeOwnedQuestExecution(lua_State* L, Player* p)
 {
     auto request = AiMmoQuestActivity::Parse(ALE::CHECKVAL<std::string>(L, 2));
@@ -39,7 +46,7 @@ inline int ReadOwnedQuestExecution(lua_State* L, Player* p)
     // Additional return preserves the existing phase-only API. Reading never
     // reevaluates or retires authority and exposes no peer or mutable pointer.
     ALE::Push(L, ai->questActivity.ObserveRetirementReason(*request));
-    ALE::Push(L, ai->questActivity.ObserveObjectiveClearAt(*request));
+    PushOwnedQuestTimestamp(L, ai->questActivity.ObserveObjectiveClearAt(*request));
     auto trace=ai->questActivity.ObserveAcquisition(*request);
     if(!trace)lua_pushnil(L);
     else
@@ -58,7 +65,7 @@ inline int ReadOwnedQuestExecution(lua_State* L, Player* p)
         {lua_pushnumber(L,trace->counts[i]);lua_rawseti(L,-2,int(i+1));}
         lua_setfield(L,-2,"counts");
     }
-    ALE::Push(L, ai->questActivity.ObserveObjectiveCompleteAt(*request));
+    PushOwnedQuestTimestamp(L, ai->questActivity.ObserveObjectiveCompleteAt(*request));
     return 5;
 }
 }
