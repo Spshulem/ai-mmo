@@ -1,7 +1,36 @@
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
+import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
+
+test("OpenAI structured outputs preserve Zod 4 schema and response validation", () => {
+  const schema = z.object({
+    choice: z.enum(["quest", "decline"]),
+    target: z.number().int().positive().nullable(),
+  }).strict();
+  const format = zodResponseFormat(schema, "validation_boundary");
+  expect(format.type).toBe("json_schema");
+  expect(format.json_schema).toMatchObject({
+    name: "validation_boundary", strict: true,
+    schema: {
+      type: "object", additionalProperties: false, required: ["choice", "target"],
+      properties: { choice: { type: "string", enum: ["quest", "decline"] } },
+    },
+  });
+  const parsed = format.$parseRaw('{"choice":"quest","target":7}');
+  const choice: "quest" | "decline" = parsed.choice;
+  expect(choice).toBe("quest");
+  expect(parsed.target).toBe(7);
+  expect(format.$parseRaw('{"choice":"decline","target":null}')).toEqual({ choice: "decline", target: null });
+  for (const raw of [
+    '{"choice":"quest"}',
+    '{"choice":"forced","target":7}',
+    '{"choice":"quest","target":"7"}',
+    '{"choice":"quest","target":-1}',
+    '{"choice":"quest","target":7,"extra":true}',
+  ]) expect(() => format.$parseRaw(raw)).toThrow();
+});
 
 test("oversized constrained collections reject before allocating per-item issues", () => {
   let visited = 0;
