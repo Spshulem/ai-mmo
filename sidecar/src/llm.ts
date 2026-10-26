@@ -99,18 +99,18 @@ export async function complete(opts: CompleteOpts): Promise<{
   }
 }
 
-export async function completeStructured<T extends z.ZodTypeAny>(opts: {
+export async function completeStructured<T>(opts: {
   model: string;
   system: string;
   user: string;
-  schema: T;
+  schema: z.ZodType<T>;
   schemaName: string;
   maxTokens?: number;
   signal?: AbortSignal;
   reasoningEffort?: ReasoningEffort;
   budgetClass?: ModelBudgetClass;
 }): Promise<{
-  parsed: z.infer<T>;
+  parsed: T;
   tokensIn?: number;
   tokensOut?: number;
 }> {

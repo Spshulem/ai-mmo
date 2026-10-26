@@ -3,13 +3,31 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
+import type { completeStructured } from "./llm.ts";
+
+const choiceSchema = z.object({
+  choice: z.enum(["quest", "decline"]),
+  target: z.number().int().positive().nullable(),
+}).strict();
+
+// Type-only call contract: this function is never invoked and cannot call a provider.
+function inferredStructuredCall(complete: typeof completeStructured) {
+  return complete({ model: "fixture", system: "fixture", user: "fixture",
+    schema: choiceSchema, schemaName: "validation_boundary" });
+}
+
+test("shared structured wrapper infers schema output without a cast", () => {
+  type Decision = Awaited<ReturnType<typeof inferredStructuredCall>>["parsed"];
+  const parsed: Decision = { choice: "quest", target: 7 };
+  const choice: "quest" | "decline" = parsed.choice;
+  expect(choice).toBe("quest");
+  // @ts-expect-error the inferred schema excludes unoffered choices
+  const invalid: Decision = { choice: "forced", target: 7 };
+  expect(choiceSchema.safeParse(invalid).success).toBe(false);
+});
 
 test("OpenAI structured outputs preserve Zod 4 schema and response validation", () => {
-  const schema = z.object({
-    choice: z.enum(["quest", "decline"]),
-    target: z.number().int().positive().nullable(),
-  }).strict();
-  const format = zodResponseFormat(schema, "validation_boundary");
+  const format = zodResponseFormat(choiceSchema, "validation_boundary");
   expect(format.type).toBe("json_schema");
   expect(format.json_schema).toMatchObject({
     name: "validation_boundary", strict: true,
