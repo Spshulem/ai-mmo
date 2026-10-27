@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
+apply_once = setup[setup.index('apply_once() {'):setup.index('\n}\n', setup.index('apply_once() {')) + 3]
 source = (root / 'runtime/native/AiMmoSoulPvpLua.h').read_text()
 binding = source[source.index('inline int ReadSoulWarsongOpportunity('):
                  source.index('inline int ReadSoulWarsongProgress(')]
@@ -71,13 +73,35 @@ with tempfile.TemporaryDirectory(prefix='pvp-idle-boundary-') as directory:
     subprocess.run([str(work / 'test')], check=True)
     target = work / 'src/LuaEngine/LuaFunctions.cpp'
     target.parent.mkdir(parents=True)
-    target.write_text('    { "ReadSoulWarsongProgress", &LuaPlayer::ReadSoulWarsongProgress },\n')
     patch = root / 'runtime/patches/mod-ale-soul-pvp-idle.patch'
-    subprocess.run(['git', 'apply', '--check', str(patch)], cwd=work, check=True)
-    subprocess.run(['git', 'apply', str(patch)], cwd=work, check=True)
-    subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)], cwd=work, check=True)
-    assert target.read_text().count('&LuaPlayer::ReadSoulWarsongIdle') == 1
-setup = (root / 'scripts/setup-playerbots-runtime.sh').read_text()
+    registry = '''static const luaL_Reg PlayerMethods[] = {
+    { "ReadSoulWarsongOpportunity", &LuaPlayer::ReadSoulWarsongOpportunity },
+    { "QueueSoulWarsong", &LuaPlayer::QueueSoulWarsong },
+    { "ReadSoulWarsongProgress", &LuaPlayer::ReadSoulWarsongProgress },
+    { "IssueSoulGroupCommand", &LuaPlayer::IssueSoulGroupCommand },
+    { "ReadSoulChatAuthority", &LuaPlayer::ReadSoulChatAuthority },
+    { nullptr, nullptr }
+};
+'''
+    # Real registries have content on both sides and move as other patches land.
+    # A one-line file incorrectly accepts a hunk anchored to the file boundary.
+    for offset in (40, 5000):
+        original = '// Earlier Lua bindings\n' * offset + registry + '// Later Lua bindings\n'
+        target.write_text(original)
+        subprocess.run(['git', 'apply', '--check', str(patch)], cwd=work, check=True)
+        for _ in range(2):
+            subprocess.run(['bash', '-c', 'set -euo pipefail\n' + apply_once +
+                            '\napply_once "$1" "$2" "$3" "$4"', 'test', str(work),
+                            str(patch), 'src/LuaEngine/LuaFunctions.cpp',
+                            '{ "ReadSoulWarsongIdle", &LuaPlayer::ReadSoulWarsongIdle }'], check=True)
+            assert target.read_text().count('&LuaPlayer::ReadSoulWarsongIdle') == 1
+        subprocess.run(['git', 'apply', '--reverse', '--check', str(patch)], cwd=work, check=True)
+        subprocess.run(['git', 'apply', '--reverse', str(patch)], cwd=work, check=True)
+        assert target.read_text() == original
+    # Do not silently install against a mismatched prerequisite registry.
+    target.write_text(original.replace('&LuaPlayer::QueueSoulWarsong', '&LuaPlayer::ChangedQueue'))
+    rejected = subprocess.run(['git', 'apply', '--check', str(patch)], cwd=work, capture_output=True)
+    assert rejected.returncode != 0
 assert '"$PROJECT_ROOT/runtime/patches/mod-ale-soul-pvp-idle.patch"' in setup
 assert "'{ \"ReadSoulWarsongIdle\", &LuaPlayer::ReadSoulWarsongIdle }'" in setup
 print('Actual native idle reader, unchanged admission, transition fencing and registration PASS')
