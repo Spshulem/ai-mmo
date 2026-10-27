@@ -3,7 +3,7 @@
 
 import { config } from "dotenv";
 import { resolve } from "node:path";
-import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { generateSyntheticPlayerProfile } from "../src/living-population.ts";
 
 config({ path: resolve(import.meta.dir, "../../.env") });
@@ -22,6 +22,11 @@ const LAST_NAMES = [
   "Reed", "Sawyer", "Turner", "Underwood", "Vale", "Walker", "Young", "Zimmer",
   "Archer", "Brooks", "Cole", "Dawson", "Emery", "Flynn", "Gray", "Hart",
   "Ingram", "James", "Knox", "Lane", "Morris", "North", "Price", "Rowan",
+  "Abbott", "Bishop", "Cross", "Drake", "Everett", "Fields", "Gibson", "Holland",
+  "Iverson", "Jennings", "King", "Lowell", "Mitchell", "Noble", "Oakley", "Pierce",
+  "Quincy", "Rhodes", "Sutton", "Thatcher", "Ulrich", "Vaughn", "West", "York",
+  "Adler", "Blake", "Cannon", "Dunlap", "Farley", "Goodwin", "Holt", "Kendall",
+  "Lloyd", "Madden", "Norris", "Pope", "Riggs", "Stone", "Tyler", "Wells",
 ] as const;
 const RACES = ["Human", "Dwarf", "NightElf", "Gnome", "Draenei", "Orc", "Troll", "Tauren", "Undead", "BloodElf"] as const;
 const CLASSES = ["warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"] as const;
@@ -34,6 +39,12 @@ interface PopulationCountRow extends RowDataPacket {
 
 interface AdvisoryLockRow extends RowDataPacket {
   acquired: number | string | null;
+}
+
+interface PopulationPlan {
+  existing: number;
+  reusable: number;
+  needed: number;
 }
 
 export function scaledSoulName(index: number): string {
@@ -56,25 +67,68 @@ export function scaledSoulPersona(name: string, index: number) {
   };
 }
 
-function targetArg(): number {
-  const flag = Bun.argv.find((item) => item.startsWith("--target="));
-  const target = Number(flag?.split("=", 2)[1] ?? process.env.LIVING_POPULATION_TARGET ?? 1000);
+function targetArg(): { target: number; mode: "total_souls" | "embodied_capacity" } {
+  const totalFlag = Bun.argv.find((item) => item.startsWith("--target="));
+  const embodiedFlag = Bun.argv.find((item) => item.startsWith("--target-embodied="));
+  if (totalFlag && embodiedFlag) throw new Error("use either --target or --target-embodied, not both");
+  const mode = embodiedFlag
+    ? "embodied_capacity" as const
+    : totalFlag
+      ? "total_souls" as const
+      : process.env.LIVING_EMBODIED_TARGET
+        ? "embodied_capacity" as const
+        : "total_souls" as const;
+  const target = Number(
+    embodiedFlag?.split("=", 2)[1]
+      ?? totalFlag?.split("=", 2)[1]
+      ?? (mode === "embodied_capacity" ? process.env.LIVING_EMBODIED_TARGET : process.env.LIVING_POPULATION_TARGET)
+      ?? 1000,
+  );
   if (!Number.isInteger(target) || target < 1 || target > FIRST_NAMES.length * LAST_NAMES.length) {
     throw new Error(`target must be an integer from 1 to ${FIRST_NAMES.length * LAST_NAMES.length}`);
   }
-  return target;
+  return { target, mode };
+}
+
+async function populationPlan(
+  connection: Pool | PoolConnection,
+  target: number,
+  mode: "total_souls" | "embodied_capacity",
+): Promise<PopulationPlan> {
+  if (mode === "total_souls") {
+    const [countRows] = await connection.execute<PopulationCountRow[]>(`SELECT COUNT(*) count FROM soul`);
+    const existing = Number(countRows[0]?.count ?? 0);
+    return { existing, reusable: 0, needed: Math.max(0, target - existing) };
+  }
+
+  const [mappedRows] = await connection.execute<PopulationCountRow[]>(
+    `SELECT COUNT(*) count FROM soul_playerbot`,
+  );
+  const [reusableRows] = await connection.execute<PopulationCountRow[]>(
+    `SELECT COUNT(*) count
+       FROM soul s
+       JOIN soul_player_profile pp ON pp.soul_id = s.id
+       LEFT JOIN soul_playerbot p ON p.soul_id = s.id
+      WHERE p.soul_id IS NULL
+        AND s.creature_guid IS NULL
+        AND s.is_adventurer = FALSE
+        AND JSON_EXTRACT(s.persona_json, '$.generated_without_model') = TRUE
+        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.soul_id = s.id)
+        AND NOT EXISTS (SELECT 1 FROM soul_program sp WHERE sp.soul_id = s.id)`,
+  );
+  const existing = Number(mappedRows[0]?.count ?? 0);
+  const reusable = Number(reusableRows[0]?.count ?? 0);
+  return { existing, reusable, needed: Math.max(0, target - existing - reusable) };
 }
 
 async function main(): Promise<void> {
   const apply = Bun.argv.includes("--apply");
-  const target = targetArg();
+  const { target, mode: targetMode } = targetArg();
   const populationSeed = process.env.LIVING_POPULATION_SEED ?? "ai-mmo-public-v1";
   const db = pool();
   if (!apply) {
-    const [countRows] = await db.execute<PopulationCountRow[]>(`SELECT COUNT(*) count FROM soul`);
-    const existingCount = Number(countRows[0]?.count ?? 0);
-    const needed = Math.max(0, target - existingCount);
-    console.log(JSON.stringify({ mode: "dry_run", target, existing: existingCount, to_create: needed, model_cost_usd: 0 }, null, 2));
+    const plan = await populationPlan(db, target, targetMode);
+    console.log(JSON.stringify({ mode: "dry_run", target_mode: targetMode, target, ...plan, to_create: plan.needed, model_cost_usd: 0 }, null, 2));
     return;
   }
 
@@ -92,10 +146,9 @@ async function main(): Promise<void> {
     lockHeld = true;
     await connection.beginTransaction();
     transactionOpen = true;
-    const [countRows] = await connection.execute<PopulationCountRow[]>(`SELECT COUNT(*) count FROM soul`);
-    const existingCount = Number(countRows[0]?.count ?? 0);
-    const needed = Math.max(0, target - existingCount);
-    console.log(JSON.stringify({ mode: "apply", target, existing: existingCount, to_create: needed, model_cost_usd: 0 }, null, 2));
+    const plan = await populationPlan(connection, target, targetMode);
+    const { existing: existingCount, needed } = plan;
+    console.log(JSON.stringify({ mode: "apply", target_mode: targetMode, target, ...plan, to_create: needed, model_cost_usd: 0 }, null, 2));
     if (needed === 0) {
       await connection.commit();
       transactionOpen = false;
@@ -138,7 +191,8 @@ async function main(): Promise<void> {
     if (made !== needed) throw new Error(`name pool exhausted after creating ${made} of ${needed}`);
     await connection.commit();
     transactionOpen = false;
-    console.log(`Applied ${made} zero-LLM simulated souls; durable population is now ${existingCount + made}.`);
+    const capacity = existingCount + plan.reusable + made;
+    console.log(`Applied ${made} zero-LLM simulated souls; ${targetMode === "embodied_capacity" ? "embodied capacity" : "durable population"} is now ${capacity}.`);
   } catch (error) {
     if (transactionOpen) await connection.rollback();
     throw error;

@@ -1,0 +1,21 @@
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -20,6 +20,7 @@
+ #include "ChannelMgr.h"
++#include "Config.h"
+ #include "DBCStores.h"
+ #include "DBCStructure.h"
+ #include "DatabaseEnv.h"
+ #include "Define.h"
+ #include "FleeManager.h"
+@@ -1481,3 +1482,9 @@
++    // Persistent soul bodies retain earned progress and their current party.
++    // Native questing/combat and the death recovery above still run. Explicit
++    // administrator commands remain separate from this automatic maintenance.
++    if (sConfigMgr->GetOption<bool>("AiPlayerbot.PreserveCharacterProgress", false))
++        return false;
++
+     // leave group if leader is rndbot
+     Group* group = bot->GetGroup();
+     if (group && !group->isLFGGroup() && IsRandomBot(group->GetLeader()))

@@ -1,0 +1,13 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -316,7 +316,9 @@
+             << " reagent_reason=" << reagentTravel.selectionReason
+             << " reagent_lease=" << reagentTravel.valid
+             << " world_tick_max_ms=" << sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable()
++            << " world_tick_last_ms=" << sWorldUpdateTime.GetLastUpdateTime()
++            << " world_tick_p95_ms=" << sWorldUpdateTime.GetPercentile(95)
+             << " activity_all=" << allowActive[ALL_ACTIVITY]
+             << " activity_all_ms=" << allowActiveCheckTimer[ALL_ACTIVITY]
+             << " activity_travel=" << allowActive[TRAVEL_ACTIVITY]
+             << " activity_travel_ms=" << allowActiveCheckTimer[TRAVEL_ACTIVITY]

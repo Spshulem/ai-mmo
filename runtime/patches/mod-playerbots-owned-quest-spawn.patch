@@ -1,0 +1,36 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -386,2 +386,32 @@
++    // An attributed kill objective needs a real spawn altitude. Projecting a
++    // 2D quest polygon from MAX_HEIGHT puts cave objectives on the roof.
++    if (data.pos == WorldPosition() && !data.commitmentId.empty())
++    {
++        auto const* quest = sObjectMgr->GetQuestTemplate(questId);
++        auto const& status = bot->getQuestStatusMap().at(questId);
++        float nearest = 1500.0f;
++        if (quest)
++            for (int index = 0; index < QUEST_OBJECTIVES_COUNT; ++index)
++            {
++                int32 entry = quest->RequiredNpcOrGo[index];
++                if (entry <= 0 || status.CreatureOrGOCount[index] >= quest->RequiredNpcOrGoCount[index]) continue;
++                // Reuse native spawn discovery only when choosing an owned
++                // objective, never on each movement tick or for the population.
++                for (auto const* spawn : WorldPosition(bot).getCreaturesNear(1500.0f, uint32(entry)))
++                {
++                    if (!spawn || !(spawn->phaseMask & bot->GetPhaseMask())) continue;
++                    WorldPosition position(spawn->mapid, spawn->posX, spawn->posY, spawn->posZ);
++                    float distance = bot->GetDistance(position);
++                    if (distance >= nearest) continue;
++                    nearest = distance; data.pos = position; data.objectiveIdx = index;
++                }
++            }
++        if (data.pos == WorldPosition())
++        {
++            botAI->rpgInfo.ChangeToIdle();
++            return false;
++        }
++        data.lastReachPOI = 0;
++    }
+     if (data.pos == WorldPosition())
+     {

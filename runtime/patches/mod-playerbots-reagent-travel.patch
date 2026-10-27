@@ -1,0 +1,86 @@
+diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.h b/src/Ai/Base/Actions/ChooseTravelTargetAction.h
+--- a/src/Ai/Base/Actions/ChooseTravelTargetAction.h
++++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.h
+@@ -26,2 +26,3 @@
+     bool Execute(Event event) override;
++    bool SetReagentTarget(uint32 spellId, uint32 itemId);
+     bool isUseful() override;
+diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
+--- a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
++++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
+@@ -8,2 +8,3 @@
+ #include "ChatHelper.h"
++#include "SpellMgr.h"
+ #include "LootObjectStack.h"
+diff --git a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
+--- a/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
++++ b/src/Ai/Base/Actions/ChooseTravelTargetAction.cpp
+@@ -12,1 +13,49 @@
++bool ChooseTravelTargetAction::SetReagentTarget(uint32 spellId, uint32 itemId)
++{
++    // Travel only: never purchases, trains, grants items or certifies completion.
++    botAI->reagentTravel.selectionMs = getMSTime();
++    botAI->reagentTravel.selectionResult = 2;
++    auto reject = [&](char const* reason) { botAI->reagentTravel.selectionReason = reason; return false; };
++    if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() ||
++        bot->GetGroup() || bot->InBattleground() || bot->InBattlegroundQueue() ||
++        bot->IsBeingTeleported() || !bot->HasSpell(spellId) ||
++        std::holds_alternative<NewRpgInfo::DoQuest>(botAI->rpgInfo.data))
++        return reject("actor_ineligible");
++    auto* oldTarget = context->GetValue<TravelTarget*>("travel target")->Get();
++    if (!oldTarget || oldTarget->isForced()) return reject("target_protected");
++    auto const* spell = sSpellMgr->GetSpellInfo(spellId);
++    if (!spell) return reject("spell_unavailable");
++    unsigned creates = 0;
++    for (auto const& effect : spell->Effects)
++        if (effect.Effect)
++        {
++            if (effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType) return reject("unsupported_effect");
++            ++creates;
++        }
++    if (creates != 1) return reject("unsupported_output");
++    uint32 needed = 0;
++    for (unsigned i = 0; i < MAX_SPELL_REAGENTS; ++i)
++        if (spell->Reagent[i] > 0 && uint32(spell->Reagent[i]) == itemId)
++        {
++            if (needed) return reject("duplicate_reagent");
++            needed = spell->ReagentCount[i];
++        }
++    if (!needed || bot->GetItemCount(itemId, true) >= needed) return reject("no_shortage");
++    TravelTarget next(botAI);
++    if (!SetNpcFlagTarget(&next, {UNIT_NPC_FLAG_VENDOR}, "", {itemId})) return reject("vendor_not_found");
++    if (!next.isActive()) return reject("target_inactive");
++    if (!next.getPosition()) return reject("position_unavailable");
++    if (next.getPosition()->GetMapId() != bot->GetMapId()) return reject("cross_map");
++    setNewTarget(&next, oldTarget);
++    // copyTarget calls setTarget, which resets radius. Apply to the owned target
++    // after copying so arrival means interaction range, not the RPG default.
++    oldTarget->setRadius(INTERACTION_DISTANCE);
++    // Bound this intention; do not keep a failed vendor trip forced indefinitely.
++    oldTarget->setExpireIn(5 * MINUTE * IN_MILLISECONDS);
++    botAI->reagentTravel.Start(getMSTime(), spellId, itemId, needed, oldTarget->getEntry());
++    botAI->reagentTravel.selectionResult = 1;
++    botAI->reagentTravel.selectionReason = "none";
++    return true;
++}
++
+ bool ChooseTravelTargetAction::Execute(Event /*event*/)
+diff --git a/src/Ai/Base/Actions/GoAction.cpp b/src/Ai/Base/Actions/GoAction.cpp
+--- a/src/Ai/Base/Actions/GoAction.cpp
++++ b/src/Ai/Base/Actions/GoAction.cpp
+@@ -20,1 +20,15 @@
++    // Independent souls may request this narrow action for themselves only.
++    // Keep the ordinary go command's master requirement unchanged.
++    std::string const reagentParam = event.getParam();
++    if (reagentParam.rfind("reagent ", 0) == 0)
++    {
++        if (event.getOwner() != bot) return false;
++        std::istringstream args(reagentParam.substr(8));
++        uint64 spell = 0, item = 0;
++        std::string extra;
++        if (!(args >> spell >> item) || (args >> extra) ||
++            !spell || spell > 0xffffffffULL || !item || item > 0xffffffffULL)
++            return false;
++        return ChooseTravelTargetAction(botAI).SetReagentTarget(uint32(spell), uint32(item));
++    }
+     Player* master = GetMaster();

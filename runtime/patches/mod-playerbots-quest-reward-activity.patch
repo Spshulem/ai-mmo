@@ -1,0 +1,12 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4956,4 +4956,7 @@
+     bool const eligible = owned && !owned->commitmentId.empty() &&
+-        bot->GetQuestStatus(owned->questId) == QUEST_STATUS_INCOMPLETE &&
++        // Ready for turn-in is not rewarded. Retain the original bounded
++        // authority to reach the giver; never renew the lease here.
++        (bot->GetQuestStatus(owned->questId) == QUEST_STATUS_INCOMPLETE ||
++         bot->GetQuestStatus(owned->questId) == QUEST_STATUS_COMPLETE) &&
+         !questControl.Revoked(owned->commitmentId) && QuestActivityEligible();
+     bool const leased = questActivity.Active(now, eligible, owned ? owned->questId : 0,

@@ -1,6 +1,6 @@
 --[[
   Soul observation — when the player does something nearby (kills a mob,
-  enters combat, groups, levels, dies, or reaches quest milestones), nearby
+  enters combat, levels, dies, or reaches quest milestones), nearby
   stationary souls and mapped Playerbots notice and remember it.
   The next time the player talks to one of them, the soul can reference
   what they saw.
@@ -16,6 +16,58 @@ local AI_MMO_ENTRY_MAX = 99999
 
 local OBSERVE_COOLDOWN = 10 -- seconds per player
 local lastObserve = {}      -- player_guid:event_kind -> next-allowed timestamp
+-- Fixed-cardinality, boot-local counters. Never log request bodies, raw native
+-- errors, names, addresses or credentials; observation failures are not retried.
+local delivery={started_ms=os.time()*1000,attempted=0,succeeded=0,local_backpressure=0,
+    timeout=0,http_request_unavailable=0,internal_token_unavailable=0,http_error=0,transport_error=0,
+    no_witnesses=0,witness_unavailable=0}
+AI_MMO.observation_delivery=delivery
+local nextFailureLog=0
+local allowedFailure={local_backpressure=true,timeout=true,http_request_unavailable=true,internal_token_unavailable=true}
+local function recordDelivery(status,headers)
+    status=tonumber(status) or 0
+    if status>=200 and status<300 then delivery.succeeded=delivery.succeeded+1;return end
+    local errorKind=type(headers)=='table' and headers.error or nil
+    local reason=allowedFailure[errorKind] and errorKind or (status>0 and 'http_error' or 'transport_error')
+    delivery[reason]=delivery[reason]+1
+    local now=os.time()
+    if now<nextFailureLog then return end
+    nextFailureLog=now+30
+    print(string.format('[ai-mmo] observation_delivery started_ms=%d attempted=%d succeeded=%d backpressure=%d timeout=%d http_unavailable=%d token_unavailable=%d http_error=%d transport_error=%d no_witnesses=%d witness_unavailable=%d',
+        delivery.started_ms,delivery.attempted,delivery.succeeded,delivery.local_backpressure,delivery.timeout,
+        delivery.http_request_unavailable,delivery.internal_token_unavailable,delivery.http_error,delivery.transport_error,
+        delivery.no_witnesses,delivery.witness_unavailable))
+end
+
+local function WitnessSnapshot(player)
+    local ok, result = pcall(function()
+        local instance, phase = player:GetInstanceId(), player:GetPhaseMask()
+        local characters, creatures = {}, {}
+        local function visible(unit)
+            return unit:IsInWorld() and unit:GetMapId() == player:GetMapId()
+                and unit:GetInstanceId() == instance
+                and bit32.band(unit:GetPhaseMask(), phase) ~= 0
+                and player:GetDistance(unit) <= 40
+        end
+        for _, unit in ipairs(player:GetPlayersInRange(40) or {}) do
+            if #characters >= 20 then break end
+            if visible(unit) and AI_MMO.is_playerbot_session(unit) then
+                characters[#characters + 1] = unit:GetGUIDLow()
+            end
+        end
+        for _, unit in ipairs(player:GetCreaturesInRange(40) or {}) do
+            if #creatures >= 20 then break end
+            if visible(unit) and unit:GetDBTableGUIDLow() >= AI_MMO_GUID_MIN then
+                creatures[#creatures + 1] = unit:GetDBTableGUIDLow()
+            end
+        end
+        return { captured_at_ms = os.time() * 1000, instance = instance, phase = phase,
+            character_guids = characters, creature_guids = creatures }
+    end)
+    -- Missing native visibility methods disable observation rather than
+    -- falling back to map-only inference.
+    return ok and result or nil
+end
 
 -- Animation IDs for visible reaction:
 --   11 ONESHOT_LAUGH (witness cheers a kill)
@@ -49,27 +101,38 @@ local function ObserveNearby(player, eventKind, observation, reactionAnim)
     if not player or not player:IsInWorld() then return end
     local pid = player:GetGUIDLow()
     local now = os.time()
-    local throttleKey = tostring(pid) .. ":" .. eventKind
+    -- The pinned ALE binding can route global tostring through Player.__tostring;
+    -- formatting the numeric GUID directly avoids that binding collision.
+    local throttleKey = string.format("%u:%s", tonumber(pid) or 0, eventKind)
     if lastObserve[throttleKey] and lastObserve[throttleKey] > now then return end
     lastObserve[throttleKey] = now + OBSERVE_COOLDOWN
 
     -- Visible reaction first (cheap), memory write via sidecar after.
     if reactionAnim then ReactNearby(player, reactionAnim) end
 
+    -- The server cannot notify anyone without native event-time witnesses.
+    -- Avoid consuming shared HTTP capacity for its guaranteed no-op response.
+    local witnesses=WitnessSnapshot(player)
+    if not witnesses then delivery.witness_unavailable=delivery.witness_unavailable+1;return end
+    if #witnesses.character_guids==0 and #witnesses.creature_guids==0 then
+        delivery.no_witnesses=delivery.no_witnesses+1;return
+    end
     local body = {
         player_guid = pid,
         player_name = player:GetName(),
+        actor_kind = AI_MMO.chat_runtime.actor_kind(player),
         map = player:GetMapId(),
         x = player:GetX(),
         y = player:GetY(),
         event_kind = eventKind,
         observation = observation,
+        witnesses = witnesses,
     }
-    AI_MMO.sidecar_post_async("/soul/observe", body, nil, function(status)
-        if status < 200 or status >= 300 then
-            print(string.format("[ai-mmo] soul observation write failed kind=%s status=%d",
-                eventKind, tonumber(status) or 0))
-        end
+    delivery.attempted=delivery.attempted+1
+    local completed=false
+    AI_MMO.sidecar_post_async("/soul/observe", body, nil, function(status,_,headers)
+        if completed then return end;completed=true
+        recordDelivery(status,headers)
     end)
 end
 
@@ -77,7 +140,7 @@ local function CreatureDescription(c)
     if not c then return "an unseen foe" end
     local name = c:GetName() or "a foe"
     local lvl = c:GetLevel() or 0
-    if lvl > 0 then return string.format("%s (level %d)", name, lvl) end
+    if lvl > 0 then return name .. " (level " .. lvl .. ")" end
     return name
 end
 
@@ -139,17 +202,6 @@ RegisterPlayerEvent(63, function(_event, player, quest)
     ObserveNearby(player, "quest", "accepted " .. QuestLabel(quest), 25)
 end)
 
--- ON_PLAYER_CAN_GROUP_INVITE = 55. This is observational only and does not
--- return a value, so it never changes the engine's invite decision.
-RegisterPlayerEvent(55, function(_event, player, memberName)
-    if not player then return end
-    ObserveNearby(player, "group", "invited " .. tostring(memberName or "someone") .. " to a group", 25)
-end)
-
--- ON_PLAYER_GROUP_CHAT = 20 proves active participation after formation.
-RegisterPlayerEvent(20, function(_event, player, _message, _type, _lang, group)
-    if not player or not group then return end
-    ObserveNearby(player, "group", "spoke while adventuring with a group", nil)
-end)
-
-print("[ai-mmo] soul_observe.lua loaded; events: combat, group, level, death, first-login, quest")
+-- Invites and party chat are private, even when other souls stand nearby.
+-- Future group observations must use an authoritative participant audience.
+print("[ai-mmo] soul_observe.lua loaded; events: combat, level, death, first-login, quest")

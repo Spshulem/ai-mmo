@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import {repairChatPunctuation} from './chat-encoding.ts';
 
 export const ProfileModeSchema = z.enum(["player_like", "mixed", "character_rp"]);
 export const PopulationTierSchema = z.enum(["simulated", "embodied", "hot"]);
@@ -104,12 +105,13 @@ export interface ChatEligibilityInput {
   nowMs: number; humansOnline: number; overnightSimulation: boolean;
   lastSoulPublicMs?: number; lastZonePublicMs?: number; lastGlobalPublicMs?: number;
   recentMessageHashes?: string[]; candidateMessage?: string;
+  isReply?: boolean;
 }
 export function publicChatEligibility(input: ChatEligibilityInput): { allowed: boolean; reason: string } {
   if (input.humansOnline < 1 && !input.overnightSimulation) return { allowed: false, reason: "no_humans" };
   if (input.lastGlobalPublicMs && input.nowMs - input.lastGlobalPublicMs < 5_000) return { allowed: false, reason: "global_cooldown" };
   if (input.lastZonePublicMs && input.nowMs - input.lastZonePublicMs < 20_000) return { allowed: false, reason: "zone_cooldown" };
-  if (input.lastSoulPublicMs && input.nowMs - input.lastSoulPublicMs < 5 * 60_000) return { allowed: false, reason: "soul_cooldown" };
+  if (input.lastSoulPublicMs && input.nowMs - input.lastSoulPublicMs < (input.isReply ? 40_000 : 5 * 60_000)) return { allowed: false, reason: "soul_cooldown" };
   if (input.candidateMessage) {
     const hash = messageHash(input.candidateMessage);
     if (input.recentMessageHashes?.includes(hash)) return { allowed: false, reason: "duplicate" };
@@ -128,7 +130,7 @@ const CLIENT_TEXT_REPLACEMENTS = new Map<string, string>([
 ]);
 
 export function normalizeClientText(value: string): string {
-  return Array.from(value, (character) => {
+  return Array.from(repairChatPunctuation(value), (character) => {
     const replacement = CLIENT_TEXT_REPLACEMENTS.get(character);
     if (replacement != null) return replacement;
     const codePoint = character.codePointAt(0) ?? 0;

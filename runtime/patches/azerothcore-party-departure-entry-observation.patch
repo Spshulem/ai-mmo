@@ -1,0 +1,6 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -2424,1 +2424,2 @@
+     [[nodiscard]] WorldLocation const& GetEntryPoint() const { return m_entryPointData.joinPos; }
++    [[nodiscard]] bool HasEntryPointTaxiPath() const { return m_entryPointData.HasTaxiPath(); }

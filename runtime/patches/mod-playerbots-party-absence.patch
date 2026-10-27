@@ -1,0 +1,92 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -10,1 +10,2 @@
+ #include <stack>
++#include "AiMmoPartyAbsence.h"
+@@ -648,1 +649,2 @@
+     bool delegatedBotPartyMaster = false;
++    AiMmoPartyAbsence::Lease partyAbsence;
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -522,1 +522,58 @@ void PlayerbotAI::UpdateAIGroupMaster()
+-    Group* group = bot->GetGroup();
++    Group* group = bot->GetGroup();
++    if (!group && partyAbsence.waiting)
++    {
++        partyAbsence = {};
++        SetMaster(nullptr);
++        Reset(true);
++        ResetStrategies();
++        ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
++        return;
++    }
++    // AI MMO bounded human-party absence. Native membership, including
++    // offline slots, is authoritative; online distance never expires a party.
++    bool absenceEligible = group && sRandomPlayerbotMgr.IsRandomBot(bot) &&
++        !IsRealPlayer() && !IsAlt() && !bot->InBattleground() &&
++        !group->isRaidGroup() && !group->isBGGroup() && !group->isBFGroup() &&
++        group->GetMembersCount() >= 2 && group->GetMembersCount() <= 5;
++    bool hasHumanMember = false;
++    bool humanMemberOnline = false;
++    bool safePartyLeave = bot->IsAlive() && !bot->IsInCombat() &&
++        !bot->IsBeingTeleported() && !bot->IsDuringRemoveFromWorld();
++    if (absenceEligible)
++    {
++        for (auto const& slot : group->GetMemberSlots())
++        {
++            uint32 account = sCharacterCache->GetCharacterAccountIdByGuid(slot.guid);
++            if (!account) { absenceEligible = false; break; }
++            Player* member = ObjectAccessor::FindPlayer(slot.guid);
++            if (member && member->IsInWorld() && member->IsInCombat())
++                safePartyLeave = false;
++            if (!sPlayerbotAIConfig.IsInRandomAccountList(account))
++            {
++                hasHumanMember = true;
++                if (member && member->IsInWorld() && !member->IsDuringRemoveFromWorld())
++                    humanMemberOnline = true;
++            }
++        }
++    }
++    auto absenceNow = std::chrono::duration_cast<std::chrono::seconds>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++    if (partyAbsence.Update(group ? group->GetGUID().GetCounter() : 0,
++                           absenceNow, absenceEligible, hasHumanMember,
++                           humanMemberOnline, safePartyLeave))
++    {
++        // Use the ordinary session handler so LFG, membership persistence and
++        // instance removal keep their native semantics. This records a request,
++        // not a claim that the character has already left or resumed travel.
++        LOG_INFO("playerbots", "AI MMO party absence leave requested bot={} group={}",
++                 bot->GetGUID().GetCounter(), group->GetGUID().GetCounter());
++        LeaveOrDisbandGroup();
++        return;
++    }
++    if (partyAbsence.waiting && !humanMemberOnline)
++    {
++        // Do not reacquire an offline human while waiting for reconnect or
++        // native leave delivery. Other normal AI still runs after this helper.
++        if (master) { SetMaster(nullptr); ResetStrategies(); }
++        return;
++    }
+@@ -638,4 +695,7 @@ void PlayerbotAI::UpdateAIGroupMaster()
+-                if (botAI->GetMaster() == botAI->GetGroupLeader())
+-                    botAI->TellMaster("Hello, I follow you!");
+-                else
+-                    botAI->TellMaster(!urand(0, 2) ? "Hello!" : "Hi!");
++                if (!IsRandomBot)
++                {
++                    if (botAI->GetMaster() == botAI->GetGroupLeader())
++                        botAI->TellMaster("Hello, I follow you!");
++                    else
++                        botAI->TellMaster(!urand(0, 2) ? "Hello!" : "Hi!");
++                }
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -2750,1 +2750,3 @@ void RandomPlayerbotMgr::OnPlayerLogin(Player* player)
+-                    botAI->TellMaster("Hello");
++                    // Autonomous souls do not emit canned reconnect whispers.
++                    if (!IsRandomBot(bot))
++                        botAI->TellMaster("Hello");

@@ -76,7 +76,7 @@ Before every push or release:
 ```bash
 ./scripts/check-publication-safety.sh
 # For a branch intended for a public remote, scan all reachable history too:
-./scripts/check-publication-safety.sh --history-ref codex/publication-ready
+./scripts/check-publication-safety.sh --history-ref HEAD
 cd sidecar
 bun test
 bun run typecheck
@@ -87,6 +87,14 @@ every staged path explicitly; never use blanket staging for a publication.
 
 The publication scan must report only paths and detector names, never detected
 secret values.
+
+Keep host nicknames, SSH destinations, real network addresses, machine-specific
+paths and live audit receipts in private operator notes outside this repository.
+Use operator-supplied configuration and generic test-host instructions in public
+docs. Loopback bindings and documented protocol constants are portable defaults,
+not live deployment addresses. Current-source checks reject operator host labels
+and private-network addresses; harmless historical host labels do not require a
+history rewrite. Historical credentials still require rotation and remediation.
 
 ## Never publish
 

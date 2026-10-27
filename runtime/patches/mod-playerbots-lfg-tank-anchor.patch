@@ -1,0 +1,23 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -6,1 +6,2 @@
++#include "AiMmoDungeonFormation.h"
+ #include "AiMmoObjectiveSnapshot.h"
+@@ -536,1 +537,9 @@
++        // Formed bot-only LFG parties execute their native tank role without
++        // requiring a human anchor or replacing the formal Group leader.
++        char const* botOnly = std::getenv("AI_MMO_ALLOW_BOT_ONLY_LFG");
++        Player* botOnlyTank = AiMmoDungeonFormation::TankAnchor(group, bot,
++            botOnly && std::string(botOnly) == "1",
++            [](Player* p) { auto* ai = GET_PLAYERBOT_AI(p); return ai && !ai->IsRealPlayer() &&
++                !ai->HasRealPlayerMaster() && sRandomPlayerbotMgr.IsRandomBot(p); },
++            [this](Player* p) { return IsTank(p); });
+         Player* candidate = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+@@ -537,1 +546,2 @@
++        if (botOnlyTank) candidate = botOnlyTank;
+         PlayerbotAI* candidateAI = GET_PLAYERBOT_AI(candidate);
+@@ -562,2 +572,2 @@
+-            if (hasRealPlayer && onlineMembers == group->GetMembersCount())
++            if ((hasRealPlayer || botOnlyTank) && onlineMembers == group->GetMembersCount())
+                 delegatedLeader = candidate;

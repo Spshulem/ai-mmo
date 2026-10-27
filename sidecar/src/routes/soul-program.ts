@@ -21,7 +21,7 @@ import {
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
-import { translateProgram } from "../playerbot-strategy.ts";
+import { continuousSoulExecutionEnabled, translateProgram } from "../playerbot-strategy.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
 
@@ -102,7 +102,7 @@ soulProgramRoute.post("/current", zValidator("json", SoulProgramRequestSchema), 
     soul_name: soul.name,
     program,
     objective_kind: program.objective.kind,
-    strategy_plan: translateProgram(program),
+    strategy_plan: translateProgram(program, continuousSoulExecutionEnabled()),
     compiled_at: stored.compiled_at,
     trigger: stored.trigger,
     model: stored.model,
@@ -136,7 +136,9 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
     `choose which verified strategies to enable/disable, set persona-true aggression and bravery,`,
     `and choose only the supported attacked/low-health reactions. Let the`,
     `engine improvise the rest. Pick strategies and reactions ONLY from the allowed vocabulary.`,
-    `The engine always owns and enables the \"new rpg\" scheduling baseline. It is not a preference:`,
+    `The \"new rpg\" scheduler is runtime-owned, not a personality preference. When the operator`,
+    `enables continuous soul execution, it stays disabled between bounded soul-issued activity leases;`,
+    `otherwise normal Playerbot autonomy is preserved. The model cannot enable or disable it:`,
     `never include it in either pb_strategies.enable or pb_strategies.disable.`,
     ``,
     `Make dispositions reflect the persona honestly — a timid scholar has low aggression/bravery;`,
@@ -205,7 +207,7 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
     soul_name: soul.name,
     program: parsed,
     objective_kind: parsed.objective.kind,
-    strategy_plan: translateProgram(parsed),
+    strategy_plan: translateProgram(parsed, continuousSoulExecutionEnabled()),
     model: env.MODEL_CHATTER,
     tokens_in: tokensIn,
     tokens_out: tokensOut,

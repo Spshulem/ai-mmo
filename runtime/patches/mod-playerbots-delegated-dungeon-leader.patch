@@ -1,0 +1,95 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -524,1 +524,75 @@ void PlayerbotAI::UpdateAIGroupMaster()
+-    bool IsRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
++    // A real player can deliberately hand native party leadership to a
++    // Playerbot tank after the complete party is together in a dungeon. The
++    // native Group leader is the authorization boundary: model text cannot
++    // select a master, and this path never applies to raids or battlegrounds.
++    // Requiring every member on the same live instance prevents a split or
++    // stale party from silently changing its movement anchor.
++    Player* delegatedLeader = nullptr;
++    if (group && !bot->InBattleground() && !group->isRaidGroup() &&
++        !group->isBGGroup() && !group->isBFGroup() &&
++        group->GetMembersCount() >= 2 && group->GetMembersCount() <= 5 &&
++        bot->GetMap() && bot->GetMap()->IsDungeon())
++    {
++        Player* candidate = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
++        PlayerbotAI* candidateAI = GET_PLAYERBOT_AI(candidate);
++        if (candidate && candidate->IsInWorld() && candidate->IsAlive() &&
++            candidateAI && !candidateAI->IsRealPlayer() &&
++            sRandomPlayerbotMgr.IsRandomBot(candidate))
++        {
++            bool hasRealPlayer = false;
++            uint32 onlineMembers = 0;
++            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
++            {
++                Player* member = ref->GetSource();
++                if (!member || !member->IsInWorld() || member->InBattleground() ||
++                    member->GetMapId() != candidate->GetMapId() ||
++                    member->GetInstanceId() != candidate->GetInstanceId())
++                {
++                    onlineMembers = 0;
++                    break;
++                }
++
++                PlayerbotAI* memberAI = GET_PLAYERBOT_AI(member);
++                if (!memberAI || memberAI->IsRealPlayer())
++                    hasRealPlayer = true;
++                ++onlineMembers;
++            }
++            if (hasRealPlayer && onlineMembers == group->GetMembersCount())
++                delegatedLeader = candidate;
++        }
++    }
++
++    if (delegatedLeader)
++    {
++        if (delegatedLeader == bot)
++        {
++            if (master)
++            {
++                SetMaster(nullptr);
++                ResetStrategies();
++                ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
++            }
++            return;
++        }
++
++        if (master != delegatedLeader || !delegatedBotPartyMaster)
++        {
++            SetMaster(delegatedLeader);
++            delegatedBotPartyMaster = true;
++            ResetStrategies();
++            ChangeStrategy("+follow", BOT_STATE_NON_COMBAT);
++        }
++        return;
++    }
++
++    // Leadership was revoked, a member left the instance, or the party no
++    // longer satisfies the delegation envelope. Relinquish only the master
++    // assigned by this feature, then let ordinary Playerbots policy recover.
++    if (delegatedBotPartyMaster)
++    {
++        SetMaster(nullptr);
++        ResetStrategies();
++        ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
++    }
++
++    bool IsRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -575,1 +575,6 @@ public:
+-    void SetMaster(Player* newMaster) { master = newMaster; trialBotPartyMaster = false; }
++    void SetMaster(Player* newMaster)
++    {
++        master = newMaster;
++        trialBotPartyMaster = false;
++        delegatedBotPartyMaster = false;
++    }
+@@ -643,1 +648,2 @@ protected:
+-    uint32 accountId;
++    bool delegatedBotPartyMaster = false;
++    uint32 accountId;

@@ -1,0 +1,25 @@
+diff --git a/src/server/game/DungeonFinding/LFGQueue.cpp b/src/server/game/DungeonFinding/LFGQueue.cpp
+--- a/src/server/game/DungeonFinding/LFGQueue.cpp
++++ b/src/server/game/DungeonFinding/LFGQueue.cpp
+@@ -18,1 +18,2 @@
+ #include "LFGQueue.h"
++#include "AiMmoDungeonProposal.h"
+@@ -507,1 +508,4 @@
+         proposal.dungeonId = Acore::Containers::SelectRandomContainerElement(filteredDungeons);
++        // Exact native dungeon and independently authorized five must agree.
++        if (!AiMmoDungeonAuthority::AllowProposal(proposal.queues.guids, proposal.dungeonId))
++            return LFG_INCOMPATIBLES_HAS_IGNORES;
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -18,1 +18,2 @@
+ #include "LFGMgr.h"
++#include "AiMmoDungeonProposal.h"
+@@ -1928,1 +1929,7 @@
+         LfgProposalPlayer& player = itProposalPlayer->second;
++        // Cached and packet acceptance converge here before group/entry.
++        LfgGuidList soulProposalBodies;
++        for (auto const& participant : proposal.players)
++            soulProposalBodies.push_back(participant.first);
++        if (accept && !AiMmoDungeonAuthority::AllowProposal(soulProposalBodies, proposal.dungeonId))
++            accept = false;

@@ -10,6 +10,12 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ -f "$PROJECT_ROOT/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$PROJECT_ROOT/.env"
+  set +a
+fi
 "$PROJECT_ROOT/scripts/setup-playerbots-runtime.sh"
 "$PROJECT_ROOT/scripts/initialize-playerbots-db.sh" --apply
 cd "$PROJECT_ROOT/azerothcore"

@@ -1,0 +1,94 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
+@@ -38,2 +38,4 @@
+     /* QUEST RELATED CHECK */
++    bool SoulQuestRestricted();
++    bool SoulQuestRewardAllowed(uint32 questId);
+     ObjectGuid ChooseNpcOrGameObjectToInteract(bool questgiverOnly = false, float distanceLimit = 0.0f);
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+@@ -1,1 +1,4 @@
++#include <chrono>
++#include <cstdlib>
++#include "Group.h"
+ #include "NewRpgBaseAction.h"
+@@ -280,3 +283,24 @@
++// One soul lease authorizes one held quest, not an NPC's entire quest menu.
++bool NewRpgBaseAction::SoulQuestRestricted()
++{
++    auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
++    char const* continuous = std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED");
++    return (owned && !owned->commitmentId.empty()) || (continuous && std::string(continuous) == "1");
++}
++
++bool NewRpgBaseAction::SoulQuestRewardAllowed(uint32 questId)
++{
++    if (!SoulQuestRestricted()) return true;
++    auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
++    if (!owned || owned->commitmentId.empty() || owned->questId != questId ||
++        botAI->questControl.Revoked(owned->commitmentId)) return false;
++    uint64_t const now = std::chrono::duration_cast<std::chrono::milliseconds>(
++        std::chrono::system_clock::now().time_since_epoch()).count();
++    return botAI->questActivity.Active(now, botAI->QuestActivityEligible(), questId,
++        bot->GetGroup() ? bot->GetGroup()->GetGUID().GetCounter() : 0, owned->commitmentId);
++}
++
+ bool NewRpgBaseAction::InteractWithNpcOrGameObjectForQuest(ObjectGuid guid)
+ {
++    bool const soulRestricted = SoulQuestRestricted();
+     WorldObject* object = ObjectAccessor::GetWorldObject(*bot, guid);
+@@ -310,3 +336,4 @@
+     {
+         const QuestMenuItem& item = menu.GetItem(idx);
++        if (soulRestricted && !SoulQuestRewardAllowed(item.QuestId)) continue;
+         const Quest* quest = sObjectMgr->GetQuestTemplate(item.QuestId);
+@@ -317,2 +344,2 @@
+-        if (status == QUEST_STATUS_NONE && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
++        if (!soulRestricted && status == QUEST_STATUS_NONE && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
+             IsQuestWorthDoing(quest) && IsQuestCapableDoing(quest))
+@@ -330,3 +357,3 @@
+         {
+-            TurnInQuest(quest, guid);
++            if (!TurnInQuest(quest, guid)) continue;
+             if (botAI->GetMaster())
+@@ -452,3 +479,4 @@
+ bool NewRpgBaseAction::AcceptQuest(Quest const* quest, ObjectGuid guid)
+ {
++    if (SoulQuestRestricted()) return false;
+     WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
+@@ -464,3 +492,4 @@
+ bool NewRpgBaseAction::TurnInQuest(Quest const* quest, ObjectGuid guid)
+ {
++    if (!quest || !SoulQuestRewardAllowed(quest->GetQuestId())) return false;
+     uint32 questID = quest->GetQuestId();
+@@ -568,3 +597,4 @@
+ bool NewRpgBaseAction::OrganizeQuestLog()
+ {
++    if (SoulQuestRestricted()) return false;
+     int32 freeSlotNum = 0;
+@@ -742,3 +772,4 @@
+ bool NewRpgBaseAction::HasQuestToAcceptOrReward(WorldObject* object)
+ {
++    bool const soulRestricted = SoulQuestRestricted();
+     ObjectGuid guid = object->GetGUID();
+@@ -753,3 +784,4 @@
+     {
+         const QuestMenuItem& item = menu.GetItem(idx);
++        if (soulRestricted && !SoulQuestRewardAllowed(item.QuestId)) continue;
+         const Quest* quest = sObjectMgr->GetQuestTemplate(item.QuestId);
+@@ -765,2 +797,3 @@
+     }
++    if (soulRestricted) return false;
+     for (uint8 idx = 0; idx < menu.GetMenuItemCount(); idx++)
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -376,3 +376,6 @@
+ bool NewRpgDoQuestAction::Execute(Event /*event*/)
+ {
++    auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
++    if (SoulQuestRestricted() && (!owned || !SoulQuestRewardAllowed(owned->questId))) return false;
++
+     if (SearchQuestGiverAndAcceptOrReward())

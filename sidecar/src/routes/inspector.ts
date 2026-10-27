@@ -3,6 +3,43 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
+import {QuestEvidenceSchema} from "../living-world/quest-evidence.ts";
+import {payloadHash} from "../living-world/actions.ts";
+import {readNativeObjective,readNativeActivity} from "../native-objective-reader.ts";
+import {ProfessionPreferenceSchema} from "../living-world/profession-preferences.ts";
+import {readDemandInspection} from '../living-world/demand-inspection.ts';
+import {readPurchaseHistory} from '../living-world/purchase-memory.ts';
+import {economicInspection} from '../living-world/economic-inspection.ts';
+import {craftObligationColumns,craftObligationJoins} from '../living-world/craft-obligation-inspection.ts';
+import {ProposalSchema} from '../living-world/commitments.ts';
+import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.ts';
+import {inspectAuthority} from '../soul-runtime/authority-inspector.ts';
+import {inspectContinuousLife} from '../soul-runtime/continuous-life-inspector.ts';
+import {inspectJudgments,inspectJudgmentOutcomes} from '../soul-runtime/judgment.ts';
+
+function commitmentPurpose(row: RowDataPacket) {
+  const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
+  if (!proposal.success || proposal.data.commitment_id !== row.commitment_id ||
+      payloadHash(proposal.data) !== row.proposal_hash) return null;
+  const kind = proposal.data.terms.kind;
+  return {kind, source: "integrity_checked_agreement", gameplay_certified: false,
+    outcome_scope: kind === "rendezvous" ? "Meeting only; delivery and payment require separate receipts."
+      : kind === "material_trade" ? "Trade agreement; recorded state alone does not verify delivery or payment."
+      : kind === "dungeon" || kind === "raid" ? "Run agreement; boss kills, contribution and loot require native evidence."
+      : "Agreement only; recorded state does not certify gameplay results."};
+}
+
+function commitmentProgress(row: RowDataPacket) {
+  if (!row.progress_json) return null;
+  const parsed = QuestEvidenceSchema.safeParse(jsonObject(row.progress_json));
+  if (!parsed.success || parsed.data.kind !== "progress" || parsed.data.commitment_id !== row.commitment_id
+    || payloadHash(parsed.data) !== row.progress_hash) return null;
+  const evidence = parsed.data;
+  return {evidence_id: evidence.event_id, observed_ms: evidence.occurred_at_ms, quest_id: evidence.quest_id,
+    source: "native_quest_credit", contribution_certified: false,
+    participants: evidence.members.map(member => ({soul_id: member.soul_id, quest_status: member.quest_status,
+      objective_counts: member.objective_counts ?? []}))};
+}
 
 interface CountRow extends RowDataPacket { event_type: string; count: number }
 interface HourRow extends RowDataPacket { hour: string; count: number }
@@ -60,6 +97,10 @@ const SAFE_DETAIL_KEYS = new Set([
   "outcome", "fallback", "member_count", "command", "in_lfg", "in_dungeon",
   "channel", "zone_id", "tier", "admission_reason", "priority_score",
   "estimated_cost_usd", "pricing_version",
+  "mode", "status", "path", "latency_ms", "reasoning_latency_ms", "confidence", "error_code",
+  "eligible", "agreement", "selected", "committed", "revise_probability", "reflect_probability",
+  "speaker_kind", "reader_count", "actor_count", "map_id", "instance_id", "objective",
+  "moved", "in_combat",
 ]);
 
 function safeDetail(value: unknown): Record<string, string | number | boolean | null> {
@@ -117,11 +158,125 @@ function asset(path: string, contentType: string) {
   );
 }
 
-export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) {
+export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,readObjective=readNativeObjective,readActivity=readNativeActivity) {
   const route = new Hono();
+  route.get('/api/judgments', async c => c.json(await inspectJudgments(getDb())));
+  route.get('/api/judgments/outcomes', async c => c.json(await inspectJudgmentOutcomes(getDb())));
+  route.get('/api/authority/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    return c.json(await inspectAuthority(getDb(),c.req.valid('param').soulId));
+  });
+  route.get('/api/life/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    try{return c.json(await inspectContinuousLife(getDb(),c.req.valid('param').soulId));}
+    catch{return c.json({available:false,reason:'unavailable'},503);}
+  });
+  route.get('/api/meeting-choices/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    try{return c.json(await inspectMeetingChoices(getDb(),c.req.valid('param').soulId));}
+    catch{return c.json({available:false,reason:'unavailable'},503);}
+  });
+  route.get('/api/purchases/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    const soulId=c.req.valid('param').soulId;
+    const history=await readPurchaseHistory(getDb(),soulId);
+    return c.json({soul_id:soulId,...history,sample_limit:3,source:'settled_native_purchase_history',
+      current_inventory_verified:false,completion_certified:false},history.available?200:503);
+  });
+  route.get('/api/item-demand/:soulId',zValidator('param',z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header('Cache-Control','no-store');
+    try{return c.json(await readDemandInspection(getDb(),c.req.valid('param').soulId));}
+    catch{return c.json({available:false,reason:'unavailable'},503);}
+  });
+  route.get("/api/profession-preferences/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header("Cache-Control","no-store");
+    const {soulId}=c.req.valid("param");
+    try{
+      const [rows]=await getDb().execute<RowDataPacket[]>(
+        "SELECT version,skills_json,updated_ms FROM soul_profession_preference WHERE soul_id=? LIMIT 1",[soulId]);
+      const row=rows[0];
+      if(!row)return c.json({available:false,reason:"not_initialized"});
+      const selected=ProfessionPreferenceSchema.shape.preferred_skills.parse(
+        typeof row.skills_json==='string'?JSON.parse(row.skills_json):row.skills_json);
+      const version=z.coerce.number().int().positive().safe().parse(row.version);
+      const updated=z.coerce.number().int().positive().safe().max(Date.now()).parse(row.updated_ms);
+      return c.json({available:true,soul_id:soulId,version,preferred_skills:selected,updated_ms:updated,
+        source:"durable_preference",current_job_verified:false,completion_certified:false});
+    }catch{return c.json({available:false,reason:"unavailable"},503);}
+  });
+  route.get("/api/native-activity/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header("Cache-Control","no-store");
+    const {soulId}=c.req.valid("param");
+    try{
+      const [rows]=await getDb().execute<RowDataPacket[]>(`SELECT m.character_guid FROM soul_playerbot m
+        JOIN acore_characters.characters ch ON ch.guid=m.character_guid
+        WHERE m.soul_id=? AND ch.online=1 LIMIT 1`,[soulId]);
+      if(!rows[0])return c.json({available:false,reason:"unmapped_or_offline"},404);
+      return c.json({soul_id:soulId,...await readActivity(Number(rows[0].character_guid))});
+    }catch{return c.json({available:false,reason:"unavailable"},503);}
+  });
+  route.get("/api/native-objective/:soulId",zValidator("param",z.object({soulId:z.coerce.number().int().positive().safe()})),async c=>{
+    c.header("Cache-Control","no-store");
+    const {soulId}=c.req.valid("param");
+    try{
+      const [rows]=await getDb().execute<RowDataPacket[]>(`SELECT m.character_guid FROM soul_playerbot m
+        JOIN acore_characters.characters ch ON ch.guid=m.character_guid
+        WHERE m.soul_id=? AND ch.online=1 LIMIT 1`,[soulId]);
+      if(!rows[0])return c.json({available:false,reason:"unmapped_or_offline"},404);
+      return c.json({soul_id:soulId,...await readObjective(Number(rows[0].character_guid))});
+    }catch{return c.json({available:false,reason:"unavailable"},503);}
+  });
   route.get("/", asset("index.html", "text/html; charset=utf-8"));
   route.get("/app.js", asset("app.js", "text/javascript; charset=utf-8"));
   route.get("/styles.css", asset("styles.css", "text/css; charset=utf-8"));
+
+  // Operator-only projection, protected by the same global authentication as
+  // snapshot. Never feed this cross-participant view into a soul's memory.
+  route.get("/api/commitments", zValidator("query", SnapshotQuery), async (c) => {
+    const { hours, limit } = c.req.valid("query");
+    c.header("Cache-Control", "no-store");
+    try {
+      const [rows] = await getDb().execute<RowDataPacket[]>(
+        `SELECT c.commitment_id, c.state, c.version, c.deadline_ms, c.updated_at, c.proposal_json, c.proposal_exact_text, c.proposal_hash,
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id) participants,
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.accepted=TRUE) accepted,
+                (SELECT COUNT(*) FROM soul_commitment_participant p WHERE p.commitment_id=c.commitment_id AND p.reserved_soul_id IS NOT NULL) reserved,
+                w.payload_json progress_json,w.payload_hash progress_hash,
+                le.payload_json economy_json,le.payload_hash economy_hash,
+                le.resulting_state economy_state,le.resulting_version economy_version,
+                de.payload_json dispatch_json,de.payload_hash dispatch_hash,
+                de.resulting_state dispatch_state,de.resulting_version dispatch_version,
+                ${craftObligationColumns}
+         FROM soul_commitment c
+         LEFT JOIN soul_commitment_event le ON le.commitment_id=c.commitment_id AND le.resulting_version=c.version
+         LEFT JOIN soul_commitment_event de ON de.commitment_id=c.commitment_id
+           AND de.operation_id=COALESCE(JSON_UNQUOTE(JSON_EXTRACT(le.payload_json,'$.receipt.operation_id')),
+             JSON_UNQUOTE(JSON_EXTRACT(le.payload_json,'$.operation_id')))
+         ${craftObligationJoins('de')}
+         LEFT JOIN soul_commitment_event e ON e.commitment_id=c.commitment_id AND e.resulting_version=(
+           SELECT MAX(pe.resulting_version) FROM soul_commitment_event pe WHERE pe.commitment_id=c.commitment_id
+           AND JSON_UNQUOTE(JSON_EXTRACT(pe.payload_json,'$.action'))='progress')
+         LEFT JOIN soul_world_event w ON w.event_id=JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.evidence_id'))
+         WHERE c.updated_at >= TIMESTAMPADD(HOUR, ?, NOW())
+         ORDER BY c.updated_at DESC, c.commitment_id DESC LIMIT ${limit + 1}`, [-hours]);
+      return c.json({
+        available: true, window_hours: hours, limit, truncated: rows.length > limit,
+        scope: "commitments updated in this window; bounded sample, not realm-wide completion rate",
+        certification: "Recorded state is not proof of contribution, earned loot, or successful gameplay certification.",
+        commitments: rows.slice(0, limit).map(row => ({
+          id: row.commitment_id, state: row.state, version: Number(row.version),
+          deadline_ms: Number(row.deadline_ms), updated_at: row.updated_at,
+          participants: Number(row.participants), accepted_participants: Number(row.accepted),
+          reserved_participants: Number(row.reserved),
+          agreement: commitmentPurpose(row),
+          progress: commitmentProgress(row),
+          economy: economicInspection(row),
+        })),
+      });
+    } catch {
+      return c.json({available: false, error: "commitment_evidence_unavailable"}, 503);
+    }
+  });
 
   route.get("/api/snapshot", zValidator("query", SnapshotQuery), async (c) => {
     const { hours, limit } = c.req.valid("query");

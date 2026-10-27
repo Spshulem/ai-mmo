@@ -1,0 +1,86 @@
+diff --git a/src/Ai/Base/Actions/AttackAction.cpp b/src/Ai/Base/Actions/AttackAction.cpp
+--- a/src/Ai/Base/Actions/AttackAction.cpp
++++ b/src/Ai/Base/Actions/AttackAction.cpp
+@@ -4,6 +4,7 @@
+  */
+
+ #include "AttackAction.h"
++#include "AiMmoCoordinationNative.h"
+
+ #include "CreatureAI.h"
+ #include "Event.h"
+@@ -32,6 +33,20 @@
+ bool AttackMyTargetAction::Execute(Event /*event*/)
+ {
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do attack my target"))
++    {
++        auto* leader = AiMmoCoordinationNative::TakeLeader(bot, *binding);
++        bool succeeded = false;
++        if (leader) {
++            ObjectGuid guid = leader->GetTarget();
++            botAI->GetAiObjectContext()->GetValue<GuidVector>("prioritized targets")->Set({guid});
++            succeeded = Attack(botAI->GetUnit(guid));
++            if (succeeded) context->GetValue<ObjectGuid>("pull target")->Set(guid);
++        }
++        AiMmoCoordinationBinding::Returned(*binding, succeeded);
++        return succeeded;
++    }
+     Player* master = GetMaster();
+     if (!master)
+         return false;
+
+diff --git a/src/Ai/Base/Actions/FollowActions.cpp b/src/Ai/Base/Actions/FollowActions.cpp
+--- a/src/Ai/Base/Actions/FollowActions.cpp
++++ b/src/Ai/Base/Actions/FollowActions.cpp
+@@ -4,6 +4,7 @@
+  */
+
+ #include "FollowActions.h"
++#include "AiMmoCoordinationNative.h"
+
+ #include <algorithm>
+ #include <cmath>
+@@ -100,6 +101,14 @@
+ bool FollowAction::Execute(Event /*event*/)
+ {
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do follow"))
++    {
++        auto* leader = AiMmoCoordinationNative::TakeLeader(bot, *binding);
++        bool succeeded = leader && Follow(leader);
++        AiMmoCoordinationBinding::Returned(*binding, succeeded);
++        return succeeded;
++    }
+     Formation* formation = AI_VALUE(Formation*, "formation");
+     std::string const target = formation->GetTargetName();
+
+     // Transport handling for moving transports only (boats/zeppelins).
+@@ -261,7 +270,11 @@
+     else
+         fTarget = AI_VALUE(Unit*, "group leader");
+
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do follow"))
++        fTarget = AiMmoCoordinationNative::PeekLeader(bot, *binding);
++
+     if (fTarget)
+     {
+         if (fTarget->HasUnitState(UNIT_STATE_IN_FLIGHT))
+             return false;
+@@ -277,7 +290,14 @@
+     }
+
+     float distance = 0.f;
+-    if (!target.empty())
++    if (auto* binding = AiMmoCoordinationBinding::Current(bot->GetGUID().GetCounter(),
++        bot->soulChatAuthority.Generation(), "do follow"))
++    {
++        auto* leader = AiMmoCoordinationNative::PeekLeader(bot, *binding);
++        if (!leader) return false;
++        distance = bot->GetDistance(leader);
++    }
++    else if (!target.empty())
+     {
+         distance = AI_VALUE2(float, "distance", target);
+     }

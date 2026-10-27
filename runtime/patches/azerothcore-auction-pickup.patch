@@ -1,0 +1,9 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -1,1 +1,2 @@
+ #include "AiMmoAuctionPurchase.h"
++#include "AiMmoAuctionPickup.h"
+@@ -1,1 +1,2 @@
+     AiMmoAuctionPurchase::Ledger soulAuctionPurchase;
++    AiMmoAuctionPickup::Ledger soulAuctionPickup;

@@ -23,15 +23,15 @@ function program(dispositions: { aggression: number; bravery: number }) {
 
 describe("translateProgram", () => {
   test("makes a timid, non-aggressive soul flee", () => {
-    expect(translateProgram(program({ aggression: 0.2, bravery: 0.2 }))).toMatchObject({
-      non_combat_command: "nc +new rpg,+grind,+loot,-pvp,-aggressive",
+    expect(translateProgram(program({ aggression: 0.2, bravery: 0.2 }), true)).toMatchObject({
+      non_combat_command: "nc -new rpg,+grind,+loot,-pvp,-aggressive",
       combat_command: "co +flee",
     });
   });
 
   test("makes a brave, aggressive soul stand and fight", () => {
-    expect(translateProgram(program({ aggression: 0.9, bravery: 0.9 }))).toMatchObject({
-      non_combat_command: "nc +new rpg,+grind,+loot,-pvp,+aggressive",
+    expect(translateProgram(program({ aggression: 0.9, bravery: 0.9 }), true)).toMatchObject({
+      non_combat_command: "nc -new rpg,+grind,+loot,-pvp,+aggressive",
       combat_command: "co -flee",
     });
   });

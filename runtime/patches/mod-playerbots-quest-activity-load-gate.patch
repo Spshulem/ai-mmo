@@ -1,0 +1,13 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4972,5 +4972,8 @@ bool PlayerbotAI::AllowActive(ActivityType activityType)
+     // Retain native fallback under load. Never turn on all bots or bypass packet safety.
+-    if (leased && sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable() <= 200 &&
++    uint64_t const loadLimit = AiMmoQuestActivity::LoadLimit(
++        std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS"));
++    if (leased && AiMmoQuestActivity::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
++        sWorldUpdateTime.GetPercentile(95), loadLimit) &&
+         (activityType == ALL_ACTIVITY || activityType == PARTY_ACTIVITY || activityType == RPG_ACTIVITY ||
+          activityType == TRAVEL_ACTIVITY || activityType == DETAILED_MOVE_ACTIVITY ||
+          activityType == GRIND_ACTIVITY)) return true;

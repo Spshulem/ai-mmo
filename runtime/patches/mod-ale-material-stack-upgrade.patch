@@ -1,0 +1,7 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -647,2 +647,3 @@
+     { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },
++    { "PrepareMaterialTradeStack", &LuaPlayer::PrepareMaterialTradeStack },
+     { "StartCraftRecipe", &LuaPlayer::StartCraftRecipe },

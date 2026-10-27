@@ -1,0 +1,20 @@
+diff --git a/src/Ai/Base/Value/GrindTargetValue.cpp b/src/Ai/Base/Value/GrindTargetValue.cpp
+--- a/src/Ai/Base/Value/GrindTargetValue.cpp
++++ b/src/Ai/Base/Value/GrindTargetValue.cpp
+@@ -8,1 +8,1 @@
+-#include "SharedValueContext.h"
++#include "LootValues.h"
+@@ -94,1 +94,5 @@
+-                    [](uint32 item) { return GAI_VALUE2(std::vector<int32>, "item drop list", item); });
++                    [unit](uint32 item, uint32 entry) {
++                        // Direct native loot inspection never owns a shared AI context.
++                        return entry == unit->GetEntry() && AiMmoOwnedQuestTarget::DropsItem(
++                            DropMapValue::GetLootTemplate(unit->GetGUID(), LOOT_CORPSE), item);
++                    });
+diff --git a/src/Ai/Base/Value/LootValues.h b/src/Ai/Base/Value/LootValues.h
+--- a/src/Ai/Base/Value/LootValues.h
++++ b/src/Ai/Base/Value/LootValues.h
+@@ -28,2 +28,1 @@
+-// An item may drop from many creatures/objects; equal_range must retain all.
+-typedef std::unordered_multimap<uint32, int32> DropMap;
++typedef std::unordered_map<uint32, int32> DropMap;

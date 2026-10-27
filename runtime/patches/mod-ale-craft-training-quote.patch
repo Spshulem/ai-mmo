@@ -1,0 +1,105 @@
+diff --git a/src/LuaEngine/methods/PlayerMethods.h b/src/LuaEngine/methods/PlayerMethods.h
+--- a/src/LuaEngine/methods/PlayerMethods.h
++++ b/src/LuaEngine/methods/PlayerMethods.h
+@@ -4124,43 +4124,54 @@
+-    int TrainCraftRecipe(lua_State* L, Player* player)
+-    {
+-        Creature* npc = ALE::CHECKOBJ<Creature>(L, 2);
+-        uint32 spellId = ALE::CHECKVAL<uint32>(L, 3);
+-        uint32 maxCost = ALE::CHECKVAL<uint32>(L, 4);
+-        uint32 reserve = ALE::CHECKVAL<uint32>(L, 5);
+-        auto reject = [&]() { lua_pushnil(L); return 1; };
+-        if (!npc || !player->IsInWorld() || !player->IsAlive() || player->IsInCombat() ||
+-            player->HasSpell(spellId) || player->GetNPCIfCanInteractWith(npc->GetGUID(), UNIT_NPC_FLAG_TRAINER) != npc)
+-            return reject();
+-        Trainer::Trainer* trainer = sObjectMgr->GetTrainer(npc->GetEntry());
+-        if (!trainer || trainer->GetTrainerType() != Trainer::Type::Tradeskill ||
+-            !trainer->IsTrainerValidForPlayer(player)) return reject();
+-        auto const* offer = trainer->GetSpell(spellId);
+-        auto const* spell = sSpellMgr->GetSpellInfo(spellId);
+-        if (!offer || !spell || offer->IsCastable() || !trainer->CanTeachSpell(player, offer)) return reject();
+-        uint32 skill = offer->ReqSkillLine;
+-        if ((skill != 164 && skill != 165 && skill != 171 && skill != 197 &&
+-             skill != 202 && skill != 755 && skill != 773) || !player->GetSkillValue(skill)) return reject();
+-        unsigned creates = 0;
+-        for (auto const& effect : spell->Effects)
+-            if (effect.Effect)
+-            {
+-                if (effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType) return reject();
+-                ++creates;
+-            }
+-        if (creates != 1) return reject();
+-        double quoted = offer->MoneyCost * player->GetReputationPriceDiscount(npc);
+-        if (!std::isfinite(quoted) || quoted < 0 || quoted > 2147483647.0) return reject();
+-        uint32 cost = static_cast<uint32>(quoted), before = player->GetMoney();
+-        if (cost > maxCost || reserve > before || cost > before - reserve) return reject();
+-        trainer->TeachSpell(npc, player, spellId); // Native eligibility and payment path.
+-        lua_newtable(L);
+-        ALE::Push(L, true); lua_setfield(L, -2, "attempted");
+-        ALE::Push(L, player->HasSpell(spellId)); lua_setfield(L, -2, "learned");
+-        ALE::Push(L, before); lua_setfield(L, -2, "money_before");
+-        ALE::Push(L, player->GetMoney()); lua_setfield(L, -2, "money_after");
+-        // An attempted result is never safe to replay on an ambiguous receipt.
+-        return 1;
+-    }
++    int CraftTraining(lua_State* L, Player* player, bool execute)
++    {
++        Creature* npc = ALE::CHECKOBJ<Creature>(L, 2);
++        uint32 spellId = ALE::CHECKVAL<uint32>(L, 3);
++        uint32 maxCost = ALE::CHECKVAL<uint32>(L, 4);
++        uint32 reserve = ALE::CHECKVAL<uint32>(L, 5);
++        auto reject = [&]() { lua_pushnil(L); return 1; };
++        if (!npc || !player->IsInWorld() || !player->IsAlive() || player->IsInCombat() ||
++            player->HasSpell(spellId) || player->GetNPCIfCanInteractWith(npc->GetGUID(), UNIT_NPC_FLAG_TRAINER) != npc)
++            return reject();
++        Trainer::Trainer* trainer = sObjectMgr->GetTrainer(npc->GetEntry());
++        if (!trainer || trainer->GetTrainerType() != Trainer::Type::Tradeskill ||
++            !trainer->IsTrainerValidForPlayer(player)) return reject();
++        auto const* offer = trainer->GetSpell(spellId);
++        auto const* spell = sSpellMgr->GetSpellInfo(spellId);
++        if (!offer || !spell || offer->IsCastable() || !trainer->CanTeachSpell(player, offer)) return reject();
++        uint32 skill = offer->ReqSkillLine;
++        if ((skill != 164 && skill != 165 && skill != 171 && skill != 197 &&
++             skill != 202 && skill != 755 && skill != 773) || !player->GetSkillValue(skill)) return reject();
++        unsigned creates = 0;
++        for (auto const& effect : spell->Effects)
++            if (effect.Effect)
++            {
++                if (effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType) return reject();
++                ++creates;
++            }
++        if (creates != 1) return reject();
++        double quoted = offer->MoneyCost * player->GetReputationPriceDiscount(npc);
++        if (!std::isfinite(quoted) || quoted < 0 || quoted > 2147483647.0) return reject();
++        uint32 cost = static_cast<uint32>(quoted), before = player->GetMoney();
++        if (cost > maxCost || reserve > before || cost > before - reserve) return reject();
++        if (execute) trainer->TeachSpell(npc, player, spellId); // Native payment; quoting never mutates.
++        lua_newtable(L);
++        ALE::Push(L, execute); lua_setfield(L, -2, "attempted");
++        ALE::Push(L, cost); lua_setfield(L, -2, "quoted_cost");
++        ALE::Push(L, skill); lua_setfield(L, -2, "skill_id");
++        ALE::Push(L, spellId); lua_setfield(L, -2, "spell_id");
++        ALE::Push(L, player->HasSpell(spellId)); lua_setfield(L, -2, "learned");
++        ALE::Push(L, before); lua_setfield(L, -2, "money_before");
++        ALE::Push(L, player->GetMoney()); lua_setfield(L, -2, "money_after");
++        // An attempted result is never safe to replay on an ambiguous receipt.
++        return 1;
++    }
++    int QuoteCraftRecipe(lua_State* L, Player* player)
++    {
++        return CraftTraining(L, player, false);
++    }
++    int TrainCraftRecipe(lua_State* L, Player* player)
++    {
++        return CraftTraining(L, player, true);
++    }
+ 
+     int GetSpells(lua_State* L, Player* player)
+     {
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -645,2 +645,3 @@
++    { "QuoteCraftRecipe", &LuaPlayer::QuoteCraftRecipe },
+     { "TrainCraftRecipe", &LuaPlayer::TrainCraftRecipe },
+     { "GetSpells", &LuaPlayer::GetSpells },

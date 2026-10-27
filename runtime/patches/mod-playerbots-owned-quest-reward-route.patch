@@ -1,0 +1,26 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+@@ -95,3 +95,6 @@
+         botAI->rpgInfo.stuckTs = getMSTime();
+         botAI->rpgInfo.stuckAttempts = 0;
++        // A soul-approved route must use native movement, never a recovery
++        // teleport that would conceal a failed journey from its decision maker.
++        if (SoulQuestRestricted()) return false;
+         const AreaTableEntry* entry = sAreaTableStore.LookupEntry(bot->GetZoneId());
+@@ -821,3 +824,7 @@
+     if (toComplete && q_status.Status == QUEST_STATUS_COMPLETE)
+     {
++        // The 1500-yard/same-zone rule selects nearby autonomous errands.
++        // An exact leased reward objective may travel farther on this map;
++        // native pathfinding, actor eligibility, load and expiry still apply.
++        bool const ownedRewardRoute = SoulQuestRestricted() && SoulQuestRewardAllowed(questId);
+         for (const QuestPOI& qPoi : *poiVector)
+@@ -845,2 +852,2 @@
+-            if (bot->GetDistance2d(dx, dy) >= 1500.0f)
++            if (!ownedRewardRoute && bot->GetDistance2d(dx, dy) >= 1500.0f)
+                 continue;
+@@ -854,2 +861,2 @@
+-            if (bot->GetZoneId() != bot->GetMap()->GetZoneId(bot->GetPhaseMask(), dx, dy, dz))
++            if (!ownedRewardRoute && bot->GetZoneId() != bot->GetMap()->GetZoneId(bot->GetPhaseMask(), dx, dy, dz))
+                 continue;

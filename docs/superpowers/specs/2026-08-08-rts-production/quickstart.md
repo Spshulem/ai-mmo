@@ -21,7 +21,7 @@ bun run test:rts:addon             # target
 bun run test:rts:adapter           # target
 ```
 
-## Buildbot3 release candidate
+## operator test host release candidate
 
 1. Apply migrations to a clone and prove both fresh install and current-schema upgrade.
 2. Build and boot the unified Playerbot-fork stack.

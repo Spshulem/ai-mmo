@@ -1,0 +1,41 @@
+diff --git a/src/Bot/Factory/RandomPlayerbotFactory.cpp b/src/Bot/Factory/RandomPlayerbotFactory.cpp
+--- a/src/Bot/Factory/RandomPlayerbotFactory.cpp
++++ b/src/Bot/Factory/RandomPlayerbotFactory.cpp
+@@ -732,4 +732,10 @@ void RandomPlayerbotFactory::CreateRandomBots()
+             playerBot->SaveToDB(true, false);
++            // Persistent realms disable periodic rerandomization. Mark only
++            // engine-created bodies so their first live session still gets
++            // native levels, talents, gear, professions and world placement.
++            PlayerbotsDatabase.Execute(
++                "INSERT INTO playerbots_random_bots (owner, bot, time, validIn, event, value) "
++                "VALUES (0, {}, UNIX_TIMESTAMP(), 0, 'ai_mmo_initialize', 1)", playerBot->GetGUID().GetCounter());
+             sCharacterCache->AddCharacterCacheEntry(playerBot->GetGUID(), accountId, playerBot->GetName(),
+                                                     playerBot->getGender(), playerBot->getRace(),
+                                                     playerBot->getClass(), playerBot->GetLevel());
+@@ -746,7 +752,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
+     {
+         LOG_INFO("playerbots", "Waiting for {} characters loading into database ({} queries)...", bot_creation, CharacterDatabase.QueueSize());
+         /* wait for characters load into database, or characters will fail to loggin */
+-        while (CharacterDatabase.QueueSize())
++        while (CharacterDatabase.QueueSize() || PlayerbotsDatabase.QueueSize())
+         {
+             std::this_thread::sleep_for(1s);
+         }
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -1622,3 +1622,14 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
++    // One-time initialization is explicit and belongs only to bodies created
++    // by the native factory. Clear the durable marker only after the complete
++    // native initialization succeeds, so a restart can retry interrupted work.
++    if (GetEventValue(botId, "ai_mmo_initialize"))
++    {
++        LOG_INFO("playerbots", "Initializing new persistent soul body {}", bot->GetName());
++        RandomizeFirst(bot);
++        SetEventValue(botId, "ai_mmo_initialize", 0, 0);
++        return true;
++    }
++
+     // Persistent soul bodies retain earned progress and their current party.
+     // Native questing/combat and the death recovery above still run. Explicit
+     // administrator commands remain separate from this automatic maintenance.

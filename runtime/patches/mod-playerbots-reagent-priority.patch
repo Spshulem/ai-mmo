@@ -1,0 +1,53 @@
+diff --git a/src/Ai/Base/Strategy/TravelStrategy.h b/src/Ai/Base/Strategy/TravelStrategy.h
+--- a/src/Ai/Base/Strategy/TravelStrategy.h
++++ b/src/Ai/Base/Strategy/TravelStrategy.h
+@@ -22,2 +22,3 @@
+     void InitTriggers(std::vector<TriggerNode*>& triggers) override;
++    void InitMultipliers(std::vector<Multiplier*>& multipliers) override;
+ };
+diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/TravelStrategy.cpp
+--- a/src/Ai/Base/Strategy/TravelStrategy.cpp
++++ b/src/Ai/Base/Strategy/TravelStrategy.cpp
+@@ -9,3 +9,41 @@
+ #include "Playerbots.h"
++#include "Action.h"
++#include "Multiplier.h"
++#include "PlayerbotAI.h"
++#include "TravelMgr.h"
++#include "UpdateTime.h"
++#include "Timer.h"
++#include <cstdlib>
++
++class AiMmoReagentTravelPriority : public Multiplier
++{
++public:
++    explicit AiMmoReagentTravelPriority(PlayerbotAI* ai) : Multiplier(ai, "reagent travel priority") {}
++    float GetValue(Action* action) override
++    {
++        if (!action || action->getName() != "move to travel target" || !botAI->reagentTravel.valid)
++            return 1.0f;
++        auto* target = botAI->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
++        bool const eligible = AiMmoReagentTravel::Selected(std::getenv("AI_MMO_REAGENT_ACTIVITY_GUID"), bot->GetGUID().GetCounter()) &&
++            bot->IsAlive() && !bot->IsInCombat() && !bot->GetGroup() && !bot->InBattleground() &&
++            !bot->InBattlegroundQueue() && !botAI->HasRealPlayerMaster() && WorldPosition(bot).isOverworld() &&
++            !std::holds_alternative<NewRpgInfo::DoQuest>(botAI->rpgInfo.data) &&
++            bot->HasSpell(botAI->reagentTravel.spell) && target && target->isForced();
++        // Scheduling only: never extend the lease or skip native movement,
++        // pathfinding, loot, follow, combat or load checks.
++        if (!eligible || !botAI->reagentTravel.Active(getMSTime(), eligible,
++                target->getEntry(), bot->GetItemCount(botAI->reagentTravel.item, true)) ||
++            sWorldUpdateTime.GetMaxUpdateTimeOfCurrentTable() > 200 || !botAI->AllowActivity(TRAVEL_ACTIVITY))
++            return 1.0f;
++        // Native movement relevance is 1; ordinary RPG wandering is 3.
++        // Keep status updates (11) and target selection (6) above this trip.
++        return 5.0f;
++    }
++};
++
++void TravelStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
++{
++    multipliers.push_back(new AiMmoReagentTravelPriority(botAI));
++}
++
+-
+ TravelStrategy::TravelStrategy(PlayerbotAI* botAI) : Strategy(botAI) {}

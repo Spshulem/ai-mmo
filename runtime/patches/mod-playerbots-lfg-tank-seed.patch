@@ -1,0 +1,25 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -159,3 +159,20 @@ bool LfgJoinAction::JoinLFG()
++    // The preserved realm predates balanced native specs, so its only tank
++    // roles are intro-locked death knights. Convert a stable 1/16 cohort of
++    // dungeon-eligible tank classes through ordinary Playerbot PvE templates.
++    // This runs once in practice because the resulting bot is already a tank;
++    // humans, non-random characters, and the other 15/16 remain untouched.
++    uint32 roleMask = GetRoles();
++    int tankSpec = AiMmoLfgRoleReadiness::TankSpecForSeed(
++        RandomPlayerbotMgr::instance().IsRandomBot(bot), bot->GetLevel(), bot->getClass(),
++        bot->GetGUID().GetCounter(), (roleMask & PLAYER_ROLE_TANK) != 0);
++    if (tankSpec >= 0)
++    {
++        PlayerbotFactory::InitTalentsBySpecNo(bot, tankSpec, true);
++        PlayerbotFactory factory(bot, bot->GetLevel());
++        factory.InitGlyphs(false);
++        botAI->ResetStrategies(false);
++        roleMask = GetRoles();
++    }
++
+     // check role for console msg
+     std::string _roles = "multiple roles";
+-    uint32 roleMask = GetRoles();

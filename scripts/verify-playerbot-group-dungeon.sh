@@ -38,7 +38,7 @@ Read-only live evidence (the tester performs actions in the WoW client):
 
 Options:
   --target TARGET    local (default) or an SSH target such as dev@demo-host
-  --phase PHASE      static, preflight, party, queued, dungeon, objective,
+  --phase PHASE      static, preflight, party, queued, dungeon, tank-lead, objective,
                      disconnect, reconnect, or cleanup
   --player NAME      Real-player character name for live phases
   --bots CSV         Expected mapped Playerbot character names
@@ -74,7 +74,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$PHASE" in
-  static|preflight|party|queued|dungeon|objective|disconnect|reconnect|cleanup) ;;
+  static|preflight|party|queued|dungeon|tank-lead|objective|disconnect|reconnect|cleanup) ;;
   *) die "unsupported phase '$PHASE'" ;;
 esac
 
@@ -136,6 +136,8 @@ SETUP_SCRIPT="$PROJECT_ROOT/scripts/setup-playerbots-runtime.sh"
 GROUP_LUA="$PROJECT_ROOT/lua/scripts/playerbot_group.lua"
 BRIDGE_LUA="$PROJECT_ROOT/lua/scripts/playerbot_bridge.lua"
 GROUP_TS="$PROJECT_ROOT/sidecar/src/playerbot-group.ts"
+COORDINATION_LUA="$PROJECT_ROOT/lua/scripts/06_playerbot_coordination.lua"
+DELEGATED_LEADER_PATCH="$PROJECT_ROOT/runtime/patches/mod-playerbots-delegated-dungeon-leader.patch"
 SURFACE_DOC="$PROJECT_ROOT/docs/playerbots-group-dungeon-surface.md"
 PLAYERBOTS_DIST="$RUNTIME/modules/mod-playerbots/conf/playerbots.conf.dist"
 
@@ -163,6 +165,12 @@ check_source_anchor surface.lfg_role_check "$LFG_PACKET_SOURCE" 'CMSG_LFG_SET_RO
   "bots answer Dungeon Finder role checks"
 check_source_anchor surface.lfg_proposal "$LFG_PACKET_SOURCE" 'CMSG_LFG_PROPOSAL_RESULT' \
   "bots answer Dungeon Finder proposals"
+check_source_anchor surface.urgent_lfg "$RUNTIME/modules/mod-playerbots/src/Bot/PlayerbotAI.cpp" \
+  'Role checks and proposals have short server-side deadlines' \
+  "role checks and proposals wake the addressed bot immediately"
+check_source_anchor surface.urgent_ready_check "$RUNTIME/modules/mod-playerbots/src/Bot/PlayerbotAI.cpp" \
+  'A ready check is a time-sensitive native group packet' \
+  "ready checks wake the addressed bot immediately"
 check_source_anchor surface.lfg_teleport "$LFG_PACKET_SOURCE" 'CMSG_LFG_TELEPORT' \
   "bots expose the pinned Dungeon Finder teleport path"
 check_source_anchor surface.group_module "$GROUP_LUA" 'AI_MMO.playerbot_group' \
@@ -179,6 +187,14 @@ check_source_anchor surface.group_native_dungeon "$GROUP_LUA" 'InRandomLfgDungeo
   "Lua acknowledgement observes native dungeon state"
 check_source_anchor surface.group_native_leader "$GROUP_LUA" 'IsLeader' \
   "Lua adapter checks native group leadership before secured follow"
+check_source_anchor surface.tank_lead_intent "$COORDINATION_LUA" "kind='tank_lead'" \
+  "party coordination recognizes an explicit tank-lead handoff"
+check_source_anchor surface.tank_lead_native "$COORDINATION_LUA" 'group:SetLeader(tank:GetGUID())' \
+  "tank leadership uses the native group operation"
+check_source_anchor surface.tank_lead_observed "$COORDINATION_LUA" "observed and 'completed' or 'rejected'" \
+  "tank leadership is reported only after observing the native leader"
+check_source_anchor surface.tank_follow_anchor "$DELEGATED_LEADER_PATCH" 'master != delegatedLeader' \
+  "Playerbots re-anchor followers to the delegated dungeon leader"
 check_source_anchor surface.group_ownership "$GROUP_LUA" 'allow_all_proven' \
   "Lua adapter gates follow on conservative ALLOW_ALL proof"
 check_source_anchor surface.conversation_async "$BRIDGE_LUA" 'sidecar_post_async' \
@@ -201,11 +217,11 @@ AiPlayerbot.KeepAltsInGroup|1
 AiPlayerbot.RandomBotGroupNearby|1
 AiPlayerbot.RandomBotInvitePlayer|1
 AiPlayerbot.InviteChat|1
-AiPlayerbot.SummonWhenGroup|1
+AiPlayerbot.SummonWhenGroup|0
 AiPlayerbot.SyncQuestWithPlayer|1
 AiPlayerbot.ApplyInstanceStrategies|1
 AiPlayerbot.RandomBotJoinLfg|1
-AiPlayerbot.RandomBotSuggestDungeons|1
+AiPlayerbot.RandomBotSuggestDungeons|0
 AiPlayerbot.EnablePeriodicOnlineOffline|0
 AiPlayerbot.DisabledWithoutRealPlayer|0
 EOF
@@ -337,7 +353,7 @@ SELECT JSON_OBJECT(
   'aggregates', JSON_OBJECT(
     'mapped_total', (SELECT COUNT(*) FROM ai_mmo.soul_playerbot),
     'mapped_online', (SELECT COUNT(*) FROM ai_mmo.soul_playerbot sp JOIN acore_characters.characters c ON c.guid=sp.character_guid WHERE c.online=1),
-    'baseline_persisted', (SELECT COUNT(DISTINCT sp.character_guid) FROM ai_mmo.soul_playerbot sp JOIN acore_playerbots.playerbots_db_store ps ON ps.guid=sp.character_guid AND ps.key='nc' WHERE FIND_IN_SET('+new rpg',ps.value)>0),
+    'soul_idle_fenced', (SELECT COUNT(DISTINCT sp.character_guid) FROM ai_mmo.soul_playerbot sp JOIN acore_playerbots.playerbots_db_store ps ON ps.guid=sp.character_guid AND ps.key='nc' WHERE FIND_IN_SET('-new rpg',ps.value)>0),
     'mapped_grouped', (SELECT COUNT(DISTINCT sp.character_guid) FROM ai_mmo.soul_playerbot sp JOIN acore_characters.group_member gm ON gm.memberGuid=sp.character_guid),
     'mixed_human_soul_groups', (
       SELECT COUNT(DISTINCT sm.guid)
@@ -445,6 +461,14 @@ SQL
         "([.actors[] | select(.instance_type != 0 and .instance_id != 0)] | length) == $EXPECTED_ACTORS"
       jq_check dungeon.same_instance "every selected actor shares one map and instance" \
         '([.actors[].map] | unique | length) == 1 and ([.actors[].instance_id] | unique | length) == 1'
+      ;;
+    tank-lead)
+      jq_check tank_lead.same_instance "the complete party shares one dungeon instance" \
+        "(.actors | length) == $EXPECTED_ACTORS and ([.actors[] | select(.instance_type != 0 and .instance_id != 0)] | length) == $EXPECTED_ACTORS and ([.actors[].map] | unique | length) == 1 and ([.actors[].instance_id] | unique | length) == 1"
+      jq_check tank_lead.native_tank "the exact native group leader has the Dungeon Finder tank role" \
+        '([.actors[].leader_guid] | unique | length) == 1 and .actors[0].leader_guid as $lead | ([.party_rows[] | select(.guid == $lead and .mapped_soul == 1 and .is_tank == 1)] | length) == 1'
+      jq_check tank_lead.human_followable "leadership moved away from the human to an online mapped soul" \
+        ".actors as \$a | (\$a[] | select(.name == \"$PLAYER\") | .guid) as \$pg | ([\$a[].leader_guid] | unique)[0] != \$pg and ([\$a[] | select(.guid == ([\$a[].leader_guid] | unique)[0] and .online == 1 and .soul_id != null)] | length) == 1"
       ;;
     objective)
       jq_check objective.in_dungeon "the party remains on one dungeon instance" \

@@ -7,6 +7,7 @@ import {
   releaseModelBudget,
   reserveModelBudget,
   settleModelBudget,
+  type ModelBudgetClass,
 } from "./model-budget.ts";
 
 export const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
@@ -62,6 +63,7 @@ export interface CompleteOpts {
   maxTokens?: number;
   signal?: AbortSignal;
   reasoningEffort?: ReasoningEffort;
+  budgetClass?: ModelBudgetClass;
 }
 
 export async function complete(opts: CompleteOpts): Promise<{
@@ -71,7 +73,7 @@ export async function complete(opts: CompleteOpts): Promise<{
 }> {
   const maxTokens = opts.maxTokens ?? 200;
   const reservation = await reserveModelBudget(
-    opts.model, conservativePromptTokens(opts.system, opts.user), maxTokens,
+    opts.model, conservativePromptTokens(opts.system, opts.user), maxTokens, opts.budgetClass,
   );
   let providerResponded = false;
   try {
@@ -97,24 +99,25 @@ export async function complete(opts: CompleteOpts): Promise<{
   }
 }
 
-export async function completeStructured<T extends z.ZodTypeAny>(opts: {
+export async function completeStructured<T>(opts: {
   model: string;
   system: string;
   user: string;
-  schema: T;
+  schema: z.ZodType<T>;
   schemaName: string;
   maxTokens?: number;
   signal?: AbortSignal;
   reasoningEffort?: ReasoningEffort;
+  budgetClass?: ModelBudgetClass;
 }): Promise<{
-  parsed: z.infer<T>;
+  parsed: T;
   tokensIn?: number;
   tokensOut?: number;
 }> {
   const maxTokens = opts.maxTokens ?? 400;
   const responseFormat = zodResponseFormat(opts.schema, opts.schemaName);
   const reservation = await reserveModelBudget(
-    opts.model, conservativePromptTokens(opts.system, opts.user, responseFormat), maxTokens,
+    opts.model, conservativePromptTokens(opts.system, opts.user, responseFormat), maxTokens, opts.budgetClass,
   );
   let providerResponded = false;
   try {

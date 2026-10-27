@@ -1,0 +1,65 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -371,3 +371,3 @@
+     ChatCommandHolder(ChatCommandHolder const& other)
+-        : command(other.command), owner(other.owner), type(other.type), time(other.time)
++        : command(other.command), owner(other.owner), type(other.type), time(other.time), soulDecisionId(other.soulDecisionId), soulOwnerGuid(other.soulOwnerGuid)
+     {
+@@ -379,1 +379,4 @@
+     time_t& GetTime() { return time; }
++    std::string const& GetSoulDecisionId() const { return soulDecisionId; }
++    ObjectGuid GetSoulOwnerGuid() const { return soulOwnerGuid; }
++    void SetSoulDecisionId(std::string const& id, ObjectGuid guid) { soulDecisionId = id; soulOwnerGuid = guid; }
+@@ -385,2 +388,4 @@
+     time_t time;
++    std::string soulDecisionId;
++    ObjectGuid soulOwnerGuid;
+ };
+@@ -399,1 +402,2 @@
+     void HandleCommand(uint32 type, std::string const text, Player* fromPlayer);
++    bool HandleSoulChatCommand(uint32 type, std::string const& text, Player* fromPlayer);
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -799,1 +799,19 @@
++bool PlayerbotAI::HandleSoulChatCommand(uint32 type, std::string const& text, Player* fromPlayer)
++{
++    if (!bot || !AiMmoSoulAuthority::Selected(bot->GetGUID().GetCounter())) return false;
++    // An enrolled chat actor never falls through to keyword commands, reset,
++    // queue, do-action, or the self-command security bypasses below.
++    if (!fromPlayer || type != CHAT_MSG_WHISPER ||
++        !GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, false, fromPlayer) ||
++        (!IsAllowedCommand(text) && !GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_ALLOW_ALL, false, fromPlayer))) return true;
++    auto id = bot->soulChatAuthority.Enqueue(fromPlayer->GetGUID().GetCounter(), text, AiMmoSoulAuthority::Now(), fromPlayer->soulChatAuthority.Generation());
++    if (!id.empty())
++    {
++        ChatCommandHolder approved(text, fromPlayer, type);
++        approved.SetSoulDecisionId(id, fromPlayer->GetGUID());
++        chatCommands.push_back(approved);
++    }
++    return true;
++}
++
+ void PlayerbotAI::HandleCommands()
+@@ -813,2 +831,3 @@
+-        Player* owner = it->GetOwner();
++        Player* owner = it->GetSoulDecisionId().empty() ? it->GetOwner() :
++            ObjectAccessor::FindConnectedPlayer(it->GetSoulOwnerGuid());
+         if (!owner)
+@@ -830,1 +849,7 @@
++        if (AiMmoSoulAuthority::Selected(bot->GetGUID().GetCounter()) &&
++            !bot->soulChatAuthority.Consume(it->GetSoulDecisionId(), owner->GetGUID().GetCounter(), command, AiMmoSoulAuthority::Now(), owner->soulChatAuthority.Generation()))
++        {
++            it = chatCommands.erase(it);
++            continue;
++        }
+         if (!helper.ParseChatCommand(command, owner) && it->GetType() == CHAT_MSG_WHISPER)
+@@ -838,2 +863,3 @@
+ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang)
+ {
++    if (HandleSoulChatCommand(type, text, &fromPlayer)) return;
+@@ -1188,2 +1214,3 @@
+ void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
+ {
++    if (HandleSoulChatCommand(type, text, fromPlayer)) return;

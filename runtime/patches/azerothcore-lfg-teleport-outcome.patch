@@ -1,0 +1,18 @@
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -2227,2 +2227,4 @@
+         {
++            // Aggregate-only receipt: never log a character or account identity.
++            LOG_INFO("lfg", "AI MMO LFG teleport outcome=denied reason=invalid_dungeon");
+             player->GetSession()->SendLfgTeleportError(uint8(LFG_TELEPORTERROR_INVALID_LOCATION));
+@@ -2275,2 +2277,4 @@
+         {
++            LOG_INFO("lfg", "AI MMO LFG teleport outcome=denied reason={} out={} same_map={}",
++                uint32(error), out, player->GetMapId() == uint32(dungeon->map));
+             player->GetSession()->SendLfgTeleportError(uint8(error));
+@@ -2282,2 +2286,4 @@
+         {
++            LOG_INFO("lfg", "AI MMO LFG teleport outcome=admitted out={} same_map={}",
++                out, player->GetMapId() == uint32(dungeon->map));
+             LOG_DEBUG("lfg", "Player [{}] is being teleported in to map [{}] (x: {}, y: {}, z: {})",

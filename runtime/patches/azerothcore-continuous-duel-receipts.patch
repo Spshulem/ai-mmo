@@ -1,0 +1,45 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -44,1 +44,2 @@
+ #include "AiMmoGathering.h"
++#include "AiMmoContinuousDuel.h"
+@@ -1093,1 +1094,2 @@
+     AiMmoGathering::Ledger soulGathering;
++    AiMmoContinuousDuel::Ledger soulDuel;
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -1,1 +1,2 @@
+ #include "Player.h"
++#include "AiMmoContinuousDuelReceipt.h"
+@@ -6457,1 +6458,2 @@
++    AiMmoContinuousDuel::NativeEnded(this, opponent, int(type));
+     sScriptMgr->OnPlayerDuelEnd(opponent, this, type);
+diff --git a/src/server/game/Entities/Player/PlayerMisc.cpp b/src/server/game/Entities/Player/PlayerMisc.cpp
+--- a/src/server/game/Entities/Player/PlayerMisc.cpp
++++ b/src/server/game/Entities/Player/PlayerMisc.cpp
+@@ -23,1 +23,2 @@
+ #include "Player.h"
++#include "AiMmoContinuousDuelReceipt.h"
+@@ -425,1 +426,2 @@
+         duel->Opponent->duel->State = DUEL_STATE_IN_PROGRESS;
++        AiMmoContinuousDuel::NativeStarted(this, duel->Opponent);
+diff --git a/src/server/game/Spells/SpellEffects.cpp b/src/server/game/Spells/SpellEffects.cpp
+--- a/src/server/game/Spells/SpellEffects.cpp
++++ b/src/server/game/Spells/SpellEffects.cpp
+@@ -1,1 +1,2 @@
+ #include "Player.h"
++#include "AiMmoContinuousDuelReceipt.h"
+@@ -4144,1 +4145,2 @@
++    AiMmoContinuousDuel::NativeRequested(caster, target);
+     sScriptMgr->OnPlayerDuelRequest(target, caster);
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -1,1 +1,2 @@
+ #include "Player.h"
++#include "AiMmoContinuousDuelReceipt.h"
+@@ -1356,1 +1357,2 @@
++            AiMmoContinuousDuel::NativeDamageFinish(he);
+             he->DuelComplete(DUEL_WON);

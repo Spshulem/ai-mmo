@@ -1,0 +1,29 @@
+diff --git a/src/Ai/Base/Value/GrindTargetValue.cpp b/src/Ai/Base/Value/GrindTargetValue.cpp
+--- a/src/Ai/Base/Value/GrindTargetValue.cpp
++++ b/src/Ai/Base/Value/GrindTargetValue.cpp
+@@ -84,2 +84,24 @@
+-        if (!bot->isHonorOrXPTarget(unit))
++        // Grey creatures still grant quest credit. Admit only unfinished kill
++        // objectives belonging to this bot's current, non-revoked commitment.
++        // This does not bypass the native safety filters below or target players.
++        bool ownedQuestTarget = false;
++        auto const* owned = std::get_if<NewRpgInfo::DoQuest>(&botAI->rpgInfo.data);
++        if (unit->ToCreature() && owned && !owned->commitmentId.empty() &&
++            !botAI->questControl.Revoked(owned->commitmentId) &&
++            bot->GetQuestStatus(owned->questId) == QUEST_STATUS_INCOMPLETE)
++        {
++            Quest const* quest = sObjectMgr->GetQuestTemplate(owned->questId);
++            auto const& statuses = bot->getQuestStatusMap();
++            auto status = statuses.find(owned->questId);
++            if (quest && status != statuses.end())
++                for (int index = 0; index < QUEST_OBJECTIVES_COUNT; ++index)
++                    if (quest->RequiredNpcOrGo[index] > 0 &&
++                        uint32(quest->RequiredNpcOrGo[index]) == unit->GetEntry() &&
++                        quest->RequiredNpcOrGoCount[index] > status->second.CreatureOrGOCount[index])
++                    {
++                        ownedQuestTarget = true;
++                        break;
++                    }
++        }
++        if (!bot->isHonorOrXPTarget(unit) && !ownedQuestTarget)
+             continue;

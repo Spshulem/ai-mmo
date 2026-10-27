@@ -1,0 +1,31 @@
+diff --git a/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp b/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp
+--- a/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp
++++ b/src/Ai/Base/Actions/MoveToTravelTargetAction.cpp
+@@ -4,6 +4,7 @@
+  */
+
+ #include "MoveToTravelTargetAction.h"
++#include "AiMmoRendezvousTarget.h"
+
+ #include "ChooseRpgTargetAction.h"
+ #include "LootObjectStack.h"
+@@ -136,8 +137,17 @@ bool MoveToTravelTargetAction::isUseful()
+     if (bot->HasUnitState(UNIT_STATE_IN_FLIGHT))
+         return false;
+
+-    if (bot->IsFlying())
+-        return false;
++    if (bot->IsFlying())
++    {
++        auto const meeting = botAI->rendezvousTarget;
++        auto* target = context->GetValue<TravelTarget*>("travel target")->Get();
++        if (!meeting || meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling ||
++            !AiMmoRendezvousTarget::Eligible(botAI) || !target ||
++            target->getDestination() != &meeting->destination ||
++            !AiMmoRendezvousAuthorized(botAI, "go rendezvous " + meeting->operation + " " +
++                std::to_string(meeting->spawnId)))
++            return false;
++    }
+
+     if (bot->isMoving())
+         return false;

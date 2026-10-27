@@ -1,0 +1,10 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -42,1 +42,2 @@
+ #include "Unit.h"
++#include "AiMmoSoulAuthority.h"
+@@ -1089,2 +1090,3 @@
+ public:
++    AiMmoSoulAuthority::Ledger soulChatAuthority;
+     explicit Player(WorldSession* session);

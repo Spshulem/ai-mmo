@@ -7,6 +7,7 @@
 
 local UPDATE_INTERVAL_MS = 10000
 local MAX_UPDATES_PER_TICK = 4
+local MAX_SCANS_PER_TICK = 32
 local NEAR_HUMAN_RANGE = 150
 local LAST_REPORTED = {}
 local INFLIGHT = {}
@@ -104,7 +105,7 @@ local function Report(bot, humans, scheduledNow)
             end
         end
     end)
-    return false
+    return true -- mapping attempts consume the same dispatch budget as reports
 end
 
 local function AdmissionTick()
@@ -117,14 +118,15 @@ local function AdmissionTick()
             bots[#bots + 1] = player
         end
     end
-    local sent = 0
+    local sent, examined = 0, 0
     for offset = 0, #bots - 1 do
-        if sent >= MAX_UPDATES_PER_TICK then break end
+        if sent >= MAX_UPDATES_PER_TICK or examined >= MAX_SCANS_PER_TICK then break end
         local index = ((BOT_CURSOR + offset - 1) % #bots) + 1
         local bot = bots[index]
+        examined = examined + 1
         if Report(bot, humans, true) then sent = sent + 1 end
     end
-    if #bots > 0 then BOT_CURSOR = (BOT_CURSOR % #bots) + 1 end
+    if #bots > 0 then BOT_CURSOR = ((BOT_CURSOR + examined - 1) % #bots) + 1 end
 end
 
 local function ReconcileTick()

@@ -1,0 +1,9 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -13,1 +13,2 @@
+ #include "AiMmoInstanceExitNative.h"
++#include "AiMmoGatheringNative.h"
+@@ -302,1 +303,2 @@
+     if (AiMmoInstanceExit::Drive(this)) return;
++    if (AiMmoGathering::Drive(this)) return;

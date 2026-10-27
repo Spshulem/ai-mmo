@@ -1,0 +1,9 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -11,1 +11,2 @@
++#include "AiMmoPartyDepartureNative.h"
+ #include "AiMmoAuctionTravelNative.h"
+@@ -303,1 +304,2 @@
++    if (AiMmoPartyDeparture::Drive(this)) return;
+     if (AiMmoAuctionTravel::Drive(this)) return;

@@ -1,0 +1,31 @@
+diff --git a/src/Bot/PlayerbotMgr.cpp b/src/Bot/PlayerbotMgr.cpp
+--- a/src/Bot/PlayerbotMgr.cpp
++++ b/src/Bot/PlayerbotMgr.cpp
+@@ -25,2 +25,3 @@
+ #include "PlayerbotAIConfig.h"
++#include "Config.h"
+ #include "PlayerbotRepository.h"
+@@ -518,2 +519,23 @@ void PlayerbotHolder::OnBotLogin(Player* const bot)
++        // Persistent bodies may log in before their bot leader/master. Preserve
++        // only existing ordinary 2-5 member parties whose accounts are all
++        // known native random-bot accounts. Never grant master/control rights.
++        if (!groupValid && sConfigMgr->GetOption<bool>("AiPlayerbot.PreserveCharacterProgress", false)
++            && slots.size() >= 2 && slots.size() <= 5
++            && !group->isRaidGroup() && !group->isLFGGroup()
++            && !group->isBGGroup() && !group->isBFGroup())
++        {
++            bool allRandomAccounts = true;
++            for (auto const& slot : slots)
++            {
++                uint32 account = sCharacterCache->GetCharacterAccountIdByGuid(slot.guid);
++                if (!account || !sPlayerbotAIConfig.IsInRandomAccountList(account))
++                {
++                    allRandomAccounts = false;
++                    break;
++                }
++            }
++            groupValid = allRandomAccounts;
++        }
++
+         if (!groupValid)
+         {

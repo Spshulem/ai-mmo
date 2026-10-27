@@ -383,13 +383,20 @@ local function collect_fill_candidates(sender, primary, callback)
     next_candidate()
 end
 
-local function send_command(sender, bot, command)
+local function send_command(sender, bot, command, soulDecisionId)
     if not COMMANDS[command] or not sender or not bot or not AI_MMO.cached_playerbot_soul(bot) then
         return false, "unverified_bot"
     end
     local key = actor_key(sender, bot)
     SYNTHETIC[key] = { command = normalize(command), expires_at = os.time() + 2 }
-    local ok, err = pcall(function() sender:Whisper(command, 0, bot) end)
+    local ok, err = pcall(function()
+        if AI_MMO.soul_authority and AI_MMO.soul_authority.enabled(bot) then
+            if not soulDecisionId or not bot.IssueSoulGroupCommand or
+                bot:IssueSoulGroupCommand(sender,soulDecisionId,command)~=true then
+                error('soul_native_permit_rejected')
+            end
+        else sender:Whisper(command, 0, bot) end
+    end)
     if not ok then SYNTHETIC[key] = nil return false, tostring(err) end
     if command == "lfg 5" then OWNERSHIP_CANDIDATE[key] = os.time() + 10 end
     return true, nil
@@ -546,7 +553,7 @@ function group.dispatch(sender, bot, decision)
         end)
         return { status = "collecting", acknowledgement = decision.acknowledgement }
     end
-    local ok, err = send_command(sender, bot, decision.chat_command)
+    local ok, err = send_command(sender, bot, decision.chat_command, decision.soul_decision_id)
     if not ok then
         record_group_outcome(bot, "rejected", decision, group.snapshot(sender, bot))
         send_followup(bot, sender, "the bounded Playerbots command was rejected before dispatch.")

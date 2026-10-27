@@ -23,9 +23,13 @@ import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
 import { inspectorRoute } from "./routes/inspector.ts";
 import { populationRoute } from "./routes/population.ts";
+import { createLivingWorldRoute } from "./routes/living-world.ts";
 import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
 import { ModelBudgetExceededError } from "./model-budget.ts";
+import {startMeetingChoiceWorker} from './living-world/meeting-choice-worker.ts';
+import {createAuthorityRoute} from './soul-runtime/authority-route.ts';
+import {createContinuousLifeRoute,startContinuousLifeWorker} from './soul-runtime/continuous-life-route.ts';
 
 const app = new Hono();
 
@@ -49,6 +53,7 @@ app.use("*", createSidecarAuthMiddleware(env.SIDECAR_INTERNAL_TOKEN));
 app.route("/healthz", healthRoute);
 app.route("/inspector", inspectorRoute);
 app.route("/population", populationRoute);
+app.route("/living-world", createLivingWorldRoute(pool, env.LIVING_WORLD));
 app.route("/npc/say", npcSayRoute);
 app.route("/npc/dm", npcDmRoute);
 app.route("/npc/talk", npcTalkRoute);
@@ -61,6 +66,8 @@ app.route("/soul/program", soulProgramRoute);
 app.route("/npc/trade", npcTradeRoute);
 app.route("/world/event", worldEventRoute);
 app.route("/playerbot", playerbotRoute);
+app.route("/soul/authority", createAuthorityRoute());
+app.route("/soul/life", createContinuousLifeRoute());
 app.route("/economy", economyRoute);
 // Specific runtime identities must be mounted before the general v2 route;
 // they use a separate runtime token and must not pass through two auth layers.
@@ -124,6 +131,8 @@ async function purgeExpiredActivity() {
 }
 purgeExpiredActivity().catch(() => undefined);
 setInterval(() => purgeExpiredActivity().catch(() => undefined), ACTIVITY_PURGE_INTERVAL_MS);
+startMeetingChoiceWorker(pool,env.LIVING_WORLD);
+startContinuousLifeWorker(pool);
 
 app.onError((err, c) => {
   if (err instanceof ModelBudgetExceededError) {

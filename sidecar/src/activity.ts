@@ -2,14 +2,36 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "mysql2/promise";
 
 export const SOUL_ACTIVITY_TYPES = [
+  "life.appraisal.interrupted",
+  "judgment.evaluated",
+  "party.departure.dispatch_authorized",
+  "duel.pair.claimed",
+  "dungeon.run.claimed",
+  "dungeon.run.dispatch_committed",
+  "dungeon.encounter.claimed",
+  "dungeon.encounter.dispatch_committed",
+  "dungeon.encounter.owner_consumed",
+  "dungeon.encounter.melee_authorized",
+  "dungeon.encounter.approach_authorized",
+  "dungeon.encounter.cast_authorized",
+  "dungeon.loot.claimed",
+  "dungeon.loot.dispatch_committed",
+  "dungeon.loot.owner_consumed",
+  "dungeon.loot.custody_observed",
+  "duel.pair.dispatch_authorized",
   "conversation.player_turn",
   "conversation.soul_reply",
+  "conversation.delivery",
   "world.observed",
   "program.compiled",
   "group.intent",
   "group.completed",
   "group.timeout",
   "group.rejected",
+  "coordination.issued",
+  "coordination.completed",
+  "coordination.rejected",
+  "coordination.timeout",
   "reflection.updated",
   "population.transition",
   "public_chat.posted",
@@ -19,7 +41,7 @@ export type SoulActivityType = typeof SOUL_ACTIVITY_TYPES[number];
 
 export interface SoulActivityInput {
   eventType: SoulActivityType;
-  source: "conversation" | "observation" | "program" | "group" | "reflection" | "population" | "public_chat";
+  source: "conversation" | "observation" | "program" | "group" | "coordination" | "reflection" | "population" | "public_chat" | "judgment";
   soulId?: number;
   playerPresent?: boolean;
   correlationId?: string;

@@ -1,0 +1,24 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -45,1 +45,2 @@
+ #include "AiMmoDungeonEncounterMailbox.h"
++#include "AiMmoDungeonLoot.h"
+@@ -1096,1 +1097,2 @@
+     AiMmoDungeonEncounterAuthority::Mailbox soulEncounterMail;
++    AiMmoDungeonLoot::Mailbox soulDungeonLoot;
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -13659,1 +13659,11 @@
++        // Only a genuine normal StoreNewItem insertion may record the exact
++        // independently selected corpse slot; opening is never custody.
++        auto soulLootOwner = soulDungeonLoot.Read();
++        auto soulLootActor = soulEncounterMail.ReadActor();
++        if (newitem && soulLootOwner && soulLootActor && soulLootActor->boot == soulLootOwner->request.boot &&
++            soulLootActor->nativeGeneration == soulLootOwner->request.nativeGeneration &&
++            soulLootActor->actorGeneration == soulLootOwner->request.actorGeneration)
++            soulDungeonLoot.Acquired(AiMmoGathering::Now(), soulChatAuthority.Generation(), GetGUID().GetCounter(),
++                GetMapId(), GetInstanceId(), GetPhaseMask(), GetLootGUID().GetRawValue(), lootSlot,
++                item->itemid, item->count, newitem->GetGUID().GetRawValue());
+         sScriptMgr->OnPlayerLootItem(this, newitem, item->count, this->GetLootGUID());

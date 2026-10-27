@@ -1,0 +1,9 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -1,1 +1,2 @@
+ #include "AiMmoAuctionCollectionLua.h"
++#include "AiMmoAuctionListingLua.h"
+@@ -1,1 +1,2 @@
+     { "ReadSoulAuctionCollectionWitness", &LuaPlayer::ReadSoulAuctionCollectionWitness },
++    { "ReadSoulAuctionListingWitness", &LuaPlayer::ReadSoulAuctionListingWitness },

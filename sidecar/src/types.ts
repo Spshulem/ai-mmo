@@ -399,6 +399,7 @@ export interface SoulCheckinResponse {
 // ---------- /soul/observe (Eluna pushes player events) ----------------------
 
 export const SoulObserveRequestSchema = z.object({
+  actor_kind: z.enum(['human', 'playerbot', 'unknown']).default('unknown'),
   player_guid: z.number().int().positive(),
   player_name: z.string().min(1).max(32),
   map: z.number().int(),
@@ -408,6 +409,13 @@ export const SoulObserveRequestSchema = z.object({
     "combat", "group", "level", "death", "quest", "first_login",
   ]),
   observation: z.string().min(1).max(200),
+  witnesses: z.object({
+    captured_at_ms: z.number().int().nonnegative().safe(),
+    instance: z.number().int().nonnegative(),
+    phase: z.number().int().min(1).max(0xffffffff),
+    character_guids: z.array(z.number().int().positive().safe()).max(20),
+    creature_guids: z.array(z.number().int().positive().safe()).max(20),
+  }).strict().optional(),
 });
 export type SoulObserveRequest = z.infer<typeof SoulObserveRequestSchema>;
 
@@ -498,7 +506,7 @@ export const ReactionRule = z.union([
   z.object({ trigger: z.literal("on_low_hp"), action: z.literal("flee_if_low_hp") }),
 ]);
 
-export const RecompileTrigger = z.enum(["died_3x", "leveled_5", "daily"]);
+export const RecompileTrigger = z.enum(["died_3x", "leveled_5", "daily", "progress_stalled"]);
 
 export const SoulBehaviorProgramSchema = z.object({
   objective: z.object({
@@ -533,8 +541,8 @@ export const SoulBehaviorProgramSchema = z.object({
 export type SoulBehaviorProgram = z.infer<typeof SoulBehaviorProgramSchema>;
 
 // Stored programs retain the broad schema so old rows remain readable. New
-// model output may express preferences only: the engine-owned `new rpg`
-// scheduler is an invariant and cannot be enabled or disabled by the LLM.
+// model output may express preferences only. The executor alone activates
+// `new rpg` for a bounded soul-owned lease, so it is unavailable to the model.
 export const SoulBehaviorProgramLLMSchema = z.object({
   objective: z.object({
     kind: ProgramObjectiveKind,
@@ -544,10 +552,10 @@ export const SoulBehaviorProgramLLMSchema = z.object({
   }),
   pb_strategies: z.object({
     enable: z.array(PbStrategyPreference).max(7).describe(
-      "Optional mod-playerbots preferences to turn ON. The engine-owned new rpg baseline is intentionally unavailable.",
+      "Optional mod-playerbots preferences to turn ON. The lease-owned new rpg scheduler is intentionally unavailable.",
     ),
     disable: z.array(PbStrategyPreference).max(7).describe(
-      "Optional mod-playerbots preferences to turn OFF. The engine-owned new rpg baseline is intentionally unavailable.",
+      "Optional mod-playerbots preferences to turn OFF. The lease-owned new rpg scheduler is intentionally unavailable.",
     ),
   }),
   dispositions: z.object({

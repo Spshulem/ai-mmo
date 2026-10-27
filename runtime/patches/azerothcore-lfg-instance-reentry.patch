@@ -1,0 +1,17 @@
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -2286,1 +2286,12 @@
+-            if (!player->TeleportTo(mapid, x, y, z, orientation, 0, nullptr, mapid == player->GetMapId()))
++            // A same-map follower can still be stranded in a different copy
++            // of the dungeon. Seamless teleport preserves that wrong instance,
++            // so require an exact leader-instance match before using it.
++            bool seamless = mapid == player->GetMapId();
++            if (seamless && group && group->GetLeaderGUID() != player->GetGUID())
++            {
++                Player* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
++                seamless = leader && leader->IsInWorld() && leader->GetMapId() == mapid &&
++                    leader->GetInstanceId() != 0 && leader->GetInstanceId() == player->GetInstanceId();
++            }
++
++            if (!player->TeleportTo(mapid, x, y, z, orientation, 0, nullptr, seamless))

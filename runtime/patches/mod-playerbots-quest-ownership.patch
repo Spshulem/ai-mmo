@@ -1,0 +1,57 @@
+diff --git a/src/Ai/World/Rpg/NewRpgInfo.h b/src/Ai/World/Rpg/NewRpgInfo.h
+--- a/src/Ai/World/Rpg/NewRpgInfo.h
++++ b/src/Ai/World/Rpg/NewRpgInfo.h
+@@ -43,6 +43,9 @@
+         const Quest* quest{nullptr};
+         uint32 questId{0};
++        // Attribution belongs to this objective instance, never to the bot.
++        // Every ordinary ChangeToDoQuest constructs an unowned instance.
++        std::string commitmentId;
+         int32 objectiveIdx{0};
+         WorldPosition pos{};
+         uint32 lastReachPOI{0};
+     };
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -43,8 +43,31 @@
+     std::string const text = event.getParam();
++    std::string commitment;
++    auto const marker = text.find(" @");
++    if (marker != std::string::npos)
++    {
++        // Only trusted self-directed native dispatch can attribute work.
++        // Reject malformed attribution before changing any objective.
++        commitment = text.substr(marker + 2);
++        if (owner != bot || commitment.size() != 36 || marker == 0 || marker > 10)
++            return false;
++        if (text[0] == '0' || (marker == 10 && text.substr(0, marker) > "4294967295") ||
++            commitment[14] < '1' || commitment[14] > '8' || std::string("89ab").find(commitment[19]) == std::string::npos)
++            return false;
++        for (size_t i = 0; i < marker; ++i)
++            if (text[i] < '0' || text[i] > '9') return false;
++        for (size_t i = 0; i < commitment.size(); ++i)
++        {
++            bool const dash = i == 8 || i == 13 || i == 18 || i == 23;
++            char const c = commitment[i];
++            if (dash ? c != '-' : !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
++                return false;
++        }
++    }
+     PlayerbotChatHandler ch(owner);
+-    uint32 questId = ch.extractQuestId(text);
++    uint32 questId = ch.extractQuestId(text.substr(0, marker));
+     const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
+     if (quest)
+     {
+         botAI->rpgInfo.ChangeToDoQuest(questId, quest);
++        std::get<NewRpgInfo::DoQuest>(botAI->rpgInfo.data).commitmentId = commitment;
+         bot->Whisper("Start to do quest " + std::to_string(questId), LANG_UNIVERSAL, owner);
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -300,3 +300,4 @@
+             << " quest_id=" << (quest ? quest->questId : 0)
++            << " commitment_id=" << (quest && !quest->commitmentId.empty() ? quest->commitmentId : "none")
+             << " objective_index=" << (quest ? quest->objectiveIdx : -1)
+             << " target_set=" << target

@@ -55,6 +55,13 @@ report_matches "credential-shape" '(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[po
 report_matches "personal-absolute-path" '(/Users/[^/]+/|/home/[^/]+/|/Volumes/[^/]+/)'
 report_matches "tailnet-address" '100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}'
 
+# Deployment labels are portability concerns, not leaked credentials. Enforce
+# them on current source without invalidating deliberately retained history.
+if [ -z "$history_ref" ]; then
+  report_matches "operator-host-reference" '[Bb][Uu][Ii][Ll][Dd][Bb][Oo][Tt]([[:space:]_-]*[0-9]+)?'
+  report_matches "private-network-address" '(^|[^0-9])(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)'
+fi
+
 if { [ -n "$history_ref" ] && git cat-file -e "${history_ref}:.env" 2>/dev/null; } ||
    { [ -z "$history_ref" ] && git ls-files --error-unmatch .env >/dev/null 2>&1; }; then
   echo "FAIL [tracked-environment-file]"

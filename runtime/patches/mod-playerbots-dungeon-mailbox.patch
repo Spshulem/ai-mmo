@@ -1,0 +1,10 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -14,1 +14,2 @@
+ #include "AiMmoContinuousDuelNative.h"
++#include "AiMmoDungeonMailboxNative.h"
+@@ -274,2 +275,3 @@
+ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
+ {
++    AiMmoDungeonAuthority::Pulse(this);

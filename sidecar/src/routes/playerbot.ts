@@ -20,6 +20,14 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { RowDataPacket } from "mysql2";
 import { randomUUID } from "node:crypto";
+import { publicChatPrompt } from "../playerbot-public-context.ts";
+import { commitmentMemory } from "../living-world/commitment-memory.ts";
+import { meetingDecisionMemory } from "../living-world/meeting-decision-memory.ts";
+import { meetingOutcomeMemory } from "../living-world/meeting-outcome-memory.ts";
+import { professionMemory } from "../living-world/profession-memory.ts";
+import { purchaseMemory } from "../living-world/purchase-memory.ts";
+import { economicMemory } from "../living-world/economic-memory.ts";
+import { demandMemory } from '../living-world/demand-memory.ts';
 import { complete } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
@@ -27,6 +35,10 @@ import { buildConversation, type ConversationSoul } from "../conversation.ts";
 import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
+import { PLAYER_CHAT_STYLE } from "../player-chat-style.ts";
+import { PlayerbotCoordinationEventSchema } from "../playerbot-coordination.ts";
+import { publicChatCancellationRoute } from '../public-chat-cancellation.ts';
+import {createDuelRoute} from '../soul-runtime/duel.ts';
 import {
   SyntheticPlayerProfileSchema,
   generateSyntheticPlayerProfile,
@@ -95,6 +107,21 @@ async function loadPlayerProfile(db: ReturnType<typeof pool>, soulId: number): P
 }
 
 export const playerbotRoute = new Hono();
+playerbotRoute.route('/duel',createDuelRoute());
+playerbotRoute.route('/', publicChatCancellationRoute(pool));
+
+playerbotRoute.post('/whisper-delivery', zValidator('json', z.object({
+  character_guid: z.number().int().positive(), correlation_id: z.string().uuid(),
+  outcome: z.enum(['native_accepted','fallback_accepted','native_rejected','actor_unavailable']),
+})), async c => {
+  const input=c.req.valid('json');
+  const [rows]=await pool().execute<MapRow[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? LIMIT 1',[input.character_guid]);
+  if (!rows[0]) return c.json({error:'unmapped_speaker'},404);
+  await recordSoulActivity(pool(),{eventType:'conversation.delivery',source:'conversation',soulId:rows[0].soul_id,
+    playerPresent:true,correlationId:input.correlation_id,summary:`Whisper delivery: ${input.outcome}.`,
+    detail:{outcome:input.outcome,client_receipt_verified:false}});
+  return c.json({ok:true});
+});
 
 const LookupSchema = z.object({
   character_guid: z.number().int().positive(),
@@ -186,6 +213,36 @@ playerbotRoute.post("/group-event", zValidator("json", PlayerbotGroupEventSchema
   return c.json({ ok: true });
 });
 
+playerbotRoute.post("/coordination-event", zValidator("json", PlayerbotCoordinationEventSchema), async (c) => {
+  const event = c.req.valid("json");
+  const db = pool();
+  const [rows] = await db.execute<MapRow[]>(
+    `SELECT sp.soul_id, ch.name AS character_name
+     FROM soul_playerbot sp
+     JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+     WHERE sp.character_guid = ? LIMIT 1`, [event.character_guid]);
+  const mapped = rows[0];
+  if (!mapped) return c.json({ error: "mapped soul not found" }, 404);
+  await recordSoulActivity(db, {
+    eventType: `coordination.${event.outcome}`,
+    source: "coordination",
+    soulId: mapped.soul_id,
+    playerPresent: !event.speaker_is_playerbot,
+    correlationId: event.correlation_id,
+    summary: `${mapped.character_name} ${event.outcome} ${event.intent} from ${event.channel} chat.`,
+    detail: {
+      channel: event.channel, intent: event.intent, command: event.command,
+      objective: event.objective ?? null,
+      speaker_kind: event.speaker_is_playerbot ? "playerbot" : "human",
+      reader_count: event.reader_count, actor_count: event.actor_count,
+      map_id: event.map_id, instance_id: event.instance_id,
+      moved: event.moved, in_combat: event.in_combat,
+      target_guid: event.target_guid ?? null,
+    },
+  });
+  return c.json({ ok: true });
+});
+
 const ChatSchema = z.object({
   // Either a real soul mapping, or pass char details for an on-the-fly
   // lightweight persona (random bots without a persona).
@@ -201,6 +258,10 @@ const ChatSchema = z.object({
   player_guid: z.number().int().positive().optional(),
   player_name: z.string().min(1).max(32).optional(),
   original_msg: z.string().max(500).default(""),
+  context_lines: z.array(z.object({speaker:z.string().min(1).max(32),text:z.string().max(500)})).max(8).default([]),
+  conversation_id: z.string().uuid().optional(),
+  offer_group: z.boolean().default(false),
+  activity_context: z.string().max(800).optional(),
   // Out-of-character context for the reply (e.g. classified whisper intent).
   // Flavors the LLM's answer but is NOT stored in memory.
   hint: z.string().max(400).default(""),
@@ -208,7 +269,7 @@ const ChatSchema = z.object({
   // reads their shared memory and records only the soul's line; it never
   // fabricates an incoming player message.
   proactive: z.boolean().default(false),
-  channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "whisper"]).default("say"),
+  channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "raid", "battleground", "whisper"]).default("say"),
   group_intent: z.enum(["invite", "accept", "follow", "role", "queue", "leave", "status"]).optional(),
   group_correlation_id: z.string().uuid().optional(),
   zone_id: z.number().int().nonnegative().optional(),
@@ -246,6 +307,8 @@ const CHANNEL_GUIDE: Record<string, string> = {
   lfg: "LFG channel — looking for group for a dungeon or quest. Mention level/role if it fits.",
   trade: "Trade channel — buying/selling/looking-for. Brief, transactional.",
   party: "Party chat — banter with your group, in-character.",
+  raid: "Raid chat — concise coordination grounded in the current encounter and group state.",
+  battleground: "Battleground chat — terse tactical updates, questions, and proposals. Suggestions are not completed actions.",
 };
 
 playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
@@ -282,13 +345,23 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
   // === Memory-aware path: directed chat with a mapped soul ===
   // Requires both a soul_id and the addressing player's guid. This is the gap
   // the spec calls out — bots now remember players they talk to.
-  if (!isPublic && authoritativeSoulId != null && req.player_guid != null && (req.original_msg || req.proactive)) {
+  // Pair memory may contain whispers. Never reuse it for say/party/public
+  // output; those paths receive only explicit public native audience context.
+  if (req.channel === 'whisper' && authoritativeSoulId != null && req.player_guid != null && (req.original_msg || req.proactive)) {
     const [souls] = await db.execute<SoulRow[]>(
       `SELECT id, name, persona_json, spawn_zone FROM soul WHERE id = ? LIMIT 1`,
       [authoritativeSoulId],
     );
     const soul = souls[0];
     if (soul) {
+      // Accepted shared agreements and the soul's own verified refusals are
+      // separate projections. Never expose either in public channels or fall
+      // back to somebody else's private decision evidence.
+      const commitmentContext = (await Promise.all([
+        commitmentMemory(db, soul.id, req.player_guid),professionMemory(db,soul.id),demandMemory(db,soul.id),
+        purchaseMemory(db,soul.id),economicMemory(db,soul.id),meetingDecisionMemory(db,soul.id,req.player_guid),
+        meetingOutcomeMemory(db,soul.id,req.player_guid),
+      ])).filter(Boolean).join('\n\n');
       const result = await buildConversation(db, {
         soul,
         player_guid: req.player_guid,
@@ -296,11 +369,14 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         player_message: req.original_msg,
         proactive: req.proactive,
         promptHint: req.hint || undefined,
+        nativeActivity: req.activity_context,
         systemProfile: playerProfile ? profilePrompt(playerProfile) : undefined,
+        contextLines: req.context_lines,
+        commitmentContext,
         actionMode: "none", // playerbots are driven by mod-playerbots, not creature actions
         speakerDescriptor: `a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
         channelGuide: CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
-        correlationId: req.group_correlation_id,
+        correlationId: req.conversation_id ?? req.group_correlation_id,
       });
       if (req.group_intent) {
         await recordSoulActivity(db, {
@@ -380,6 +456,8 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     const toMs = (value: Date | string | null | undefined) => value ? new Date(value).getTime() : undefined;
     const gate = publicChatEligibility({
       nowMs: Date.now(), humansOnline: req.humans_online,
+      // Internal native caller supplies only audience-eligible public context.
+      isReply: req.original_msg.trim().length > 0 && req.context_lines.length > 0,
       overnightSimulation: req.overnight_simulation,
       lastSoulPublicMs: toMs(soulState[0]?.last_public_at),
       lastZonePublicMs: toMs(zoneState[0]?.last_public_at),
@@ -405,6 +483,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
   const system = [
     `You are ${speakerName}, a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
     playerProfile ? profilePrompt(playerProfile) : `Use concise, ordinary MMO player chat. Do not pretend to be an identifiable real person.`,
+    PLAYER_CHAT_STYLE,
     `Respond to what was said to you. Don't open with "Hello" or "Greetings" unless the prior message demands it.`,
     CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
     ``,
@@ -412,26 +491,20 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     personaText,
   ].join("\n");
 
-  const user = req.original_msg
-    ? `Someone just said to you: "${req.original_msg}"\nReply in character.`
-    : [
-        `Compose one brief ${req.channel} post that fits your stable profile and current character.`,
-        req.char_level ? `Character level: ${req.char_level}.` : "",
-        req.char_class ? `Class: ${CLASS_NAMES[req.char_class] ?? "adventurer"}.` : "",
-        req.zone_id != null ? `Current zone id: ${req.zone_id}.` : "",
-        req.hint ? `Current event context: ${req.hint}` : "",
-        `Prefer practical game talk, a question, a small achievement, group interest, or mild off-topic chat.`,
-        `Do not claim specific inventory, progress, or group members unless supplied in context.`,
-      ].filter(Boolean).join("\n");
+  const user = publicChatPrompt(req, CLASS_NAMES);
 
   let completion;
   try {
-    completion = await complete({
+    completion = req.offer_group && isPublic && req.char_level && req.char_class
+      ? {text:`lvl ${req.char_level} ${CLASS_NAMES[req.char_class]?.toLowerCase() ?? 'player'} here - anyone want to quest together? whisper me`,tokensIn:0,tokensOut:0}
+      : await complete({
       model: env.MODEL_CHATTER, system, user,
       // Reasoning models count internal reasoning against this budget. Keep the
       // result itself brief in the prompt, but leave enough room to reliably
       // produce the one-line answer at medium reasoning effort.
       maxTokens: 300,
+      budgetClass: !req.proactive && req.player_guid != null && req.original_msg.trim().length > 0
+        ? "interactive" : "background",
     });
   } catch (error) {
     if (deliveryId) await db.execute(`DELETE FROM soul_public_chat_delivery WHERE delivery_id = ?`, [deliveryId]);

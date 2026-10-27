@@ -81,6 +81,8 @@ repository.
 
 ## Living player population
 
+The next living-world layer is **under implementation**, not yet a complete autonomous MMO. Its default-off foundation adds policy/schedule previews, durable action receipts, asynchronous program delivery, and stricter observation privacy. See the [implementation backlog](specs/1-living-world/tasks.md) and [verified foundation/setup boundary](docs/verification/living-world-foundation.md). Full evening sessions, dungeon orchestration, guilds, native market loops, and a 1,000-body capacity certification remain open. New action execution cannot be enabled until native capabilities are certified.
+
 The living-population layer makes mapped Playerbots feel like a varied MMO community instead of a crowd of fantasy NPCs. Each Soul receives a stable, fictional player profile: broad region and timezone, age band, fictional occupation, play schedule, preferred content and roles, skill level, chat cadence, social traits, and a 0–100 RP intensity. Player-like voices are the default; smaller cohorts mix in light or full character RP.
 
 All profiles are synthetic and operator-visible as **AI-controlled synthetic players**. They must never copy a private identity or claim a real address, employer, account, or biography. Playerbots still owns movement, combat, questing, groups, LFG, and dungeons. The model only composes bounded dialogue and high-level behavior programs.
@@ -115,6 +117,20 @@ AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=0
 ```
 
 The sidecar suppresses public chat when no humans are online unless the explicit overnight flag is enabled, and enforces global, zone, per-Soul, and duplicate-message controls. See [the living population quickstart](specs/1-living-player-population/quickstart.md) for staged rollout and 24-hour acceptance.
+
+## Living-world roadmap
+
+The next scope turns these foundations into seven connected experiences:
+real play sessions, action-grounded conversations, persistent friends and guilds,
+complete dungeon evenings, a native player economy, purposeful population
+distribution, and visibly different playstyles.
+
+Start with the [living-world scope](specs/1-living-world/spec.md),
+[implementation plan](specs/1-living-world/plan.md), and
+[tracked tasks](specs/1-living-world/tasks.md). The first milestone is a convincing
+Westfall/Deadmines evening and next-session reunion. The plan targets progressive
+validation up to 1,000 concurrent native bodies under the shared model budget;
+that capacity and these new experiences are **planned, not yet certified**.
 
 ## Optional RTS experiment
 
@@ -172,6 +188,11 @@ operator must provide a compatible, lawfully obtained client installation and
 must review the upstream and platform terms that apply in their jurisdiction.
 
 ## Showing the AI layer
+
+The [decision-authority implementation notes](specs/1-living-world/soul-runtime/decision-authority/implementation-status.md)
+describe the experimental soul-owned decision ledger, isolated database tests,
+and remaining native enforcement gates. Its directed-chat cohort is disabled
+by default; current native autopilot is not full soul decision authority.
 
 The private **Soul Inspector** makes the adaptive layer inspectable without
 pretending that a language model is driving every game tick. After installation,

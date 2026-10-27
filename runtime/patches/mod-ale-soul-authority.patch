@@ -1,0 +1,37 @@
+diff --git a/src/LuaEngine/methods/PlayerMethods.h b/src/LuaEngine/methods/PlayerMethods.h
+--- a/src/LuaEngine/methods/PlayerMethods.h
++++ b/src/LuaEngine/methods/PlayerMethods.h
+@@ -23,1 +23,26 @@
+ namespace LuaPlayer
++{
++    // Trusted Lua only. Approval identity never travels in player chat.
++    int IssueSoulGroupCommand(lua_State* L, Player* bot)
++    {
++        Player* sender = ALE::CHECKOBJ<Player>(L, 2);
++        std::string id = ALE::CHECKVAL<std::string>(L, 3);
++        std::string command = ALE::CHECKVAL<std::string>(L, 4);
++        if (!sender || sender == bot || !AiMmoSoulAuthority::Selected(bot->GetGUID().GetCounter()) ||
++            !sender->IsInWorld() || !bot->IsInWorld() || !sender->IsAlive() || !bot->IsAlive() ||
++            sender->GetTeamId() != bot->GetTeamId() || sender->IsInCombat() || bot->IsInCombat() ||
++            !bot->soulChatAuthority.Begin(id, sender->GetGUID().GetCounter(), command, AiMmoSoulAuthority::Now(), sender->soulChatAuthority.Generation()))
++        { ALE::Push(L, false); return 1; }
++        try { sender->Whisper(command, LANG_UNIVERSAL, bot); }
++        catch (...) { bot->soulChatAuthority.End(id); throw; }
++        ALE::Push(L, bot->soulChatAuthority.End(id));
++        return 1;
++    }
++    int ReadSoulChatAuthority(lua_State* L, Player* bot)
++    {
++        if (!AiMmoSoulAuthority::Selected(bot->GetGUID().GetCounter())) { lua_pushnil(L); return 1; }
++        ALE::Push(L, bot->soulChatAuthority.Status());
++        return 1;
++    }
++}
++namespace LuaPlayer
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -498,1 +498,3 @@
++    { "IssueSoulGroupCommand", &LuaPlayer::IssueSoulGroupCommand },
++    { "ReadSoulChatAuthority", &LuaPlayer::ReadSoulChatAuthority },
+     { "GetHonorPoints", &LuaPlayer::GetHonorPoints },

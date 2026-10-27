@@ -1,0 +1,21 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -43,2 +43,3 @@
+ #include "AiMmoSoulAuthority.h"
++#include "AiMmoGathering.h"
+ #include "WorldSession.h"
+@@ -1091,2 +1092,3 @@
+     AiMmoSoulAuthority::Ledger soulChatAuthority;
++    AiMmoGathering::Ledger soulGathering;
+     explicit Player(WorldSession* session);
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -13659,1 +13659,6 @@
++        // Custody is recorded only after normal native inventory insertion.
++        // Match the actual loot source, not a model claim or inventory delta.
++        if (newitem)
++            soulGathering.Acquired(AiMmoGathering::Now(), soulChatAuthority.Generation(), GetMapId(), GetPhaseMask(),
++                GetLootGUID().GetRawValue(), item->itemid, item->count, newitem->GetGUID().GetRawValue());
+         sScriptMgr->OnPlayerLootItem(this, newitem, item->count, this->GetLootGUID());

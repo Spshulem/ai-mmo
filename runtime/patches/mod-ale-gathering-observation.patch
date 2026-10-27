@@ -1,0 +1,9 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -28,1 +28,2 @@
++#include "AiMmoGatheringObservationLua.h"
+ #include "PlayerMethods.h"
+@@ -498,1 +499,2 @@
++    { "ReadSoulGatheringObservation", &LuaPlayer::ReadSoulGatheringObservation },
+     { "ReadSoulWarsongOpportunity", &LuaPlayer::ReadSoulWarsongOpportunity },

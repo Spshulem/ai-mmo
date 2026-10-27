@@ -1,0 +1,89 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -9,4 +9,5 @@
+ #include <mutex>
+ #include <sstream>
+ #include <string>
++#include <cstdlib>
+ #include <unordered_map>
+@@ -459,6 +460,15 @@
+     if (!botAI)
+         return;
+
++    // Revalidate only masters assigned by this trial, before the ungrouped
++    // early return. External SetMaster calls relinquish trial ownership.
++    if (trialBotPartyMaster && FindNewMaster() != master)
++    {
++        SetMaster(nullptr);
++        ResetStrategies();
++        ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
++    }
++
+     Group* group = bot->GetGroup();
+
+     bool IsRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
+@@ -489,9 +499,13 @@
+     {
+         Player* newMaster = FindNewMaster();
+-        if (newMaster)
++        if (newMaster && !(trialBotPartyMaster && newMaster == master))
+         {
+             master = newMaster;
+             botAI->SetMaster(newMaster);
++            // Outside battlegrounds, the only synthetic master returned by
++            // FindNewMaster is the explicitly selected trial leader.
++            auto* selectedAI = GET_PLAYERBOT_AI(newMaster);
++            trialBotPartyMaster = !bot->InBattleground() && selectedAI && !selectedAI->IsRealPlayer();
+             botAI->ResetStrategies();
+
+             if (!bot->InBattleground())
+@@ -4450,6 +4465,31 @@
+     }
++    // One operator-selected native leader only. Never infer leadership from
++    // model prose or replace a human master. The leader cannot follow itself.
++    static std::string const trialLeader = [] {
++        char const* value = std::getenv("AI_MMO_BOT_PARTY_LEADER_GUID");
++        return value ? std::string(value) : std::string();
++    }();
++    if (!trialLeader.empty() && groupLeader && groupLeader != bot &&
++        trialLeader == std::to_string(groupLeader->GetGUID().GetCounter()) &&
++        !bot->InBattleground() && !group->isRaidGroup() && !group->isLFGGroup() &&
++        !group->isBGGroup() && !group->isBFGroup() &&
++        group->GetMembersCount() >= 2 && group->GetMembersCount() <= 5 &&
++        groupLeader->IsInWorld() && groupLeader->IsAlive() && leaderBotAI && !leaderBotAI->IsRealPlayer())
++    {
++        uint32 onlineMembers = 0;
++        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
++        {
++            Player* member = ref->GetSource();
++            if (!member || !member->IsInWorld() || member->InBattleground() ||
++                !GET_PLAYERBOT_AI(member) || GET_PLAYERBOT_AI(member)->IsRealPlayer())
++                return nullptr;
++            ++onlineMembers;
++        }
++        if (onlineMembers != group->GetMembersCount()) return nullptr;
++        return groupLeader;
++    }
+     return nullptr;
+ }
+
+ bool PlayerbotAI::HasRealPlayerMaster()
+ {
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -568,5 +568,5 @@
+     void SetCheat(BotCheatMask mask) { cheatMask = mask; }
+
+-    void SetMaster(Player* newMaster) { master = newMaster; }
++    void SetMaster(Player* newMaster) { master = newMaster; trialBotPartyMaster = false; }
+     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
+     ChatHelper* GetChatHelper() { return &chatHelper; }
+@@ -627,5 +627,6 @@
+ protected:
+     Player* bot;
+     Player* master;
++    bool trialBotPartyMaster = false;
+     uint32 accountId;
+     AiObjectContext* aiObjectContext;

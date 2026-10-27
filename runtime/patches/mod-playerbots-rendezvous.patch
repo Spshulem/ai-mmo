@@ -1,0 +1,84 @@
+diff --git a/src/Bot/PlayerbotAI.h b/src/Bot/PlayerbotAI.h
+--- a/src/Bot/PlayerbotAI.h
++++ b/src/Bot/PlayerbotAI.h
+@@ -29,1 +29,2 @@
++struct AiMmoRendezvousTarget;
+ struct AiMmoReagentVendor;
+@@ -608,1 +609,2 @@
++    std::shared_ptr<AiMmoRendezvousTarget> rendezvousTarget;
+     std::shared_ptr<AiMmoReagentVendor> reagentVendor;
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -6,1 +6,2 @@
+ #include "AiMmoObjectiveSnapshot.h"
++#include "AiMmoRendezvousTarget.h"
+@@ -320,1 +321,11 @@
++        if (rendezvousTarget)
++        {
++            auto const& meeting = *rendezvousTarget;
++            out << " rendezvous_operation=" << meeting.operation
++                << " rendezvous_spawn=" << meeting.spawnId
++                << " rendezvous_state=" << meeting.leg.Name()
++                << " rendezvous_checked_ms=" << meeting.leg.checked
++                << " rendezvous_distance=" << (bot->GetMapId() == meeting.point.GetMapId() ? bot->GetDistance(meeting.point) : -1.0f);
++        }
++        // Diagnostic snapshot only; never dispatch or advance meeting state here.
+         std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
+@@ -1015,1 +1016,7 @@
++    if (fromPlayer == bot && type == CHAT_MSG_WHISPER && !rendezvousTarget && AiMmoRendezvousAuthorized(this, text))
++    {
++        chatCommands.push_back(ChatCommandHolder(text, fromPlayer, type));
++        return;
++    }
++
+     // Only native self-issued reagent travel bypasses human-owner security.
+diff --git a/src/Ai/Base/Actions/GoAction.cpp b/src/Ai/Base/Actions/GoAction.cpp
+--- a/src/Ai/Base/Actions/GoAction.cpp
++++ b/src/Ai/Base/Actions/GoAction.cpp
+@@ -6,1 +6,2 @@
++#include "AiMmoRendezvousTarget.h"
+ #include "GoAction.h"
+@@ -18,3 +19,8 @@
+ bool GoAction::Execute(Event event)
+ {
++    if (event.getParam().rfind("rendezvous ", 0) == 0)
++    {
++        if (event.getOwner() != bot) return false;
++        return InstallAiMmoRendezvous(botAI, "go " + event.getParam());
++    }
+     // Independent souls may request this narrow action for themselves only.
+diff --git a/src/Ai/Base/Strategy/TravelStrategy.cpp b/src/Ai/Base/Strategy/TravelStrategy.cpp
+--- a/src/Ai/Base/Strategy/TravelStrategy.cpp
++++ b/src/Ai/Base/Strategy/TravelStrategy.cpp
+@@ -9,1 +9,2 @@
++#include "AiMmoRendezvousTarget.h"
+ #include "Playerbots.h"
+@@ -48,1 +49,24 @@
++class AiMmoRendezvousPriority : public Multiplier
++{
++public:
++    explicit AiMmoRendezvousPriority(PlayerbotAI* ai) : Multiplier(ai, "rendezvous travel priority") {}
++    float GetValue(Action* action) override
++    {
++        auto meeting = botAI->rendezvousTarget;
++        if (!meeting || !action) return 1.0f;
++        meeting->Observe(botAI);
++        if (meeting->leg.state == AiMmoRendezvous::Leg::State::Waiting && dynamic_cast<MovementAction*>(action))
++            return 0.0f;
++        if (!meeting || !action || action->getName() != "move to travel target" ||
++            meeting->leg.state != AiMmoRendezvous::Leg::State::Traveling || !AiMmoRendezvousTarget::Eligible(botAI))
++            return 1.0f;
++        auto* target = botAI->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
++        if (!target || target->getDestination() != &meeting->destination ||
++            !AiMmoRendezvous::LoadReady(sWorldUpdateTime.GetLastUpdateTime(),
++                sWorldUpdateTime.GetPercentile(95)) || !botAI->AllowActivity(TRAVEL_ACTIVITY))
++            return 1.0f;
++        return 5.0f;
++    }
++};
++
+ void TravelStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
+@@ -50,1 +73,2 @@
++    multipliers.push_back(new AiMmoRendezvousPriority(botAI));
+     multipliers.push_back(new AiMmoReagentTravelPriority(botAI));

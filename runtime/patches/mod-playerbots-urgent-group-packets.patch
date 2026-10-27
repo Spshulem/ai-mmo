@@ -1,0 +1,23 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -1488,2 +1488,9 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
+             botOutgoingPacketHandlers.AddPacket(packet);
++            // Role checks and proposals have short server-side deadlines. At
++            // large autonomous populations the normal passive AI cadence can
++            // leave an otherwise available bot showing as pending. Wake only
++            // the addressed bot; the existing closed packet actions still
++            // derive its native role and accept or decline the proposal.
++            if (packet.GetOpcode() == SMSG_LFG_ROLE_CHECK_UPDATE || packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE)
++                SetNextCheckDelay(0);
+     }
+@@ -1529,2 +1536,9 @@ void PlayerbotAI::HandleMasterOutgoingPacket(WorldPacket const& packet)
+     masterOutgoingPacketHandlers.AddPacket(packet);
++    // A ready check is a time-sensitive native group packet, not a normal
++    // autonomous decision. Schedule this bot immediately so a busy realm does
++    // not make the human leader wait for the passive update interval. The
++    // existing ReadyCheckAction remains the only code that sends the answer.
++    if (packet.GetOpcode() == MSG_RAID_READY_CHECK ||
++        packet.GetOpcode() == MSG_RAID_READY_CHECK_FINISHED)
++        SetNextCheckDelay(0);
+ }
