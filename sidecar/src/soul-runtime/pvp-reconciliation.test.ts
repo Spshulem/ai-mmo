@@ -2,7 +2,8 @@ import {expect,test} from 'bun:test';
 import {PvpIdleSchema,reconcilePvpIdle,type PvpIdleOutcome} from './pvp-reconciliation.ts';
 import {WARSONG_PILOT_SNAPSHOT} from './pvp-witness.ts';
 
-const q={character_guid:101,boot_id:crypto.randomUUID(),observed_ms:300000,
+type PvpIdleInput=Parameters<typeof reconcilePvpIdle>[1];
+const q:PvpIdleInput={character_guid:101,boot_id:crypto.randomUUID(),observed_ms:300000,
   snapshot:'1:101:0:15:0:0:1:0:0',source:'native_warsong_idle' as const};
 test('native recovery accepts changed level and non-BG instance without relaxing queue admission',()=>{
   for(const level of [1,9,10,15,19,20,55,80])for(const team of [0,1])
