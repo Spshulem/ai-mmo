@@ -9,7 +9,8 @@ os.time=function()return now end
 os.getenv=function()return nil end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
 function p:GetGUIDLow()return self.guid end
-function p:ReadSoulWarsongOpportunity()return self.ready and not self.packetPending and not activeProgress and ('generation:'..self.session) or nil end
+function p:ReadSoulWarsongIdle()return not self.packetPending and not activeProgress and ('generation:'..self.session) or nil end
+function p:ReadSoulWarsongOpportunity()return self.ready and self:ReadSoulWarsongIdle() or nil end
 function p:QueueSoulWarsong(_,snapshot)
     assert(snapshot=='generation:'..self.session);queued=queued+1;return true
 end
@@ -57,7 +58,7 @@ for _,choice in ipairs({'decline','clarify','continue','error'}) do
     assert(queued==0 and claimed==0 and P.pending==0)
     assert(not P.request(p,101),'refusal/error backoff')
 end
-local P=fresh();p.ready=false;assert(not P.request(p,100));assert(queued==0)
+local P=fresh();p.ready=false;assert(P.request(p,100));assert(queued==0 and claimed==0 and P.pending==0)
 P=fresh();delayed={};P.request(p,100)
 local callback=delayed.callback;p.ready=false;callback(200,{choice='accept',action='queue_warsong'})
 assert(queued==0 and claimed==0,'changed native eligibility cannot queue')

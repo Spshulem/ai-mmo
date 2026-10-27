@@ -8,6 +8,7 @@ os.time=function()return now end
 os.getenv=function()return nil end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
 function p:GetGUIDLow()return 9 end
+function p:ReadSoulWarsongIdle()return self.snapshot end
 function p:ReadSoulWarsongOpportunity()return self.ready and self.snapshot or nil end
 function p:QueueSoulWarsong(_,snapshot)
  assert(self.ready and snapshot==self.snapshot);queues=queues+1;return true

@@ -43,6 +43,17 @@ inline int ReadSoulWarsongOpportunity(lua_State* L, Player* p)
     if(!SoulWarsongReady(p)) { lua_pushnil(L);return 1; }
     ALE::Push(L,SoulWarsongSnapshot(p));return 1;
 }
+inline int ReadSoulWarsongIdle(lua_State* L, Player* p)
+{
+    auto* ai=p ? GET_PLAYERBOT_AI(p) : nullptr;
+    // Evidence about prior execution, never permission for another match.
+    // Quest/group/level/load readiness cannot hide native queue absence.
+    if(!ai || ai->IsRealPlayer() ||
+        !AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter()) ||
+        !AiMmoSoulPvp::NativeIdle(p) || p->IsBeingTeleported() || !p->GetMap() ||
+        p->GetMap()->IsBattlegroundOrArena()) { lua_pushnil(L);return 1; }
+    ALE::Push(L,SoulWarsongSnapshot(p));return 1;
+}
 inline int ReadSoulWarsongProgress(lua_State* L, Player* p)
 {
     auto snapshot=ALE::CHECKVAL<std::string>(L,2);

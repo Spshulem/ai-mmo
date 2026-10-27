@@ -1,17 +1,25 @@
 import { z } from 'zod';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { WARSONG_PILOT_SNAPSHOT } from './pvp-witness.ts';
 
 export type PvpCompletionVerifier=(db:Pick<PoolConnection,'execute'>,instanceId:number,characterGuid:number,enteredAt:string)=>Promise<boolean>;
 export type PvpIdleOutcome={phase:'completed'|'ended_unverified';source:'native_pvpstats'|'native_warsong_idle';instanceId:number|null};
 
-// Accepted only from the authenticated native producer. The opportunity reader
-// checks absence of a queue/match AND an empty native session packet queue.
+// Recovery observes the current body even after level/instance/activity changes.
+// Queue admission still uses WARSONG_PILOT_SNAPSHOT, never this evidence schema.
+const recoverySnapshot = z.string().max(160).regex(/^\d+:\d+:[01]:\d+:\d+:\d+:\d+:\d+:\d+$/)
+  .refine(value => {
+    const parts=value.split(':').map(Number);
+    return parts.every((n,i)=>Number.isSafeInteger(n) && n>=0 && (i===0 || n<=0xffffffff)) &&
+      parts[0]!>0 && parts[1]!>0 && parts[3]!>=1 && parts[3]!<=80 &&
+      ![30,489,529,566,607,628,559,562,572,617,618].includes(parts[4]!);
+  });
+// Accepted only from the authenticated native producer. The independent idle
+// reader checks absence of a queue/match AND an empty native session packet queue.
 export const PvpIdleSchema = z.object({
   character_guid: z.number().int().positive().max(0xffffffff),
   boot_id: z.string().uuid(),
   observed_ms: z.number().int().positive().safe(),
-  snapshot: z.string().regex(WARSONG_PILOT_SNAPSHOT),
+  snapshot: recoverySnapshot,
   source: z.literal('native_warsong_idle'),
 }).strict().refine(q => Number(q.snapshot.split(':')[1]) === q.character_guid);
 

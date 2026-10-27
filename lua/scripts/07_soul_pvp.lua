@@ -1,9 +1,15 @@
 -- Bounded, independently chosen Warsong participation. No global refill toggle,
 -- generated chat, synthetic opponents, rewards, or deletion of trial evidence.
-local P={pending=0,jobs={},active={},cooldown={},sequence=0,cursor=0}
+local P={pending=0,jobs={},active={},cooldown={},recoveryCooldown={},sequence=0,cursor=0}
 AI_MMO.soul_pvp=P
 local Chat=AI_MMO.chat_runtime
 local cohort={}
+local function idle_snapshot(p)
+    if type(p.ReadSoulWarsongIdle)=='function' then return p:ReadSoulWarsongIdle() end
+    -- Older native images can only supply the stronger readiness-gated proof.
+    -- This compatibility path never substitutes cached state for native idle.
+    return p:ReadSoulWarsongOpportunity()
+end
 local function claim_deadline(body,job,now)
     if type(body)~='string' then return nil end
     local raw=body:match('"claim_expires_at_ms"%s*:%s*(%d+)%s*[,}]')
@@ -42,10 +48,10 @@ end
 
 function P.request(p,now)
     local guid=p:GetGUIDLow()
-    if P.pending>=2 or P.jobs[guid] or (P.active[guid] and P.active[guid].reporting) or (P.cooldown[guid] or 0)>now then return false end
+    if P.pending>=2 or P.jobs[guid] or (P.active[guid] and P.active[guid].reporting) or (P.recoveryCooldown[guid] or 0)>now then return false end
     local native=AI_MMO.native_sessions
     if not native or not native.ready then return false end
-    local snapshot=p:ReadSoulWarsongOpportunity()
+    local snapshot=idle_snapshot(p)
     if not snapshot then return false end
     local actor=Chat.capture(p);if not actor then return false end
     P.sequence=P.sequence+1
@@ -53,7 +59,7 @@ function P.request(p,now)
     local job={stage='checking',id=id,actor=actor,snapshot=snapshot,deadline=now+60,
         boot=native.boot_id,generation=Chat.generation and Chat.generation(p) or nil}
     local prior=P.active[guid]
-    P.jobs[guid]=job;P.pending=P.pending+1;P.cooldown[guid]=now+30
+    P.jobs[guid]=job;P.pending=P.pending+1;P.recoveryCooldown[guid]=now+30
     local function finish()
         if P.jobs[guid]==job then P.jobs[guid]=nil;P.pending=P.pending-1 end
     end
@@ -66,6 +72,11 @@ function P.request(p,now)
         local fresh=Chat.resolve(actor)
         if live() and fresh and AI_MMO.native_sessions==native and native.ready and native.boot_id==job.boot and
             fresh:ReadSoulWarsongOpportunity()==snapshot then return fresh end
+    end
+    local function current_idle()
+        local fresh=Chat.resolve(actor)
+        if live() and fresh and AI_MMO.native_sessions==native and native.ready and native.boot_id==job.boot and
+            idle_snapshot(fresh)==snapshot then return fresh end
     end
     local function receipt(outcome)
         job.outcome=outcome;job.receiptPending=true
@@ -124,17 +135,21 @@ function P.request(p,now)
     end
     -- Reconcile the native absence before asking for another choice. This also
     -- recovers durable attempts after Lua lost its in-memory active table.
-    -- The native opportunity reader excludes pending session packets as well
-    -- as queued/active matches. Never infer absence from elapsed time alone.
+    -- The independent native idle reader excludes pending session packets as
+    -- well as queued/active matches, without requiring a new-match opportunity.
+    -- Never infer absence from elapsed time alone or spend model budget here.
     AI_MMO.sidecar_post_async('/soul/authority/pvp-idle',{
         character_guid=guid,boot_id=native.boot_id,observed_ms=os.time()*1000,
         snapshot=snapshot,source='native_warsong_idle',
     },nil,function(status)
         if not live() or job.stage~='checking' then return end
         job.stage='checked'
-        if status~=200 or not current() or AI_MMO.native_sessions~=native or not native.ready then finish();return end
+        if status~=200 or not current_idle() then finish();return end
         if P.active[guid]~=prior then finish();return end
         P.active[guid]=nil
+        -- Reconciliation is not consent: normal model backoff and every native
+        -- opportunity/claim/dispatch gate still govern any new match.
+        if (P.cooldown[guid] or 0)>os.time() or not current() then finish();return end
         decide()
     end)
     CreateLuaEvent(finish,60000,1)

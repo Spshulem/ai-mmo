@@ -891,11 +891,14 @@ describe.skipIf(process.env.AUTHORITY_DB_TEST!=='1')('authority MySQL lifecycle'
       {...proof(),boot_id:crypto.randomUUID()}, {...proof(),observed_ms:Date.now()-20000},
       {...proof(),observed_ms:Date.now()+30000}, {...proof(),snapshot:'1:999:0:15:0:0:1:0:0'},
       {...proof(),snapshot:'1:101:0:15:489:17:1:0:0'}, {...proof(),source:'clock_timeout'},
-      {...proof(),snapshot:'1:101:0:55:0:0:1:0:0'},
+      {...proof(),snapshot:'1:101:0:81:0:0:1:0:0'},
     ]) expect((await post(app,'/pvp-idle',bad)).status).toBeGreaterThanOrEqual(400);
     expect((await post(app,'/decide',{...q,decision_id:crypto.randomUUID()})).status).toBe(409);
     const restart=createAuthorityRoute(()=>db,choose);
-    const recovered=await post(restart,'/pvp-idle',proof());
+    // A later level/activity/instance is evidence about the old attempt, not
+    // eligibility or consent to queue again. Recovery makes no model call.
+    const recoveryProof={...proof(),snapshot:'2:101:0:25:33:17:1:2:44'};
+    const recovered=await post(restart,'/pvp-idle',recoveryProof);
     expect(recovered.status).toBe(200);
     expect(await recovered.json()).toEqual({reconciled:1,match_receipts_recovered:0,completion_certified:false,fresh_choice_required:true});
     expect(calls).toBe(1);

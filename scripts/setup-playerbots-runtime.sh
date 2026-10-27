@@ -449,6 +449,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Ai/Base/Actions/BattleGroundJoinAction.cpp" 'AiMmoSoulPvp::Selected'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-pvp.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "QueueSoulWarsong", &LuaPlayer::QueueSoulWarsong }'
+apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-soul-pvp-idle.patch" \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulWarsongIdle", &LuaPlayer::ReadSoulWarsongIdle }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-gathering-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadSoulGatheringObservation", &LuaPlayer::ReadSoulGatheringObservation }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonObservationLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoDungeonObservationLua.h"

@@ -1,14 +1,23 @@
 import {expect,test} from 'bun:test';
 import {PvpIdleSchema,reconcilePvpIdle,type PvpIdleOutcome} from './pvp-reconciliation.ts';
+import {WARSONG_PILOT_SNAPSHOT} from './pvp-witness.ts';
 
 const q={character_guid:101,boot_id:crypto.randomUUID(),observed_ms:300000,
   snapshot:'1:101:0:15:0:0:1:0:0',source:'native_warsong_idle' as const};
-test('native idle ingress accepts only the approved bracket and exact body outside an instance',()=>{
-  for(const level of [10,15,19])for(const team of [0,1])
+test('native recovery accepts changed level and non-BG instance without relaxing queue admission',()=>{
+  for(const level of [1,9,10,15,19,20,55,80])for(const team of [0,1])
     expect(PvpIdleSchema.safeParse({...q,snapshot:`1:101:${team}:${level}:0:0:1:0:0`}).success).toBe(true);
-  for(const level of [0,9,20,49,50,55,59,60,80])
+  for(const snapshot of ['1:101:0:20:0:0:1:0:0','1:101:0:15:33:17:1:2:44']) {
+    expect(PvpIdleSchema.safeParse({...q,snapshot}).success).toBe(true);
+    expect(WARSONG_PILOT_SNAPSHOT.test(snapshot)).toBe(false);
+  }
+  for(const level of [0,81,4294967296])
     expect(PvpIdleSchema.safeParse({...q,snapshot:`1:101:0:${level}:0:0:1:0:0`}).success).toBe(false);
-  for(const snapshot of ['1:102:0:15:0:0:1:0:0','1:101:2:15:0:0:1:0:0','1:101:0:15:489:17:1:0:0'])
+  for(const map of [30,489,529,566,607,628,559,562,572,617,618])
+    expect(PvpIdleSchema.safeParse({...q,snapshot:`1:101:0:15:${map}:17:1:0:0`}).success).toBe(false);
+  for(const snapshot of ['1:102:0:15:0:0:1:0:0','1:101:2:15:0:0:1:0:0',
+    '0:101:0:15:0:0:1:0:0','9007199254740992:101:0:15:0:0:1:0:0',
+    '1:101:0:15:0:4294967296:1:0:0','1:101:0:15:0:0:1:0:0:1'])
     expect(PvpIdleSchema.safeParse({...q,snapshot}).success).toBe(false);
 });
 const attempt=()=>({decision_id:crypto.randomUUID(),created_ms:100000,deadline_ms:200000,entered_ms:250000,
@@ -45,6 +54,14 @@ test('absence, malformed entry and ambiguous attempts never manufacture match co
     const row=attempt();row.entered_ms=entered;
     expect((await run([row])).checks).toBe(0);
   }
+});
+test('changed recovery-only snapshot retires an old unknown attempt without completion or new authority',async()=>{
+  const row=attempt();row.result_json.pvp_phase='queued';
+  const proof=PvpIdleSchema.parse({...q,snapshot:'2:101:0:25:33:17:1:2:44'});
+  const r=await run([row],async()=>{throw new Error('no prior entry to verify');},proof);
+  expect(r.result).toEqual({reconciled:1,match_receipts_recovered:0,completion_certified:false,fresh_choice_required:true});
+  expect(r.outcomes).toEqual([{phase:'ended_unverified',source:'native_warsong_idle',instanceId:null}]);
+  expect(r.writes).toHaveLength(1);expect(r.checks).toBe(0);
 });
 test('freshness, in-flight fencing and unavailable verification preserve original authority boundary',async()=>{
   const inflight=attempt();inflight.deadline_ms=299999;

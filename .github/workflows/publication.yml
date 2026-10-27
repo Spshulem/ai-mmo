@@ -37,6 +37,7 @@ jobs:
           python3 scripts/test-pvp-retrial.py
           python3 scripts/test-pvp-trial.py
           python3 scripts/test-soul-pvp-witness.py
+          python3 scripts/test-soul-pvp-idle.py
           python3 scripts/test-directed-chat-native.py
           python3 scripts/test-coordination-binding-native.py
           python3 scripts/test-coordination-binding-install.py
@@ -176,6 +177,7 @@ jobs:
           lua5.2 lua/tests/owned_auction_travel_test.lua
           lua5.2 lua/tests/soul_pvp_test.lua
           lua5.2 lua/tests/soul_pvp_admission_test.lua
+          lua5.2 lua/tests/soul_pvp_recovery_test.lua
           lua5.2 lua/tests/continuous_life_quest_bridge_test.lua
           lua5.2 lua/tests/continuous_life_delivery_recovery_test.lua
           lua5.2 lua/tests/heartbeat_transport_test.lua
