@@ -199,9 +199,8 @@ export class ContinuousLifeStore {
           i.claimed_by=NULL,i.claim_token=NULL,i.lease_until=NULL
         WHERE i.state IN ('pending','deferred','degraded','dead_letter') AND e.source_kind='native'
           AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
-          AND e.source_boot_id=? AND LEAST(e.occurred_at_ms,e.observed_at_ms)<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
+          AND e.source_boot_id=? AND e.observed_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
       const invalid = `(e.source_boot_id<>? OR a.expires_at<=NOW(3)
-        OR (a.state='approved' AND a.adapter IN ('quest','gather') AND e.occurred_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000)
         OR (l.state IN ('issued','acknowledged') AND l.expires_at<=NOW(3)))`;
       await connection.execute(`UPDATE soul_life_state s
         JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id
@@ -652,8 +651,6 @@ export class ContinuousLifeStore {
       const values = [...(soulId === undefined ? [] : [soulId]),
         ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : [])];
       const eligible = `i.state IN ('pending','deferred','degraded') AND i.not_before<=NOW(3) ${where}
-        AND NOT (e.source_kind='native' AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
-          AND LEAST(e.occurred_at_ms,e.observed_at_ms)<UNIX_TIMESTAMP(NOW(3))*1000-300000)
         AND NOT EXISTS (SELECT 1 FROM soul_event_inbox occupied WHERE occupied.soul_id=i.soul_id
           AND occupied.state='claimed' AND occupied.lease_until>NOW(3))` + (reviewSoulIds
         ? ` AND NOT EXISTS (SELECT 1 FROM soul_event_inbox urgent WHERE urgent.soul_id=i.soul_id
