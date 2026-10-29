@@ -96,3 +96,32 @@ also requires current human/lease/queue safety evidence. Previously unresolved
 attempts must not be cleared or replayed to bootstrap this repair. An installed
 idle reader still does not prove a complete BG, quest, auction or other gameplay
 lifecycle. Preserve all existing rollout and spending limits; do not merge.
+
+## Observation-delivery throughput follow-up
+
+Scope: dungeon preparation hydration and its focused tests, based on `ff83233`.
+Impact 8/10: every cohort snapshot could scan the entire retained peer history,
+even when its finite preparation window was already closed. A read-only profile
+measured 12,165 ms in the roster lookup, exceeding the unchanged 6,500 ms native
+transport deadline. The native queue reached its 512-event cap and refused both
+snapshots and failed-terminal enqueue attempts; 99 reviews were overdue despite
+available background budget. Retrying the same historical scan does not recover
+throughput as history grows.
+
+The repair reuses the builder's exact admission-window checks before querying
+and bounds peer history by that window's lower timestamp boundary. The existing
+schema and database CHECK enforce observed time >= occurred time. Latest-row
+ordering, boot/body/cohort identity, active-plan exclusion, role composition,
+finite deadlines and all five independent consents are unchanged. No upper time
+filter is added: a newer future observation still suppresses an older ready row.
+No queue entries are removed, reordered or replayed; no timeout or concurrency
+limit, native code, schema, provider, budget or gameplay flag changes.
+
+The regression fails against the baseline and passes the repair: eight focused
+tests, 97 assertions. The isolated MySQL regression compares the bounded query
+against the original query across retained history and a newer invalid peer.
+Its execution, full remote verification and exact-head CI remain delivery gates.
+A read-only live-schema profile of the proposed SQL measured 6 ms for the roster
+lookup and 56 ms for hydration; this is a query measurement, not deployed native
+delivery, independent consent or gameplay acceptance. No additional 6/10-or-higher
+finding was identified in this bounded query change.

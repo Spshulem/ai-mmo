@@ -32,10 +32,7 @@ export function dungeonPreparationOfferingEnabled(config: {
     (flags.AI_MMO_SOUL_DUNGEON_ENABLED === "1" || flags.AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED === "1");
 }
 
-/** A roster suggestion is not any participant's consent or native permission.
- * Same-boot identities share a finite observation window, never a renewable run. */
-export function buildDungeonPreparationOffer(event: SoulLifeEvent,
-  candidates: readonly { event: SoulLifeEvent; characterGuid: number }[], cohort: ReadonlySet<number>, nowMs = Date.now()) {
+function preparationWindowStart(event: SoulLifeEvent, cohort: ReadonlySet<number>, nowMs: number) {
   if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       !cohort.has(event.soul_id) || !Number.isSafeInteger(nowMs) ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
@@ -43,6 +40,15 @@ export function buildDungeonPreparationOffer(event: SoulLifeEvent,
       event.actor_soul_id !== event.soul_id) return null;
   const start = Math.floor(event.occurred_at_ms / 300_000) * 300_000;
   if (nowMs < event.observed_at_ms || nowMs >= start + 290_000) return null;
+  return start;
+}
+
+/** A roster suggestion is not any participant's consent or native permission.
+ * Same-boot identities share a finite observation window, never a renewable run. */
+export function buildDungeonPreparationOffer(event: SoulLifeEvent,
+  candidates: readonly { event: SoulLifeEvent; characterGuid: number }[], cohort: ReadonlySet<number>, nowMs = Date.now()) {
+  const start = preparationWindowStart(event, cohort, nowMs);
+  if (start === null) return null;
   const members: z.infer<typeof member>[] = [], seen = new Set<number>();
   for (const candidate of candidates) {
     const e = candidate.event, parsed = DungeonObservationSchema.safeParse(e.payload.dungeon_observation);
@@ -108,7 +114,14 @@ export function validateDungeonPreparationScope(decision: SoulLifeDecision, even
  * timestamps. The incoming self observation replaces only its own prior row. */
 export async function hydrateDungeonPreparationOffer(db: Pick<Pool,"query">, event: SoulLifeEvent,
   characterGuid: number, cohort: ReadonlySet<number>, enabled: boolean, nowMs = Date.now()) {
-  if (!enabled || cohort.size !== 100 || !cohort.has(event.soul_id) || event.kind !== "quest.snapshot") return null;
+  if (!enabled) return null;
+  const start = preparationWindowStart(event, cohort, nowMs);
+  if (start === null) return null;
+  // Admission already rejects peers before this finite window. The schema and
+  // DB CHECK guarantee observed >= occurred, so both lower bounds preserve the
+  // latest eligible row while permitting bounded existing timestamp-index reads.
+  // Do not add an upper bound: a newer future/invalid observation must continue
+  // to suppress the older ready row, not resurrect it as permission.
   const [rows] = await db.query<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid,e.event_id,e.source_boot_id,
     e.actor_generation,e.occurred_at_ms,e.observed_at_ms,e.payload_json
     FROM soul_playerbot p JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
@@ -118,10 +131,11 @@ export async function hydrateDungeonPreparationOffer(db: Pick<Pool,"query">, eve
       WHERE latest.actor_soul_id=p.soul_id AND latest.source_kind='native' AND latest.source_identity='worldserver.quest'
         AND latest.source_boot_id=? AND latest.event_kind='quest.snapshot'
         AND latest.audience='self' AND latest.authority='observed'
+        AND latest.observed_at_ms>=? AND latest.occurred_at_ms>=?
       ORDER BY latest.occurred_at_ms DESC,latest.observed_at_ms DESC,latest.event_id DESC LIMIT 1)
     WHERE p.soul_id IN (?) AND (a.activity_id IS NULL OR a.state NOT IN ('approved','active')
       OR a.expires_at<=NOW(3) OR a.adapter='dungeon') ORDER BY p.soul_id LIMIT 100`,
-  [event.source.boot_id,[...cohort]]);
+  [event.source.boot_id,start,start,[...cohort]]);
   // No substitution for an unavailable or already-committed current actor.
   if (!rows.some(r=>Number(r.soul_id)===event.soul_id && Number(r.character_guid)===characterGuid)) return null;
   const candidates = rows.flatMap(row => {

@@ -91,13 +91,39 @@ test("disabled offering does not query; enabled hydration uses only bounded pers
   const f=fixture();let calls=0;
   const db={query:async(sql:string,args:unknown[])=>{calls++;expect(sql).toContain("LIMIT 100");
     expect(sql).toContain("c.online=1");expect(sql).toContain("a.adapter='dungeon'");
-    expect(args).toEqual([f.boot,[...f.cohort]]);
+    expect(sql).toContain("latest.observed_at_ms>=?");
+    expect(sql).toContain("latest.occurred_at_ms>=?");
+    expect(sql).toContain("ORDER BY latest.occurred_at_ms DESC,latest.observed_at_ms DESC,latest.event_id DESC LIMIT 1");
+    const start=Math.floor(f.events[0]!.occurred_at_ms/300000)*300000;
+    expect(args).toEqual([f.boot,start,start,[...f.cohort]]);
     return [f.candidates.map(c=>({soul_id:c.event.soul_id,character_guid:c.characterGuid,event_id:c.event.event_id,
       source_boot_id:c.event.source.boot_id,actor_generation:c.event.actor_generation,occurred_at_ms:c.event.occurred_at_ms,
       observed_at_ms:c.event.observed_at_ms,payload_json:JSON.stringify(c.event.payload)}))];}} as any;
   expect(await hydrateDungeonPreparationOffer(db,f.events[0]!,101,f.cohort,false,f.now)).toBeNull();expect(calls).toBe(0);
   expect(await hydrateDungeonPreparationOffer(db,f.events[0]!,101,f.cohort,true,f.now)).toEqual(f.offer);
   expect(await hydrateDungeonPreparationOffer(db,f.events[0]!,999,f.cohort,true,f.now)).toBeNull();
+});
+
+test("expired or invalid preparation windows do not scan history while draining native observations",async()=>{
+  const f=fixture();let calls=0;
+  const db={query:async()=>{calls++;return [[]];}} as any;
+  const event=f.events[0]!,end=Math.floor(event.occurred_at_ms/300000)*300000+290000;
+  for(const [candidate,now,cohort] of [
+    [event,end,f.cohort],
+    [event,end+3600000,f.cohort],
+    [{...event,observed_at_ms:f.now+1},f.now,f.cohort],
+    [{...event,source:{...event.source,kind:"model"}},f.now,f.cohort],
+    [{...event,authority:"claimed"},f.now,f.cohort],
+    [{...event,actor_soul_id:2},f.now,f.cohort],
+    [event,f.now,new Set([...f.cohort].slice(1))],
+    [event,f.now,new Set([0,...[...f.cohort].slice(1)])],
+  ] as const) {
+    expect(await hydrateDungeonPreparationOffer(db,candidate as any,101,cohort,true,now)).toBeNull();
+  }
+  expect(calls).toBe(0);
+  // Exact boundary: a still-open finite window performs the same guarded lookup.
+  await hydrateDungeonPreparationOffer(db,event,101,f.cohort,true,end-1);
+  expect(calls).toBe(1);
 });
 
 test("consent-only staging permits fresh offers without enabling execution or widening the cohort",async()=>{
