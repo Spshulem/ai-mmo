@@ -106,13 +106,17 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const lease=crypto.randomUUID();
     await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
       soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,issued_at,expires_at)
-      VALUES(?,?,1,?,92,'quest',45,'boot-1',192,1,'issued',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
+      VALUES(?,?,1,?,92,'quest',45,'boot-1',192,1,'expired',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
       [lease,planned.activity!.activity_id,planned.decision_id,now-5000,now+295000]);
+    await db.query("UPDATE soul_activity_plan SET state='failed' WHERE activity_id=?",[planned.activity!.activity_id]);
     const ended={...observed,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),kind:"quest.execution.failed",
       payload:{...observed.payload,quest_id:45,execution_lease_id:lease,activity_id:planned.activity!.activity_id,
         activity_version:1,reason:"native_lease_retired",native_retirement_reason:"objective_poi_unavailable",
         native_objective_clear_observed_at_ms:now-1000}};
     await store.ingest(ended);
+    const [[settledPlan]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_plan WHERE activity_id=?",
+      [planned.activity!.activity_id]);
+    expect(settledPlan).toEqual({state:"failed",terminal_event_id:ended.event_id});
     expect((await deferUnavailableQuestRoutes(db,observed,192)).payload.eligible_target_ids).toEqual([]);
     for(const change of [{actor_generation:2},{source:{...observed.source,boot_id:"other-boot"}},{soul_id:2,actor_soul_id:2}])
       expect((await deferUnavailableQuestRoutes(db,{...observed,...change},192)).payload.eligible_target_ids).toEqual([45]);
@@ -363,6 +367,10 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       await store.ingest(preserved);
       const claim = await new ContinuousLifeStore(db).claim("durable-evidence", 1);
       expect(claim?.event.event_id).toBe(preserved.event_id);
+      if (kind === "quest.completed") {
+        expect(claim?.event.payload.available_adapters).toEqual([]);
+        expect(claim?.event.payload.eligible_target_ids).toEqual([]);
+      }
       await store.commit(claim!, decision(preserved.event_id, "wait"));
     }
   });

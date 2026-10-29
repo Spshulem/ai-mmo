@@ -449,4 +449,55 @@ describe("continuous soul life contracts", () => {
     expect(retirement).toHaveLength(3);
     expect(retirement.every(({ args }) => args.at(-1) === 2 && args.at(-2) === "boot-2")).toBe(true);
   });
+
+  test("expired quest leases without a terminal settle in-flight failure receipts and block stale trigger lease issue", async () => {
+    const boot = "00000000-0000-4000-8000-000000000010";
+    const activity = "00000000-0000-4000-8000-000000000011";
+    const leaseId = "00000000-0000-4000-8000-000000000013";
+    const settledArgs: unknown[][] = [];
+    const connection = {
+      beginTransaction: async () => undefined,
+      commit: async () => undefined,
+      rollback: async () => undefined,
+      release: () => undefined,
+      execute: async (sql: string, args: unknown[] = []) => {
+        if (sql === "SELECT id FROM soul WHERE id=?") return [[{ id: 7 }], []];
+        if (sql.includes("SELECT * FROM soul_life_state")) return [[{
+          state_version: 1, motivation_version: 1, attention_version: 1, active_activity_id: null,
+        }], []];
+        if (sql.includes("SELECT * FROM soul_life_event")) return [[], []];
+        if (sql.includes("UPDATE soul_activity_execution_lease l") && sql.includes("l.state='expired'")) {
+          settledArgs.push(args);
+          return [{ affectedRows: 1 }, []];
+        }
+        if (sql.includes("next_sequence")) return [[{ next_sequence: 2 }], []];
+        if (sql.includes("FROM soul_native_runtime")) return [[{ boot_id: boot }], []];
+        if (sql.includes("FROM soul_activity_plan a")) return [[{
+          activity_id: activity, version: 1, parent_decision_id: "00000000-0000-4000-8000-000000000012",
+          scope_json: { target_ids: [45] }, expires_at: new Date(Date.now() + 60_000),
+          source_boot_id: boot, actor_generation: 9, occurred_at_ms: 1_000, character_guid: 101,
+        }], []];
+        if (sql.includes("acore_characters.character_queststatus")) return [[{ eligible: 1 }], []];
+        if (sql.includes("FROM soul_activity_execution_lease WHERE activity_id")) return [[], []];
+        if (sql.includes("UNIX_TIMESTAMP(issued_at)*1000 issued_ms")) {
+          return [[{ issued_ms: 301_001, expires_at_ms: 601_001 }], []];
+        }
+        return [{ affectedRows: 1 }, []];
+      },
+    };
+    const store = new ContinuousLifeStore({ getConnection: async () => connection } as never);
+    await store.ingest({
+      ...event,
+      kind: "quest.execution.failed",
+      source: { kind: "native", identity: "worldserver.quest", boot_id: boot },
+      occurred_at_ms: 300_000,
+      observed_at_ms: 300_500,
+      payload: { quest_id: 45, execution_lease_id: leaseId, activity_id: activity, activity_version: 1,
+        eligible_target_ids: [45], available_adapters: ["quest"] },
+    });
+    expect(settledArgs).toHaveLength(1);
+    expect(settledArgs[0]?.slice(-3)).toEqual([300_000, "failed", 300_000]);
+    await expect(store.claimQuestExecution({ soul_id: 7, boot_id: boot, character_guid: 101, actor_generation: 9 }))
+      .rejects.toThrow("execution_unavailable");
+  });
 });

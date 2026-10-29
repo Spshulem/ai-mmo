@@ -134,6 +134,11 @@ async function ensureLifeState(connection: PoolConnection, soulId: number): Prom
 }
 
 function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
+  const payload = json(row.payload_json);
+  const occurredAtMs = Number(row.occurred_at_ms);
+  const staleQuestOffer = row.source_kind === "native" && row.source_identity === "worldserver.quest" &&
+    row.event_kind !== "quest.snapshot" && Date.now() - occurredAtMs > 240_000 &&
+    payload && typeof payload === "object" && !Array.isArray(payload);
   return SoulLifeEventSchema.parse({
     event_id: row.event_id,
     soul_id: soulId,
@@ -142,12 +147,18 @@ function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
     kind: row.event_kind,
     actor_soul_id: row.actor_soul_id == null ? null : Number(row.actor_soul_id),
     actor_generation: row.actor_generation == null ? null : Number(row.actor_generation),
-    occurred_at_ms: Number(row.occurred_at_ms),
+    occurred_at_ms: occurredAtMs,
     observed_at_ms: Number(row.observed_at_ms),
     audience: row.audience,
     authority: row.authority,
     payload_version: Number(row.payload_version),
-    payload: json(row.payload_json),
+    payload: staleQuestOffer ? {
+      ...(payload as Record<string, unknown>),
+      eligible_target_ids: [],
+      available_adapters: Array.isArray((payload as Record<string, unknown>).available_adapters)
+        ? ((payload as Record<string, unknown>).available_adapters as unknown[]).filter(a => a !== "quest" && a !== "gather")
+        : [],
+    } : payload,
   });
 }
 
@@ -188,8 +199,9 @@ export class ContinuousLifeStore {
           i.claimed_by=NULL,i.claim_token=NULL,i.lease_until=NULL
         WHERE i.state IN ('pending','deferred','degraded','dead_letter') AND e.source_kind='native'
           AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
-          AND e.source_boot_id=? AND e.observed_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
+          AND e.source_boot_id=? AND LEAST(e.occurred_at_ms,e.observed_at_ms)<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
       const invalid = `(e.source_boot_id<>? OR a.expires_at<=NOW(3)
+        OR (a.state='approved' AND a.adapter IN ('quest','gather') AND e.occurred_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000)
         OR (l.state IN ('issued','acknowledged') AND l.expires_at<=NOW(3)))`;
       await connection.execute(`UPDATE soul_life_state s
         JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id
@@ -339,12 +351,16 @@ export class ContinuousLifeStore {
             SET l.state=?,l.terminal_event_id=?
             WHERE l.lease_id=? AND l.activity_id=? AND l.soul_id=? AND l.target_id=?
               AND l.boot_id=? AND l.actor_generation=? AND l.character_guid=p.character_guid
-              AND l.adapter=? AND l.activity_version=? AND l.state IN ('issued','acknowledged')`, [terminalState, event.event_id, leaseId,
+              AND l.adapter=? AND l.activity_version=? AND l.terminal_event_id IS NULL
+              AND (l.state IN ('issued','acknowledged')
+                OR (l.state='expired' AND ? >= UNIX_TIMESTAMP(l.issued_at)*1000
+                  AND (? = 'failed' OR ? < UNIX_TIMESTAMP(l.expires_at)*1000)))`, [terminalState, event.event_id, leaseId,
             activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation,
-            gathering ? "gather" : recovery ? walking ? "leave_instance" : "return_home" : "quest", Number(event.payload.activity_version)]);
+            gathering ? "gather" : recovery ? walking ? "leave_instance" : "return_home" : "quest",
+            Number(event.payload.activity_version), event.occurred_at_ms, terminalState, event.occurred_at_ms]);
           if (settled.affectedRows === 1) {
             await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
-              WHERE activity_id=? AND soul_id=? AND state='active'`, [terminalState, event.event_id, activityId, event.soul_id]);
+              WHERE activity_id=? AND soul_id=? AND state IN ('active','failed') AND terminal_event_id IS NULL`, [terminalState, event.event_id, activityId, event.soul_id]);
             await connection.execute(`UPDATE soul_life_state SET active_activity_id=NULL
               WHERE soul_id=? AND active_activity_id=?`, [event.soul_id, activityId]);
           }
@@ -389,6 +405,7 @@ export class ContinuousLifeStore {
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
+        AND (a.adapter IN ('return_home','leave_instance','leave_party') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-298000)
       ${filter} ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT ${limit}`, [bootId, bootId, ...ids]);
       return rows;
     };
@@ -517,13 +534,14 @@ export class ContinuousLifeStore {
         "SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE",
       );
       const [plans] = await connection.execute<RowDataPacket[]>(`SELECT a.activity_id,a.version,a.parent_decision_id,
-        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,p.character_guid,e.payload_json
+        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,e.occurred_at_ms,p.character_guid,e.payload_json
         FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         JOIN soul_playerbot p ON p.soul_id=a.soul_id
         WHERE a.soul_id=? AND a.adapter=? AND a.state='approved' AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
+          AND (a.adapter IN ('return_home','leave_instance') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-298000)
         ORDER BY a.created_at,a.activity_id LIMIT 1 FOR UPDATE`, [input.soul_id, adapter, input.boot_id]);
       const plan = plans[0];
       if (!plan) throw new LifeClaimError("execution_unavailable");
@@ -589,8 +607,13 @@ export class ContinuousLifeStore {
         input.character_guid, input.actor_generation, plan.expires_at, adapter === "gather" ? 120 : adapter === "return_home" ? 60 : 300]);
       await connection.execute("UPDATE soul_activity_plan SET state='active' WHERE activity_id=? AND version=? AND state='approved'",
         [plan.activity_id, plan.version]);
-      const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
+      const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(issued_at)*1000 issued_ms,
+        UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
         FROM soul_activity_execution_lease WHERE lease_id=?`, [leaseId]);
+      if ((adapter === "quest" || adapter === "gather") && plan.occurred_at_ms != null && issued[0]?.issued_ms != null &&
+          Number(issued[0].issued_ms) - Number(plan.occurred_at_ms) > 300_000) {
+        throw new LifeClaimError("execution_unavailable");
+      }
       await connection.commit();
       return { accept_quest: acceptQuest, lease_id: leaseId, activity_id: String(plan.activity_id), activity_version: Number(plan.version),
         adapter, target_id: targetId, expires_at_ms: Number(issued[0].expires_at_ms) };
@@ -629,6 +652,8 @@ export class ContinuousLifeStore {
       const values = [...(soulId === undefined ? [] : [soulId]),
         ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : [])];
       const eligible = `i.state IN ('pending','deferred','degraded') AND i.not_before<=NOW(3) ${where}
+        AND NOT (e.source_kind='native' AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
+          AND LEAST(e.occurred_at_ms,e.observed_at_ms)<UNIX_TIMESTAMP(NOW(3))*1000-300000)
         AND NOT EXISTS (SELECT 1 FROM soul_event_inbox occupied WHERE occupied.soul_id=i.soul_id
           AND occupied.state='claimed' AND occupied.lease_until>NOW(3))` + (reviewSoulIds
         ? ` AND NOT EXISTS (SELECT 1 FROM soul_event_inbox urgent WHERE urgent.soul_id=i.soul_id
