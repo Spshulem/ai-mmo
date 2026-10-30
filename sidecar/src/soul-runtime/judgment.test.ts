@@ -170,6 +170,8 @@ describe("soul judgment routing", () => {
     expect(result.comparable({ ...selected, activity: { ...selected.activity!, expires_after_ms: 600_000 } })).toBe("reflect");
     expect(result.candidates.wait!.value!.activity).toBeNull();
     expect(result.candidates.reflect!.value).toBeNull();
+    c.event.payload.duel_observations = [{ peer_soul_id: 8, peer_character_guid: 108 }];
+    expect(lifeJudgment(c, crypto.randomUUID(), crypto.randomUUID())).toBeNull();
   });
   test("new typed quests require fresh bound outdoor evidence and existing self-assessment", () => {
     for (const invalid of ["initial", "assessment", "human", "group", "generation", "instance", "grouped",

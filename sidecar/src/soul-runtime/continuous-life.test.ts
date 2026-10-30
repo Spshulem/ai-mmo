@@ -103,6 +103,26 @@ describe("continuous soul life contracts", () => {
       counterpart_soul_id: 7, affinity: 0, trust: 0, confidence: 0.5,
       beliefs: ["I saw them finish a quest."], conflicts: [], evidence: [event.event_id],
     }] }), event)).toThrow("self_relationship_forbidden");
+    const duelEvent = { ...event, payload: { ...event.payload, duel_observations: [{ peer_soul_id: 19 }] } };
+    expect(validateDecisionForEvent(decision({ relationships: [{
+      counterpart_soul_id: 19, affinity: 0.2, trust: 0.1, confidence: 0.6,
+      beliefs: ["They are a nearby duel peer."], conflicts: [], evidence: [event.event_id],
+    }] }), duelEvent).relationships).toHaveLength(1);
+    expect(() => validateDecisionForEvent(decision({ relationships: [{
+      counterpart_soul_id: 20, affinity: 0.2, trust: 0.1, confidence: 0.6,
+      beliefs: ["Unobserved peer."], conflicts: [], evidence: [event.event_id],
+    }] }), duelEvent)).toThrow("relationship_target_not_observed");
+  });
+
+  test("continuing the active quest on quest.accepted succeeds before persisted quest-log flush", () => {
+    const activityId = "00000000-0000-4000-8000-000000000003";
+    const accepted = { ...event, kind: "quest.accepted",
+      source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
+      payload: { quest_id: 45, activity_id: activityId, eligible_target_ids: [], available_adapters: [] } };
+    const continued = validateDecisionForEvent(decision({ disposition: "continue" }), accepted);
+    expect(() => validateDecisionCapabilities(continued, accepted)).not.toThrow();
+    expect(() => validateDecisionCapabilities({ ...continued, disposition: "commit" }, accepted))
+      .toThrow("activity_adapter_not_offered");
   });
 
   test("only server-observed native capabilities can become executable activities", () => {

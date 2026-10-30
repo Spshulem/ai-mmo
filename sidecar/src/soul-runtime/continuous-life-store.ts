@@ -739,100 +739,112 @@ export class ContinuousLifeStore {
     if (claim.expected_motivation_version === 0 && decision.motivation.change !== "revise") {
       throw new Error("initial_self_assessment_required");
     }
-    const connection = await this.db.getConnection();
-    try {
-      await connection.beginTransaction();
-      const [inboxes] = await connection.execute<InboxRow[]>(`SELECT *,lease_until<=NOW(3) lease_expired
-        FROM soul_event_inbox WHERE inbox_id=? FOR UPDATE`, [claim.inbox_id]);
-      const inbox = inboxes[0];
-      if (!inbox || inbox.state !== "claimed" || inbox.claim_token !== claim.claim_token || inbox.lease_expired) {
-        throw new LifeClaimError("claim_not_current");
-      }
-      const life = await ensureLifeState(connection, Number(inbox.soul_id));
-      const stale = Number(life.state_version) !== claim.expected_state_version ||
-        Number(life.motivation_version) !== claim.expected_motivation_version;
-      await connection.execute(`INSERT INTO soul_life_decision(decision_id,soul_id,inbox_id,trigger_event_id,
-        expected_state_version,expected_motivation_version,result_json,result_hash,state,model,tokens_in,tokens_out,committed_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,${stale ? "NULL" : "NOW(3)"})`, [decision.decision_id, inbox.soul_id, claim.inbox_id,
-        claim.event.event_id, claim.expected_state_version, claim.expected_motivation_version, JSON.stringify(decision),
-        lifeDigest(decision), stale ? "stale" : "committed", usage.model ?? null, usage.tokens_in ?? null, usage.tokens_out ?? null]);
-      if (stale) {
-        await connection.execute(`UPDATE soul_event_inbox SET state='pending',claimed_by=NULL,claim_token=NULL,
-          lease_until=NULL,decision_id=? WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
+    for (let attempt = 1; ; attempt++) {
+      const connection = await this.db.getConnection();
+      try {
+        await connection.beginTransaction();
+        let life = await ensureLifeState(connection, Number(claim.event.soul_id));
+        const [inboxes] = await connection.execute<InboxRow[]>(`SELECT *,lease_until<=NOW(3) lease_expired
+          FROM soul_event_inbox WHERE inbox_id=? FOR UPDATE`, [claim.inbox_id]);
+        const inbox = inboxes[0];
+        if (!inbox || inbox.state !== "claimed" || inbox.claim_token !== claim.claim_token || inbox.lease_expired) {
+          throw new LifeClaimError("claim_not_current");
+        }
+        if (Number(inbox.soul_id) !== Number(claim.event.soul_id)) {
+          life = await ensureLifeState(connection, Number(inbox.soul_id));
+        }
+        const stale = Number(life.state_version) !== claim.expected_state_version ||
+          Number(life.motivation_version) !== claim.expected_motivation_version;
+        await connection.execute(`INSERT INTO soul_life_decision(decision_id,soul_id,inbox_id,trigger_event_id,
+          expected_state_version,expected_motivation_version,result_json,result_hash,state,model,tokens_in,tokens_out,committed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,${stale ? "NULL" : "NOW(3)"})`, [decision.decision_id, inbox.soul_id, claim.inbox_id,
+          claim.event.event_id, claim.expected_state_version, claim.expected_motivation_version, JSON.stringify(decision),
+          lifeDigest(decision), stale ? "stale" : "committed", usage.model ?? null, usage.tokens_in ?? null, usage.tokens_out ?? null]);
+        if (stale) {
+          await connection.execute(`UPDATE soul_event_inbox SET state='pending',claimed_by=NULL,claim_token=NULL,
+            lease_until=NULL,decision_id=? WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
+          await connection.commit();
+          return { committed: false, stale: true, state_version: Number(life.state_version) };
+        }
+        let motivationVersion = Number(life.motivation_version);
+        if (decision.motivation.change === "revise") {
+          motivationVersion += 1;
+          await connection.execute(`INSERT INTO soul_motivation_revision(soul_id,version,prior_version,decision_id,
+            cause_event_id,state_json) VALUES(?,?,?,?,?,?)`, [inbox.soul_id, motivationVersion,
+            Number(life.motivation_version) || null, decision.decision_id, claim.event.event_id,
+            JSON.stringify(decision.motivation.state)]);
+        }
+        const opportunity = refusalOpportunity(claim.event);
+        if (opportunity) {
+          if (decision.disposition === "wait" && decision.activity === null) {
+            await connection.execute(`INSERT INTO soul_refusal_context(soul_id,opportunity_fingerprint,motivation_version,
+              evidence_version,decision_id,reconsider_after,state) VALUES(?,?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)),'active')
+              ON DUPLICATE KEY UPDATE motivation_version=VALUES(motivation_version),evidence_version=VALUES(evidence_version),
+              decision_id=VALUES(decision_id),reconsider_after=VALUES(reconsider_after),state='active'`, [inbox.soul_id,
+              opportunity.fingerprint, motivationVersion, opportunity.evidenceVersion, decision.decision_id,
+              decision.attention.review_after_ms * 1_000]);
+          } else {
+            await connection.execute(`UPDATE soul_refusal_context SET state='superseded' WHERE soul_id=?
+              AND opportunity_fingerprint=? AND state='active'`, [inbox.soul_id, opportunity.fingerprint]);
+          }
+        }
+        for (const relationship of decision.relationships) {
+          const [versions] = await connection.execute<Array<RowDataPacket & { version: number | string }>>(
+            `SELECT COALESCE(MAX(version),0) version FROM soul_relationship_revision
+             WHERE owner_soul_id=? AND counterpart_soul_id=?`, [inbox.soul_id, relationship.counterpart_soul_id],
+          );
+          const prior = Number(versions[0]?.version ?? 0), version = prior + 1;
+          await connection.execute(`INSERT INTO soul_relationship_revision(owner_soul_id,counterpart_soul_id,version,
+            prior_version,decision_id,cause_event_id,state_json) VALUES(?,?,?,?,?,?,?)`, [inbox.soul_id,
+            relationship.counterpart_soul_id, version, prior || null, decision.decision_id, claim.event.event_id,
+            JSON.stringify(relationship)]);
+        }
+        let activeActivityId = life.active_activity_id;
+        if (decision.disposition === "cancel" || decision.disposition === "suspend") {
+          if (activeActivityId) await connection.execute("UPDATE soul_activity_plan SET state=? WHERE activity_id=? AND soul_id=?",
+            [decision.disposition === "cancel" ? "cancelled" : "suspended", activeActivityId, inbox.soul_id]);
+          activeActivityId = null;
+        } else if (decision.activity && decision.disposition === "commit") {
+          if (activeActivityId && activeActivityId !== decision.activity.activity_id) {
+            await connection.execute("UPDATE soul_activity_plan SET state='suspended' WHERE activity_id=? AND soul_id=?", [activeActivityId, inbox.soul_id]);
+          }
+          await connection.execute(`INSERT INTO soul_activity_plan(activity_id,soul_id,parent_decision_id,purpose_text,
+            adapter,scope_json,state,review_at,expires_at) VALUES(?,?,?,?,?,?,'approved',
+            TIMESTAMPADD(MICROSECOND,?,NOW(3)),TIMESTAMPADD(MICROSECOND,?,NOW(3)))`, [decision.activity.activity_id,
+            inbox.soul_id, decision.decision_id, decision.activity.purpose, decision.activity.adapter,
+            JSON.stringify(decision.activity.scope), decision.activity.review_after_ms * 1_000,
+            decision.activity.expires_after_ms * 1_000]);
+          activeActivityId = decision.activity.activity_id;
+        } else if (decision.activity && decision.disposition === "continue" && decision.activity.activity_id !== activeActivityId) {
+          throw new LifeClaimError("life_state_stale");
+        }
+        const nextStateVersion = Number(life.state_version) + 1;
+        const nextAttentionVersion = Number(life.attention_version) + 1;
+        await connection.execute(`INSERT INTO soul_attention_schedule(soul_id,version,decision_id,routine_event_kinds,
+          review_at) VALUES(?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)))
+          ON DUPLICATE KEY UPDATE version=VALUES(version),decision_id=VALUES(decision_id),
+            routine_event_kinds=VALUES(routine_event_kinds),review_at=VALUES(review_at)`, [inbox.soul_id,
+          nextAttentionVersion, decision.decision_id, JSON.stringify(decision.attention.routine_event_kinds),
+          decision.attention.review_after_ms * 1_000]);
+        await connection.execute(`UPDATE soul_life_state SET state_version=?,motivation_version=?,attention_version=?,
+          active_activity_id=? WHERE soul_id=? AND state_version=?`, [nextStateVersion, motivationVersion,
+          nextAttentionVersion, activeActivityId, inbox.soul_id, claim.expected_state_version]);
+        await connection.execute(`UPDATE soul_event_inbox SET state='considered',decision_id=?,claimed_by=NULL,
+          claim_token=NULL,lease_until=NULL WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
         await connection.commit();
-        return { committed: false, stale: true, state_version: Number(life.state_version) };
-      }
-      let motivationVersion = Number(life.motivation_version);
-      if (decision.motivation.change === "revise") {
-        motivationVersion += 1;
-        await connection.execute(`INSERT INTO soul_motivation_revision(soul_id,version,prior_version,decision_id,
-          cause_event_id,state_json) VALUES(?,?,?,?,?,?)`, [inbox.soul_id, motivationVersion,
-          Number(life.motivation_version) || null, decision.decision_id, claim.event.event_id,
-          JSON.stringify(decision.motivation.state)]);
-      }
-      const opportunity = refusalOpportunity(claim.event);
-      if (opportunity) {
-        if (decision.disposition === "wait" && decision.activity === null) {
-          await connection.execute(`INSERT INTO soul_refusal_context(soul_id,opportunity_fingerprint,motivation_version,
-            evidence_version,decision_id,reconsider_after,state) VALUES(?,?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)),'active')
-            ON DUPLICATE KEY UPDATE motivation_version=VALUES(motivation_version),evidence_version=VALUES(evidence_version),
-            decision_id=VALUES(decision_id),reconsider_after=VALUES(reconsider_after),state='active'`, [inbox.soul_id,
-            opportunity.fingerprint, motivationVersion, opportunity.evidenceVersion, decision.decision_id,
-            decision.attention.review_after_ms * 1_000]);
-        } else {
-          await connection.execute(`UPDATE soul_refusal_context SET state='superseded' WHERE soul_id=?
-            AND opportunity_fingerprint=? AND state='active'`, [inbox.soul_id, opportunity.fingerprint]);
+        return { committed: true, stale: false, state_version: nextStateVersion };
+      } catch (error) {
+        await connection.rollback();
+        const deadlock = (error as { errno?: number })?.errno === 1213 ||
+          (error as { code?: string })?.code === "ER_LOCK_DEADLOCK" ||
+          (error instanceof Error && error.message.includes("Deadlock found when trying to get lock"));
+        if (deadlock && attempt < 3) {
+          await new Promise(resolve => setTimeout(resolve, 25 * attempt));
+          continue;
         }
-      }
-      for (const relationship of decision.relationships) {
-        const [versions] = await connection.execute<Array<RowDataPacket & { version: number | string }>>(
-          `SELECT COALESCE(MAX(version),0) version FROM soul_relationship_revision
-           WHERE owner_soul_id=? AND counterpart_soul_id=?`, [inbox.soul_id, relationship.counterpart_soul_id],
-        );
-        const prior = Number(versions[0]?.version ?? 0), version = prior + 1;
-        await connection.execute(`INSERT INTO soul_relationship_revision(owner_soul_id,counterpart_soul_id,version,
-          prior_version,decision_id,cause_event_id,state_json) VALUES(?,?,?,?,?,?,?)`, [inbox.soul_id,
-          relationship.counterpart_soul_id, version, prior || null, decision.decision_id, claim.event.event_id,
-          JSON.stringify(relationship)]);
-      }
-      let activeActivityId = life.active_activity_id;
-      if (decision.disposition === "cancel" || decision.disposition === "suspend") {
-        if (activeActivityId) await connection.execute("UPDATE soul_activity_plan SET state=? WHERE activity_id=? AND soul_id=?",
-          [decision.disposition === "cancel" ? "cancelled" : "suspended", activeActivityId, inbox.soul_id]);
-        activeActivityId = null;
-      } else if (decision.activity && decision.disposition === "commit") {
-        if (activeActivityId && activeActivityId !== decision.activity.activity_id) {
-          await connection.execute("UPDATE soul_activity_plan SET state='suspended' WHERE activity_id=? AND soul_id=?", [activeActivityId, inbox.soul_id]);
-        }
-        await connection.execute(`INSERT INTO soul_activity_plan(activity_id,soul_id,parent_decision_id,purpose_text,
-          adapter,scope_json,state,review_at,expires_at) VALUES(?,?,?,?,?,?,'approved',
-          TIMESTAMPADD(MICROSECOND,?,NOW(3)),TIMESTAMPADD(MICROSECOND,?,NOW(3)))`, [decision.activity.activity_id,
-          inbox.soul_id, decision.decision_id, decision.activity.purpose, decision.activity.adapter,
-          JSON.stringify(decision.activity.scope), decision.activity.review_after_ms * 1_000,
-          decision.activity.expires_after_ms * 1_000]);
-        activeActivityId = decision.activity.activity_id;
-      } else if (decision.activity && decision.disposition === "continue" && decision.activity.activity_id !== activeActivityId) {
-        throw new LifeClaimError("life_state_stale");
-      }
-      const nextStateVersion = Number(life.state_version) + 1;
-      const nextAttentionVersion = Number(life.attention_version) + 1;
-      await connection.execute(`INSERT INTO soul_attention_schedule(soul_id,version,decision_id,routine_event_kinds,
-        review_at) VALUES(?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)))
-        ON DUPLICATE KEY UPDATE version=VALUES(version),decision_id=VALUES(decision_id),
-          routine_event_kinds=VALUES(routine_event_kinds),review_at=VALUES(review_at)`, [inbox.soul_id,
-        nextAttentionVersion, decision.decision_id, JSON.stringify(decision.attention.routine_event_kinds),
-        decision.attention.review_after_ms * 1_000]);
-      await connection.execute(`UPDATE soul_life_state SET state_version=?,motivation_version=?,attention_version=?,
-        active_activity_id=? WHERE soul_id=? AND state_version=?`, [nextStateVersion, motivationVersion,
-        nextAttentionVersion, activeActivityId, inbox.soul_id, claim.expected_state_version]);
-      await connection.execute(`UPDATE soul_event_inbox SET state='considered',decision_id=?,claimed_by=NULL,
-        claim_token=NULL,lease_until=NULL WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
-      await connection.commit();
-      return { committed: true, stale: false, state_version: nextStateVersion };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally { connection.release(); }
+        throw error;
+      } finally { connection.release(); }
+    }
   }
 
   async deferForBudget(inboxId: number, claimToken: string): Promise<boolean> {

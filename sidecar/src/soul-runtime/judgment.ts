@@ -81,7 +81,8 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       !["quest.snapshot", "quest.accepted"].includes(event.kind)) return null;
   // An offered shared preparation requires independent Luna appraisal. JEV
   // may not replace that consent decision with a solo-task ranking or wait.
-  if (offeredLifeAdapters(event).some(adapter => ["dungeon", "dungeon_encounter", "dungeon_loot"].includes(adapter))) return null;
+  if (offeredLifeAdapters(event).some(adapter => ["dungeon", "dungeon_encounter", "dungeon_loot"].includes(adapter)) ||
+      (offeredLifeAdapters(event).includes("duel") && Array.isArray(event.payload.duel_observations) && event.payload.duel_observations.length > 0)) return null;
   const active = awareness.current_activity as { activity_id?: unknown; state?: unknown; expires_at?: unknown } | null;
   const continuing = active && typeof active.activity_id === "string" &&
     ["approved", "active"].includes(String(active.state)) &&

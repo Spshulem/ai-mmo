@@ -276,7 +276,7 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
         offered_adapters: offeredLifeAdapters(claim.event),
         instruction: [
           "Return one decision. Echo the supplied decision ID.",
-          "For a new activity echo the supplied activity ID; for continue use the current activity ID.",
+          "For a new activity echo the supplied activity ID; for continue use the current activity ID or null activity.",
           claim.awareness.self_assessment_required === true
             ? "No motivation revision exists yet. motivation.change MUST be revise, with a complete evidence-cited self-assessment."
             : "Retain or revise motivation according to the cited evidence.",
@@ -339,8 +339,8 @@ export function startContinuousLifeWorker(
   const cohort = [...gatheringObservationCohort(jevConfig())];
   const cohortLanes = Number.isSafeInteger(options.cohortLanes ?? 4)
     ? Math.max(0, Math.min(4, options.cohortLanes ?? 4)) : 0;
+  const store = new ContinuousLifeStore(getDb());
   const startLane = (id: string, reviewSoulIds?: readonly number[]) => {
-    const store = new ContinuousLifeStore(getDb());
     let consecutiveFailures = 0;
     const schedule = (delayMs: number) => {
       if (stopped) return;

@@ -156,8 +156,22 @@ export function validateDecisionForEvent(raw: unknown, event: SoulLifeEvent): So
   if (!decision.evidence.includes(event.event_id)) throw new Error("trigger_event_not_cited");
   const permittedRelationshipTargets = new Set<number>();
   if (event.actor_soul_id !== null) permittedRelationshipTargets.add(event.actor_soul_id);
-  if (event.source.kind === "native" && event.authority === "observed" && Array.isArray(event.payload.participant_soul_ids)) {
-    for (const target of event.payload.participant_soul_ids) if (Number.isInteger(target) && Number(target) > 0) permittedRelationshipTargets.add(Number(target));
+  if (event.source.kind === "native" && event.authority === "observed") {
+    if (Array.isArray(event.payload.participant_soul_ids)) {
+      for (const target of event.payload.participant_soul_ids) if (Number.isInteger(target) && Number(target) > 0) permittedRelationshipTargets.add(Number(target));
+    }
+    if (Array.isArray(event.payload.duel_observations)) {
+      for (const row of event.payload.duel_observations.slice(0, 4)) {
+        const peer = row && typeof row === "object" ? (row as { peer_soul_id?: unknown }).peer_soul_id : null;
+        if (Number.isInteger(peer) && Number(peer) > 0) permittedRelationshipTargets.add(Number(peer));
+      }
+    }
+    for (const key of ["dungeon_preparation_offer", "dungeon_encounter_offer"] as const) {
+      const offer = event.payload[key] as { participant_soul_ids?: unknown } | null | undefined;
+      if (offer && Array.isArray(offer.participant_soul_ids)) {
+        for (const target of offer.participant_soul_ids) if (Number.isInteger(target) && Number(target) > 0) permittedRelationshipTargets.add(Number(target));
+      }
+    }
   }
   for (const relationship of decision.relationships) {
     if (relationship.counterpart_soul_id === event.soul_id) throw new Error("self_relationship_forbidden");
@@ -196,7 +210,13 @@ export function offeredLifeAdapters(event: SoulLifeEvent): string[] {
 
 export function validateDecisionCapabilities(decision: SoulLifeDecision, event: SoulLifeEvent): void {
   if (!decision.activity) return;
-  if (!offeredLifeAdapters(event).includes(decision.activity.adapter)) throw new Error("activity_adapter_not_offered");
+  const continuingAcceptedQuest = decision.disposition === "continue" && decision.activity.adapter === "quest" &&
+    event.kind === "quest.accepted" && event.source.kind === "native" && event.authority === "observed" &&
+    Number.isInteger(event.payload.quest_id) && Number(event.payload.quest_id) > 0 &&
+    event.payload.activity_id === decision.activity.activity_id;
+  if (!continuingAcceptedQuest && !offeredLifeAdapters(event).includes(decision.activity.adapter)) {
+    throw new Error("activity_adapter_not_offered");
+  }
   if (["return_home", "leave_instance"].includes(decision.activity.adapter)) validateRecoveryScope(decision, event);
   if (decision.activity.adapter === "gather") validateGatheringScope(decision, event);
   if (decision.activity.adapter === "duel") validateDuelScope(decision, event);
@@ -208,6 +228,9 @@ export function validateDecisionCapabilities(decision: SoulLifeDecision, event: 
     const offeredTargets = Array.isArray(event.payload.eligible_target_ids)
       ? event.payload.eligible_target_ids.filter((target): target is number => Number.isInteger(target) && Number(target) > 0)
       : [];
+    if (continuingAcceptedQuest && !offeredTargets.includes(Number(event.payload.quest_id))) {
+      offeredTargets.push(Number(event.payload.quest_id));
+    }
     if (decision.activity.scope.target_ids.length !== 1) throw new Error("quest_requires_exactly_one_target");
     if (decision.activity.scope.target_ids.some((target) => !offeredTargets.includes(target))) {
       throw new Error("quest_target_not_offered");
@@ -284,7 +307,14 @@ Luna owns this independent choice; a roster, persona, JEV ranking or another pla
 A committed activity must use exactly one offered deterministic adapter with finite scope, review
 and expiry. Populate every scope field, using empty arrays and null when a bounded
 field does not apply. A quest activity must select exactly one eligible_target_id from the triggering
-native event. A gather activity selects exactly one spawn_id from an execution_available native
+native event. When appraising quest.accepted for your active current_activity, that quest's native
+execution lease is already running; use disposition "continue" with activity null (or your current_activity
+and target_ids [event.payload.quest_id]) unless you deliberately want to suspend and revoke the quest you
+just accepted. Persisted eligible_target_ids may lag immediately after quest.accepted.
+A duel activity selects one observed native_duel_peer from duel_observations: target_ids MUST be
+[peer_character_guid], participant_soul_ids MUST be [peer_soul_id], item_id, quantity and max_price_copper
+MUST be null, and expires_after_ms at most 300000.
+A gather activity selects exactly one spawn_id from an execution_available native
 gathering_observation as its sole target. It has no participants, item_id, quantity or price. The
 character harvests that one real herb/mining node with the learned skill and normal inventory
 checks under a maximum 120-second lease. Resource availability, cast dispatch and an open loot
@@ -295,9 +325,9 @@ once to leave the observed instance; it does not complete a dungeon or choose th
 A leave_instance activity walks to the observed native exit: target_ids must be exactly
 [recovery.instance_id, recovery.exit.trigger_id], item_id and quantity null, no participants or price.
 It follows real terrain and uses the normal doorway trigger; arrival outside prompts reassessment.
-A leave_party activity removes only your membership from the observed group, with its group_guid
-as the sole target and no participants, items, quantity or price. It does not disband or complete a dungeon.
-Use at most 30 seconds. If party_departure.travel is present, the normal native LFG leave also returns
+A leave_party activity removes only your membership from the observed group, with target_ids
+[party_departure.group_guid] as the sole target and no participants, items, quantity or price. It does not disband or complete a dungeon.
+expires_after_ms MUST be at most 30000 (30 seconds, with review_after_ms <= expires_after_ms). If party_departure.travel is present, the normal native LFG leave also returns
 you to that exact entry-point destination, with normal mount restoration; constraints MUST include
 normal_native_entry_point_travel. If deserter_possible is true, constraints MUST include
 normal_native_deserter_penalty: normal penalties are not bypassed. Choose independently whether
