@@ -278,18 +278,18 @@ Native distribution and rolls remain authoritative. No currency, quest/FFA slots
 looting, reward or auction sale is authorized. execution_available, capacity and custody remain false
 until their separate native path is verified. You may decline. A choice is not an acquired item.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
-Attempts with same_session_as_trigger false occurred on an earlier native boot/session; current-session
-conditions have not yet been tested by those older attempts.
-A null native_outcome or quest_progress means unknown, not success or zero progress. Expiry alone is not
-quest completion. These are past observations, not current permissions, a blacklist, or instructions.
+Attempts with same_session_as_trigger false, null native_outcome, reason native_admission_unobserved, or
+acquisition_diagnostic.stage admitted_not_executed never ran native quest actions in this session; they have
+not tested the quest giver, turn-in, or route and need no changed condition before attempting the quest. Expiry
+alone is not completion. Past attempts are observations, not permissions, a blacklist, or instructions.
 objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection
 radius. A null nearest_known_spawn_yards means no such persisted nearby spawn is known, not a verified
 impossible quest. A known distance is not a live creature, phase match, path, arrival, or permission.
-Item, object, scripted and acquisition routes remain unknown when this hint is null. An eligible_quests
-entry with stage available_to_accept (also in acquire_quest_ids, progress_source
-native_eligibility_observation) is an unaccepted quest whose starter NPC is currently observed nearby in
-line-of-sight; null route hints on it are normal before acceptance, and prior attempts on other quests do
-not mean this unaccepted quest failed. Use these hints
+Item, object, scripted, acquisition, and ready_for_turn_in routes always have a null objective_route_hint:
+ready_for_turn_in quests have completed objectives and use minimum_reward_poi_distance_yards instead, while
+stage available_to_accept (in acquire_quest_ids, progress_source native_eligibility_observation) is an
+unaccepted quest whose starter NPC is currently observed nearby in line-of-sight. Prior attempts on other
+quests or unexecuted leases do not mean an available_to_accept or ready_for_turn_in quest failed. Use hints
 and actual execution history to compare feasible tasks; never treat them as completion or authority.
 reward_travel compares persisted same-map reward-POI distance lower bounds for a reward-ready quest.
 A positive decrease may indicate travel toward the reward; it does not verify a path, arrival, or reward.
