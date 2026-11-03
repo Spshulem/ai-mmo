@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoAuctionPickupNative.h"
+#include "AiMmoAuctionPurchaseNative.h"
 #include "AiMmoAuctionTravelLua.h"
 
 namespace LuaPlayer
@@ -7,9 +8,9 @@ namespace LuaPlayer
 inline bool HasNearbyInteractableAuctioneer(Player* p)
 {
     std::list<Creature*> nearby;
-    Acore::AnyUnitInObjectRangeCheck check(p, 5.0f);
-    Acore::CreatureListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(p, nearby, check);
-    Cell::VisitWorldObjects(p, searcher, 5.0f);
+    ALEUtil::WorldObjectInRangeCheck check(false, p, 5.0f, TYPEMASK_UNIT, 0, 0, 1);
+    Acore::CreatureListSearcher<ALEUtil::WorldObjectInRangeCheck> searcher(p, nearby, check);
+    Cell::VisitObjects(p, searcher, 5.0f);
     for (auto* npc : nearby)
         if (npc && p->GetNPCIfCanInteractWith(npc->GetGUID(), UNIT_NPC_FLAG_AUCTIONEER) == npc)
             return true;
@@ -18,9 +19,9 @@ inline bool HasNearbyInteractableAuctioneer(Player* p)
 inline bool HasNearbyInteractableMailbox(Player* p)
 {
     std::list<GameObject*> nearby;
-    Acore::AnyGameObjectInObjectRangeCheck check(p, 5.0f);
-    Acore::GameObjectListSearcher<Acore::AnyGameObjectInObjectRangeCheck> searcher(p, nearby, check);
-    Cell::VisitGridObjects(p, searcher, 5.0f);
+    ALEUtil::WorldObjectInRangeCheck check(false, p, 5.0f, TYPEMASK_GAMEOBJECT, 0, 0);
+    Acore::GameObjectListSearcher<ALEUtil::WorldObjectInRangeCheck> searcher(p, nearby, check);
+    Cell::VisitObjects(p, searcher, 5.0f);
     for (auto* box : nearby)
         if (box && p->GetGameObjectIfCanInteractWith(box->GetGUID(), GAMEOBJECT_TYPE_MAILBOX) == box)
             return true;
