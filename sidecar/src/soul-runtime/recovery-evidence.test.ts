@@ -152,14 +152,22 @@ test("joined recovery lifecycle requires both model retry and retired no-replay 
   expect(full.retired_without_replay).toBe(1);
   expect(full.post_retirement_luna_resumptions).toBe(1);
   expect(full.missing_witnesses).toEqual([]);
-  for(const bad of [{replay_events:1},{lease_count:2},{plan_state:"active"},{active_activity_id:"act-1"},
-    {resumed_model:"gpt-6-luna:decisions"},{resumed_motivation_version:0},{resumed_state_version:2},{terminal_event_id:crypto.randomUUID()}]){
+  for(const ok of [{plan_state:"suspended"},{plan_state:"cancelled"},{decision_model:"gpt-6-luna:decisions"}]){
+    const r=summarizeRecoveryLifecycle([row],[{...nativeRow(),...ok}],window);
+    expect(r.lifecycle_certified).toBe(true);
+    expect(r.native_rejected_witnesses).toBe(0);
+  }
+  for(const bad of [{replay_events:1},{lease_count:2},{plan_state:"active"},{plan_state:"approved"},{active_activity_id:"act-1"},
+    {decision_model:""},{resumed_model:"gpt-6-luna:decisions"},{resumed_motivation_version:0},{resumed_state_version:2},{terminal_event_id:crypto.randomUUID()}]){
     const r=summarizeRecoveryLifecycle([row],[{...nativeRow(),...bad}],window);
     expect(r.lifecycle_certified).toBe(false);
     expect(r.native_rejected_witnesses).toBe(1);
   }
-  const queries:string[]=[];
-  const db={query:async(sql:string)=>{queries.push(sql);return sql===APPRAISAL_RECOVERY_SQL?[[row]]:[[nativeRow()]];}};
+  const queries:Array<{sql:string;args:any[]}>=[];
+  const db={query:async(sql:string,args:any[])=>{queries.push({sql,args});return sql===APPRAISAL_RECOVERY_SQL?[[row]]:[[nativeRow()]];}};
   expect((await inspectRecoveryLifecycle(db as never,window)).lifecycle_certified).toBe(true);
-  expect(queries).toEqual([APPRAISAL_RECOVERY_SQL,NATIVE_RECOVERY_SQL]);
+  expect(NATIVE_RECOVERY_SQL).toContain("FORCE INDEX (ix_life_event_runtime_actor)");
+  expect(queries.map(q=>q.sql)).toEqual([APPRAISAL_RECOVERY_SQL,NATIVE_RECOVERY_SQL]);
+  expect(queries[1]!.args).toEqual([window.bootId,window.bootId,window.cohort,window.cohort,window.bootId,1000,4000,
+    window.cohort,1000,4000,window.bootId,1000,4000]);
 });
