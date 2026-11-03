@@ -96,7 +96,10 @@ function P.request(p,now)
         if not live() or job.stage~='deciding' then return end
         job.stage='decided'
         if code~=200 or AI_MMO.json_get_string(body or '', 'choice')~='accept' or
-            AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then finish();return end
+            AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then
+            if code==0 then P.cooldown[guid]=os.time()+60 end
+            finish();return
+        end
         job.claimDeadline=claim_deadline(body,job,os.time())
         if type(body)=='string' and body:find('"claim_expires_at_ms"',1,true) and not job.claimDeadline then finish();return end
         job.stage='accepted'

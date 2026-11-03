@@ -190,4 +190,17 @@ describe('native time evidence',()=>{
     }
     await expect(ingestNativeTime(db,receipt(),config,179999)).rejects.toThrow('cohort_or_window');
   });
+  test('sustained 24h certification requires all 100 cohort souls across a full 24h bucket span with zero rejections',()=>{
+    const fromMs=0,toMs=86400000;
+    const rows=cohort.map(id=>({soul_id:id,buckets:1440,online_ms:86400000,eligible_ms:80000000,productive_ms:3600000,
+      casting_ms:1800000,melee_ms:1800000,first_ms:0,last_ms:86400000,discarded:0}));
+    const full=summarizeNativeTime(rows,{cohort,fromMs,toMs});
+    expect(full.status).toBe('sustained_native_time_observed');
+    expect(full.lifecycle_certified).toBe(true);
+    expect(full.productive_hours).toBe(200);
+    expect(full.missing_witnesses).toEqual([]);
+    expect(summarizeNativeTime(rows.slice(0,99),{cohort,fromMs,toMs}).lifecycle_certified).toBe(false);
+    expect(summarizeNativeTime(rows.map(r=>({...r,buckets:60,online_ms:3600000,eligible_ms:3000000,productive_ms:600000,casting_ms:0,melee_ms:0,first_ms:82800000})),
+      {cohort,fromMs,toMs}).lifecycle_certified).toBe(false);
+  });
 });

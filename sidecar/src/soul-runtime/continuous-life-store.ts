@@ -1,4 +1,5 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
+import { jevConfig } from "../jev.ts";
 import { readDecisionProfile } from "./decision-profile.ts";
 import {recordAppraisalInterruption, type AppraisalFailureStage} from "./recovery-evidence.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
@@ -461,6 +462,7 @@ export class ContinuousLifeStore {
     // observations, or thousands of unseen bodies starve living cohort reviews.
     const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
+    const cohortOnlyBootstrap = process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1" && reviewIds.length === 100;
     // Activity review and general attention are independent commitments. A
     // later routine-attention deadline must not hide an earlier plan review.
     const reviewDue = "(attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))";
@@ -493,7 +495,7 @@ export class ContinuousLifeStore {
         WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
-      WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter IN ('quest','gather') AND ${reviewSet}
+      WHERE ${cohortOnlyBootstrap ? `${reviewSet} AND ` : ""}(current_plan.soul_id IS NULL OR (current_plan.adapter IN ('quest','gather') AND ${reviewSet}
         AND ${reviewDue}
         AND NOT EXISTS (SELECT 1 FROM soul_life_event recent
           WHERE recent.source_kind='native' AND recent.source_identity='worldserver.quest'
@@ -516,7 +518,7 @@ export class ContinuousLifeStore {
             AND pe.source_boot_id=?
         )
       ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
-      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, ...reviewIds, bootId, bootId]);
+      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, ...(cohortOnlyBootstrap ? reviewIds : []), ...reviewIds, bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       ...(reviewIds.includes(Number(row.soul_id)) && [-1, 1].includes(Number(row.bootstrap_priority)) && Number(row.review_due) === 1
         ? { due_cohort_review: true as const } : {}) }))
@@ -645,11 +647,18 @@ export class ContinuousLifeStore {
         await connection.commit();
         return null;
       }
+      const cfg = !reviewSoulIds && soulId === undefined && process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1"
+        ? jevConfig() : null;
+      const cohortOnlyIds = cfg && cfg.mode === "hybrid" && cfg.samplePercent === 0 && cfg.cohort.length === 100 &&
+        new Set(cfg.cohort).size === 100 ? cfg.cohort : [];
+      const restrictToCohort = cohortOnlyIds.length === 100;
       const where = (soulId === undefined ? "" : "AND i.soul_id=?") + (reviewSoulIds
-        ? ` AND i.soul_id IN (${reviewSoulIds.map(() => "?").join(",")}) AND e.source_kind='native'
-          AND e.source_identity='worldserver.quest' AND e.source_boot_id=?` : "");
+        ? ` AND i.soul_id IN (${reviewSoulIds.map(() => "?").join(",")}) AND (e.source_kind='system' OR (e.source_kind='native'
+          AND (e.source_identity='worldserver.quest' OR e.source_identity IN ('worldserver.duel','worldserver.dungeon','worldserver.dungeon_encounter','worldserver.dungeon_loot'))
+          AND e.source_boot_id=?))`
+        : restrictToCohort ? ` AND i.soul_id IN (${cohortOnlyIds.map(() => "?").join(",")})` : "");
       const values = [...(soulId === undefined ? [] : [soulId]),
-        ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : [])];
+        ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : restrictToCohort ? cohortOnlyIds : [])];
       const eligible = `i.state IN ('pending','deferred','degraded') AND i.not_before<=NOW(3) ${where}
         AND NOT EXISTS (SELECT 1 FROM soul_event_inbox occupied WHERE occupied.soul_id=i.soul_id
           AND occupied.state='claimed' AND occupied.lease_until>NOW(3))` + (reviewSoulIds

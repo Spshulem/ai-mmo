@@ -133,3 +133,113 @@ export async function inspectAppraisalRecovery(db: Pick<Pool,"query">, window: W
     [window.cohort,window.fromMs,window.toMs,window.bootId]);
   return summarizeAppraisalRecovery(rows,window);
 }
+
+export const NATIVE_RECOVERY_SQL = `SELECT l.lease_id,l.activity_id,l.decision_id,l.soul_id,l.boot_id,l.state,
+  l.terminal_event_id,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,
+  p.state plan_state,s.active_activity_id,d.state decision_state,d.model decision_model,
+  d.expected_state_version,d.expected_motivation_version,m.state_json retained_motivation,
+  (SELECT COUNT(*) FROM soul_activity_execution_lease x WHERE x.decision_id=l.decision_id) lease_count,
+  (SELECT COUNT(*) FROM soul_life_event ne WHERE ne.source_kind='native' AND ne.source_boot_id=?
+    AND JSON_UNQUOTE(JSON_EXTRACT(ne.payload_json,'$.execution_lease_id'))=l.lease_id) replay_events,
+  r.decision_id resumed_decision_id,r.state resumed_state,r.model resumed_model,
+  r.expected_state_version resumed_state_version,r.expected_motivation_version resumed_motivation_version,
+  UNIX_TIMESTAMP(r.committed_at)*1000 resumed_ms
+  FROM soul_activity_execution_lease l
+  JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.soul_id=l.soul_id
+  JOIN soul_activity_plan p ON p.activity_id=l.activity_id AND p.version=l.activity_version AND p.soul_id=l.soul_id
+  JOIN soul_life_state s ON s.soul_id=l.soul_id
+  LEFT JOIN soul_motivation_revision m ON m.soul_id=l.soul_id AND m.version=d.expected_motivation_version
+  LEFT JOIN soul_life_decision r ON r.decision_id=(
+    SELECT x.decision_id FROM soul_life_decision x
+    JOIN soul_life_event xe ON xe.event_id=x.trigger_event_id
+    WHERE x.soul_id=l.soul_id AND x.decision_id<>l.decision_id AND x.state='committed' AND x.model='gpt-5.6-luna'
+      AND xe.source_kind='native' AND xe.source_boot_id=?
+      AND UNIX_TIMESTAMP(x.committed_at)*1000>=? AND UNIX_TIMESTAMP(x.committed_at)*1000<=?
+      AND UNIX_TIMESTAMP(x.committed_at)*1000>=IF(l.boot_id=? AND l.state='expired',
+        UNIX_TIMESTAMP(l.expires_at)*1000,UNIX_TIMESTAMP(l.issued_at)*1000)
+      AND x.expected_motivation_version>=d.expected_motivation_version
+    ORDER BY x.committed_at DESC,x.decision_id DESC LIMIT 1
+  )
+  WHERE l.soul_id IN (?) AND l.terminal_event_id IS NULL
+    AND (l.state='indeterminate' OR (l.state='expired' AND l.boot_id=?
+      AND l.issued_at>=FROM_UNIXTIME(?/1000) AND l.expires_at<=FROM_UNIXTIME(?/1000)))
+  ORDER BY l.issued_at DESC,l.lease_id LIMIT 1001`;
+
+export function summarizeRecoveryLifecycle(appraisalRows: Row[], nativeRows: Row[], window: Window) {
+  const base = summarizeAppraisalRecovery(appraisalRows, window);
+  const seenLeases = new Set<string>();
+  let interrupted = 0, retired = 0, resumed = 0, nativeRejected = 0, nativeDuplicates = 0, replayViolations = 0;
+  const nativeEvidence: Array<{lease_id: string; soul_id: number; lease_boot_id: string;
+    retirement_state: "indeterminate" | "expired"; resumed_decision_id: string; motivation_version: number}> = [];
+  for (const row of nativeRows.slice(0, LIMIT)) {
+    try {
+      if (!z.string().uuid().safeParse(row.lease_id).success || seenLeases.has(row.lease_id)) {
+        nativeDuplicates++; continue;
+      }
+      seenLeases.add(row.lease_id);
+      const soulId = dbInteger(row.soul_id), issuedMs = dbInteger(row.issued_ms), expiryMs = dbInteger(row.expiry_ms);
+      const leaseCount = dbInteger(row.lease_count), replayEvents = dbInteger(row.replay_events);
+      const origState = dbInteger(row.expected_state_version), origMotivation = dbInteger(row.expected_motivation_version);
+      if (!z.string().uuid().safeParse(row.decision_id).success || !z.string().uuid().safeParse(row.boot_id).success ||
+          !window.cohort.includes(soulId) || row.terminal_event_id !== null ||
+          (row.state !== "indeterminate" && !(row.state === "expired" && row.boot_id === window.bootId &&
+            issuedMs >= window.fromMs && expiryMs <= window.toMs)) ||
+          expiryMs <= issuedMs || row.decision_state !== "committed" || row.decision_model !== "gpt-5.6-luna")
+        throw Error("native_recovery_lease_mismatch");
+      interrupted++;
+      if (leaseCount !== 1 || replayEvents !== 0 || !["failed", "expired"].includes(row.plan_state) ||
+          row.active_activity_id === row.activity_id) {
+        replayViolations++;
+        throw Error("native_recovery_replay_or_unretired");
+      }
+      retired++;
+      if (origMotivation === 0 || !row.resumed_decision_id) continue;
+      const resumedMs = dbInteger(row.resumed_ms);
+      const resumedState = dbInteger(row.resumed_state_version);
+      const resumedMotivation = dbInteger(row.resumed_motivation_version);
+      const minResumedMs = row.boot_id === window.bootId && row.state === "expired" ? expiryMs : issuedMs;
+      if (!z.string().uuid().safeParse(row.resumed_decision_id).success || row.resumed_decision_id === row.decision_id ||
+          row.resumed_state !== "committed" || row.resumed_model !== "gpt-5.6-luna" ||
+          !row.retained_motivation || !lifeDigest(decode(row.retained_motivation)) ||
+          resumedMs < window.fromMs || resumedMs > window.toMs || resumedMs < minResumedMs ||
+          resumedState <= origState || resumedMotivation < origMotivation)
+        throw Error("native_recovery_resumption_mismatch");
+      resumed++;
+      nativeEvidence.push({lease_id: row.lease_id, soul_id: soulId, lease_boot_id: row.boot_id,
+        retirement_state: row.state, resumed_decision_id: row.resumed_decision_id, motivation_version: resumedMotivation});
+    } catch { nativeRejected++; }
+  }
+  const nativeTruncated = nativeRows.length > LIMIT;
+  const modelCertified = base.status === "model_retry_context_observed";
+  const nativeCertified = retired > 0 && resumed > 0 && nativeRejected === 0 && nativeDuplicates === 0 &&
+    replayViolations === 0 && !nativeTruncated;
+  const certified = modelCertified && nativeCertified;
+  return {
+    ...base,
+    status: certified ? "native_and_model_recovery_observed" : base.status,
+    interrupted_native_leases: interrupted,
+    retired_without_replay: retired,
+    post_retirement_luna_resumptions: resumed,
+    native_rejected_witnesses: nativeRejected,
+    native_duplicate_witnesses: nativeDuplicates,
+    native_replay_violations: replayViolations,
+    native_truncated: nativeTruncated,
+    native_evidence: nativeEvidence.slice(0, 20),
+    native_execution_certified: nativeCertified,
+    lifecycle_certified: certified,
+    missing_witnesses: certified ? [] : [
+      ...(modelCertified ? [] : ["model_failure_and_context_preserving_luna_retry"]),
+      ...(nativeCertified ? [] : ["original_native_interruption_and_safe_lease_resolution", "native_no_replay_and_retained_context"]),
+    ],
+  };
+}
+
+export async function inspectRecoveryLifecycle(db: Pick<Pool,"query">, window: Window) {
+  validateWindow(window);
+  const [appraisalRows] = await db.query<RowDataPacket[]>(APPRAISAL_RECOVERY_SQL,
+    [window.cohort, window.fromMs, window.toMs, window.bootId]);
+  const [nativeRows] = await db.query<RowDataPacket[]>(NATIVE_RECOVERY_SQL,
+    [window.bootId, window.bootId, window.fromMs, window.toMs, window.bootId,
+     window.cohort, window.bootId, window.fromMs, window.toMs]);
+  return summarizeRecoveryLifecycle(appraisalRows, nativeRows, window);
+}

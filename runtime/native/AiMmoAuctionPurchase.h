@@ -9,6 +9,7 @@ struct Receipt
     uint64_t generation=0, observed=0;
     uint32_t body=0, seller=0, auction=0, itemGuid=0, quantity=0, price=0;
     uint32_t walletBefore=0, walletAfter=0, required=0, carried=0, outputCarried=0;
+    uint32_t recipeSpell=3275, outputItem=1251;
 };
 class Ledger
 {
@@ -17,11 +18,13 @@ class Ledger
 public:
     bool Record(Receipt const& r)
     {
+        bool validRecipe=(r.recipeSpell==3275&&r.outputItem==1251&&r.required==1)||
+            (r.recipeSpell==3276&&r.outputItem==2581&&r.required==2);
         if(!AiMmoSoulAuthority::ValidId(r.boot)||!AiMmoSoulAuthority::ValidId(r.decision)||
             r.snapshot.empty()||r.snapshot.size()>1000||!r.generation||!r.observed||!r.body||
             !r.seller||r.body==r.seller||!r.auction||!r.itemGuid||!r.quantity||r.quantity>20||
             !r.price||r.price>10000||uint64_t(r.walletAfter)+r.price!=r.walletBefore||
-            r.walletAfter<1000||!r.required||r.required>20||r.carried>=r.required||
+            r.walletAfter<1000||!validRecipe||r.carried>=r.required||
             r.quantity<r.required-r.carried||r.outputCarried)return false;
         std::lock_guard<std::mutex> lock(mutex);
         for(auto const& prior:receipts)if(prior.auction==r.auction)return false;

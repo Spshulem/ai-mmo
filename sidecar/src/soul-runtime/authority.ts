@@ -5,7 +5,7 @@ import { AuctionPurchaseOfferSchema } from './auction-purchase.ts';
 import { AuctionPickupOfferSchema } from './auction-pickup.ts';
 import { ChatObservationSchema } from './chat-delivery.ts';
 
-export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong','coordinate']);
+export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
@@ -16,7 +16,7 @@ export type Choice = z.infer<typeof ChoiceSchema>;
 export const EconomicObservationSchema = z.object({
   source:z.literal('native_loot_and_inventory'),
   item_id:z.number().int().positive(),stack_count:z.number().int().min(1).max(20),
-  retained_count:z.number().int().min(40),wallet_copper:z.number().int().min(1100),
+  retained_count:z.number().int().min(2),wallet_copper:z.number().int().min(1100),
   bag_slots:z.number().int().min(16).max(160),
   occupied_slots:z.number().int().min(0).max(160),
   free_slots:z.number().int().min(0).max(160),
@@ -40,8 +40,8 @@ export const AuthorityRequestSchema = z.object({
   q.snapshot.endsWith('|'+q.chat_observation.snapshot)),'directed chat observation binding')
   .refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
   .refine(q=>q.channel==='activity'
-    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong'].includes(o.action))
-    : q.options.every(o=>!['list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
+    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong'].includes(o.action))
+    : q.options.every(o=>!['list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
   .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only')
   .refine(q=>q.options.some(o=>o.action==='collect_auction')
     ? Boolean(q.channel==='activity'&&q.options.length===1&&!q.economic_observation&&q.collection_observation&&

@@ -638,5 +638,20 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
     elseif intent.objective then send_group_line(bots[1],members,channel,"can't route that objective in this battleground") end
 end
 
+function C.propose_to_bot(bot,speaker,channel,message)
+    if not soul_controlled() or not live(bot) or not live(speaker) or guid(bot)==guid(speaker)
+        or type(message)~='string' or #message==0 or #message>500 then return false end
+    local group=group_members(speaker)
+    local botGroup=group_members(bot)
+    if not group or group~=botGroup or not is_leader(group,speaker)
+        or not eligible_reader(bot,speaker,channel) then return false end
+    local intent=C.classify(message,channel)
+    if not intent or (intent.kind~='follow_leader' and intent.kind~='attack_leader_target') then return false end
+    local key=guid(bot)
+    if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return false end
+    seek_consent(bot,speaker,channel,message,intent,2,1,true,intent)
+    return CONSENT_PENDING[key]~=nil
+end
+
 RegisterPlayerEvent(20,handle)
 print('[ai-mmo] 06_playerbot_coordination.lua loaded; grounded party/raid/BG control ready; model_consent='..(soul_controlled() and 'enabled' or 'disabled'))

@@ -60,6 +60,26 @@ export async function nearbyQuestHints(db: Pick<Pool, "execute">,
     LEFT JOIN acore_characters.character_queststatus_rewarded reward ON reward.guid=c.guid AND reward.quest=t.ID
     WHERE p.soul_id IN (${ids.map(() => "?").join(",")})
       AND (q.quest IS NULL OR q.status=0) AND reward.quest IS NULL
+      AND (EXISTS(SELECT 1 FROM acore_world.creature_questender ce JOIN acore_world.creature ec ON ec.id1=ce.id
+          WHERE ce.quest=t.ID AND ec.map=c.map AND ec.position_x BETWEEN c.position_x-1500 AND c.position_x+1500
+            AND ec.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+            AND POW(ec.position_x-c.position_x,2)+POW(ec.position_y-c.position_y,2)+POW(ec.position_z-c.position_z,2)<=2250000)
+        OR EXISTS(SELECT 1 FROM acore_world.gameobject_questender ge JOIN acore_world.gameobject eg ON eg.id=ge.id
+          WHERE ge.quest=t.ID AND eg.map=c.map AND eg.position_x BETWEEN c.position_x-1500 AND c.position_x+1500
+            AND eg.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+            AND POW(eg.position_x-c.position_x,2)+POW(eg.position_y-c.position_y,2)+POW(eg.position_z-c.position_z,2)<=2250000))
+      AND (t.RequiredNpcOrGo1<=0 OR EXISTS(SELECT 1 FROM acore_world.creature kc WHERE kc.id1=t.RequiredNpcOrGo1 AND kc.map=c.map
+          AND kc.position_x BETWEEN c.position_x-1500 AND c.position_x+1500 AND kc.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+          AND POW(kc.position_x-c.position_x,2)+POW(kc.position_y-c.position_y,2)+POW(kc.position_z-c.position_z,2)<=2250000))
+      AND (t.RequiredNpcOrGo2<=0 OR EXISTS(SELECT 1 FROM acore_world.creature kc WHERE kc.id1=t.RequiredNpcOrGo2 AND kc.map=c.map
+          AND kc.position_x BETWEEN c.position_x-1500 AND c.position_x+1500 AND kc.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+          AND POW(kc.position_x-c.position_x,2)+POW(kc.position_y-c.position_y,2)+POW(kc.position_z-c.position_z,2)<=2250000))
+      AND (t.RequiredNpcOrGo3<=0 OR EXISTS(SELECT 1 FROM acore_world.creature kc WHERE kc.id1=t.RequiredNpcOrGo3 AND kc.map=c.map
+          AND kc.position_x BETWEEN c.position_x-1500 AND c.position_x+1500 AND kc.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+          AND POW(kc.position_x-c.position_x,2)+POW(kc.position_y-c.position_y,2)+POW(kc.position_z-c.position_z,2)<=2250000))
+      AND (t.RequiredNpcOrGo4<=0 OR EXISTS(SELECT 1 FROM acore_world.creature kc WHERE kc.id1=t.RequiredNpcOrGo4 AND kc.map=c.map
+          AND kc.position_x BETWEEN c.position_x-1500 AND c.position_x+1500 AND kc.position_y BETWEEN c.position_y-1500 AND c.position_y+1500
+          AND POW(kc.position_x-c.position_x,2)+POW(kc.position_y-c.position_y,2)+POW(kc.position_z-c.position_z,2)<=2250000))
     ORDER BY p.soul_id,t.ID LIMIT 400`, ids);
   return candidates.map(candidate => ({ ...candidate, quest_hints: rows
     .filter(row => Number(row.soul_id) === candidate.soul_id).map(row => Number(row.quest))

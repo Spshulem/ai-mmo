@@ -11,6 +11,7 @@ struct Lease
     uint64_t generation = 0, expires = 0, progressAt = 0;
     float x = 0, y = 0, z = 0;
     unsigned segments = 0;
+    std::string targetKind = "auctioneer";
     bool Active() const { return phase == "walking" || phase == "arrived"; }
 };
 }

@@ -1,0 +1,14 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -1,1 +1,2 @@
+ #include "AiMmoAuctionTravelLua.h"
++#include "AiMmoAuctionVisitLua.h"
+@@ -1,1 +1,7 @@
+     { "EndOwnedAuctionTrip", &LuaPlayer::EndOwnedAuctionTrip },
++    { "ReadOwnedAuctioneerForLot", &LuaPlayer::ReadOwnedAuctioneerForLot },
++    { "ReadOwnedMailboxForAuction", &LuaPlayer::ReadOwnedMailboxForAuction },
++    { "StartOwnedMailboxTrip", &LuaPlayer::StartOwnedMailboxTrip },
++    { "ReadOwnedMailboxTrip", &LuaPlayer::ReadOwnedMailboxTrip },
++    { "EndOwnedMailboxTrip", &LuaPlayer::EndOwnedMailboxTrip },
++    { "SelectSoulChatPeer", &LuaPlayer::SelectSoulChatPeer },

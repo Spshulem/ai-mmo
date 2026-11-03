@@ -22,7 +22,7 @@ test("durable native journal is bounded and exact independently admitted stock i
     (r: ReturnType<typeof row>) => { r.character_guid = 11; },
     (r: ReturnType<typeof row>) => { r.player_guid = 11; },
     (r: ReturnType<typeof row>) => { r.request_json.channel = "whisper"; },
-    (r: ReturnType<typeof row>) => { r.request_json.economic_observation.retained_count = 39; },
+    (r: ReturnType<typeof row>) => { r.request_json.economic_observation.retained_count = 1; },
     (r: ReturnType<typeof row>) => { r.request_json.snapshot = r.request_json.snapshot.replace("|80|", "|81|"); },
     (r: ReturnType<typeof row>) => { r.created_seconds = 1101; },
     (r: ReturnType<typeof row>) => { r.created_seconds = 754; },

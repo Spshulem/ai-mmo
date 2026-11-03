@@ -90,16 +90,28 @@ function T.reconcile(now,readJournal)
                 if decoded and type(value)=='table' and type(value.auction_id)=='number'
                     and value.auction_id>0 and value.auction_id%1==0 then T.reconcileAuctionId=value.auction_id end
             end
+            local visit=AI_MMO.owned_auction_visit
             if phase=='listing_verified' and AI_MMO.owned_auction_purchase then
-                pcall(AI_MMO.owned_auction_purchase.consider,raw,T.reconcileAuctionId)
+                local okBuy,bought=pcall(AI_MMO.owned_auction_purchase.consider,raw,T.reconcileAuctionId)
+                if (not okBuy or not bought) and visit and not AI_MMO.owned_auction_purchase.pending then
+                    pcall(visit.consider_auctioneer,raw,T.reconcileAuctionId)
+                end
             end
             if phase=='sale_mail_verified' and AI_MMO.owned_auction_collection then
                 -- Readiness is not permission: the separate adapter asks this
                 -- seller for a new generative choice and a one-shot claim.
-                pcall(AI_MMO.owned_auction_collection.consider,raw,T.reconcileAuctionId)
+                local okCollect,collected=pcall(AI_MMO.owned_auction_collection.consider,raw,T.reconcileAuctionId)
+                if (not okCollect or not collected) and visit and not AI_MMO.owned_auction_collection.pending then
+                    pcall(visit.consider_mailbox,raw,T.reconcileAuctionId,'seller')
+                end
             end
             local pickup=AI_MMO.owned_auction_pickup
-            if T.reconcileAuctionId and pickup then pcall(pickup.consider,raw,T.reconcileAuctionId) end
+            if T.reconcileAuctionId and pickup then
+                local okPick,picked=pcall(pickup.consider,raw,T.reconcileAuctionId)
+                if (not okPick or not picked) and visit and not pickup.pending and not pickup.completed[T.reconcileAuctionId] then
+                    pcall(visit.consider_mailbox,raw,T.reconcileAuctionId,'buyer')
+                end
+            end
             -- Seller collection cannot suppress the buyer's independent pickup.
             if phase=='expired_return_verified' or (phase=='seller_wallet_collected' and pickup
                 and pickup.completed[T.reconcileAuctionId]) then T.reconcileEnded=true end
@@ -114,12 +126,23 @@ function T.reconcile(now,readJournal)
     return true
 end
 local Chat=AI_MMO.chat_runtime
--- Gathering is not a reason to forbid selling. Protect crafting inputs and
--- linen-stage First Aid; retain a full two stacks even for eligible gatherers.
-local professions={164,165,171,197,202,333,755,773}
+local cohort={}
+do
+    local raw=os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''
+    local parsed,n,valid={},0,raw~=''
+    for term in (raw..','):gmatch('(.-),') do
+        local id=term:match('^%d+$') and tonumber(term) or nil
+        if not id or id<1 or id>4294967295 or parsed[id] then valid=false;break end
+        parsed[id]=true;n=n+1
+    end
+    if valid and n==100 then cohort=parsed end
+end
+-- Gathering and non-linen professions are not a reason to forbid selling linen.
+-- Protect linen-stage Tailoring and First Aid, and retain at least two linen.
 local function eligible(p)
     if not AI_MMO.is_playerbot_session(p) or not p:IsAlive() or p:IsInCombat() then return false end
-    for _,skill in ipairs(professions) do if p:HasSkill(skill) then return false end end
+    if next(cohort) and not cohort[p:GetGUIDLow()] then return false end
+    if p:HasSkill(197) and p:GetSkillValue(197)<75 then return false end
     if p:HasSkill(129) and p:GetSkillValue(129)<80 then return false end
     return not p:HasQuestForItem(2589)
 end
@@ -197,7 +220,7 @@ local function quote(p,auctioneer,now)
     -- Fixed trial quote only, not a market-clearing price model.
     r.bid=math.max(1,item:GetSellPrice()*r.count*2)
     r.buyout=r.bid*2
-    if r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<40 then count('reserve_blocked');return false end
+    if r.count<2 or r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<2 then count('reserve_blocked');return false end
     local route
     if auctioneer then
         if bit32.band(auctioneer:GetNPCFlags(),128)==0 then count('not_auctioneer');return false end
@@ -337,7 +360,7 @@ function T.request(p,auctioneer,now,claimOnce)
         message=route and 'You observed earned inventory and a known auctioneer location. Decide whether to attempt a five-minute selling trip for this exact stack and quote, or keep it and continue your work.'
             or 'You observed earned inventory and a nearby auctioneer. Decide whether selling this stack now serves your goal, or keep it and continue your work.',
         snapshot=snapshot,economic_observation=observation,
-        context=('Source: native loot and inventory. Not human chat or a sale receipt. Retain at least 40 linen and native deposit reserve. Buyer demand is unknown. Current activity: '..
+        context=('Source: native loot and inventory. Not human chat or a sale receipt. Retain at least 2 linen and native deposit reserve. Buyer demand is unknown. Current activity: '..
             (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable; do not invent a current task')):sub(1,4000),
         options={{action='list_auction',description=(route and string.format('First walk toward the observed auctioneer about %d yards away, for at most five minutes. Route and live NPC availability are unverified. ',math.floor(route.distance_yards)) or '')..
             string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
@@ -410,6 +433,9 @@ if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
     local nextDrive,nextPoll=0,0
     local function drive()
         local now=os.time();if now<nextDrive then return end;nextDrive=now+1
+        if AI_MMO.owned_auction_visit and AI_MMO.owned_auction_visit.drive then
+            pcall(AI_MMO.owned_auction_visit.drive,now)
+        end
         T.reconcile(now)
         if T.pending and T.pending.drive then T.pending.drive() end
         if now>=nextPoll then nextPoll=now+30;T.poll(now) end
