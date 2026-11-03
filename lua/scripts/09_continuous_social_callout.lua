@@ -2,10 +2,10 @@
 -- during sustained Stage 2 continuous-soul execution. Every candidate still
 -- requires independent model choice, one-shot claim, and native witness checks.
 local S={
-    whispersDelivered=0,whisperAttempts=0,nextWhisperAt=0,
-    saysDelivered=0,sayAttempts=0,nextSayAt=0,
+    whispersDelivered=0,whisperAttempts=0,nextWhisperAt=0,whisperPairTried={},
+    saysDelivered=0,sayAttempts=0,nextSayAt=0,sayPairTried={},
     attacksProposed=0,attackCooldown={},
-    followsProposed=0,nextFollowAt=0,
+    followsProposed=0,nextFollowAt=0,followCooldown={},
     sequence=0,cursor=0,
 }
 AI_MMO.continuous_social_callout=S
@@ -97,7 +97,7 @@ end
 local function try_whisper(players,now)
     local Auth=AI_MMO.soul_authority
     if not Auth or type(Auth.handle)~='function' or not Chat
-        or S.whispersDelivered>=1 or S.whisperAttempts>=4 or now<S.nextWhisperAt then return false end
+        or S.whispersDelivered>=1 or S.whisperAttempts>=8 or now<S.nextWhisperAt then return false end
     local total=math.min(#players,3200)
     local candidates={}
     for i=1,total do
@@ -111,11 +111,14 @@ local function try_whisper(players,now)
             local receiver=candidates[j]
             if sender~=receiver then
                 local ok,started=pcall(function()
+                    local pairKey=tostring(sender:GetGUIDLow())..':'..tostring(receiver:GetGUIDLow())
+                    if S.whisperPairTried[pairKey] then return false end
                     if sender:GetTeam()~=receiver:GetTeam() or not Auth.enabled(receiver)
                         or type(receiver.ReadSoulDirectedChatContext)~='function'
                         or type(receiver.SendSoulDirectedChat)~='function' then return false end
                     local ctx=receiver:ReadSoulDirectedChatContext(sender,'whisper')
                     if type(ctx)~='table' or type(ctx.snapshot)~='string' then return false end
+                    S.whisperPairTried[pairKey]=true
                     S.sequence=S.sequence+1
                     S.whisperAttempts=S.whisperAttempts+1
                     S.nextWhisperAt=now+180
@@ -138,7 +141,7 @@ end
 local function try_say(players,now)
     local Auth=AI_MMO.soul_authority
     if not Auth or type(Auth.handle)~='function' or not Chat
-        or S.saysDelivered>=1 or S.sayAttempts>=6 or now<S.nextSayAt then return false end
+        or S.saysDelivered>=1 or S.sayAttempts>=10 or now<S.nextSayAt then return false end
     local total=math.min(#players,3200)
     local candidates={}
     for i=1,total do
@@ -157,6 +160,8 @@ local function try_say(players,now)
                 local receiver=candidates[j]
                 if sender~=receiver then
                     local ok,started=pcall(function()
+                        local pairKey=tostring(sender:GetGUIDLow())..':'..tostring(receiver:GetGUIDLow())
+                        if S.sayPairTried[pairKey] then return false end
                         if sender:GetTeam()~=receiver:GetTeam() or not Auth.enabled(receiver)
                             or type(sender.SelectSoulChatPeer)~='function'
                             or type(receiver.ReadSoulDirectedChatContext)~='function'
@@ -166,6 +171,7 @@ local function try_say(players,now)
                         if sender:SelectSoulChatPeer(receiver)~=true then return false end
                         local ctx=receiver:ReadSoulDirectedChatContext(sender,'say')
                         if type(ctx)~='table' or type(ctx.snapshot)~='string' then return false end
+                        S.sayPairTried[pairKey]=true
                         S.sequence=S.sequence+1
                         S.sayAttempts=S.sayAttempts+1
                         S.nextSayAt=now+120
@@ -189,14 +195,15 @@ end
 local function try_follow(players,now)
     local Coord=AI_MMO.playerbot_coordination
     if not Coord or type(Coord.propose_to_bot)~='function'
-        or S.followsProposed>=6 or now<S.nextFollowAt then return false end
+        or S.followsProposed>=8 or now<S.nextFollowAt then return false end
     local total=math.min(#players,3200)
     for i=1,total do
         local bot=players[i]
         local ok,proposed=pcall(function()
             local id=bot:GetGUIDLow()
             if not cohort[id] or not AI_MMO.is_playerbot_session(bot) or not bot:IsInWorld()
-                or not bot:IsAlive() or bot:IsInCombat()
+                or (S.followCooldown[id] or 0)>now
+                or not bot:IsAlive() or bot:IsInCombat() or bot:InBattleground()
                 or type(bot.ReadSoulCoordinationContext)~='function' then return false end
             local leader=group_leader(bot:GetGroup())
             if not leader or leader:GetGUIDLow()==id or not leader:IsAlive()
@@ -205,8 +212,8 @@ local function try_follow(players,now)
             if type(dist)~='number' or dist<12 or dist>45 then return false end
             local okCtx,snap,obs,scoped=pcall(bot.ReadSoulCoordinationContext,bot,leader,'do follow')
             if not okCtx or scoped==false or type(snap)~='string' or snap=='' or type(obs)~='number' then return false end
-            local channel=bot:InBattleground() and 'battleground' or 'party'
-            if not Coord.propose_to_bot(bot,leader,channel,'follow me') then return false end
+            if not Coord.propose_to_bot(bot,leader,'party','follow me') then return false end
+            S.followCooldown[id]=now+600
             S.nextFollowAt=now+180
             S.followsProposed=S.followsProposed+1
             return true
