@@ -3,7 +3,7 @@ diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entiti
 +++ b/src/server/game/Entities/Player/Player.cpp
 @@ -13613,1 +13613,20 @@
 -    msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
-+    msg = EQUIP_ERR_INTERNAL_BAG_ERROR;
++    msg = EQUIP_ERR_INT_BAG_ERROR;
 +    if (AiMmoContinuousDuel::Selected(GetGUID().GetCounter()) && item->itemid == 2589 &&
 +        item->count >= 2 && GetItemCount(2589, false) >= 2)
 +    {
