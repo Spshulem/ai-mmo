@@ -24,6 +24,7 @@ interface CandidateBotRow extends RowDataPacket {
   name: string;
   race: number;
   class: number;
+  level: number;
 }
 
 interface UnmappedSoulRow extends RowDataPacket {
@@ -40,6 +41,7 @@ export interface ForeverBotCandidate {
   name: string;
   race: number;
   class: number;
+  level?: number;
 }
 
 export interface UnmappedSoulCandidate {
@@ -47,6 +49,17 @@ export interface UnmappedSoulCandidate {
   name: string;
   faction: "alliance" | "horde";
   preferredClass: number | null;
+}
+
+export interface ForeverBotBindingMatch {
+  soul_id: number;
+  soul_name: string;
+  character_guid: number;
+  account_id: number;
+  character_name: string;
+  race: number;
+  class: number;
+  level: number;
 }
 
 const ALLIANCE_RACES = new Set([1, 3, 4, 7, 11, 12]);
@@ -71,15 +84,9 @@ export function matchForeverBotsToSouls(
   bots: readonly ForeverBotCandidate[],
   souls: readonly UnmappedSoulCandidate[],
   limit: number,
-): Array<{ soul_id: number; soul_name: string; character_guid: number; account_id: number; character_name: string }> {
+): ForeverBotBindingMatch[] {
   const usedBots = new Set<number>();
-  const matches: Array<{
-    soul_id: number;
-    soul_name: string;
-    character_guid: number;
-    account_id: number;
-    character_name: string;
-  }> = [];
+  const matches: ForeverBotBindingMatch[] = [];
 
   for (const soul of souls) {
     if (matches.length >= limit) break;
@@ -104,6 +111,9 @@ export function matchForeverBotsToSouls(
       character_guid: chosen.guid,
       account_id: chosen.account,
       character_name: chosen.name,
+      race: chosen.race,
+      class: chosen.class,
+      level: chosen.level ?? 1,
     });
   }
   return matches;
@@ -142,7 +152,7 @@ async function main(): Promise<void> {
   const db = pool();
 
   const [botRows] = await db.execute<CandidateBotRow[]>(
-    `SELECT ch.guid, ch.account, ch.name, ch.race, ch.class
+    `SELECT ch.guid, ch.account, ch.name, ch.race, ch.class, ch.level
      FROM ${dialectCfg.schemas.characters}.playerbot_v2_character v2
      JOIN ${dialectCfg.schemas.characters}.characters ch ON ch.guid = v2.character_guid_low
      LEFT JOIN ${dialectCfg.schemas.aiMmo}.soul_playerbot sp ON sp.character_guid = ch.guid
@@ -196,9 +206,9 @@ async function main(): Promise<void> {
     await conn.beginTransaction();
     for (const m of matches) {
       await conn.execute(
-        `INSERT INTO ${dialectCfg.schemas.aiMmo}.soul_playerbot (soul_id, character_guid, account_id)
-         VALUES (?, ?, ?)`,
-        [m.soul_id, m.character_guid, m.account_id],
+        `INSERT INTO ${dialectCfg.schemas.aiMmo}.soul_playerbot (soul_id, character_guid, account_id, race, class, level)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [m.soul_id, m.character_guid, m.account_id, m.race, m.class, m.level],
       );
       await conn.execute(
         `UPDATE ${dialectCfg.schemas.aiMmo}.soul

@@ -99,6 +99,8 @@ services:
         condition: service_healthy
     environment:
       <<: *forever-db-env
+      PUBLIC_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_LOCAL_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
       MMAP_PATHFINDING: ${FOREVER_MMAP_PATHFINDING:-0}
       CLIENT_BUILD: ${FOREVER_CLIENT_BUILD:-70707}
       AI_MMO_SIDECAR_URL: "http://ai-mmo-forever-sidecar:8788"

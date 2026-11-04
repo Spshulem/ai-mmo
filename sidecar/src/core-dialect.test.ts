@@ -121,6 +121,9 @@ describe("core-dialect", () => {
         character_guid: 503,
         account_id: 9003,
         character_name: "Thora",
+        race: 3,
+        class: 5,
+        level: 1,
       },
       {
         soul_id: 11,
@@ -128,6 +131,9 @@ describe("core-dialect", () => {
         character_guid: 502,
         account_id: 9002,
         character_name: "Gorath",
+        race: 2,
+        class: 1,
+        level: 1,
       },
     ]);
   });
