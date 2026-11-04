@@ -2,6 +2,7 @@ import {z} from "zod";
 import type {Pool, PoolConnection, RowDataPacket} from "mysql2/promise";
 import {recordSoulActivity} from "../activity.ts";
 import {lifeDigest, SoulLifeDecisionSchema} from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 export const AppraisalFailureStage = z.enum(["appraisal", "typed_judgment", "luna_inference", "validation", "commit", "telemetry"]);
 export type AppraisalFailureStage = z.infer<typeof AppraisalFailureStage>;
@@ -47,7 +48,7 @@ const LIMIT = 1000;
 function validateWindow(w: Window) {
   if (!integer.safeParse(w.fromMs).success || !integer.safeParse(w.toMs).success ||
       w.fromMs >= w.toMs || w.toMs-w.fromMs > 86400000 || !z.string().uuid().safeParse(w.bootId).success ||
-      w.cohort.length !== 100 || new Set(w.cohort).size !== 100 || w.cohort.some(id => !positive.safeParse(id).success))
+      w.cohort.length !== fixedCohortSize() || new Set(w.cohort).size !== fixedCohortSize() || w.cohort.some(id => !positive.safeParse(id).success))
     throw Error("invalid_recovery_window");
 }
 

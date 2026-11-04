@@ -1,6 +1,7 @@
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { validateDungeonPreparationScope } from "./dungeon-offer.ts";
 import { SoulLifeEventSchema, validateDecisionForEvent, type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 /** Preparation contract only. This does not offer an adapter, issue a lease,
  * enqueue packets or establish gear/route suitability. The eventual atomic
@@ -27,7 +28,7 @@ export function validateDungeonConsentSet(input: {
 }) {
   const { approvals, fresh, cohort, bootId, nowMs } = input;
   const deny = (reason: string): never => { throw new Error(`dungeon_${reason}`); };
-  if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
+  if (cohort.size !== fixedCohortSize() || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       !bootId || !Number.isSafeInteger(nowMs) || nowMs < 0) deny("rollout_invalid");
   if (approvals.length !== 5 || fresh.length !== 5) deny("exact_five_required");
   for (const values of [approvals.map(a => a.soulId), approvals.map(a => a.activityId),

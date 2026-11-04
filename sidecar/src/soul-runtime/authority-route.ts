@@ -10,7 +10,7 @@ import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validat
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
-import { jevConfig } from '../jev.ts';
+import { jevConfig, fixedCohortSize } from '../jev.ts';
 import { readDecisionProfile } from './decision-profile.ts';
 import { readDecisionLifeContext } from './decision-life-context.ts';
 import { PvpIdleSchema, reconcilePvpIdle, type PvpCompletionVerifier } from './pvp-reconciliation.ts';
@@ -82,8 +82,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(busy.length) {await conn.rollback();return c.json({error:'soul_decision_busy'},409);}
       if(q.chat_observation){
         const o=q.chat_observation,config=jevConfig(),actor=await currentBody(conn,Number(mapping[0].soul_id),q.character_guid);
-        if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
-          new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))||
+        if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||
+          new Set(config.cohort).size!==fixedCohortSize()||!config.cohort.includes(Number(mapping[0].soul_id))||
           !actor||o.boot_id!==actor.boot_id||o.native_generation!==actor.native_generation||
           o.actor_generation!==actor.generation||o.snapshot!==chatSnapshot(o)||
           o.observed_at_ms<actor.started_ms||o.observed_at_ms>actor.now_ms||actor.now_ms-o.observed_at_ms>10000){
@@ -93,7 +93,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(q.pickup_observation){
         const o=q.pickup_observation,config=jevConfig();
         if(process.env.AI_MMO_SOUL_AUCTION_PICKUP_ENABLED!=='1'||config.mode!=='hybrid'||config.samplePercent!==0||
-          config.cohort.length!==100||new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+          config.cohort.length!==fixedCohortSize()||new Set(config.cohort).size!==fixedCohortSize()||!config.cohort.includes(Number(mapping[0].soul_id))){
           await conn.rollback();return c.json({error:'pickup_disabled_or_outside_fixed_cohort'},409);
         }
         const actor=await currentBody(conn,Number(mapping[0].soul_id),q.character_guid);
@@ -116,7 +116,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(q.purchase_observation){
         const o=q.purchase_observation,config=jevConfig();
         if(process.env.AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED!=='1'||config.mode!=='hybrid'||
-          config.samplePercent!==0||config.cohort.length!==100||new Set(config.cohort).size!==100||
+          config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||new Set(config.cohort).size!==fixedCohortSize()||
           !config.cohort.includes(Number(mapping[0].soul_id))){
           await conn.rollback();return c.json({error:'purchase_disabled_or_outside_fixed_cohort'},409);
         }
@@ -141,8 +141,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       }
       if(q.collection_observation){
         const o=q.collection_observation,config=jevConfig();
-        if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
-          new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+        if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||
+          new Set(config.cohort).size!==fixedCohortSize()||!config.cohort.includes(Number(mapping[0].soul_id))){
           await conn.rollback();return c.json({error:'collection_outside_fixed_cohort'},409);
         }
         const [listings]=await conn.execute<RowDataPacket[]>('SELECT * FROM soul_authority_decision WHERE decision_id=?',
@@ -293,8 +293,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(q.native_witness){
         const config=jevConfig(),actor=await currentBody(conn,Number(row.soul_id),q.character_guid);
         try{
-          if(q.outcome!=='native_accepted'||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
-            new Set(config.cohort).size!==100||!config.cohort.includes(Number(row.soul_id))||!actor||
+          if(q.outcome!=='native_accepted'||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||
+            new Set(config.cohort).size!==fixedCohortSize()||!config.cohort.includes(Number(row.soul_id))||!actor||
             actor.boot_id!==q.native_witness.boot_id||actor.native_generation!==q.native_witness.native_generation||
             actor.generation!==q.native_witness.actor_generation||actor.started_ms>q.native_witness.observed_at_ms||
             row.request_hash!==digest(request)||row.snapshot_hash!==digest(request.snapshot))throw Error('chat_delivery_current_body');
@@ -332,7 +332,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         const actor=row&&await currentBody(conn,Number(row.soul_id),q.character_guid);
         if(!row||!['claimed','observed'].includes(row.state)||result?.choice!=='accept'||result?.action!=='coordinate'||
           ![undefined,'issued','unknown'].includes(result.dispatch_outcome)||
-          config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||new Set(config.cohort).size!==100||
+          config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||new Set(config.cohort).size!==fixedCohortSize()||
           !config.cohort.includes(Number(row.soul_id))||!actor||actor.boot_id!==q.native_witness.boot_id||
           actor.native_generation!==q.native_witness.native_generation||actor.generation!==q.native_witness.actor_generation||
           actor.started_ms>q.native_witness.started_at_ms||row.request_hash!==digest(request)||row.snapshot_hash!==digest(request.snapshot))
@@ -365,7 +365,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         const actor=row&&await currentBody(conn,Number(row.soul_id),q.character_guid);
         if(!row||!['claimed','observed'].includes(row.state)||result?.choice!=='accept'||result?.action!=='coordinate'||
           ![undefined,'issued','unknown'].includes(result.dispatch_outcome)||result.native_follow||
-          config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||new Set(config.cohort).size!==100||
+          config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||new Set(config.cohort).size!==fixedCohortSize()||
           !config.cohort.includes(Number(row.soul_id))||!actor||actor.boot_id!==q.native_witness.boot_id||
           actor.native_generation!==q.native_witness.native_generation||actor.generation!==q.native_witness.actor_generation||
           actor.started_ms>q.native_witness.started_at_ms||row.request_hash!==digest(request)||row.snapshot_hash!==digest(request.snapshot))
@@ -421,7 +421,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       if(q.native_witness){
         const config=jevConfig();
         if(q.source!=='native_bg_snapshot'||config.mode!=='hybrid'||config.samplePercent!==0||
-          config.cohort.length!==100||!config.cohort.includes(Number(row.soul_id))){
+          config.cohort.length!==fixedCohortSize()||!config.cohort.includes(Number(row.soul_id))){
           await conn.rollback();return c.json({recorded:false,error:'pvp_witness_scope'},409);
         }
         const actor=await currentBody(conn,Number(row.soul_id),q.character_guid);
@@ -450,8 +450,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       await conn.beginTransaction();
       const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[w.character_guid]);
       const config=jevConfig();
-      if(!mapping[0]||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
-        new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+      if(!mapping[0]||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||
+        new Set(config.cohort).size!==fixedCohortSize()||!config.cohort.includes(Number(mapping[0].soul_id))){
         await conn.rollback();return c.json({recorded:false,reason:'purchase_outside_fixed_cohort'},409);
       }
       const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms,
@@ -505,8 +505,8 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');await conn.beginTransaction();
       const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[w.character_guid]);
       const config=jevConfig();
-      if(!mapping[0]||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||
-        new Set(config.cohort).size!==100||!config.cohort.includes(Number(mapping[0].soul_id))){
+      if(!mapping[0]||config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||
+        new Set(config.cohort).size!==fixedCohortSize()||!config.cohort.includes(Number(mapping[0].soul_id))){
         await conn.rollback();return c.json({recorded:false,reason:'pickup_outside_fixed_cohort'},409);
       }
       const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,UNIX_TIMESTAMP(created_at)*1000 created_ms,
@@ -557,7 +557,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       const [mapping]=await conn.execute<RowDataPacket[]>('SELECT soul_id FROM soul_playerbot WHERE character_guid=? FOR UPDATE',[journal.owner]);
       const cohort=jevConfig();
       if(!mapping[0] || cohort.mode!=='hybrid' || cohort.samplePercent!==0 ||
-        cohort.cohort.length!==100 || new Set(cohort.cohort).size!==100 || !cohort.cohort.includes(Number(mapping[0].soul_id))){
+        cohort.cohort.length!==fixedCohortSize() || new Set(cohort.cohort).size!==fixedCohortSize() || !cohort.cohort.includes(Number(mapping[0].soul_id))){
         await conn.rollback();return c.json({recorded:false,reason:'outside_fixed_cohort'},409);
       }
       const [rows]=await conn.execute<RowDataPacket[]>(`SELECT *,FLOOR(UNIX_TIMESTAMP(created_at)) created_seconds

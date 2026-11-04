@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import type { SoulLifeDecision, SoulLifeEvent } from "./continuous-life.ts";
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const member = z.object({ soul_id: z.number().int().safe().positive(), observation: DungeonObservationSchema }).strict();
 export const DungeonPreparationOfferSchema = z.object({
@@ -27,13 +28,13 @@ export type DungeonPreparationOffer = z.infer<typeof DungeonPreparationOfferSche
 export function dungeonPreparationOfferingEnabled(config: {
   mode: string; samplePercent: number; cohort: readonly number[];
 }, flags: Readonly<Record<string, string | undefined>> = process.env) {
-  return config.mode === "hybrid" && config.samplePercent === 0 && config.cohort.length === 100 &&
-    new Set(config.cohort).size === 100 && config.cohort.every(id => Number.isSafeInteger(id) && id > 0) &&
+  return config.mode === "hybrid" && config.samplePercent === 0 && config.cohort.length === fixedCohortSize() &&
+    new Set(config.cohort).size === fixedCohortSize() && config.cohort.every(id => Number.isSafeInteger(id) && id > 0) &&
     (flags.AI_MMO_SOUL_DUNGEON_ENABLED === "1" || flags.AI_MMO_SOUL_DUNGEON_CONSENT_ENABLED === "1");
 }
 
 function preparationWindowStart(event: SoulLifeEvent, cohort: ReadonlySet<number>, nowMs: number) {
-  if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
+  if (cohort.size !== fixedCohortSize() || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       !cohort.has(event.soul_id) || !Number.isSafeInteger(nowMs) ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||
       event.kind !== "quest.snapshot" || event.authority !== "observed" || event.audience !== "self" ||

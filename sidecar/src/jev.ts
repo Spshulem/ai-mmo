@@ -10,6 +10,15 @@ export const JevConfigSchema = z.object({
   cohort: z.array(z.number().int().positive()).max(100).default([]),
 });
 export type JevConfig = z.infer<typeof JevConfigSchema>;
+// Certified fixed-cohort size. Every gate that previously required exactly 100
+// souls now requires exactly this many. Default 100; 1..100; invalid throws.
+export function fixedCohortSize(): number {
+  const raw = process.env.AI_MMO_FIXED_COHORT_SIZE;
+  if (raw === undefined || raw === "") return 100;
+  const value = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(value) || value < 1 || value > 100) throw new Error("fixed_cohort_size_invalid");
+  return value;
+}
 export function jevConfig(): JevConfig {
   return JevConfigSchema.parse({ mode: process.env.SOUL_JEV_MODE ?? "off",
     samplePercent: process.env.SOUL_JEV_SAMPLE_PERCENT ?? 10,

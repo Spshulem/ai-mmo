@@ -1,4 +1,5 @@
 -- Read-only fixed100 native time export. No models, gameplay, budget or consent.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local T={pending={},ack={},failures=0,accepted=0,cursor=0,lookup_pending={},lookup_next={},lookups=0,
     ticks=0,bodies_found=0,unmapped=0,read_errors=0,empty_reads=0,native_rows=0,boot_mismatches=0,
     dependency_waits=0,tick_errors=0,last_http=0}
@@ -10,7 +11,7 @@ for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]
     if not id or id<1 or id>4294967295 or seen[id] then return end
     bodies[#bodies+1]=id;seen[id]=true
 end
-if #bodies~=100 then return end
+if fixedCohortSize==nil or #bodies~=fixedCohortSize then return end
 local function warmMapping(guid,now)
     if T.lookups>=2 or T.lookup_pending[guid] or now<(T.lookup_next[guid] or 0) or
         type(AI_MMO.find_playerbot_soul_async)~='function' then return end

@@ -1,5 +1,5 @@
 local enabled=false
-os.getenv=function()return enabled and '1' or nil end
+os.getenv=function(key)if key=='AI_MMO_FIXED_COHORT_SIZE' then return nil end;return enabled and '1' or nil end
 local hooks,timers={},{}
 function RegisterPlayerEvent(id,fn)hooks[id]=fn end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end

@@ -1,6 +1,7 @@
 -- Bounded, cohort-scoped social greetings and leader coordination proposals
 -- during sustained Stage 2 continuous-soul execution. Every candidate still
 -- requires independent model choice, one-shot claim, and native witness checks.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local S={
     whispersDelivered=0,whisperAttempts=0,nextWhisperAt=0,whisperPairTried={},
     saysDelivered=0,sayAttempts=0,nextSayAt=0,sayPairTried={},
@@ -21,7 +22,7 @@ local function load_cohort()
         if not id or id<1 or id>4294967295 or parsed[id] then valid=false;break end
         parsed[id]=true;n=n+1
     end
-    if valid and n==100 then cohort=parsed end
+    if valid and n==fixedCohortSize then cohort=parsed end
 end
 load_cohort()
 S.reload_cohort=load_cohort

@@ -15,7 +15,7 @@ import {
 } from "./continuous-life.ts";
 import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./continuous-life-store.ts";
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
-import { jevConfig } from "../jev.ts";
+import { jevConfig, fixedCohortSize } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
 import { nearbyQuestHints, nearbyKillRouteHints, killRouteHint } from "./quest-opportunities.ts";
 import { deferUnavailableQuestRoutes } from "./quest-route-retry.ts";
@@ -45,7 +45,7 @@ import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { DungeonEncounterObservationBatchSchema, ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
-  return config.mode === "hybrid" && config.cohort.length === 100 && new Set(config.cohort).size === 100
+  return config.mode === "hybrid" && config.cohort.length === fixedCohortSize() && new Set(config.cohort).size === fixedCohortSize()
     ? new Set(config.cohort) : new Set<number>();
 }
 
@@ -362,7 +362,7 @@ export function startContinuousLifeWorker(
     schedule(250);
   };
   startLane(workerId); // The wider population retains its one existing lane.
-  if (cohort.length === 100) for (let lane = 0; lane < cohortLanes; lane++) startLane(`${workerId}:cohort:${lane}`, cohort);
+  if (cohort.length === fixedCohortSize()) for (let lane = 0; lane < cohortLanes; lane++) startLane(`${workerId}:cohort:${lane}`, cohort);
   return {
     stop() {
       stopped = true;
@@ -441,7 +441,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     route.post(dispatch?'/duel-pairs/dispatch':'/duel-pairs/claim',
       zValidator('json',dispatch?duelClaimSchema.extend({pair_id:z.string().uuid()}):duelClaimSchema),async c=>{
         const input=c.req.valid('json'),cohort=gatheringObservationCohort(jevConfig());
-        if(process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED!=='1' || cohort.size!==100) return c.json({error:'duel_pair_unavailable'},404);
+        if(process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED!=='1' || cohort.size!==fixedCohortSize()) return c.json({error:'duel_pair_unavailable'},404);
         try {return c.json(dispatch?await authorizeDuelPairDispatch(getDb(),input as typeof input & {pair_id:string},cohort)
           :await claimDuelPair(getDb(),input,cohort));}
         catch(error){if(error instanceof DuelClaimError || error instanceof z.ZodError ||
@@ -474,12 +474,12 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   // Both paths require exact persisted Luna consent; neither invokes a model.
   route.get("/dungeon-preparations/candidates",zValidator("query",questExecutionCandidatesSchema),async c=>{
     const bootId=c.req.valid("query").boot_id,cohort=gatheringObservationCohort(jevConfig());
-    return c.json({boot_id:bootId,candidates:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1" && cohort.size===100
+    return c.json({boot_id:bootId,candidates:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1" && cohort.size===fixedCohortSize()
       ? await listDungeonPreparations(getDb(),bootId,cohort) : []});
   });
   route.post("/dungeon-preparations/native-claim",zValidator("json",dungeonNativeClaimSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1" || cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1" || cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_preparation_unavailable"},404);
     try{return c.json(await claimDungeonRunFromNative(getDb(),c.req.valid("json"),cohort));}
     catch(error){if(error instanceof DungeonClaimError || error instanceof z.ZodError ||
@@ -488,7 +488,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.post("/dungeon-preparations/claim",zValidator("json",dungeonClaimSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1" || cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1" || cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_preparation_unavailable"},404);
     try {return c.json(await claimDungeonRun(getDb(),c.req.valid("json"),cohort));}
     catch(error){if(error instanceof DungeonClaimError || error instanceof z.ZodError ||
@@ -497,7 +497,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.post("/dungeon-preparations/dispatch",zValidator("json",dungeonDispatchSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1" || cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1" || cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_preparation_unavailable"},404);
     try {
       const committed=await commitDungeonDispatch(getDb(),c.req.valid("json"),cohort);
@@ -509,7 +509,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   route.post("/dungeon-preparations/current",zValidator("json",dungeonCurrentSchema),async c=>{
     const input=c.req.valid("json"),cohort=gatheringObservationCohort(jevConfig());
     return c.json({boot_id:input.boot_id,run_id:input.run_id,dispatch_id:input.dispatch_id,
-      current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1" && cohort.size===100
+      current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1" && cohort.size===fixedCohortSize()
         ? await currentDungeonPreparation(getDb(),input,cohort) : false});
   });
   // Authenticated internal transport only (index.ts). These endpoints expose
@@ -518,17 +518,17 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   // validate its exact scope and all-five freshness before every action.
   route.get("/dungeon-encounters/dispatches",zValidator("query",questExecutionCandidatesSchema),async c=>{
     const bootId=c.req.valid("query").boot_id,cohort=gatheringObservationCohort(jevConfig());
-    return c.json({boot_id:bootId,dispatches:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
+    return c.json({boot_id:bootId,dispatches:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===fixedCohortSize()
       ?await listPendingDungeonEncounterDispatches(getDb(),bootId,cohort):[]});
   });
   route.get("/dungeon-encounters/candidates",zValidator("query",questExecutionCandidatesSchema),async c=>{
     const bootId=c.req.valid("query").boot_id,cohort=gatheringObservationCohort(jevConfig());
-    return c.json({boot_id:bootId,candidates:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
+    return c.json({boot_id:bootId,candidates:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===fixedCohortSize()
       ?await listDungeonEncounterCandidates(getDb(),bootId,cohort):[]});
   });
   route.post("/dungeon-encounters/native-dispatch",zValidator("json",DungeonEncounterNativeDispatchSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_encounter_unavailable"},404);
     try{return c.json(encodeDungeonEncounter(await dispatchDungeonEncounterFromNative(getDb(),c.req.valid("json"),cohort)));}
     catch(error){if(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError||
@@ -537,7 +537,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.post("/dungeon-encounters/claim",zValidator("json",DungeonEncounterClaimSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_encounter_unavailable"},404);
     try{return c.json(await claimDungeonEncounter(getDb(),c.req.valid("json"),cohort));}
     catch(error){if(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError)
@@ -545,7 +545,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.post("/dungeon-encounters/dispatch",zValidator("json",encounterDispatchSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_encounter_unavailable"},404);
     const {encounter_id,...input}=c.req.valid("json");
     try{return c.json(encodeDungeonEncounter(await commitDungeonEncounterDispatch(getDb(),input,cohort,encounter_id)));}
@@ -555,7 +555,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   });
   route.post("/dungeon-encounters/consume",zValidator("json",DungeonEncounterConsumeSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_encounter_unavailable"},404);
     try{return c.json(await consumeDungeonEncounterOwner(getDb(),c.req.valid("json"),cohort));}
     catch(error){if(error instanceof DungeonEncounterClaimError||error instanceof z.ZodError||
@@ -566,11 +566,11 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     const input=c.req.valid("json"),cohort=gatheringObservationCohort(jevConfig());
     return c.json({boot_id:input.boot_id,encounter_id:input.encounter_id,dispatch_id:input.dispatch_id,
       // Explicitly not named execution_available: this is DB consent currency.
-      current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===100
+      current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&cohort.size===fixedCohortSize()
         ?await currentDungeonEncounter(getDb(),input,cohort):false,native_execution_observed:false});
   });
   const lootEnabled=(cohort:ReadonlySet<number>)=>process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&
-    process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED==="1"&&cohort.size===100;
+    process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED==="1"&&cohort.size===fixedCohortSize();
   route.get("/dungeon-loot/candidates",zValidator("query",questExecutionCandidatesSchema),async c=>{
     const bootId=c.req.valid("query").boot_id,cohort=gatheringObservationCohort(jevConfig());
     return c.json({boot_id:bootId,candidates:lootEnabled(cohort)?await listDungeonLootCandidates(getDb(),bootId,cohort):[]});
@@ -587,7 +587,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
     });
   route.post("/dungeon-loot/consume",zValidator("json",DungeonLootCurrentSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
-    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED!=="1"||cohort.size!==100)
+    if(process.env.AI_MMO_SOUL_DUNGEON_ENABLED!=="1"||process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED!=="1"||cohort.size!==fixedCohortSize())
       return c.json({error:"dungeon_loot_unavailable"},404);
     try{return c.json(await consumeDungeonLootOwner(getDb(),c.req.valid("json"),cohort));}
     catch(error){if(error instanceof DungeonLootClaimError||error instanceof z.ZodError)
@@ -596,7 +596,7 @@ export function createContinuousLifeRoute(getDb: () => Pool = pool, infer: Infer
   route.post("/dungeon-loot/native-current",zValidator("json",DungeonLootNativeCurrentSchema),async c=>{
     const cohort=gatheringObservationCohort(jevConfig());
     return c.json({current:process.env.AI_MMO_SOUL_DUNGEON_ENABLED==="1"&&
-      process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED==="1"&&cohort.size===100
+      process.env.AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED==="1"&&cohort.size===fixedCohortSize()
       ?await currentDungeonLootNative(getDb(),c.req.valid("json"),cohort):false,native_execution_observed:false});
   });
   route.get("/quest-executions/candidates", zValidator("query", questExecutionCandidatesSchema), async (c) => {

@@ -1,5 +1,6 @@
 -- Persisted independent consent -> value mailbox -> native owner update.
 -- Preparation/queue phases never certify dungeon entry, bosses, loot or a win.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local D={active={},bodies={},pending=0,seen={},seenCount=0,nextDrive=0,nextPoll=0}
 AI_MMO.continuous_dungeon=D
 local selected,count={},0
@@ -9,7 +10,7 @@ for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]
     selected[id]=true;count=count+1
 end
 local function enabled()
-    return count==100 and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
+    return fixedCohortSize~=nil and count==fixedCohortSize and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
         and os.getenv('AI_MMO_SOUL_DUNGEON_ENABLED')=='1'
 end
 local function integer(v,max)return type(v)=='number' and v>0 and v<=max and v==math.floor(v)end

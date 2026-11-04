@@ -1,6 +1,6 @@
 local now=1000;os.time=function()return now end
 local flag='1';local selected={};for i=101,200 do selected[#selected+1]=tostring(i)end
-os.getenv=function(key)if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS' then return table.concat(selected,',')end;return flag end
+os.getenv=function(key)if key=='AI_MMO_FIXED_COHORT_SIZE' then return nil end;if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS' then return table.concat(selected,',')end;return flag end
 local function uuid(n)return string.format('00000000-0000-4000-8000-%012d',n)end
 local serial=1000;io.open=function(path)assert(path=='/proc/sys/kernel/random/uuid');return{
   read=function()serial=serial+1;return uuid(serial)end,close=function()end}end

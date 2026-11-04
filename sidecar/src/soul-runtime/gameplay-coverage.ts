@@ -1,5 +1,5 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
-import { jevConfig } from "../jev.ts";
+import { jevConfig, fixedCohortSize } from "../jev.ts";
 import { validateDuelTerminal, type DuelExecutionBinding } from "./continuous-duel-receipt.ts";
 import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema } from "./continuous-life.ts";
 import { DuelPeerObservationSchema } from "./continuous-duel.ts";
@@ -70,7 +70,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
   attackEvidence?:ReturnType<typeof summarizeCoordinationAttacks> }) {
   const { window } = input;
   if (!Number.isSafeInteger(window.fromMs) || !Number.isSafeInteger(window.toMs) || window.fromMs >= window.toMs ||
-      window.toMs - window.fromMs > 86_400_000 || window.cohort.length !== 100 || new Set(window.cohort).size !== 100 ||
+      window.toMs - window.fromMs > 86_400_000 || window.cohort.length !== fixedCohortSize() || new Set(window.cohort).size !== fixedCohortSize() ||
       window.cohort.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error("invalid_coverage_window");
   const witnesses = new Map<string, ReturnType<typeof duelWitness>>(), duplicates = new Set<string>();
   let rejected = 0, pairs = 0, reassessedPairs = 0, duelElapsedMs = 0;
@@ -238,7 +238,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     auction_pickup:(input.pickups??[]).length>LIMIT };
   const settlements=joinAuctionSettlements(settlementStages);
   return { captured_at: new Date(window.toMs).toISOString(), window_start: new Date(window.fromMs).toISOString(),
-    window_end: new Date(window.toMs).toISOString(), cohort_size: 100, native_boot_id: window.bootId,
+    window_end: new Date(window.toMs).toISOString(), cohort_size: fixedCohortSize(), native_boot_id: window.bootId,
     coverage_version: 1, bounded_row_limit: LIMIT, truncated, exact_head_gameplay_certified: false,
     duel: { status: reassessedPairs ? "native_lifecycle_observed" : "unverified", leases: Math.min(input.duels.length, LIMIT),
       reciprocal_native_completions: pairs, both_reassessed: reassessedPairs, rejected_completion_witnesses: rejected,
@@ -264,7 +264,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
     productive_action_hours: { status: "coverage_gap", productive_hours: null,
       observed_duel_elapsed_soul_hours: duelElapsedMs / 3_600_000,
       fixed_cohort_wall_clock_capacity_hours: window.cohort.length * (window.toMs - window.fromMs) / 3_600_000,
-      denominator_definition: "100 fixed cohort souls times window duration; not proof of online or eligible time",
+      denominator_definition: `${fixedCohortSize()} fixed cohort souls times window duration; not proof of online or eligible time`,
       sustained_window_hours: (window.toMs - window.fromMs) / 3_600_000,
       missing_witnesses: ["native_productive_intervals_with_idle_exclusion", "online_and_eligible_time_coverage", "complete_24_hour_same_revision_window"],
       lease_time_or_uptime_counted_as_productive: false },
@@ -349,7 +349,7 @@ export const AUTHORITY_COVERAGE_SQL = `SELECT d.decision_id,d.soul_id,d.characte
 
 /** Read-only; no model calls, receipt writes, gameplay dispatch or rearming. */
 export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = jevConfig()) {
-  if (config.mode !== "hybrid" || config.samplePercent !== 0 || config.cohort.length !== 100 || new Set(config.cohort).size !== 100)
+  if (config.mode !== "hybrid" || config.samplePercent !== 0 || config.cohort.length !== fixedCohortSize() || new Set(config.cohort).size !== fixedCohortSize())
     throw new Error("fixed100_zero_outside_required");
   const [runtime] = await db.query<RowDataPacket[]>("SELECT boot_id,started_ms,UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_native_runtime WHERE singleton=1");
   if (!runtime[0]) throw new Error("native_runtime_unavailable");

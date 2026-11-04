@@ -1,6 +1,7 @@
 -- Persisted dispatch -> five own native reservations -> one-shot DB consumes.
 -- A separately gated finite action transports one exact native swing ticket;
 -- Lua never attacks, moves, loots, caches current=true permits or emits wins.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local E={active={},retired={},bodies={},seen={},seenCount=0,claimSeen={},claimCount=0,pending=0,nextPoll=0,nextDrive=0}
 AI_MMO.continuous_dungeon_encounter=E
 local selected,count={},0
@@ -10,7 +11,7 @@ for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]
     selected[id]=true;count=count+1
 end
 local function enabled()
-    return count==100 and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
+    return fixedCohortSize~=nil and count==fixedCohortSize and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
         and os.getenv('AI_MMO_SOUL_DUNGEON_ENABLED')=='1'
 end
 local function integer(v,max,zero)

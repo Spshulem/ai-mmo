@@ -4,6 +4,7 @@ import {DungeonEncounterRunSchema} from "./dungeon-encounter-store.ts";
 import {validateDungeonEncounterTerminal} from "./dungeon-encounter-terminal.ts";
 import {DungeonLootReadSchema} from "./dungeon-loot-observation.ts";
 import {buildDungeonLootOffers,DungeonLootOriginSchema} from "./dungeon-loot-consent.ts";
+import { fixedCohortSize } from "../jev.ts";
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
 
 /** Read-only suggestion from a fresh own corpse read plus the immutable
@@ -12,7 +13,7 @@ const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
 export async function hydrateDungeonLootOffer(db:Pick<Pool,"query">,event:SoulLifeEvent,
   characterGuid:number,cohort:ReadonlySet<number>,enabled:boolean,nowMs=Date.now()){
   const parsed=DungeonLootReadSchema.safeParse(event.payload.dungeon_loot_read);
-  if(!enabled||cohort.size!==100||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff)||
+  if(!enabled||cohort.size!==fixedCohortSize()||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff)||
       !cohort.has(event.soul_id)||!parsed.success||parsed.data.character_guid!==characterGuid||
       event.kind!=="quest.snapshot"||event.source.kind!=="native"||event.source.identity!=="worldserver.quest"||
       event.actor_soul_id!==event.soul_id||event.actor_generation!==parsed.data.actor_generation||

@@ -1,5 +1,5 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
-import { jevConfig } from "../jev.ts";
+import { jevConfig, fixedCohortSize } from "../jev.ts";
 import { readDecisionProfile } from "./decision-profile.ts";
 import {recordAppraisalInterruption, type AppraisalFailureStage} from "./recovery-evidence.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
@@ -393,7 +393,7 @@ export class ContinuousLifeStore {
   }
 
   async listQuestExecutionCandidates(bootId: string, cohortSoulIds: number[] = []): Promise<QuestExecutionCandidate[]> {
-    const cohort = cohortSoulIds.length === 100 && new Set(cohortSoulIds).size === 100 &&
+    const cohort = cohortSoulIds.length === fixedCohortSize() && new Set(cohortSoulIds).size === fixedCohortSize() &&
       cohortSoulIds.every(id => Number.isSafeInteger(id) && id > 0) ? cohortSoulIds : [];
     const read = async (filter: string, ids: number[], limit: 5 | 15 | 20) => {
       const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation,
@@ -460,9 +460,9 @@ export class ContinuousLifeStore {
     // while the rest of the population never reaches its first appraisal.
     // Due fixed-cohort reassessment must precede the wider population's first
     // observations, or thousands of unseen bodies starve living cohort reviews.
-    const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
+    const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, fixedCohortSize());
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
-    const cohortOnlyBootstrap = process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1" && reviewIds.length === 100;
+    const cohortOnlyBootstrap = process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1" && reviewIds.length === fixedCohortSize();
     // Activity review and general attention are independent commitments. A
     // later routine-attention deadline must not hide an earlier plan review.
     const reviewDue = "(attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))";
@@ -626,7 +626,7 @@ export class ContinuousLifeStore {
 
   async claim(workerId: string, soulId?: number, reviewSoulIds?: readonly number[]): Promise<LifeClaim | null> {
     // Extra drain lanes are restricted to the exact fixed hybrid cohort.
-    if (reviewSoulIds && (reviewSoulIds.length !== 100 || new Set(reviewSoulIds).size !== 100 ||
+    if (reviewSoulIds && (reviewSoulIds.length !== fixedCohortSize() || new Set(reviewSoulIds).size !== fixedCohortSize() ||
         reviewSoulIds.some(id => !Number.isSafeInteger(id) || id <= 0))) return null;
     const connection = await this.db.getConnection();
     try {
@@ -649,9 +649,9 @@ export class ContinuousLifeStore {
       }
       const cfg = !reviewSoulIds && soulId === undefined && process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1"
         ? jevConfig() : null;
-      const cohortOnlyIds = cfg && cfg.mode === "hybrid" && cfg.samplePercent === 0 && cfg.cohort.length === 100 &&
-        new Set(cfg.cohort).size === 100 ? cfg.cohort : [];
-      const restrictToCohort = cohortOnlyIds.length === 100;
+      const cohortOnlyIds = cfg && cfg.mode === "hybrid" && cfg.samplePercent === 0 && cfg.cohort.length === fixedCohortSize() &&
+        new Set(cfg.cohort).size === fixedCohortSize() ? cfg.cohort : [];
+      const restrictToCohort = cohortOnlyIds.length === fixedCohortSize();
       const where = (soulId === undefined ? "" : "AND i.soul_id=?") + (reviewSoulIds
         ? ` AND i.soul_id IN (${reviewSoulIds.map(() => "?").join(",")}) AND (e.source_kind='system' OR (e.source_kind='native'
           AND (e.source_identity='worldserver.quest' OR e.source_identity IN ('worldserver.duel','worldserver.dungeon','worldserver.dungeon_encounter','worldserver.dungeon_loot'))

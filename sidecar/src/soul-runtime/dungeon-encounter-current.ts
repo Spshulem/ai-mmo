@@ -6,6 +6,7 @@ import { DungeonEncounterRunSchema, DungeonEncounterClaimError } from "./dungeon
 import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { RecoveryObservationSchema } from "./recovery.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const uuid=z.string().uuid();
 export const DungeonEncounterCurrentSchema=z.object({boot_id:uuid,encounter_id:uuid,dispatch_id:uuid,
@@ -21,7 +22,7 @@ export const DungeonEncounterCastActionSchema=DungeonEncounterMeleeActionSchema.
   spell_id:z.number().int().min(1).max(4294967295),recipient_guid:z.string().regex(/^[0-9a-f]{16}$/),heal:z.boolean()}).strict();
 const deny=():never=>{throw new DungeonEncounterClaimError();};
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
-const validCohort=(cohort:ReadonlySet<number>)=>cohort.size===100&&[...cohort].every(id=>Number.isSafeInteger(id)&&id>0);
+const validCohort=(cohort:ReadonlySet<number>)=>cohort.size===fixedCohortSize()&&[...cohort].every(id=>Number.isSafeInteger(id)&&id>0);
 function eventFrom(row:RowDataPacket,origin=false){
   return SoulLifeEventSchema.parse({event_id:row.event_id,soul_id:Number(row.actor_soul_id),
     source:{kind:row.source_kind,identity:row.source_identity,boot_id:row.source_boot_id},dedupe_key:row.dedupe_key,

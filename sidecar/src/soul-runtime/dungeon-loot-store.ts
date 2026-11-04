@@ -8,6 +8,7 @@ import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 export {DungeonLootReadSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 import {DungeonEncounterRunSchema} from "./dungeon-encounter-store.ts";
 import {settleDungeonEncounterTerminal} from "./dungeon-encounter-terminal-store.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const id=z.number().int().safe().positive().max(0xffffffff),epoch=z.number().int().safe().nonnegative(),uuid=z.string().uuid();
 export const DungeonLootClaimSchema=z.object({boot_id:uuid,soul_id:id,fresh_event_id:uuid}).strict();
@@ -31,7 +32,7 @@ function eventFrom(row:RowDataPacket):SoulLifeEvent{
     payload_version:Number(row.payload_version),payload:decode(row.payload_json)});
 }
 async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:number,fresh_event_id?:string},cohort:ReadonlySet<number>){
-  if(cohort.size!==100||!cohort.has(input.soul_id)||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))deny();
+  if(cohort.size!==fixedCohortSize()||!cohort.has(input.soul_id)||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))deny();
   const [runtime]=await c.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
   const [life]=await c.execute<RowDataPacket[]>("SELECT active_activity_id FROM soul_life_state WHERE soul_id=? FOR UPDATE",[input.soul_id]);
   if(runtime[0]?.boot_id!==input.boot_id||!life[0]?.active_activity_id)deny();
@@ -144,7 +145,7 @@ export const authorizeDungeonLootDispatch=(db:Pool,input:{boot_id:string,soul_id
 /** Bounded persisted choices only. No model invocation, permission grant,
  * lease renewal or pickup of an acknowledged/partially consumed dispatch. */
 export async function listDungeonLootCandidates(db:Pool,bootId:string,cohort:ReadonlySet<number>){
-  if(!uuid.safeParse(bootId).success||cohort.size!==100||
+  if(!uuid.safeParse(bootId).success||cohort.size!==fixedCohortSize()||
     [...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return [];
   const [rows]=await db.query<RowDataPacket[]>(`SELECT a.activity_id,a.version activity_version,a.soul_id,
       p.character_guid,e.actor_generation,f.event_id fresh_event_id
@@ -181,7 +182,7 @@ export const DungeonLootNativeCurrentSchema=DungeonLootCurrentSchema.omit({soul_
  * substitute a soul identifier to bypass persisted mapping/cohort checks. */
 export async function currentDungeonLootNative(db:Pool,raw:z.infer<typeof DungeonLootNativeCurrentSchema>,cohort:ReadonlySet<number>){
   const parsed=DungeonLootNativeCurrentSchema.safeParse(raw);
-  if(!parsed.success||cohort.size!==100||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return false;
+  if(!parsed.success||cohort.size!==fixedCohortSize()||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return false;
   const input=parsed.data;try{
     const [rows]=await db.execute<RowDataPacket[]>(`SELECT soul_id FROM soul_activity_execution_lease
       WHERE lease_id=? AND boot_id=? AND character_guid=? AND adapter='dungeon_loot'

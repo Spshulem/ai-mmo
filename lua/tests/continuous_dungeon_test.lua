@@ -1,6 +1,6 @@
 local now=1000;os.time=function()return now end
 local flag='1';local ids={};for i=101,200 do ids[#ids+1]=tostring(i)end
-os.getenv=function(key)if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS' then return table.concat(ids,',')end;return flag end
+os.getenv=function(key)if key=='AI_MMO_FIXED_COHORT_SIZE' then return nil end;if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS' then return table.concat(ids,',')end;return flag end
 local timers={};function CreateLuaEvent(fn)timers[#timers+1]=fn end
 function RegisterServerEvent()end
 local boot='11111111-1111-4111-8111-111111111111'

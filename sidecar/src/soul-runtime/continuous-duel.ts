@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validateDecisionForEvent, type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 // Dormant contract: this module does not offer, claim or dispatch duels. The
 // paired transaction and native executor must consume this before activation.
@@ -84,7 +85,7 @@ export function validateDuelPair(input: {
   nowMs: number;
 }): { expiresAtMs: number; lockOrder: [number, number] } {
   const { approvals, cohort, nowMs, bootId } = input;
-  if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
+  if (cohort.size !== fixedCohortSize() || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       !bootId || !Number.isSafeInteger(nowMs) || nowMs < 0) throw new Error("duel_rollout_invalid");
   if (approvals[0].soulId === approvals[1].soulId || approvals[0].activityId === approvals[1].activityId ||
       approvals[0].decision.decision_id === approvals[1].decision.decision_id ||

@@ -1,5 +1,6 @@
 -- One earned-loot listing attempt per realm. A soul may approve a bounded
 -- auctioneer trip with that exact listing. No stock, money or purchases granted.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local T={done=false,seen={},pending=false,decisions=0,sequence=0,reconcileAt=0,reconcilePending=false,reconcileEnded=false}
 -- Fixed aggregate counters only: no actor, item, dialogue or exception text.
 local fields={'loot_events','loot_ineligible','loot_other_item','loot_stack_rejected','loot_capacity','loot_no_session','observed','ineligible','stale','inventory_changed','reserve_blocked','no_nearby_creature','not_auctioneer','requested','candidate_failed','travel_started','travel_arrived','travel_failed'}
@@ -135,7 +136,7 @@ do
         if not id or id<1 or id>4294967295 or parsed[id] then valid=false;break end
         parsed[id]=true;n=n+1
     end
-    if valid and n==100 then cohort=parsed end
+    if valid and n==fixedCohortSize then cohort=parsed end
 end
 -- Gathering and non-linen professions are not a reason to forbid selling linen.
 -- Protect linen-stage Tailoring and First Aid, and retain at least two linen.

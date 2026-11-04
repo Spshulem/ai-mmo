@@ -3,6 +3,7 @@ import { recordSoulActivity } from "../activity.ts";
 import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeEvent } from "./continuous-life.ts";
 import { DuelPeerObservationSchema, validateDuelPair, type DuelApproval, type DuelPeerObservation } from "./continuous-duel.ts";
 import { validateDuelTerminal, type DuelExecutionBinding } from "./continuous-duel-receipt.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 // No native offering or dispatcher is wired yet. Claim/authorization issue
 // permission only; settlement requires bilateral native proof, not HTTP.
@@ -19,7 +20,7 @@ export interface DuelPairLease {
   bindings: [DuelExecutionBinding, DuelExecutionBinding];
 }
 export async function listDuelPairs(db:Pool,bootId:string,cohort:ReadonlySet<number>) {
-  if (cohort.size!==100) return {candidates:[],revocations:[]};
+  if (cohort.size!==fixedCohortSize()) return {candidates:[],revocations:[]};
   const ids=[...cohort];
   const [candidates]=await db.query<RowDataPacket[]>(`SELECT a.soul_id,p.character_guid,e.actor_generation,
     b.soul_id peer_soul_id,peer.character_guid peer_character_guid,be.actor_generation peer_actor_generation
@@ -53,7 +54,7 @@ const decode = (value: unknown): any => typeof value === "string" ? JSON.parse(v
 function unavailable(): never { throw new DuelClaimError(); }
 
 async function lockedApprovals(connection: PoolConnection, input: DuelPairClaim, cohort: ReadonlySet<number>) {
-  if (cohort.size !== 100 || !input.boot_id || input.observations.length !== 2) unavailable();
+  if (cohort.size !== fixedCohortSize() || !input.boot_id || input.observations.length !== 2) unavailable();
   const fresh = input.observations.map(raw => DuelPeerObservationSchema.parse(raw))
     .sort((a,b) => a.soul_id-b.soul_id) as [DuelPeerObservation,DuelPeerObservation];
   if (fresh[0].soul_id === fresh[1].soul_id || fresh.some(row => !cohort.has(row.soul_id))) unavailable();

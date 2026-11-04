@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import type {Pool,RowDataPacket} from 'mysql2/promise';
-import {jevConfig} from '../jev.ts';
+import {jevConfig, fixedCohortSize} from '../jev.ts';
 import type {DuelExecutionBinding} from './continuous-duel-receipt.ts';
 import {NativeFollowTimeActionSchema,NATIVE_FOLLOW_TIME_SQL,validateNativeFollowTime} from './native-follow-time.ts';
 import {readCurrentNativeBody} from './current-native-body.ts';
@@ -125,7 +125,7 @@ export function validateNativeTimeLease(r:NativeTime,
 /** Telemetry only: no plan, event inbox, model call or gameplay mutation. */
 export async function ingestNativeTime(db:Pool,raw:unknown,config=jevConfig(),now=Date.now(),currentBody=readCurrentNativeBody){
   const r=NativeTimeSchema.parse(raw);
-  if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||new Set(config.cohort).size!==100||
+  if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||new Set(config.cohort).size!==fixedCohortSize()||
     !config.cohort.includes(r.soul_id)||r.end_ms>now||now-r.end_ms>16*60000)
     throw new NativeTimeConflict('native_time_cohort_or_window');
   const id=nativeTimeId(r),detail=JSON.stringify(r),conn=await db.getConnection();
@@ -200,8 +200,8 @@ export function summarizeNativeTime(rows:Record<string,any>[],window:{fromMs:num
     questCasting+=qc;melee+=m;duelMelee+=dm;follow+=fn;
   }
   const totalProductiveMs=productive+casting+melee;
-  const sustainedComplete=window.toMs-window.fromMs===86400000&&window.cohort.length===100&&souls.size===100&&
-    rejected===0&&buckets>=143000&&first<=window.fromMs+180000&&last>=window.toMs-180000&&
+  const sustainedComplete=window.toMs-window.fromMs===86400000&&window.cohort.length===fixedCohortSize()&&souls.size===fixedCohortSize()&&
+    rejected===0&&buckets>=1430*fixedCohortSize()&&first<=window.fromMs+180000&&last>=window.toMs-180000&&
     online>0&&eligible>0&&totalProductiveMs>0&&totalProductiveMs<=eligible;
   return {status:sustainedComplete?'sustained_native_time_observed':rows.length?'partial_native_time_coverage':'coverage_gap',
     productive_hours:sustainedComplete?totalProductiveMs/3600000:null,
@@ -218,7 +218,7 @@ export function summarizeNativeTime(rows:Record<string,any>[],window:{fromMs:num
     denominator_definition:'Native alive online bot update intervals excluding teleport, flight, transport, trade and human control; independent of consent/budget. Gaps are unknown, not idle.',
     measurement:'Bounded native update lower bound; exact leased navigation, consented original-scope follow navigation, original harvest/quest/paired-duel casts and uninterrupted quest/paired-duel melee frames bounded by actual damaging strikes. Other adapters remain uncovered.',
     covered_productive_sources:['quest_navigation','gather_navigation','follow_navigation','gather_cast','duel_cast','quest_cast','quest_melee','duel_melee'],
-    missing_witnesses:sustainedComplete?[]:[...(souls.size?[]:['native_time_receipts']),...(souls.size===100?[]:['all_fixed100_time_coverage']),
+    missing_witnesses:sustainedComplete?[]:[...(souls.size?[]:['native_time_receipts']),...(souls.size===fixedCohortSize()?[]:['all_fixed100_time_coverage']),
       'other_adapter_productive_intervals','complete_24_hour_same_revision_window'],
     sustained_window_hours:(window.toMs-window.fromMs)/3600000,
     lease_time_or_uptime_counted_as_productive:false,lifecycle_certified:sustainedComplete};

@@ -4,6 +4,7 @@ import { SoulLifeEventSchema, lifeDigest, type SoulLifeEvent } from "./continuou
 import { ContinuousLifeStore, LifeClaimError } from "./continuous-life-store.ts";
 import { RecoveryObservationSchema } from "./recovery.ts";
 import { bindDungeonEncounterObservation, buildDungeonEncounterOffer, DungeonEncounterObservationSchema } from "./dungeon-encounter-consent.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 export const DungeonEncounterObservationBatchSchema=z.object({boot_id:z.string().uuid(),
   events:z.array(SoulLifeEventSchema).length(5).refine(events=>new Set(events.map(e=>e.event_id)).size===5 &&
@@ -13,7 +14,7 @@ export const DungeonEncounterObservationBatchSchema=z.object({boot_id:z.string()
 export function validateDungeonEncounterObservationBatch(raw:unknown,cohort:ReadonlySet<number>,enabled:boolean,nowMs=Date.now()) {
   const input=DungeonEncounterObservationBatchSchema.parse(raw);
   const deny=():never=>{throw new LifeClaimError("execution_unavailable")};
-  if(!enabled || cohort.size!==100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0))deny();
+  if(!enabled || cohort.size!==fixedCohortSize() || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0))deny();
   const events=input.events.slice().sort((a,b)=>a.soul_id-b.soul_id);
   const candidates=events.map(event=>{
     const r=RecoveryObservationSchema.safeParse(event.payload.recovery);

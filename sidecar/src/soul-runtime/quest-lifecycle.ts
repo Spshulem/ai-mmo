@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { lifeDigest, SoulLifeDecisionSchema } from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const LIMIT = 1000;
 type Row = Record<string, any>;
@@ -54,7 +55,7 @@ function terminalBound(row: Row, window: Window) {
 function validateWindow(window: Window) {
   if (!Number.isSafeInteger(window.fromMs) || !Number.isSafeInteger(window.toMs) || window.fromMs >= window.toMs ||
       window.toMs - window.fromMs > 86400000 || !z.string().uuid().safeParse(window.bootId).success ||
-      window.cohort.length !== 100 || new Set(window.cohort).size !== 100 ||
+      window.cohort.length !== fixedCohortSize() || new Set(window.cohort).size !== fixedCohortSize() ||
       window.cohort.some(id => !Number.isSafeInteger(id) || id <= 0)) throw Error("invalid_quest_window");
 }
 

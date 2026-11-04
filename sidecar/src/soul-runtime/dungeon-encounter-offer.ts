@@ -1,6 +1,7 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { SoulLifeEventSchema, type SoulLifeEvent } from "./continuous-life.ts";
 import { buildDungeonEncounterOffer, DungeonEncounterObservationSchema } from "./dungeon-encounter-consent.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 /** Query only the actual native five-body roster. An offer is a suggestion for
  * five independent Luna decisions, never a lease or encounter permission. */
@@ -8,7 +9,7 @@ export async function hydrateDungeonEncounterOffer(db: Pick<Pool,"query">, event
   characterGuid: number, cohort: ReadonlySet<number>, enabled: boolean, nowMs = Date.now(),
   coordinated?: readonly SoulLifeEvent[]) {
   const own = DungeonEncounterObservationSchema.safeParse(event.payload.dungeon_encounter_observation);
-  if (!enabled || cohort.size !== 100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0) ||
+  if (!enabled || cohort.size !== fixedCohortSize() || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0) ||
       !cohort.has(event.soul_id) || !own.success || own.data.instance.character_guid !== characterGuid ||
       own.data.instance.actor_generation !== event.actor_generation || event.kind !== "quest.snapshot" ||
       event.source.kind !== "native" || event.source.identity !== "worldserver.quest" ||

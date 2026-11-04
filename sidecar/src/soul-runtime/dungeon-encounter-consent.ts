@@ -3,6 +3,7 @@ import { DungeonInstanceObservationSchema } from "./dungeon-observation.ts";
 import { lifeDigest, SoulLifeEventSchema, validateDecisionForEvent,
   type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
 import type { DungeonConsent } from "./dungeon-consent.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const id = z.number().int().safe().positive().max(0xffffffff);
 const time = z.number().int().safe().nonnegative();
@@ -57,7 +58,7 @@ function nativeSelf(event: SoulLifeEvent, boot: string) {
     event.audience === "self" && event.actor_soul_id === event.soul_id;
 }
 function cohortValid(cohort: ReadonlySet<number>) {
-  return cohort.size === 100 && [...cohort].every(n => Number.isSafeInteger(n) && n > 0);
+  return cohort.size === fixedCohortSize() && [...cohort].every(n => Number.isSafeInteger(n) && n > 0);
 }
 
 /** Build only from bounded persisted/current native self reads, never peer

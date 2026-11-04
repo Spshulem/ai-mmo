@@ -5,6 +5,7 @@ import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema, type SoulLifeE
 import type { DungeonConsent } from "./dungeon-consent.ts";
 import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, DungeonEncounterOfferSchema,
   validateDungeonEncounterConsentSet,validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const uuid=z.string().uuid(), integer=z.number().int().safe().positive();
 export const DungeonEncounterClaimSchema=z.object({boot_id:uuid,fresh_event_ids:z.array(uuid).length(5)
@@ -40,7 +41,7 @@ function eventFrom(row:RowDataPacket):SoulLifeEvent {
 const identity=(raw:unknown)=>lifeDigest(dungeonEncounterIdentity(DungeonEncounterObservationSchema.parse(raw)));
 
 async function lockedSet(c:PoolConnection,input:DungeonEncounterClaim,cohort:ReadonlySet<number>,nativeEvents?:readonly SoulLifeEvent[]) {
-  if(cohort.size!==100||[...cohort].some(id=>!Number.isSafeInteger(id)||id<=0))deny();
+  if(cohort.size!==fixedCohortSize()||[...cohort].some(id=>!Number.isSafeInteger(id)||id<=0))deny();
   const [runtime]=await c.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
   if(runtime[0]?.boot_id!==input.boot_id)deny();
   const fresh:SoulLifeEvent[]=[];
@@ -211,7 +212,7 @@ export async function dispatchDungeonEncounterFromNative(db:Pool,raw:z.infer<typ
 /** Bounded discovery of five current independent approvals, not a lease or
  * freshness claim. Each own native observation must be collected anew. */
 export async function listDungeonEncounterCandidates(db:Pool,bootId:string,cohort:ReadonlySet<number>){
-  if(!uuid.safeParse(bootId).success||cohort.size!==100||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0))return [];
+  if(!uuid.safeParse(bootId).success||cohort.size!==fixedCohortSize()||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0))return [];
   const [rows]=await db.query<RowDataPacket[]>(`SELECT e.*,a.activity_id,a.version,a.scope_json,a.parent_decision_id,
     d.result_json,d.result_hash,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,
     UNIX_TIMESTAMP(a.expires_at)*1000 expiry_ms,p.character_guid
