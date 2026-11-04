@@ -353,15 +353,23 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
     throw new Error("fixed100_zero_outside_required");
   const [runtime] = await db.query<RowDataPacket[]>("SELECT boot_id,started_ms,UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_native_runtime WHERE singleton=1");
   if (!runtime[0]) throw new Error("native_runtime_unavailable");
-  const toMs = Number(runtime[0].now_ms), fromMs = toMs - 86_400_000, startedMs = Number(runtime[0].started_ms ?? 0);
+  const toMs = Number(runtime[0].now_ms), fromMs = toMs - 86_400_000;
   const window = { fromMs, toMs, bootId: String(runtime[0].boot_id), cohort: config.cohort };
   const [duels] = await db.query<RowDataPacket[]>(DUEL_COVERAGE_SQL, [window.bootId, config.cohort, fromMs, toMs]);
   const [rawBattlegrounds] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
     [toMs, toMs, toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
   const [rawAuctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
     [toMs, toMs, toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
-  const battlegrounds = startedMs > 0 ? rawBattlegrounds.filter(row => Number(row.created_ms) >= startedMs) : rawBattlegrounds;
-  const auctions = startedMs > 0 ? rawAuctions.filter(row => Number(row.created_ms) >= startedMs) : rawAuctions;
+  const sameBoot = (...boots: unknown[]) => !boots.some(b => typeof b === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b) && b !== window.bootId);
+  const battlegrounds = rawBattlegrounds.filter(row => {
+    try { return sameBoot(decode(row.native_entry)?.boot_id, decode(row.native_terminal)?.boot_id); } catch { return true; }
+  });
+  const auctions = rawAuctions.filter(row => {
+    try {
+      const res = decode(row.result_json ?? {});
+      return sameBoot(res?.auction_native_listing?.boot_id, decode(row.native_collection)?.boot_id);
+    } catch { return true; }
+  });
   const ids=auctions.slice(0,LIMIT).flatMap(row=>{
     try{const parsed=AuctionCollectionWitnessSchema.safeParse(decode(row.native_collection));
       return parsed.success&&parsed.data.collection_decision_id?[parsed.data.collection_decision_id]:[];
@@ -421,8 +429,12 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_UNQUOTE(JSON_EXTRACT(c.result_json,'$.action'))='take_auction_item'
       AND c.created_at>=FROM_UNIXTIME(?/1000) AND c.created_at<=FROM_UNIXTIME(?/1000)
     ORDER BY c.created_at,c.decision_id LIMIT 1001`,[toMs,toMs,config.cohort,fromMs,toMs]);
-  const purchases = startedMs > 0 ? rawPurchases.filter(row => Number(row.created_ms) >= startedMs) : rawPurchases;
-  const pickups = startedMs > 0 ? rawPickups.filter(row => Number(row.created_ms) >= startedMs) : rawPickups;
+  const purchases = rawPurchases.filter(row => {
+    try { return sameBoot(decode(row.result_json)?.native_purchase?.boot_id); } catch { return true; }
+  });
+  const pickups = rawPickups.filter(row => {
+    try { return sameBoot(decode(row.result_json)?.native_pickup?.boot_id); } catch { return true; }
+  });
   const attackEvidence=await inspectCoordinationAttacks(db,window);
   const {links:_,...attackSummary}=attackEvidence;
   const chat_to_action=await inspectChatDeliveries(db,window,attackSummary);
