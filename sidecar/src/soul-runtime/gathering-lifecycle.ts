@@ -71,7 +71,7 @@ export function summarizeGatheringLifecycles(rows: Row[], window: Window) {
       const keys = receipt.acquired.map(item => {
         if (!integer(item.item_id) || !integer(item.quantity) || item.item_id > 0xffffffff || item.quantity > 0xffffffff ||
             !item.in_inventory || !integer(item.acquired_at_ms) || item.acquired_at_ms < issued || item.acquired_at_ms >= expiry ||
-            item.acquired_at_ms > terminal.occurred_at_ms+999 || item.acquired_at_ms > terminal.observed_at_ms ||
+            item.acquired_at_ms > terminal.occurred_at_ms+999 || item.acquired_at_ms > terminal.observed_at_ms+999 ||
             item.acquired_at_ms > window.toMs ||
             itemGuids.has(item.item_guid)) throw Error("gathering_inventory_not_attributed");
         itemGuids.add(item.item_guid);

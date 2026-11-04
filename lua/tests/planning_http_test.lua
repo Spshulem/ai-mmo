@@ -25,6 +25,9 @@ for _,path in ipairs({'/soul/program/current','/playerbot/strategy-state','/play
     assert(timers[#timers].delay==6500,'ordinary read/ack deadline was widened')
     responses[#responses](200,'{}',{})
 end
+assert(AI_MMO.sidecar_post_async('/soul/authority/decide',{},nil,function()end))
+assert(timers[#timers].delay==36000,'authority decide deadline must cover 35s model budget')
+responses[#responses](200,'{}',{})
 local timeouts=0
 assert(AI_MMO.sidecar_post_async('/soul/program',{},nil,function(status,_,headers)
     assert(status==0 and headers.error=='timeout');timeouts=timeouts+1

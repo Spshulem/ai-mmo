@@ -54,7 +54,12 @@ local function live(p)
     local ok,value=pcall(function()return p:IsInWorld()end)
     return ok and value==true
 end
-local function guid(p)if type(p)=='number'then return p end;return p and p.GetGUIDLow and p:GetGUIDLow() or nil end
+local function guid(p)
+    if type(p)=='number'then return p end
+    if not p or not p.GetGUIDLow then return nil end
+    local ok,value=pcall(function()return p:GetGUIDLow()end)
+    return ok and value or nil
+end
 local function is_playerbot(p)return live(p) and AI_MMO.is_playerbot_session(p)end
 local function is_bot(p)return is_playerbot(p) and AI_MMO.cached_playerbot_soul(p)~=nil end
 local function eligible_reader(p,speaker,channel)
@@ -470,8 +475,8 @@ local function consent_snapshot(bot,speaker,channel,intent)
         table.concat(ids,','),required and (binding and binding.snapshot or 'native_relative_action_unavailable') or ''},'|'),group,members,binding,required
 end
 local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply,observedIntent)
-    local key=guid(bot)
-    if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return end
+    local key,speakerGuid=guid(bot),guid(speaker)
+    if not key or not speakerGuid or (CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time()) then return end
     local evidenceIntent=intent or observedIntent
     local snapshot,_,_,nativeBinding,bindingRequired=consent_snapshot(bot,speaker,channel,evidenceIntent)
     local botRef,speakerRef=Chat.capture(bot),Chat.capture(speaker)
@@ -491,7 +496,7 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
         if not reply then return end
         send_group_line(b,m,channel,line)
         AI_MMO.sidecar_post_async('/soul/authority/delivery',{
-            decision_id=id,character_guid=key,player_guid=guid(speaker),outcome='unknown'},nil,function()end)
+            decision_id=id,character_guid=key,player_guid=speakerGuid,outcome='unknown'},nil,function()end)
     end
     local executable=intent and (not bindingRequired or nativeBinding~=nil) and
         (command_for(intent,bot)~=nil or intent.kind=='tank_lead' and is_tank_role(bot))
@@ -499,7 +504,7 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
         ..(intent.objective and ' at '..intent.objective or '')..'. Exact native command: '
         ..(command_for(intent,bot) or 'transfer leadership to this verified tank')..'. Native eligibility will be rechecked.') or nil
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
-        decision_id=id,character_guid=key,player_guid=guid(speaker),channel=channel,message=message,
+        decision_id=id,character_guid=key,player_guid=speakerGuid,channel=channel,message=message,
         snapshot=snapshot,context=('Observed group proposal. Your role: '..role_name(bot)
             ..'. Speaker is a '..(is_playerbot(speaker) and 'playerbot' or 'human')
             ..(observedIntent and observedIntent.quest_id and ('. Native quest '..observedIntent.quest_id

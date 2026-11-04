@@ -184,7 +184,7 @@ public:
         auto prior=seen.find(r.commitment);
         if(prior!=seen.end() && (prior->second.quest!=r.quest || prior->second.group!=r.group ||
             prior->second.expires!=r.expires || prior->second.acquire!=r.acquire)) return false;
-        if(prior==seen.end() && seen.size()>=128) return false;
+        if(prior==seen.end() && seen.size()>=2048) return false;
         seen.emplace(r.commitment,r);revoked.insert(r.commitment);
         if(current && current->commitment==r.commitment) current.reset();
         return true;
@@ -196,7 +196,9 @@ public:
     {
         auto prior=seen.find(owner);
         if(prior==seen.end() || prior->second.quest!=quest || prior->second.group!=group ||
-            now<prior->second.expires || (current && current->commitment!=owner)) return false;
+            (current && current->commitment!=owner)) return false;
+        if(now<prior->second.expires && (current || (!retirementReasons.count(owner) && !revoked.count(owner))))
+            return false;
         retirementReasons.emplace(owner,"lease_expired");
         current.reset();
         return true;
@@ -209,7 +211,7 @@ public:
         // Retries do not renew, replace or resurrect a lease.
         if(prior!=seen.end()) return current && current->commitment==r.commitment &&
             prior->second.quest==r.quest&&prior->second.group==r.group&&prior->second.expires==r.expires&&prior->second.acquire==r.acquire;
-        if(seen.size()>=128 || current) return false;
+        if(seen.size()>=2048 || current) return false;
         seen.emplace(r.commitment,r);current=r;admitted=now;acceptanceUsed=false;
         admittedSteady=std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();

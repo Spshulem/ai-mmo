@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoAuctionCollectNative.h"
+#include <cmath>
 namespace LuaPlayer
 {
 inline int ReadSoulAuctionCollectionOffer(lua_State* L,Player* p)
@@ -21,7 +22,9 @@ inline int SubmitSoulAuctionCollection(lua_State* L,Player* p)
 {
     auto id=ALE::CHECKVAL<std::string>(L,2);auto* box=ALE::CHECKOBJ<GameObject>(L,3);
     auto auction=ALE::CHECKVAL<uint32>(L,4);auto snapshot=ALE::CHECKVAL<std::string>(L,5);
-    auto deadline=ALE::CHECKVAL<uint64>(L,6);
-    ALE::Push(L,AiMmoAuctionCollect::Submit(p,box,auction,id,snapshot,deadline));return 1;
+    auto deadlineRaw=ALE::CHECKVAL<double>(L,6);
+    if(!std::isfinite(deadlineRaw)||deadlineRaw<=0||deadlineRaw>9007199254740991.0||std::floor(deadlineRaw)!=deadlineRaw)
+    {ALE::Push(L,false);return 1;}
+    ALE::Push(L,AiMmoAuctionCollect::Submit(p,box,auction,id,snapshot,static_cast<uint64>(deadlineRaw)));return 1;
 }
 }

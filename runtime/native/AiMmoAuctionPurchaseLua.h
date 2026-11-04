@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoAuctionPurchaseNative.h"
+#include <cmath>
 namespace LuaPlayer
 {
 inline void PushAuctionPurchase(lua_State* L,AiMmoAuctionPurchase::Receipt const& r,bool witness)
@@ -27,8 +28,10 @@ inline int SubmitSoulAuctionPurchase(lua_State* L,Player* p)
 {
     auto id=ALE::CHECKVAL<std::string>(L,2);auto* npc=ALE::CHECKOBJ<Creature>(L,3);
     auto auction=ALE::CHECKVAL<uint32>(L,4);auto snapshot=ALE::CHECKVAL<std::string>(L,5);
-    auto deadline=ALE::CHECKVAL<uint64>(L,6);
-    ALE::Push(L,AiMmoAuctionPurchase::Submit(p,npc,auction,id,snapshot,deadline));return 1;
+    auto deadlineRaw=ALE::CHECKVAL<double>(L,6);
+    if(!std::isfinite(deadlineRaw)||deadlineRaw<=0||deadlineRaw>9007199254740991.0||std::floor(deadlineRaw)!=deadlineRaw)
+    {ALE::Push(L,false);return 1;}
+    ALE::Push(L,AiMmoAuctionPurchase::Submit(p,npc,auction,id,snapshot,static_cast<uint64>(deadlineRaw)));return 1;
 }
 inline int ReadSoulAuctionPurchaseWitness(lua_State* L,Player* p)
 {

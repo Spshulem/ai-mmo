@@ -163,7 +163,8 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- Keep reads/strategy acknowledgements short, without cutting off valid
     -- planner responses at the ordinary 6.5-second lookup deadline.
     local planning = method == 'POST' and path == '/soul/program'
-    local timeoutMs = (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
+    local authorityDecide = method == 'POST' and path == '/soul/authority/decide'
+    local timeoutMs = authorityDecide and 36000 or (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
     -- Actor heartbeats are prerequisites for safe work. Background planners
     -- must not starve them, even while a large population is recovering.
     -- Keep the existing two directed-chat slots and total concurrency cap.

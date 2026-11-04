@@ -3,6 +3,7 @@
 #include "AiMmoCoordinationFollowLua.h"
 #include "AiMmoCoordinationAttackLua.h"
 #include "AiMmoCoordinationTime.h"
+#include <cmath>
 
 namespace LuaUnit
 {
@@ -23,7 +24,11 @@ inline int IssueSoulCoordinationCommand(lua_State* L,Unit* unit)
     auto* peer=ALE::CHECKOBJ<Player>(L,2);
     auto command=ALE::CHECKVAL<std::string>(L,3),id=ALE::CHECKVAL<std::string>(L,4);
     auto snapshot=ALE::CHECKVAL<std::string>(L,5);
-    auto observed=ALE::CHECKVAL<uint64_t>(L,6),expires=ALE::CHECKVAL<uint64_t>(L,7);
+    auto observedRaw=ALE::CHECKVAL<double>(L,6),expiresRaw=ALE::CHECKVAL<double>(L,7);
+    if(!std::isfinite(observedRaw)||observedRaw<=0||observedRaw>9007199254740991.0||std::floor(observedRaw)!=observedRaw||
+       !std::isfinite(expiresRaw)||expiresRaw<=0||expiresRaw>9007199254740991.0||std::floor(expiresRaw)!=expiresRaw)
+    {ALE::Push(L,false);return 1;}
+    auto observed=static_cast<uint64_t>(observedRaw),expires=static_cast<uint64_t>(expiresRaw);
     auto r=AiMmoCoordinationNative::Capture(bot,peer,command);
     if(!r || r->snapshot!=snapshot){ALE::Push(L,false);return 1;}
     r->decision=id;r->observed=observed;r->expires=expires;
