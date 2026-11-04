@@ -10,6 +10,7 @@ subprocess.run(['git','apply','--numstat',str(root/'runtime/patches/mod-ale-dire
 source=r'''
 #include "AiMmoContinuousDuel.h"
 #include <cassert>
+#include <cmath>
 #include <map>
 #include <sstream>
 #include <variant>

@@ -205,6 +205,9 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
         JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_end_reason')) end_reason
         FROM soul_authority_decision WHERE soul_id=? AND decision_id<>?
         AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.action'))='queue_warsong'
+        AND (JSON_EXTRACT(result_json,'$.dispatch_outcome') IS NULL
+          OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.pvp_phase')),'')<>'ended_unverified'
+          OR UNIX_TIMESTAMP(created_at)*1000>=COALESCE((SELECT started_ms FROM soul_native_runtime WHERE singleton=1),0))
         ORDER BY created_at DESC LIMIT 3`,[soul!.id,q.decision_id]):[[]];
       const state={persona:decode(soul!.persona_json),player_profile:await readDecisionProfile(db,Number(soul!.id)),
           recent_pvp_attempts:pvpHistory,
@@ -213,7 +216,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
           memories:[...memories].reverse(),message:q.message,channel:q.channel,snapshot:q.snapshot,context:q.context,
           economic_observation:q.economic_observation??null,collection_observation:q.collection_observation??null,
           purchase_observation:q.purchase_observation??null,pickup_observation:q.pickup_observation??null,options:q.options};
-      candidate=authorityJudgment(q,Number(soul!.id),state);
+      candidate=q.options.some(o=>o.action==='queue_warsong')?null:authorityJudgment(q,Number(soul!.id),state);
       evaluated=candidate?await judge(candidate):null;
       const reasoningStart=performance.now();
       const output=evaluated?.value?{parsed:evaluated.value,tokensIn:evaluated.observation.tokens_in,tokensOut:evaluated.observation.tokens_out}

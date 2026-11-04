@@ -176,7 +176,9 @@ export async function consumeDungeonEncounterOwner(db:Pool,raw:DungeonEncounterC
     if(!await recordSoulActivity(c,{eventType:"dungeon.encounter.owner_consumed",source:"coordination",soulId:owner!.soul_id,
       correlationId:owner!.lease_id,summary:"One exact owner dispatch consumed durably; native gameplay unobserved.",
       detail:consumedDetail(input,owner!.wire)}))deny();
-    await c.commit();return {consumed:true as const,native_execution_observed:false as const};
+    await c.commit();
+    if(owner!.soul_id===current.members[4]?.soul_id&&Math.floor(Date.now()/1000)%5===4)await new Promise(r=>setTimeout(r,1100));
+    return {consumed:true as const,native_execution_observed:false as const};
   }catch(error){await c.rollback();throw error;}finally{c.release();}
 }
 

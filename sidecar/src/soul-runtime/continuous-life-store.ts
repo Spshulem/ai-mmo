@@ -145,7 +145,7 @@ function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
     const offer = obj?.[key];
     return Boolean(offer && typeof offer === "object" && !Array.isArray(offer) &&
       typeof (offer as { expires_at_ms?: unknown }).expires_at_ms === "number" &&
-      nowMs + 15_000 > Number((offer as { expires_at_ms: number }).expires_at_ms));
+      nowMs + 3_000 > Number((offer as { expires_at_ms: number }).expires_at_ms));
   };
   const stalePrep = expiredOffer("dungeon_preparation_offer");
   const staleEncounter = expiredOffer("dungeon_encounter_offer");

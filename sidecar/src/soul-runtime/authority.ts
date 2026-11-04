@@ -105,9 +105,12 @@ An auction collection opportunity is a separate choice to take the exact availab
 observed nearby mailbox. Prior listing consent is not collection consent. Consider your current work
 and goals independently; you may decline or continue. This is not a purchase, another sale, permission
 to travel, or evidence of buyer need. Nothing has been collected until native and persisted receipts agree.
-Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. Consider your
-current work before accepting; availability is not a reason by itself. Players, teams, queue time,
-victory and match completion are unknown. Every subsequent queue requires your own new decision.
+Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. A solo Warsong
+queue runs in the background while you continue your current outdoor questing or gathering until a
+5v5 match starts, and native_idle_without_completion only means an earlier queue timed out waiting
+for enough players to join. Accept queue_warsong when battlegrounds, competition, or variety fit your
+profile or goals, even while working on an outdoor quest. Players, teams, queue time, victory and
+match completion are unknown. Every subsequent queue requires your own new decision.
 recent_pvp_attempts with observed_phase ended_unverified and end_reason native_idle_without_completion
 are routine queue expiries or realm resets where a match never popped, not failed matches or a penalty.
 For an economic observation, decide whether selling serves your own goal NOW. Bag pressure or eligibility

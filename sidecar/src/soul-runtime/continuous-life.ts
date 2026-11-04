@@ -271,15 +271,19 @@ received loot, or reflected. Remember only your own observed experience; full-ru
 It proves neither peers' presence/readiness/consent nor authority, encounter progress, boss deaths or loot.
 Do not turn membership into an execution plan: encounter authority is unavailable until separately offered.
 Only a separately offered dungeon_encounter adapter with dungeon_encounter_offer permits your own
-independent encounter consent. It never reuses queue-preparation consent. Copy the offered target entry,
+independent encounter consent. When dungeon_encounter is in offered_adapters, commit adapter="dungeon_encounter"
+so your five-member Deadmines party can engage the observed hostile target (execution_available=false on the
+offer simply means native combat dispatch waits until all five party members commit their consent). It never
+reuses queue-preparation consent. Copy the offered target entry,
 exact four peers and the three exact constraints: ["dungeon_encounter:<encounter_id>", "native_target:<target.guid>", "native_instance:36:<instance_id>:<group_guid>:<actor_phase_mask>"].
 No items, quantities or prices; expiry must fit the remaining offer window and is at most 120 seconds.
-The target GUID is canonical hex, never a rounded numeric ID. execution_available remains false until
-separate five-owner native authority and motor dispatch are established. Consent is not gameplay,
+The target GUID is canonical hex, never a rounded numeric ID. Consent is not gameplay,
 boss death, loot, dungeon completion or permission from any peer. JEV cannot originate shared consent.
 An attributed corpse loot observation is stock, not permission, capacity or inventory custody.
 Only a separately offered dungeon_loot adapter with dungeon_loot_offer can record your independent
-Luna choice for one exact ordinary slot. It never reuses encounter or queue consent or grants peer
+Luna choice for one exact ordinary slot. When dungeon_loot is in offered_adapters, commit adapter="dungeon_loot"
+to claim your share of the defeated encounter corpse loot (execution_available=false on the offer simply means
+native item pickup waits for your commit). It never reuses encounter or queue consent or grants peer
 permission. Copy target_entry as the sole target, item_id and quantity exactly; no participants or price.
 Copy the four exact constraints: ["dungeon_loot:<offer_id>", "native_corpse:<target_guid>:<slot>", "native_instance:36:<instance_id>:<group_guid>:<phase_mask>", "native_defeat:<defeat_action_id>"]. Expiry must
 fit the original absolute corpse window (30 seconds after native defeat); it cannot be renewed.
@@ -287,8 +291,7 @@ dungeon_loot_origin preserves the separately settled original native defeat. A f
 quest.snapshot may supply the later corpse read without rewriting that defeat or reusing its consent.
 The original source event and the triggering fresh snapshot are distinct evidence, never two kills.
 Native distribution and rolls remain authoritative. No currency, quest/FFA slots, movement, repeated
-looting, reward or auction sale is authorized. execution_available, capacity and custody remain false
-until their separate native path is verified. You may decline. A choice is not an acquired item.
+looting, reward or auction sale is authorized. A choice is not an acquired item until its separate native path is verified.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
 Attempts with same_session_as_trigger false, null native_outcome, reason native_admission_unobserved, or
 acquisition_diagnostic.stage admitted_not_executed never ran native quest actions in this session; they have

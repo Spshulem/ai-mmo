@@ -305,8 +305,9 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
         : parsed.activity.adapter === "dungeon_encounter" ? claim.event.payload.dungeon_encounter_offer
         : parsed.activity.adapter === "dungeon_loot" ? claim.event.payload.dungeon_loot_offer : null as any)?.expires_at_ms)
       : NaN;
-    const clampedExpiresAfterMs = parsed.activity && Number.isSafeInteger(offerExpiryMs) && offerExpiryMs > Date.now() + 1_000
-      ? Math.min(parsed.activity.expires_after_ms, Math.max(1_000, offerExpiryMs - Date.now() - 1_000))
+    const offerStillFresh = !Number.isSafeInteger(offerExpiryMs) || offerExpiryMs > Date.now() + 2_500;
+    const clampedExpiresAfterMs = parsed.activity && Number.isSafeInteger(offerExpiryMs)
+      ? Math.min(parsed.activity.expires_after_ms, Math.max(1_000, offerExpiryMs - Date.now() - 1_500))
       : parsed.activity?.expires_after_ms;
     const fastDungeonReview = Boolean(claim.event.payload.dungeon_observation || claim.event.payload.dungeon_instance_observation ||
       claim.event.payload.dungeon_preparation_offer || claim.event.payload.dungeon_encounter_offer || claim.event.payload.dungeon_loot_offer);
@@ -314,28 +315,53 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       claim.event.kind === "quest.accepted" && claim.event.source.kind === "native" && claim.event.authority === "observed" &&
       Number.isInteger(claim.event.payload.quest_id) && Number(claim.event.payload.quest_id) > 0 &&
       claim.event.payload.activity_id === String((claim.awareness.current_activity as { activity_id?: unknown } | null)?.activity_id ?? parsed.activity.activity_id);
-    const keepActivity = Boolean(parsed.activity && (parsed.disposition === "commit" || continuingAcceptedQuest));
-    const prepOffer = parsed.disposition === "commit" && parsed.activity?.adapter === "dungeon"
+    const offeredAdapters = offeredLifeAdapters(claim.event);
+    const adapterOffered = Boolean(parsed.activity && (continuingAcceptedQuest || offeredAdapters.includes(parsed.activity.adapter)));
+    const keepActivity = Boolean(parsed.activity && adapterOffered && offerStillFresh && (parsed.disposition === "commit" || continuingAcceptedQuest));
+    const normalizedDisposition = parsed.disposition === "commit" && !keepActivity ? "wait" : parsed.disposition;
+    const prepOffer = keepActivity && parsed.activity?.adapter === "dungeon"
       ? DungeonPreparationOfferSchema.safeParse(claim.event.payload.dungeon_preparation_offer) : null;
-    const encounterOffer = parsed.disposition === "commit" && parsed.activity?.adapter === "dungeon_encounter"
+    const encounterOffer = keepActivity && parsed.activity?.adapter === "dungeon_encounter"
       ? DungeonEncounterOfferSchema.safeParse(claim.event.payload.dungeon_encounter_offer) : null;
-    const lootOffer = parsed.disposition === "commit" && parsed.activity?.adapter === "dungeon_loot"
+    const lootOffer = keepActivity && parsed.activity?.adapter === "dungeon_loot"
       ? DungeonLootOfferSchema.safeParse(claim.event.payload.dungeon_loot_offer) : null;
-    const normalizedConstraints = parsed.activity ? (
-      prepOffer?.success ? [`dungeon_run:${prepOffer.data.run_id}`]
-      : encounterOffer?.success ? dungeonEncounterConstraints(encounterOffer.data)
-      : lootOffer?.success ? dungeonLootConstraints(lootOffer.data)
-      : parsed.activity.scope.constraints
-    ) : [];
+    const normalizedScope = keepActivity && parsed.activity ? (
+      prepOffer?.success ? {
+        ...parsed.activity.scope,
+        target_ids: [prepOffer.data.dungeon_id],
+        participant_soul_ids: prepOffer.data.members.filter(m => m.soul_id !== claim.event.soul_id).map(m => m.soul_id),
+        item_id: null,
+        quantity: null,
+        max_price_copper: null,
+        constraints: [`dungeon_run:${prepOffer.data.run_id}`],
+      } : encounterOffer?.success ? {
+        ...parsed.activity.scope,
+        target_ids: [encounterOffer.data.members[0]!.observation.target.entry],
+        participant_soul_ids: encounterOffer.data.members.filter(m => m.soul_id !== claim.event.soul_id).map(m => m.soul_id),
+        item_id: null,
+        quantity: null,
+        max_price_copper: null,
+        constraints: dungeonEncounterConstraints(encounterOffer.data),
+      } : lootOffer?.success ? {
+        ...parsed.activity.scope,
+        target_ids: [lootOffer.data.target_entry],
+        participant_soul_ids: [],
+        item_id: lootOffer.data.item_id,
+        quantity: lootOffer.data.quantity,
+        max_price_copper: null,
+        constraints: dungeonLootConstraints(lootOffer.data),
+      } : parsed.activity.scope
+    ) : null;
     const decision = {
       ...parsed,
+      disposition: normalizedDisposition,
       decision_id: generatedDecisionId,
       attention: fastDungeonReview
         ? { ...parsed.attention, review_after_ms: Math.min(parsed.attention.review_after_ms, 60_000) }
         : parsed.attention,
-      activity: keepActivity && parsed.activity ? {
+      activity: keepActivity && parsed.activity && normalizedScope ? {
         ...parsed.activity,
-        scope: { ...parsed.activity.scope, constraints: normalizedConstraints },
+        scope: normalizedScope,
         expires_after_ms: clampedExpiresAfterMs!,
         review_after_ms: Math.min(parsed.activity.review_after_ms, clampedExpiresAfterMs!, fastDungeonReview ? 60_000 : parsed.activity.review_after_ms),
         activity_id: parsed.disposition === "continue"
