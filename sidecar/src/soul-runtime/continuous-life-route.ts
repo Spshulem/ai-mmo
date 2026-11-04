@@ -25,10 +25,11 @@ import { PartyDepartureObservationSchema, partyDepartureOpportunity } from "./pa
 import { claimPartyDeparture, authorizePartyDepartureDispatch, PartyDepartureClaimError } from "./party-departure-store.ts";
 import { DuelPeerObservationSchema, duelOpportunity } from "./continuous-duel.ts";
 import { bindDungeonObservation,bindDungeonInstanceObservation } from "./dungeon-observation.ts";
-import { bindDungeonEncounterObservation } from "./dungeon-encounter-consent.ts";
+import { bindDungeonEncounterObservation, DungeonEncounterOfferSchema, dungeonEncounterConstraints } from "./dungeon-encounter-consent.ts";
 import { hydrateDungeonEncounterOffer } from "./dungeon-encounter-offer.ts";
-import { hydrateDungeonPreparationOffer, dungeonPreparationOfferingEnabled } from "./dungeon-offer.ts";
+import { hydrateDungeonPreparationOffer, dungeonPreparationOfferingEnabled, DungeonPreparationOfferSchema } from "./dungeon-offer.ts";
 import { hydrateDungeonLootOffer } from "./dungeon-loot-offer.ts";
+import { DungeonLootOfferSchema, dungeonLootConstraints } from "./dungeon-loot-consent.ts";
 import {DungeonLootClaimSchema,DungeonLootCurrentSchema,DungeonLootNativeCurrentSchema,consumeDungeonLootOwner,currentDungeonLootNative,
   claimDungeonLoot,authorizeDungeonLootDispatch,listDungeonLootCandidates,DungeonLootClaimError} from "./dungeon-loot-store.ts";
 import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
@@ -309,14 +310,32 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
       : parsed.activity?.expires_after_ms;
     const fastDungeonReview = Boolean(claim.event.payload.dungeon_observation || claim.event.payload.dungeon_instance_observation ||
       claim.event.payload.dungeon_preparation_offer || claim.event.payload.dungeon_encounter_offer || claim.event.payload.dungeon_loot_offer);
+    const continuingAcceptedQuest = parsed.disposition === "continue" && parsed.activity?.adapter === "quest" &&
+      claim.event.kind === "quest.accepted" && claim.event.source.kind === "native" && claim.event.authority === "observed" &&
+      Number.isInteger(claim.event.payload.quest_id) && Number(claim.event.payload.quest_id) > 0 &&
+      claim.event.payload.activity_id === String((claim.awareness.current_activity as { activity_id?: unknown } | null)?.activity_id ?? parsed.activity.activity_id);
+    const keepActivity = Boolean(parsed.activity && (parsed.disposition === "commit" || continuingAcceptedQuest));
+    const prepOffer = parsed.disposition === "commit" && parsed.activity?.adapter === "dungeon"
+      ? DungeonPreparationOfferSchema.safeParse(claim.event.payload.dungeon_preparation_offer) : null;
+    const encounterOffer = parsed.disposition === "commit" && parsed.activity?.adapter === "dungeon_encounter"
+      ? DungeonEncounterOfferSchema.safeParse(claim.event.payload.dungeon_encounter_offer) : null;
+    const lootOffer = parsed.disposition === "commit" && parsed.activity?.adapter === "dungeon_loot"
+      ? DungeonLootOfferSchema.safeParse(claim.event.payload.dungeon_loot_offer) : null;
+    const normalizedConstraints = parsed.activity ? (
+      prepOffer?.success ? [`dungeon_run:${prepOffer.data.run_id}`]
+      : encounterOffer?.success ? dungeonEncounterConstraints(encounterOffer.data)
+      : lootOffer?.success ? dungeonLootConstraints(lootOffer.data)
+      : parsed.activity.scope.constraints
+    ) : [];
     const decision = {
       ...parsed,
       decision_id: generatedDecisionId,
       attention: fastDungeonReview
         ? { ...parsed.attention, review_after_ms: Math.min(parsed.attention.review_after_ms, 60_000) }
         : parsed.attention,
-      activity: parsed.activity ? {
+      activity: keepActivity && parsed.activity ? {
         ...parsed.activity,
+        scope: { ...parsed.activity.scope, constraints: normalizedConstraints },
         expires_after_ms: clampedExpiresAfterMs!,
         review_after_ms: Math.min(parsed.activity.review_after_ms, clampedExpiresAfterMs!, fastDungeonReview ? 60_000 : parsed.activity.review_after_ms),
         activity_id: parsed.disposition === "continue"

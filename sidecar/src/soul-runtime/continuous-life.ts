@@ -89,8 +89,8 @@ export const ActivityProposalSchema = z.object({
   // deterministic executor and never supplies motivation.
   adapter: LifeAdapterSchema,
   scope: ActivityScopeSchema,
-  review_after_ms: z.number().int().min(5_000).max(24 * 60 * 60 * 1_000),
-  expires_after_ms: z.number().int().min(10_000).max(7 * 24 * 60 * 60 * 1_000),
+  review_after_ms: z.number().int().min(1_000).max(24 * 60 * 60 * 1_000),
+  expires_after_ms: z.number().int().min(1_000).max(7 * 24 * 60 * 60 * 1_000),
 }).strict().refine((activity) => activity.review_after_ms <= activity.expires_after_ms,
   "activity review must precede expiry");
 
@@ -167,9 +167,15 @@ export function validateDecisionForEvent(raw: unknown, event: SoulLifeEvent): So
       }
     }
     for (const key of ["dungeon_preparation_offer", "dungeon_encounter_offer"] as const) {
-      const offer = event.payload[key] as { participant_soul_ids?: unknown } | null | undefined;
+      const offer = event.payload[key] as { participant_soul_ids?: unknown; members?: unknown } | null | undefined;
       if (offer && Array.isArray(offer.participant_soul_ids)) {
         for (const target of offer.participant_soul_ids) if (Number.isInteger(target) && Number(target) > 0) permittedRelationshipTargets.add(Number(target));
+      }
+      if (offer && Array.isArray(offer.members)) {
+        for (const m of offer.members) {
+          const id = m && typeof m === "object" ? (m as { soul_id?: unknown }).soul_id : null;
+          if (Number.isInteger(id) && Number(id) > 0 && Number(id) !== event.soul_id) permittedRelationshipTargets.add(Number(id));
+        }
       }
     }
   }
@@ -266,7 +272,7 @@ It proves neither peers' presence/readiness/consent nor authority, encounter pro
 Do not turn membership into an execution plan: encounter authority is unavailable until separately offered.
 Only a separately offered dungeon_encounter adapter with dungeon_encounter_offer permits your own
 independent encounter consent. It never reuses queue-preparation consent. Copy the offered target entry,
-exact four peers and the three exact dungeon_encounter/native_target/native_instance constraints.
+exact four peers and the three exact constraints: ["dungeon_encounter:<encounter_id>", "native_target:<target.guid>", "native_instance:36:<instance_id>:<group_guid>:<actor_phase_mask>"].
 No items, quantities or prices; expiry must fit the remaining offer window and is at most 120 seconds.
 The target GUID is canonical hex, never a rounded numeric ID. execution_available remains false until
 separate five-owner native authority and motor dispatch are established. Consent is not gameplay,
@@ -275,7 +281,7 @@ An attributed corpse loot observation is stock, not permission, capacity or inve
 Only a separately offered dungeon_loot adapter with dungeon_loot_offer can record your independent
 Luna choice for one exact ordinary slot. It never reuses encounter or queue consent or grants peer
 permission. Copy target_entry as the sole target, item_id and quantity exactly; no participants or price.
-Copy the four exact dungeon_loot/native_corpse/native_instance/native_defeat constraints. Expiry must
+Copy the four exact constraints: ["dungeon_loot:<offer_id>", "native_corpse:<target_guid>:<slot>", "native_instance:36:<instance_id>:<group_guid>:<phase_mask>", "native_defeat:<defeat_action_id>"]. Expiry must
 fit the original absolute corpse window (30 seconds after native defeat); it cannot be renewed.
 dungeon_loot_origin preserves the separately settled original native defeat. A fresh own
 quest.snapshot may supply the later corpse read without rewriting that defeat or reusing its consent.

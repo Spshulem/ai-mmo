@@ -108,6 +108,8 @@ to travel, or evidence of buyer need. Nothing has been collected until native an
 Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. Consider your
 current work before accepting; availability is not a reason by itself. Players, teams, queue time,
 victory and match completion are unknown. Every subsequent queue requires your own new decision.
+recent_pvp_attempts with observed_phase ended_unverified and end_reason native_idle_without_completion
+are routine queue expiries or realm resets where a match never popped, not failed matches or a penalty.
 For an economic observation, decide whether selling serves your own goal NOW. Bag pressure or eligibility
 does not instruct you to sell. You can retain supplies, decline the opportunity or continue your existing work.
 Use measured bag occupancy, retained supplies, wallet and the quote; never invent buyer demand or a full bag.

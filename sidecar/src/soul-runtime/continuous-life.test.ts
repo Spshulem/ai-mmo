@@ -103,11 +103,15 @@ describe("continuous soul life contracts", () => {
       counterpart_soul_id: 7, affinity: 0, trust: 0, confidence: 0.5,
       beliefs: ["I saw them finish a quest."], conflicts: [], evidence: [event.event_id],
     }] }), event)).toThrow("self_relationship_forbidden");
-    const duelEvent = { ...event, payload: { ...event.payload, duel_observations: [{ peer_soul_id: 19 }] } };
+    const duelEvent = { ...event, payload: { ...event.payload, duel_observations: [{ peer_soul_id: 19 }],
+      dungeon_encounter_offer: { members: [{ soul_id: 7 }, { soul_id: 21 }] } } };
     expect(validateDecisionForEvent(decision({ relationships: [{
       counterpart_soul_id: 19, affinity: 0.2, trust: 0.1, confidence: 0.6,
       beliefs: ["They are a nearby duel peer."], conflicts: [], evidence: [event.event_id],
-    }] }), duelEvent).relationships).toHaveLength(1);
+    }, {
+      counterpart_soul_id: 21, affinity: 0.3, trust: 0.2, confidence: 0.7,
+      beliefs: ["They are in my dungeon encounter roster."], conflicts: [], evidence: [event.event_id],
+    }] }), duelEvent).relationships).toHaveLength(2);
     expect(() => validateDecisionForEvent(decision({ relationships: [{
       counterpart_soul_id: 20, affinity: 0.2, trust: 0.1, confidence: 0.6,
       beliefs: ["Unobserved peer."], conflicts: [], evidence: [event.event_id],
@@ -307,6 +311,15 @@ describe("continuous soul life contracts", () => {
     expect((committed as any).value.motivation.change).toBe("revise");
     expect((committed as any).value.decision_id).not.toBe(decision().decision_id);
     expect((committed as any).usage).toEqual({ model: "gpt-5.6-luna", tokens_in: 120, tokens_out: 80 });
+
+    await appraiseNextLifeEvent(store, (async () => ({
+      parsed: decision({ disposition: "continue", motivation: { change: "revise", evidence: [event.event_id], state: {
+        aspirations: [], concerns: [], preferences: [], uncertainties: [], summary: "Wait for fresh offer.",
+      } } }),
+      tokensIn: 50, tokensOut: 40,
+    })) as never, "fixture-worker");
+    expect((committed as any).value.disposition).toBe("continue");
+    expect((committed as any).value.activity).toBeNull();
   });
 
   test("a quest execution lease is issued once from a current single-target plan", async () => {

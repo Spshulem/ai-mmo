@@ -87,5 +87,12 @@ export async function inspectCoordinationAttacks(db:Pick<Pool,'query'>,window:{f
     FROM soul_authority_decision d WHERE d.soul_id IN (?) AND d.created_at>=FROM_UNIXTIME(?/1000)
       AND d.created_at<=FROM_UNIXTIME(?/1000) AND JSON_EXTRACT(d.result_json,'$.native_attack') IS NOT NULL
     ORDER BY d.created_at,d.decision_id LIMIT 1001`,[window.toMs,window.toMs,window.cohort,window.fromMs,window.toMs]);
-  return summarizeCoordinationAttacks(rows,window);
+  const bootRows=rows.filter(row=>{
+    try{
+      const q=decode(row.request_json),w=decode(row.result_json)?.native_attack;
+      if(w&&z.string().uuid().safeParse(w.boot_id).success&&w.boot_id!==window.bootId&&typeof q?.snapshot==='string'&&q.snapshot.includes(w.boot_id))return false;
+    }catch{}
+    return true;
+  });
+  return summarizeCoordinationAttacks(bootRows,window);
 }

@@ -353,13 +353,15 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
     throw new Error("fixed100_zero_outside_required");
   const [runtime] = await db.query<RowDataPacket[]>("SELECT boot_id,started_ms,UNIX_TIMESTAMP(NOW(3))*1000 now_ms FROM soul_native_runtime WHERE singleton=1");
   if (!runtime[0]) throw new Error("native_runtime_unavailable");
-  const toMs = Number(runtime[0].now_ms), fromMs = toMs - 86_400_000;
+  const toMs = Number(runtime[0].now_ms), fromMs = toMs - 86_400_000, startedMs = Number(runtime[0].started_ms ?? 0);
   const window = { fromMs, toMs, bootId: String(runtime[0].boot_id), cohort: config.cohort };
   const [duels] = await db.query<RowDataPacket[]>(DUEL_COVERAGE_SQL, [window.bootId, config.cohort, fromMs, toMs]);
-  const [battlegrounds] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
+  const [rawBattlegrounds] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
     [toMs, toMs, toMs, toMs, "authority.pvp", toMs, config.cohort, "queue_warsong", fromMs, toMs]);
-  const [auctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
+  const [rawAuctions] = await db.query<RowDataPacket[]>(AUTHORITY_COVERAGE_SQL,
     [toMs, toMs, toMs, toMs, "authority.auction", toMs, config.cohort, "list_auction", fromMs, toMs]);
+  const battlegrounds = startedMs > 0 ? rawBattlegrounds.filter(row => Number(row.created_ms) >= startedMs) : rawBattlegrounds;
+  const auctions = startedMs > 0 ? rawAuctions.filter(row => Number(row.created_ms) >= startedMs) : rawAuctions;
   const ids=auctions.slice(0,LIMIT).flatMap(row=>{
     try{const parsed=AuctionCollectionWitnessSchema.safeParse(decode(row.native_collection));
       return parsed.success&&parsed.data.collection_decision_id?[parsed.data.collection_decision_id]:[];
@@ -381,7 +383,7 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
     FROM soul_authority_decision c WHERE c.decision_id IN (?) AND c.soul_id IN (?) LIMIT 1000`,
     [toMs,toMs,ids,config.cohort]))[0]:[];
   const choiceById=new Map(choices.map(c=>[c.decision_id,c]));
-  const [purchases]=await db.query<RowDataPacket[]>(`SELECT c.*,UNIX_TIMESTAMP(c.created_at)*1000 created_ms,
+  const [rawPurchases]=await db.query<RowDataPacket[]>(`SELECT c.*,UNIX_TIMESTAMP(c.created_at)*1000 created_ms,
     UNIX_TIMESTAMP(c.deadline)*1000 deadline_ms,
     EXISTS(SELECT 1 FROM soul_life_event e WHERE e.source_kind='system' AND e.source_identity='authority.auction_purchase'
       AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id AND e.audience='self' AND e.authority='observed'
@@ -400,7 +402,7 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_UNQUOTE(JSON_EXTRACT(c.result_json,'$.action'))='buy_auction'
       AND c.created_at>=FROM_UNIXTIME(?/1000) AND c.created_at<=FROM_UNIXTIME(?/1000)
     ORDER BY c.created_at,c.decision_id LIMIT 1001`,[toMs,toMs,config.cohort,fromMs,toMs]);
-  const [pickups]=await db.query<RowDataPacket[]>(`SELECT c.*,UNIX_TIMESTAMP(c.created_at)*1000 created_ms,
+  const [rawPickups]=await db.query<RowDataPacket[]>(`SELECT c.*,UNIX_TIMESTAMP(c.created_at)*1000 created_ms,
     UNIX_TIMESTAMP(c.deadline)*1000 deadline_ms,
     EXISTS(SELECT 1 FROM soul_life_event e WHERE e.source_kind='system' AND e.source_identity='authority.auction_pickup'
       AND e.source_boot_id=c.decision_id AND e.actor_soul_id=c.soul_id AND e.audience='self' AND e.authority='observed'
@@ -419,6 +421,8 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
       AND JSON_UNQUOTE(JSON_EXTRACT(c.result_json,'$.action'))='take_auction_item'
       AND c.created_at>=FROM_UNIXTIME(?/1000) AND c.created_at<=FROM_UNIXTIME(?/1000)
     ORDER BY c.created_at,c.decision_id LIMIT 1001`,[toMs,toMs,config.cohort,fromMs,toMs]);
+  const purchases = startedMs > 0 ? rawPurchases.filter(row => Number(row.created_ms) >= startedMs) : rawPurchases;
+  const pickups = startedMs > 0 ? rawPickups.filter(row => Number(row.created_ms) >= startedMs) : rawPickups;
   const attackEvidence=await inspectCoordinationAttacks(db,window);
   const {links:_,...attackSummary}=attackEvidence;
   const chat_to_action=await inspectChatDeliveries(db,window,attackSummary);
