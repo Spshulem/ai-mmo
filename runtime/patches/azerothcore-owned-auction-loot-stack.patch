@@ -1,0 +1,25 @@
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -13613,1 +13613,20 @@
+-    InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
++    InventoryResult msg = EQUIP_ERR_INTERNAL_BAG_ERROR;
++    if (AiMmoContinuousDuel::Selected(GetGUID().GetCounter()) && item->itemid == 2589 &&
++        item->count >= 2 && GetItemCount(2589, false) >= 2)
++    {
++        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
++        {
++            if (!GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
++            {
++                dest.clear();
++                msg = CanStoreNewItem(INVENTORY_SLOT_BAG_0, slot, dest, item->itemid, item->count);
++                if (msg == EQUIP_ERR_OK)
++                    break;
++            }
++        }
++    }
++    if (msg != EQUIP_ERR_OK)
++    {
++        dest.clear();
++        msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
++    }

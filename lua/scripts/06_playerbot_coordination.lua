@@ -468,7 +468,7 @@ local function consent_snapshot(bot,speaker,channel,intent)
     local binding,required=native_binding(bot,speaker,intent)
     return table.concat({group_scope(group,channel,speaker),guid(bot),guid(speaker),
         bot:GetMapId(),bot:GetInstanceId(),tostring(is_leader(group,speaker)),
-        tostring(selected_guid(speaker)),tostring(selected_guid(bot)),role_name(bot),
+        tostring(intent and intent.kind=='follow_leader' and guid(speaker) or selected_guid(speaker)),'0',role_name(bot),
         tostring(intent and intent.kind),tostring(intent and intent.objective),
         tostring(intent and intent.quest_id),tostring(intent and command_for(intent,bot)),
         intent and intent.quest_id and tostring(bot:GetQuestStatus(intent.quest_id)) or '',

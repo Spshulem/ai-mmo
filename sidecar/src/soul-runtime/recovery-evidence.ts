@@ -124,6 +124,7 @@ export const APPRAISAL_RECOVERY_SQL = `SELECT a.event_id marker_id,a.event_type,
   LEFT JOIN soul_motivation_revision m ON m.soul_id=i.soul_id
     AND m.version=JSON_EXTRACT(a.detail_json,'$.expected_motivation_version')
   WHERE a.event_type='life.appraisal.interrupted' AND a.source='judgment' AND a.soul_id IN (?)
+    AND JSON_UNQUOTE(JSON_EXTRACT(a.detail_json,'$.stage')) IN ('luna_inference','typed_judgment')
     AND a.occurred_at>=FROM_UNIXTIME(?/1000) AND a.occurred_at<=FROM_UNIXTIME(?/1000)
     AND e.source_boot_id=?
   ORDER BY a.occurred_at,a.event_id LIMIT 1001`;
@@ -181,9 +182,7 @@ export const NATIVE_RECOVERY_SQL = `SELECT l.lease_id,l.activity_id,l.decision_i
   ) latest ON latest.soul_id=l.soul_id
   LEFT JOIN soul_life_decision r ON r.decision_id=latest.decision_id AND r.soul_id=l.soul_id
   WHERE l.soul_id IN (?) AND l.terminal_event_id IS NULL
-    AND ((l.state='indeterminate' AND l.issued_at>=FROM_UNIXTIME((? - 86400000)/1000) AND l.issued_at<=FROM_UNIXTIME(?/1000))
-      OR (l.state='expired' AND l.boot_id=?
-        AND l.issued_at>=FROM_UNIXTIME(?/1000) AND l.expires_at<=FROM_UNIXTIME(?/1000)))
+    AND l.state='indeterminate' AND l.issued_at>=FROM_UNIXTIME((? - 86400000)/1000) AND l.issued_at<=FROM_UNIXTIME(?/1000)
   ORDER BY l.issued_at DESC,l.lease_id LIMIT 1001`;
 
 export function summarizeRecoveryLifecycle(appraisalRows: Row[], nativeRows: Row[], window: Window) {
@@ -265,6 +264,6 @@ export async function inspectRecoveryLifecycle(db: Pick<Pool,"query">, window: W
     [window.cohort, window.fromMs, window.toMs, window.bootId]);
   const [nativeRows] = await db.query<RowDataPacket[]>(NATIVE_RECOVERY_SQL,
     [window.bootId, window.bootId, window.cohort, window.cohort, window.bootId, window.fromMs, window.toMs,
-     window.cohort, window.fromMs, window.toMs, window.bootId, window.fromMs, window.toMs]);
+     window.cohort, window.fromMs, window.toMs]);
   return summarizeRecoveryLifecycle(appraisalRows, nativeRows, window);
 }

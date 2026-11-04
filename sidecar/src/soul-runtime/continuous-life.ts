@@ -192,7 +192,7 @@ export function refusalOpportunity(event: SoulLifeEvent): { fingerprint: string;
 /** Admission priority and deadline are server policy, never caller instructions. */
 export function lifeEventAdmission(event: SoulLifeEvent): { priority: number; reviewWithinMs: number } {
   if (event.source.kind === "human") return { priority: event.audience === "private" ? 250 : 230, reviewWithinMs: 15_000 };
-  if (/(completed|failed|cancelled|invited|joined|left|departed|full|death|wipe|ended)$/.test(event.kind)) {
+  if (/(completed|failed|cancelled|invited|joined|left|departed|full|death|wipe|ended|observed|arrived|damaged|verified|settled|delivered|inventory)$/.test(event.kind)) {
     return { priority: 220, reviewWithinMs: 30_000 };
   }
   if (event.source.kind === "native" && event.kind === "quest.snapshot" &&

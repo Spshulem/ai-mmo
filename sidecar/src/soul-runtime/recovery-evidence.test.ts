@@ -169,5 +169,5 @@ test("joined recovery lifecycle requires both model retry and retired no-replay 
   expect(NATIVE_RECOVERY_SQL).toContain("FORCE INDEX (ix_life_event_runtime_actor)");
   expect(queries.map(q=>q.sql)).toEqual([APPRAISAL_RECOVERY_SQL,NATIVE_RECOVERY_SQL]);
   expect(queries[1]!.args).toEqual([window.bootId,window.bootId,window.cohort,window.cohort,window.bootId,1000,4000,
-    window.cohort,1000,4000,window.bootId,1000,4000]);
+    window.cohort,1000,4000]);
 });

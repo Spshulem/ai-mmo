@@ -80,22 +80,26 @@ local function try_wsg_attack(players,now)
     local Coord=AI_MMO.playerbot_coordination
     if not Coord or type(Coord.propose_to_bot)~='function' or S.attacksProposed>=24 then return false end
     local pvpActive=AI_MMO.soul_pvp and AI_MMO.soul_pvp.active or nil
-    for pass=1,2 do
+    for pass=1,3 do
         for _,bot in ipairs(players) do
             local ok,proposed=pcall(function()
                 local id=bot:GetGUIDLow()
                 if not cohort[id] or not AI_MMO.is_playerbot_session(bot) then return false end
                 local inPvpJob=pvpActive and pvpActive[id] and pvpActive[id].entered==true
-                if (pass==1 and not inPvpJob) or (pass==2 and inPvpJob) then return false end
+                local inBg=bot:InBattleground()
+                if pass==1 and (not inBg or not inPvpJob) then return false end
+                if pass==2 and (not inBg or inPvpJob) then return false end
+                if pass==3 and inBg then return false end
                 if (S.attackCooldown[id] or 0)>now or not bot:IsInWorld() or not bot:IsAlive()
-                    or not bot:InBattleground() or bot:GetMapId()~=489
+                    or (inBg and bot:GetMapId()~=489)
                     or type(bot.ReadSoulCoordinationContext)~='function' then return false end
                 local leader=group_leader(bot:GetGroup())
                 if not leader or leader:GetGUIDLow()==id or not leader:IsAlive()
-                    or leader:GetMapId()~=489 or leader:GetInstanceId()~=bot:GetInstanceId() then return false end
+                    or leader:GetMapId()~=bot:GetMapId() or leader:GetInstanceId()~=bot:GetInstanceId() then return false end
+                local channel=inBg and 'battleground' or 'party'
                 local okCtx,snap,obs,scoped=pcall(bot.ReadSoulCoordinationContext,bot,leader,'do attack my target')
                 if not okCtx or scoped==false or type(snap)~='string' or snap=='' or type(obs)~='number' then return false end
-                if not Coord.propose_to_bot(bot,leader,'battleground','attack my target') then return false end
+                if not Coord.propose_to_bot(bot,leader,channel,'attack my target') then return false end
                 S.attackCooldown[id]=now+90
                 S.attacksProposed=S.attacksProposed+1
                 return true
@@ -115,7 +119,7 @@ local function try_whisper(players,now)
     for i=1,total do
         local p=players[i]
         if idle_cohort_bot(p) then candidates[#candidates+1]=p end
-        if #candidates>=24 then break end
+        if #candidates>=100 then break end
     end
     for i=1,#candidates do
         local sender=candidates[i]
@@ -163,7 +167,7 @@ local function try_say(players,now)
             pcall(function()still=not p:IsMoving()end)
             if still then candidates[#candidates+1]=p end
         end
-        if #candidates>=40 then break end
+        if #candidates>=100 then break end
     end
     for pass=1,2 do
         for i=1,#candidates do

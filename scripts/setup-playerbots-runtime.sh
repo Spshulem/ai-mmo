@@ -576,6 +576,8 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
   "src/server/game/Entities/Player/Player.h" '#include "AiMmoDungeonLoot.h"' \
   "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonLoot::Mailbox soulDungeonLoot;' \
   "src/server/game/Entities/Player/Player.cpp" 'soulDungeonLoot.Acquired('
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-owned-auction-loot-stack.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.cpp" 'CanStoreNewItem(INVENTORY_SLOT_BAG_0, slot, dest, item->itemid, item->count)'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoDungeonLootNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollection.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoAuctionCollection.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionCollectionLua.h"
