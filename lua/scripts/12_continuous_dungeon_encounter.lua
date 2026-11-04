@@ -278,7 +278,6 @@ function E.observe_group(player,soul,boot,own)
     -- Bounded per boot/group. Never repeatedly submit after uncertain delivery.
     E.observationCount=E.observationCount or 0
     if E.observationCount>=12800 then return false end
-    E.observationNext[key]=os.time()+120;E.observationCount=E.observationCount+1
     local events,souls={},{}
     for i,guid in ipairs(roster)do
         local p=GetPlayerByGUID(guid);local id=eventId()
@@ -305,6 +304,7 @@ function E.observe_group(player,soul,boot,own)
             occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
             payload={recovery=recovery,dungeon_encounter_observation=row}}
     end
+    E.observationNext[key]=os.time()+120;E.observationCount=E.observationCount+1
     E.pending=E.pending+1;local finished=false
     local function done()
         if finished then return end;finished=true;E.pending=E.pending-1

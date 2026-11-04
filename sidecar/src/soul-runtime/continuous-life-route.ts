@@ -203,6 +203,13 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
   }
   const position = z.object({ position_x: z.number().finite(), position_y: z.number().finite(),
     position_z: z.number().finite() }).safeParse(body);
+  const dungeonInstanceObs = duelCohort.has(event.soul_id) &&
+    event.kind==="quest.snapshot" && body && observedBody.success && observedBody.data.in_dungeon &&
+    observedBody.data.map_id===36 && observedBody.data.instance_id>0 && observedBody.data.grouped
+    ? bindDungeonInstanceObservation(event.payload.dungeon_instance_observation,Number(body.character_guid),
+        event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null;
+  const activeDungeonRun = Boolean(dungeonInstanceObs?.run_progress &&
+    dungeonInstanceObs.run_progress.completed_mask !== dungeonInstanceObs.run_progress.required_mask);
   const hydrated = SoulLifeEventSchema.parse({
     ...event,
     payload: {
@@ -220,11 +227,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
         distance_is_lower_bound_not_path_length: true },
       gathering_observations: gathering,
       dungeon_observation: boundDungeonObs,
-      dungeon_instance_observation: gatheringObservationCohort(jevConfig()).has(event.soul_id) &&
-        event.kind==="quest.snapshot" && body && observedBody.success && observedBody.data.in_dungeon &&
-        observedBody.data.map_id===36 && observedBody.data.instance_id>0 && observedBody.data.grouped
-        ? bindDungeonInstanceObservation(event.payload.dungeon_instance_observation,Number(body.character_guid),
-            event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null,
+      dungeon_instance_observation: dungeonInstanceObs,
       party_departure: departure,
       dungeon_preparation_offer: dungeonOffer,
       dungeon_encounter_offer: encounterOffer,
@@ -249,7 +252,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
         ...(eligible.length > 0 && !lfgReady && !dungeonOffer && !encounterOffer && !loot ? ["quest"] : []),
         ...(gathering.some(node => node.execution_available) && !dungeonOffer ? ["gather"] : []),
-        ...(departure ? ["leave_party"] : []),...(duels.length && !lfgReady && !dungeonOffer ? ["duel"] : []),
+        ...(departure && !activeDungeonRun && !encounterOffer && !loot ? ["leave_party"] : []),...(duels.length && !dungeonOffer ? ["duel"] : []),
         ...(dungeonOffer ? ["dungeon"] : []),
         ...(encounterOffer ? ["dungeon_encounter"] : []),...(loot?["dungeon_loot"]:[])],
     },

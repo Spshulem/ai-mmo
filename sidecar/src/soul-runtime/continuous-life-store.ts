@@ -136,10 +136,26 @@ async function ensureLifeState(connection: PoolConnection, soulId: number): Prom
 
 function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
   const payload = json(row.payload_json);
-  const occurredAtMs = Number(row.occurred_at_ms);
+  const occurredAtMs = Number(row.occurred_at_ms), nowMs = Date.now();
+  const obj = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? payload as Record<string, unknown> : null;
   const staleQuestOffer = row.source_kind === "native" && row.source_identity === "worldserver.quest" &&
-    row.event_kind !== "quest.snapshot" && Date.now() - occurredAtMs > 240_000 &&
-    payload && typeof payload === "object" && !Array.isArray(payload);
+    row.event_kind !== "quest.snapshot" && nowMs - occurredAtMs > 240_000 && Boolean(obj);
+  const expiredOffer = (key: string) => {
+    const offer = obj?.[key];
+    return Boolean(offer && typeof offer === "object" && !Array.isArray(offer) &&
+      typeof (offer as { expires_at_ms?: unknown }).expires_at_ms === "number" &&
+      nowMs + 15_000 > Number((offer as { expires_at_ms: number }).expires_at_ms));
+  };
+  const stalePrep = expiredOffer("dungeon_preparation_offer");
+  const staleEncounter = expiredOffer("dungeon_encounter_offer");
+  const staleLoot = expiredOffer("dungeon_loot_offer");
+  const stripped = new Set([
+    ...(staleQuestOffer ? ["quest", "gather"] : []),
+    ...(stalePrep ? ["dungeon"] : []),
+    ...(staleEncounter ? ["dungeon_encounter"] : []),
+    ...(staleLoot ? ["dungeon_loot"] : []),
+  ]);
   return SoulLifeEventSchema.parse({
     event_id: row.event_id,
     soul_id: soulId,
@@ -153,11 +169,14 @@ function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
     audience: row.audience,
     authority: row.authority,
     payload_version: Number(row.payload_version),
-    payload: staleQuestOffer ? {
-      ...(payload as Record<string, unknown>),
-      eligible_target_ids: [],
-      available_adapters: Array.isArray((payload as Record<string, unknown>).available_adapters)
-        ? ((payload as Record<string, unknown>).available_adapters as unknown[]).filter(a => a !== "quest" && a !== "gather")
+    payload: obj && stripped.size > 0 ? {
+      ...obj,
+      ...(staleQuestOffer ? { eligible_target_ids: [] } : {}),
+      ...(stalePrep ? { dungeon_preparation_offer: null } : {}),
+      ...(staleEncounter ? { dungeon_encounter_offer: null } : {}),
+      ...(staleLoot ? { dungeon_loot_offer: null } : {}),
+      available_adapters: Array.isArray(obj.available_adapters)
+        ? (obj.available_adapters as unknown[]).filter(a => typeof a !== "string" || !stripped.has(a))
         : [],
     } : payload,
   });

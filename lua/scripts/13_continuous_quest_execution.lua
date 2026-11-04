@@ -111,6 +111,14 @@ local function pvp_protected(player)
     return false
 end
 
+local function pvp_ready_pilot(player)
+    local P=AI_MMO.soul_pvp
+    local guid=player:GetGUIDLow()
+    return P and type(P.cohort)=='table' and type(player.GetTeam)=='function' and P.cohort[guid]==player:GetTeam()
+        and type(player.GetLevel)=='function' and player:GetLevel()>=10 and player:GetLevel()<=19
+        and (type(P.cooldown)~='table' or (P.cooldown[guid] or 0)<=os.time()) or false
+end
+
 local function disable(player,generation)
     local guid=player:GetGUIDLow()
     local prior=E.fenced[guid]
@@ -156,7 +164,7 @@ end
 local function claim(player,soul,boot)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
     if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon()
-        or player:GetGroup() or pvp_protected(player) then return false end
+        or player:GetGroup() or pvp_protected(player) or pvp_ready_pilot(player) then return false end
     local actorGeneration=generation(player);local ref=C.capture(player)
     if not ref then return false end
     -- A durable candidate does not populate this process's identity cache.
