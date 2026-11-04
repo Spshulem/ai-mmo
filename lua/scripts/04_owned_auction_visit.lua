@@ -10,7 +10,7 @@ local function enabled()
 end
 
 local function busy()
-    return (AI_MMO.HTTP_INFLIGHT or 0)>2
+    return (AI_MMO.HTTP_INFLIGHT or 0)>=6
 end
 
 local function valid_route(route)

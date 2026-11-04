@@ -116,6 +116,7 @@ function P.request(p,now)
             if observed~=nil or not job.claimDeadline then finish() end
             return
         end
+        if (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return end
         job.stage='claiming' -- one attempt; never retry a failed/uncertain claim
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
             decision_id=id,character_guid=guid,player_guid=guid,snapshot=snapshot,

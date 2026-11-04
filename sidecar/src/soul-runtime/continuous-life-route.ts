@@ -171,8 +171,14 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
     ? partyDepartureOpportunity(event) : null;
   const departure = party && body && party.character_guid === Number(body.character_guid) ? party : null;
   const dungeonConfig=jevConfig(),duelCohort=gatheringObservationCohort(dungeonConfig);
+  const boundDungeonObs = duelCohort.has(event.soul_id) && event.kind === "quest.snapshot" && body
+    ? bindDungeonObservation(event.payload.dungeon_observation, Number(body.character_guid), event.actor_generation ?? -1) : null;
+  const dungeonOffering = dungeonPreparationOfferingEnabled(dungeonConfig);
+  const lfgReady = dungeonOffering && !!boundDungeonObs && boundDungeonObs.level_in_catalog_range &&
+    !boundDungeonObs.native_lock_present && boundDungeonObs.idle_for_lfg &&
+    boundDungeonObs.talent_points > 0 && boundDungeonObs.native_role !== "unknown";
   const dungeonOffer = body ? await hydrateDungeonPreparationOffer(db,event,Number(body.character_guid),duelCohort,
-    dungeonPreparationOfferingEnabled(dungeonConfig)) : null;
+    dungeonOffering) : null;
   const encounterObservation = duelCohort.has(event.soul_id) && event.kind==="quest.snapshot" && body &&
     observedBody.success && observedBody.data.in_dungeon && observedBody.data.grouped && observedBody.data.map_id===36
     ? bindDungeonEncounterObservation(event.payload.dungeon_encounter_observation,Number(body.character_guid),
@@ -213,9 +219,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
         native_path_required: true, recovery_teleport_allowed: false,
         distance_is_lower_bound_not_path_length: true },
       gathering_observations: gathering,
-      dungeon_observation: gatheringObservationCohort(jevConfig()).has(event.soul_id) &&
-        event.kind === "quest.snapshot" && body
-        ? bindDungeonObservation(event.payload.dungeon_observation, Number(body.character_guid), event.actor_generation ?? -1) : null,
+      dungeon_observation: boundDungeonObs,
       dungeon_instance_observation: gatheringObservationCohort(jevConfig()).has(event.soul_id) &&
         event.kind==="quest.snapshot" && body && observedBody.success && observedBody.data.in_dungeon &&
         observedBody.data.map_id===36 && observedBody.data.instance_id>0 && observedBody.data.grouped
@@ -243,8 +247,10 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
         ].filter(counter => counter.required > 0),
       })),
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
-        ...(eligible.length > 0 ? ["quest"] : []), ...(gathering.some(node => node.execution_available) ? ["gather"] : []),
-        ...(departure ? ["leave_party"] : []),...(duels.length ? ["duel"] : []),...(dungeonOffer ? ["dungeon"] : []),
+        ...(eligible.length > 0 && !lfgReady && !dungeonOffer && !encounterOffer && !loot ? ["quest"] : []),
+        ...(gathering.some(node => node.execution_available) && !dungeonOffer ? ["gather"] : []),
+        ...(departure ? ["leave_party"] : []),...(duels.length && !lfgReady && !dungeonOffer ? ["duel"] : []),
+        ...(dungeonOffer ? ["dungeon"] : []),
         ...(encounterOffer ? ["dungeon_encounter"] : []),...(loot?["dungeon_loot"]:[])],
     },
   });
@@ -290,11 +296,26 @@ export async function appraiseNextLifeEvent(store: ContinuousLifeStore, infer: I
     const reasoningLatency = evaluated?.value ? 0 : Math.round(performance.now() - reasoningStart);
     failureStage = "validation";
     const parsed = SoulLifeDecisionSchema.parse(result.parsed);
+    const offerExpiryMs = parsed.disposition === "commit" && parsed.activity
+      ? Number((parsed.activity.adapter === "dungeon" ? claim.event.payload.dungeon_preparation_offer
+        : parsed.activity.adapter === "dungeon_encounter" ? claim.event.payload.dungeon_encounter_offer
+        : parsed.activity.adapter === "dungeon_loot" ? claim.event.payload.dungeon_loot_offer : null as any)?.expires_at_ms)
+      : NaN;
+    const clampedExpiresAfterMs = parsed.activity && Number.isSafeInteger(offerExpiryMs) && offerExpiryMs > Date.now() + 1_000
+      ? Math.min(parsed.activity.expires_after_ms, Math.max(1_000, offerExpiryMs - Date.now() - 1_000))
+      : parsed.activity?.expires_after_ms;
+    const fastDungeonReview = Boolean(claim.event.payload.dungeon_observation || claim.event.payload.dungeon_instance_observation ||
+      claim.event.payload.dungeon_preparation_offer || claim.event.payload.dungeon_encounter_offer || claim.event.payload.dungeon_loot_offer);
     const decision = {
       ...parsed,
       decision_id: generatedDecisionId,
+      attention: fastDungeonReview
+        ? { ...parsed.attention, review_after_ms: Math.min(parsed.attention.review_after_ms, 60_000) }
+        : parsed.attention,
       activity: parsed.activity ? {
         ...parsed.activity,
+        expires_after_ms: clampedExpiresAfterMs!,
+        review_after_ms: Math.min(parsed.activity.review_after_ms, clampedExpiresAfterMs!, fastDungeonReview ? 60_000 : parsed.activity.review_after_ms),
         activity_id: parsed.disposition === "continue"
           ? String((claim.awareness.current_activity as { activity_id?: unknown } | null)?.activity_id ?? generatedActivityId)
           : generatedActivityId,

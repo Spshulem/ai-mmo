@@ -180,6 +180,9 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- traffic from starving an already-approved soul activity at realm scale.
     local cooperation = path:match('^/living%-world/native/')
         or path:match('^/soul/life/quest%-executions/')
+        or path:match('^/soul/life/')
+        or path:match('^/soul/authority/')
+        or path == '/playerbot/coordination-event'
         -- Stimuli and terminal outcomes must reach the durable inbox even
         -- while background models are busy. Keep the same total/chat caps.
         or method == 'POST' and path == '/soul/life/events'

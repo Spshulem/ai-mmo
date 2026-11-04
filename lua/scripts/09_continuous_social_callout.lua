@@ -44,6 +44,17 @@ local function witnessed_send(b,p,line,channel,context,id)
     return true,witness
 end
 
+local function has_fresh_snapshot(p,now)
+    local E=AI_MMO.continuous_quest_execution
+    local N=AI_MMO.native_sessions
+    if not E or type(E.snapshots)~='table' or not N or type(N.boot_id)~='string'
+        or type(AI_MMO.cached_playerbot_soul)~='function' then return true end
+    local soul=AI_MMO.cached_playerbot_soul(p)
+    local gen=Chat and type(Chat.generation)=='function' and Chat.generation(p) or 0
+    local at=soul and E.snapshots[N.boot_id..':'..soul..':'..gen] or nil
+    return type(at)=='number' and (now-at)<=90
+end
+
 local function idle_cohort_bot(p)
     if not p or not AI_MMO.is_playerbot_session(p) then return false end
     local ok,res=pcall(function()
@@ -98,7 +109,7 @@ end
 local function try_whisper(players,now)
     local Auth=AI_MMO.soul_authority
     if not Auth or type(Auth.handle)~='function' or not Chat
-        or S.whispersDelivered>=1 or S.whisperAttempts>=8 or now<S.nextWhisperAt then return false end
+        or S.whispersDelivered>=1 or S.whisperAttempts>=24 or now<S.nextWhisperAt then return false end
     local total=math.min(#players,3200)
     local candidates={}
     for i=1,total do
@@ -113,7 +124,7 @@ local function try_whisper(players,now)
             if sender~=receiver then
                 local ok,started=pcall(function()
                     local pairKey=tostring(sender:GetGUIDLow())..':'..tostring(receiver:GetGUIDLow())
-                    if S.whisperPairTried[pairKey] then return false end
+                    if S.whisperPairTried[pairKey] or not has_fresh_snapshot(receiver,now) then return false end
                     if sender:GetTeam()~=receiver:GetTeam() or not Auth.enabled(receiver)
                         or type(receiver.ReadSoulDirectedChatContext)~='function'
                         or type(receiver.SendSoulDirectedChat)~='function' then return false end
@@ -142,7 +153,7 @@ end
 local function try_say(players,now)
     local Auth=AI_MMO.soul_authority
     if not Auth or type(Auth.handle)~='function' or not Chat
-        or S.saysDelivered>=1 or S.sayAttempts>=10 or now<S.nextSayAt then return false end
+        or S.saysDelivered>=1 or S.sayAttempts>=24 or now<S.nextSayAt then return false end
     local total=math.min(#players,3200)
     local candidates={}
     for i=1,total do
@@ -162,7 +173,7 @@ local function try_say(players,now)
                 if sender~=receiver then
                     local ok,started=pcall(function()
                         local pairKey=tostring(sender:GetGUIDLow())..':'..tostring(receiver:GetGUIDLow())
-                        if S.sayPairTried[pairKey] then return false end
+                        if S.sayPairTried[pairKey] or not has_fresh_snapshot(receiver,now) then return false end
                         if sender:GetTeam()~=receiver:GetTeam() or not Auth.enabled(receiver)
                             or type(sender.SelectSoulChatPeer)~='function'
                             or type(receiver.ReadSoulDirectedChatContext)~='function'
@@ -225,7 +236,7 @@ local function try_follow(players,now)
 end
 
 function S.tick(players,now)
-    if not S.enabled() or (AI_MMO.HTTP_INFLIGHT or 0)>1 then return nil end
+    if not S.enabled() or (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return nil end
     local N=AI_MMO.native_sessions
     if not N or not N.ready then return nil end
     if try_wsg_attack(players,now) then return 'wsg_attack' end

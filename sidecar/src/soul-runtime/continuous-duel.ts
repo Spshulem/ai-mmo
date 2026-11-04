@@ -107,7 +107,8 @@ export function validateDuelPair(input: {
     if (![approval.committedAtMs, approval.expiresAtMs].every(Number.isSafeInteger) ||
         approval.event.occurred_at_ms > approval.event.observed_at_ms ||
         approval.event.observed_at_ms > approval.committedAtMs || approval.committedAtMs > nowMs ||
-        approval.expiresAtMs <= nowMs || approval.expiresAtMs > approval.committedAtMs + decision.activity!.expires_after_ms ||
+        approval.expiresAtMs <= nowMs || nowMs - approval.committedAtMs > 300_000 ||
+        approval.expiresAtMs > approval.committedAtMs + decision.activity!.expires_after_ms ||
         current.observed_at_ms > nowMs || nowMs - current.observed_at_ms > 5_000 ||
         !identityMatches(offered, current)) throw new Error("duel_approval_stale");
   }

@@ -57,7 +57,7 @@ function duelWitness(row: Row, window: CoverageWindow) {
       observedPeer.peer_native_generation !== binding.peerNativeGeneration || observedPeer.map_id !== binding.mapId ||
       observedPeer.actor_phase_mask !== binding.actorPhaseMask || observedPeer.peer_phase_mask !== binding.peerPhaseMask ||
       Number(row.consent_ms) > binding.issuedAtMs || Number(row.consent_ms) < Number(row.trigger_ms) ||
-      binding.issuedAtMs - Number(row.trigger_ms) > 300_000 || row.trigger_boot !== binding.bootId ||
+      binding.issuedAtMs - Number(row.consent_ms) > 300_000 || row.trigger_boot !== binding.bootId ||
       Number(row.trigger_generation) !== binding.actorGeneration || Number(row.trigger_actor) !== binding.soulId ||
       row.trigger_source !== "worldserver.quest" || row.trigger_kind !== "native" ||
       row.trigger_authority !== "observed" || row.state !== "completed" || event.kind !== "duel.completed" ||

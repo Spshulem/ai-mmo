@@ -200,7 +200,10 @@ export class ContinuousLifeStore {
           i.claimed_by=NULL,i.claim_token=NULL,i.lease_until=NULL
         WHERE i.state IN ('pending','deferred','degraded','dead_letter') AND e.source_kind='native'
           AND e.source_identity='worldserver.quest' AND e.event_kind='quest.snapshot'
-          AND e.source_boot_id=? AND e.observed_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000`, [bootId]);
+          AND e.source_boot_id=? AND (e.observed_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-300000
+            OR COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.dungeon_preparation_offer.expires_at_ms')) AS UNSIGNED),
+                        CAST(JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.dungeon_encounter_offer.expires_at_ms')) AS UNSIGNED),
+                        CAST(JSON_UNQUOTE(JSON_EXTRACT(e.payload_json,'$.dungeon_loot_offer.expires_at_ms')) AS UNSIGNED))<=UNIX_TIMESTAMP(NOW(3))*1000)`, [bootId]);
       const invalid = `(e.source_boot_id<>? OR a.expires_at<=NOW(3)
         OR (l.state IN ('issued','acknowledged') AND l.expires_at<=NOW(3)))`;
       await connection.execute(`UPDATE soul_life_state s

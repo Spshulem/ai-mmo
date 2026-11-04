@@ -195,6 +195,12 @@ export function lifeEventAdmission(event: SoulLifeEvent): { priority: number; re
   if (/(completed|failed|cancelled|invited|joined|left|departed|full|death|wipe|ended)$/.test(event.kind)) {
     return { priority: 220, reviewWithinMs: 30_000 };
   }
+  if (event.source.kind === "native" && event.kind === "quest.snapshot" &&
+      (event.payload.dungeon_preparation_offer || event.payload.dungeon_encounter_offer ||
+       event.payload.dungeon_loot_offer ||
+       (Array.isArray(event.payload.duel_observations) && event.payload.duel_observations.length > 0))) {
+    return { priority: 225, reviewWithinMs: 15_000 };
+  }
   if (event.source.kind === "native") return { priority: 160, reviewWithinMs: 5 * 60_000 };
   if (event.source.kind === "system") return { priority: 120, reviewWithinMs: 10 * 60_000 };
   return { priority: 80, reviewWithinMs: 15 * 60_000 };

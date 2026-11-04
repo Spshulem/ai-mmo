@@ -100,10 +100,21 @@ function E.apply_revocation(row)
     return true
 end
 
+local function pvp_protected(player)
+    local guid=player:GetGUIDLow()
+    local P=AI_MMO.soul_pvp
+    if P and ((type(P.jobs)=='table' and P.jobs[guid]) or (type(P.active)=='table' and P.active[guid])) then return true end
+    if type(player.InBattlegroundQueue)=='function' then
+        local ok,queued=pcall(player.InBattlegroundQueue,player)
+        if ok and queued==true then return true end
+    end
+    return false
+end
+
 local function disable(player,generation)
     local guid=player:GetGUIDLow()
     local prior=E.fenced[guid]
-    if E.active[guid] or (prior and prior.generation==generation and os.time()-prior.at<300) then return true end
+    if E.active[guid] or pvp_protected(player) or (prior and prior.generation==generation and os.time()-prior.at<300) then return true end
     local ok=pcall(function()player:Whisper('rpg do quest fence',0,player)end)
     if ok then E.fenced[guid]={generation=generation,at=os.time()} end
     return ok
@@ -145,7 +156,7 @@ end
 local function claim(player,soul,boot)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
     if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon()
-        or player:GetGroup() then return false end
+        or player:GetGroup() or pvp_protected(player) then return false end
     local actorGeneration=generation(player);local ref=C.capture(player)
     if not ref then return false end
     -- A durable candidate does not populate this process's identity cache.
@@ -194,7 +205,7 @@ local function claim(player,soul,boot)
             soul_id=soul,generation=actorGeneration,accept_quest=lease.accept_quest==true}
         local sent=pcall(function()
             if current:IsInCombat() or not current:IsAlive() or current:InBattleground()
-                or current:GetMap():IsDungeon() or current:GetGroup() then error('protected actor') end
+                or current:GetMap():IsDungeon() or current:GetGroup() or pvp_protected(current) then error('protected actor') end
             -- Admission installs the objective, lease and execution strategy
             -- in one native action. A separate `nc` command resets the engine
             -- queue and can erase the quest action before it executes.
