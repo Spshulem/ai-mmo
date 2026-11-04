@@ -5,14 +5,16 @@ diff --git a/src/Bot/PlayerbotMgr.cpp b/src/Bot/PlayerbotMgr.cpp
  #include "Config.h"
  #include "LFGMgr.h"
 +#include "AiMmoDungeonProposal.h"
-@@ -542,3 +543,18 @@
+@@ -542,3 +543,20 @@
                  }
              }
 +            // Stale persisted LFG groups from a prior boot have no active native
 +            // dungeon lease; release fixed-cohort members on login while keeping
 +            // ordinary 2-5 member parties and outside-cohort LFG runs intact.
 +            if (allRandomAccounts && group->isLFGGroup() &&
-+                AiMmoDungeonAuthority::NativeDungeonEnabled() && !bot->soulDungeon.Active())
++                AiMmoDungeonAuthority::NativeDungeonEnabled() &&
++                !bot->soulDungeon.Current(AiMmoContinuousDuel::Now(),
++                    bot->soulChatAuthority.Generation(), AiMmoDungeonAuthority::NativeBoot()))
 +            {
 +                for (auto const& slot : slots)
 +                {

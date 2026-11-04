@@ -76,8 +76,15 @@ inline bool Drive(PlayerbotAI* ai)
     }
     if (p->duel->State != DUEL_STATE_IN_PROGRESS)
     { Stop(p,peer,"native_duel_state_changed"); return false; }
+    ActivityType const types[] = { ALL_ACTIVITY, PARTY_ACTIVITY, RPG_ACTIVITY, GRIND_ACTIVITY, DETAILED_MOVE_ACTIVITY };
+    for (auto type : types)
+        if (!ai->AllowActivity(type))
+            ai->AllowActivity(type,true);
     if (!p->IsInCombat() && !p->IsNonMeleeSpellCast(false))
+    {
+        if (ai->GetState() != BOT_STATE_COMBAT) ai->SetNextCheckDelay(0);
         ai->DoSpecificAction("attack duel opponent",Event(),true);
+    }
     return false; // Normal native class combat and survival reactions own combat.
 }
 inline bool ActiveCombat(Player* p)
