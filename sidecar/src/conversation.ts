@@ -27,6 +27,36 @@ import { runReflection } from "./routes/reflect.ts";
 import { randomUUID } from "node:crypto";
 import { recordSoulActivity } from "./activity.ts";
 import { modelUsageDetail } from "./model-usage.ts";
+import {
+  resolveCoreDialect,
+  type CoreDatabaseSchemas,
+} from "./core-dialect.ts";
+
+export function buildEavesdropSql(
+  schemas: CoreDatabaseSchemas = resolveCoreDialect().schemas,
+): string {
+  return `SELECT DISTINCT s2.id AS eavesdropper_id, s2.name AS eavesdropper_name
+       FROM ${schemas.aiMmo}.soul self
+         LEFT JOIN ${schemas.world}.creature self_cr            ON self_cr.guid = self.creature_guid
+         LEFT JOIN ${schemas.aiMmo}.soul_playerbot self_sp           ON self_sp.soul_id = self.id
+         LEFT JOIN ${schemas.characters}.characters self_ch     ON self_ch.guid = self_sp.character_guid
+       JOIN ${schemas.aiMmo}.soul_relationship r
+         ON (r.src_soul_id = self.id OR r.dst_soul_id = self.id)
+       JOIN ${schemas.aiMmo}.soul s2
+         ON s2.id = (CASE WHEN r.src_soul_id = self.id THEN r.dst_soul_id ELSE r.src_soul_id END)
+         AND s2.id <> self.id
+         LEFT JOIN ${schemas.world}.creature s2_cr             ON s2_cr.guid = s2.creature_guid
+         LEFT JOIN ${schemas.aiMmo}.soul_playerbot s2_sp            ON s2_sp.soul_id = s2.id
+         LEFT JOIN ${schemas.characters}.characters s2_ch      ON s2_ch.guid = s2_sp.character_guid
+       WHERE self.id = ?
+         AND COALESCE(IF(self_ch.online = 1, self_ch.map, NULL), self_cr.map) =
+             COALESCE(IF(s2_ch.online = 1, s2_ch.map, NULL), s2_cr.map)
+         AND ABS(COALESCE(IF(self_ch.online = 1, self_ch.position_x, NULL), self_cr.position_x) -
+                 COALESCE(IF(s2_ch.online = 1, s2_ch.position_x, NULL), s2_cr.position_x)) < 60
+         AND ABS(COALESCE(IF(self_ch.online = 1, self_ch.position_y, NULL), self_cr.position_y) -
+                 COALESCE(IF(s2_ch.online = 1, s2_ch.position_y, NULL), s2_cr.position_y)) < 60
+       LIMIT 5`;
+}
 
 export interface ConversationSoul {
   id: number;
@@ -355,27 +385,7 @@ export async function buildConversation(
     // player said. Position resolves via COALESCE(creature, character) so it
     // works whether the speaker and the listener are creatures or Playerbots.
     const [eavesdroppers] = await conn.execute<EavesdropperRow[]>(
-      `SELECT DISTINCT s2.id AS eavesdropper_id, s2.name AS eavesdropper_name
-       FROM ai_mmo.soul self
-         LEFT JOIN acore_world.creature self_cr            ON self_cr.guid = self.creature_guid
-         LEFT JOIN ai_mmo.soul_playerbot self_sp           ON self_sp.soul_id = self.id
-         LEFT JOIN acore_characters.characters self_ch     ON self_ch.guid = self_sp.character_guid
-       JOIN ai_mmo.soul_relationship r
-         ON (r.src_soul_id = self.id OR r.dst_soul_id = self.id)
-       JOIN ai_mmo.soul s2
-         ON s2.id = (CASE WHEN r.src_soul_id = self.id THEN r.dst_soul_id ELSE r.src_soul_id END)
-         AND s2.id <> self.id
-         LEFT JOIN acore_world.creature s2_cr             ON s2_cr.guid = s2.creature_guid
-         LEFT JOIN ai_mmo.soul_playerbot s2_sp            ON s2_sp.soul_id = s2.id
-         LEFT JOIN acore_characters.characters s2_ch      ON s2_ch.guid = s2_sp.character_guid
-       WHERE self.id = ?
-         AND COALESCE(IF(self_ch.online = 1, self_ch.map, NULL), self_cr.map) =
-             COALESCE(IF(s2_ch.online = 1, s2_ch.map, NULL), s2_cr.map)
-         AND ABS(COALESCE(IF(self_ch.online = 1, self_ch.position_x, NULL), self_cr.position_x) -
-                 COALESCE(IF(s2_ch.online = 1, s2_ch.position_x, NULL), s2_cr.position_x)) < 60
-         AND ABS(COALESCE(IF(self_ch.online = 1, self_ch.position_y, NULL), self_cr.position_y) -
-                 COALESCE(IF(s2_ch.online = 1, s2_ch.position_y, NULL), s2_cr.position_y)) < 60
-       LIMIT 5`,
+      buildEavesdropSql(),
       [soul.id],
     );
     const overheardContent = opts.proactive

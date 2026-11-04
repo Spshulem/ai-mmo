@@ -3,6 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface CountRow extends RowDataPacket { event_type: string; count: number }
 interface HourRow extends RowDataPacket { hour: string; count: number }
@@ -126,6 +127,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
   route.get("/api/snapshot", zValidator("query", SnapshotQuery), async (c) => {
     const { hours, limit } = c.req.valid("query");
     const db = getDb();
+    const { schemas } = resolveCoreDialect();
     const [counts] = await db.execute<CountRow[]>(
       `SELECT event_type, COUNT(*) count FROM soul_activity_event
        WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW()) GROUP BY event_type ORDER BY event_type`, [-hours]);
@@ -140,7 +142,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
               SUM(CASE WHEN spp.profile_mode='character_rp' THEN 1 ELSE 0 END) character_rp_count
        FROM soul s
        LEFT JOIN soul_playerbot map ON map.soul_id=s.id
-       LEFT JOIN acore_characters.characters ch ON ch.guid=map.character_guid
+       LEFT JOIN ${schemas.characters}.characters ch ON ch.guid=map.character_guid
        LEFT JOIN soul_population_state pop ON pop.soul_id=s.id
        LEFT JOIN soul_player_profile spp ON spp.soul_id=s.id`);
     const [souls] = await db.execute<SoulRow[]>(
@@ -153,7 +155,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool) 
        FROM soul s
        LEFT JOIN soul_program spg ON spg.soul_id = s.id
        LEFT JOIN soul_playerbot map ON map.soul_id = s.id
-       LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+       LEFT JOIN ${schemas.characters}.characters ch ON ch.guid = map.character_guid
        LEFT JOIN soul_player_profile spp ON spp.soul_id = s.id
        LEFT JOIN soul_population_state pop ON pop.soul_id = s.id
        LEFT JOIN (

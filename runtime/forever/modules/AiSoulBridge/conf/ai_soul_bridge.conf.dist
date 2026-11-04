@@ -1,0 +1,31 @@
+[ai_soul_bridge]
+###############################################################################
+# AI MMO Soul Bridge Configuration (WoW Forever / PlayerbotV2)
+#
+# NOTE: Every file in worldserver.conf.d/ MUST begin with an [ini_section]
+# header or Boost's INI parser silently discards all keys before the first
+# section.
+#
+# Environment variables (when set) override the corresponding keys at startup:
+#   AI_MMO_SIDECAR_URL             -> SidecarHost + SidecarPort
+#   AI_MMO_SIDECAR_TOKEN           -> SidecarToken
+#   AI_MMO_PLAYERBOT_PUBLIC_CHAT   -> PublicChatEnable
+#   AI_MMO_PLAYERBOT_OVERNIGHT_CHAT-> OvernightSimulation
+#   AI_MMO_PLAYERBOT_DINGS         -> AnnounceDings
+###############################################################################
+
+AiSoulBridge.Enable              = 1
+AiSoulBridge.SidecarHost         = "127.0.0.1"
+AiSoulBridge.SidecarPort         = 8788
+AiSoulBridge.SidecarToken        = ""
+AiSoulBridge.TimeoutMs           = 12000
+AiSoulBridge.MaxQueue            = 64
+AiSoulBridge.SayListenRange      = 25.0
+AiSoulBridge.ObserveCooldownSec  = 10
+AiSoulBridge.AdmissionTickSec    = 10
+AiSoulBridge.AdmissionBatchSize  = 4
+AiSoulBridge.ReconcileIntervalSec= 60
+AiSoulBridge.PublicChatEnable    = 0
+AiSoulBridge.PublicChatTickSec   = 45
+AiSoulBridge.OvernightSimulation = 0
+AiSoulBridge.AnnounceDings       = 0

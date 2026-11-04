@@ -15,6 +15,10 @@ import {
 } from "../types.ts";
 import { pool } from "../db.ts";
 import { recordSoulActivity } from "../activity.ts";
+import {
+  resolveCoreDialect,
+  type CoreDatabaseSchemas,
+} from "../core-dialect.ts";
 
 interface SoulIdRow extends RowDataPacket {
   id: number;
@@ -22,16 +26,24 @@ interface SoulIdRow extends RowDataPacket {
 
 export const soulObserveRoute = new Hono();
 
-export const NEARBY_SOUL_OBSERVERS_SQL = `SELECT DISTINCT s.id
-       FROM ai_mmo.soul s
-       LEFT JOIN acore_world.creature c ON c.guid = s.creature_guid
-       LEFT JOIN ai_mmo.soul_playerbot sp ON sp.soul_id = s.id
-       LEFT JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+export function buildNearbySoulObserversSql(
+  schemas: CoreDatabaseSchemas = resolveCoreDialect().schemas,
+): string {
+  return `SELECT DISTINCT s.id
+       FROM ${schemas.aiMmo}.soul s
+       LEFT JOIN ${schemas.world}.creature c ON c.guid = s.creature_guid
+       LEFT JOIN ${schemas.aiMmo}.soul_playerbot sp ON sp.soul_id = s.id
+       LEFT JOIN ${schemas.characters}.characters ch ON ch.guid = sp.character_guid
        WHERE COALESCE(IF(ch.online = 1, ch.map, NULL), c.map) = ?
          AND ABS(COALESCE(IF(ch.online = 1, ch.position_x, NULL), c.position_x) - ?) < 40
          AND ABS(COALESCE(IF(ch.online = 1, ch.position_y, NULL), c.position_y) - ?) < 40
          AND (c.guid IS NOT NULL OR (ch.guid IS NOT NULL AND ch.online = 1))
        LIMIT 20`;
+}
+
+export const NEARBY_SOUL_OBSERVERS_SQL = buildNearbySoulObserversSql(
+  resolveCoreDialect({ AI_MMO_CORE_DIALECT: "acore", MYSQL_DATABASE: "ai_mmo" }).schemas,
+);
 
 soulObserveRoute.post(
   "/",
@@ -41,7 +53,7 @@ soulObserveRoute.post(
     const db = pool();
 
     const [souls] = await db.execute<SoulIdRow[]>(
-      NEARBY_SOUL_OBSERVERS_SQL,
+      buildNearbySoulObserversSql(),
       [req.map, req.x, req.y],
     );
 

@@ -5,6 +5,12 @@ import { config } from "dotenv";
 import { resolve } from "node:path";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { generateSyntheticPlayerProfile } from "../src/living-population.ts";
+import {
+  ACORE_POPULATION_RACES,
+  FOREVER_POPULATION_RACES,
+  resolveCoreDialect,
+  type CoreDialect,
+} from "../src/core-dialect.ts";
 
 config({ path: resolve(import.meta.dir, "../../.env") });
 const { pool, closePool } = await import("../src/db.ts");
@@ -23,7 +29,6 @@ const LAST_NAMES = [
   "Archer", "Brooks", "Cole", "Dawson", "Emery", "Flynn", "Gray", "Hart",
   "Ingram", "James", "Knox", "Lane", "Morris", "North", "Price", "Rowan",
 ] as const;
-const RACES = ["Human", "Dwarf", "NightElf", "Gnome", "Draenei", "Orc", "Troll", "Tauren", "Undead", "BloodElf"] as const;
 const CLASSES = ["warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"] as const;
 const ZONES = ["Elwynn Forest", "Westfall", "Dun Morogh", "Darkshore", "Durotar", "Mulgore", "Tirisfal Glades", "The Barrens"] as const;
 const POPULATION_SCALE_LOCK = "ai_mmo_population_scale_v1";
@@ -43,8 +48,13 @@ export function scaledSoulName(index: number): string {
   return `${FIRST_NAMES[index % FIRST_NAMES.length]} ${LAST_NAMES[Math.floor(index / FIRST_NAMES.length)]}`;
 }
 
-export function scaledSoulPersona(name: string, index: number) {
-  const race = RACES[index % RACES.length]!;
+export function scaledSoulPersona(
+  name: string,
+  index: number,
+  dialect: CoreDialect = resolveCoreDialect().dialect,
+) {
+  const races = dialect === "forever" ? FOREVER_POPULATION_RACES : ACORE_POPULATION_RACES;
+  const race = races[index % races.length]!;
   const cls = CLASSES[(index * 7) % CLASSES.length]!;
   const zone = ZONES[(index * 11) % ZONES.length]!;
   return {

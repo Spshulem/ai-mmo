@@ -27,6 +27,18 @@ import { buildConversation, type ConversationSoul } from "../conversation.ts";
 import { canonicalizePlayerbotLookupName } from "../playerbot-name.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
+import {
+  encodeV2CombatState,
+  encodeV2NonCombatState,
+} from "../playerbot-v2-strategy.ts";
+import {
+  PlayerbotGroupContextSchema,
+  buildForeverPlayerbotGroupAction,
+  buildPlayerbotGroupAction,
+  classifyPlayerbotGroupIntent,
+  playerbotGroupPromptHint,
+} from "../playerbot-group.ts";
 import {
   SyntheticPlayerProfileSchema,
   generateSyntheticPlayerProfile,
@@ -44,6 +56,16 @@ interface MapRow extends RowDataPacket {
 interface StrategyStateRow extends RowDataPacket {
   key: "nc" | "co";
   value: string | null;
+}
+
+interface V2PersonalityRow extends RowDataPacket {
+  skill_tier: number;
+  verbosity: number;
+  aggression: number;
+  risk_tolerance: number;
+  politeness: number;
+  loyalty: number;
+  activity_pref: number;
 }
 
 interface SoulRow extends RowDataPacket, ConversationSoul {
@@ -100,10 +122,11 @@ const LookupSchema = z.object({
 });
 playerbotRoute.post("/lookup", zValidator("json", LookupSchema), async (c) => {
   const req = c.req.valid("json");
+  const { schemas } = resolveCoreDialect();
   const [rows] = await pool().execute<MapRow[]>(
     `SELECT sp.soul_id, ch.name AS character_name
      FROM soul_playerbot sp
-     JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+     JOIN ${schemas.characters}.characters ch ON ch.guid = sp.character_guid
      WHERE sp.character_guid = ? LIMIT 1`,
     [req.character_guid],
   );
@@ -119,12 +142,44 @@ playerbotRoute.post("/lookup", zValidator("json", LookupSchema), async (c) => {
 
 // PlayerbotRepository persists the actual engine strategy set after each nc/co
 // mutation. Lua polls this endpoint and only calls a program "applied" once
-// the expected strategies are visible here.
+// the expected strategies are visible here. In WoW Forever mode, we read the
+// persisted PlayerbotV2 personality row from characters.playerbot_v2_personality.
 playerbotRoute.post("/strategy-state", zValidator("json", LookupSchema), async (c) => {
   const { character_guid } = c.req.valid("json");
+  const dialectCfg = resolveCoreDialect();
+  if (dialectCfg.dialect === "forever") {
+    const [rows] = await pool().execute<V2PersonalityRow[]>(
+      `SELECT skill_tier, verbosity, aggression, risk_tolerance, politeness, loyalty, activity_pref
+       FROM ${dialectCfg.schemas.characters}.playerbot_v2_personality
+       WHERE character_guid_low = ? LIMIT 1`,
+      [character_guid],
+    );
+    const row = rows[0];
+    if (!row) {
+      return c.json({
+        character_guid,
+        non_combat_state: "",
+        combat_state: "",
+      });
+    }
+    return c.json({
+      character_guid,
+      non_combat_state: encodeV2NonCombatState({
+        verbosity: Number(row.verbosity) as 0 | 1 | 2 | 3 | 4,
+        politeness: Number(row.politeness) as 0 | 1 | 2,
+        loyalty: Number(row.loyalty) as 0 | 1 | 2,
+        activity_pref: Number(row.activity_pref),
+      }),
+      combat_state: encodeV2CombatState({
+        aggression: Number(row.aggression) as 0 | 1 | 2 | 3,
+        risk_tolerance: Number(row.risk_tolerance) as 0 | 1 | 2 | 3,
+        skill_tier: Number(row.skill_tier) as 0 | 1 | 2 | 3,
+      }),
+    });
+  }
   const [rows] = await pool().execute<StrategyStateRow[]>(
     `SELECT \`key\`, value
-     FROM acore_playerbots.playerbots_db_store
+     FROM ${dialectCfg.schemas.playerbots}.playerbots_db_store
      WHERE guid = ? AND \`key\` IN ('nc', 'co')
      ORDER BY id`,
     [character_guid],
@@ -142,7 +197,22 @@ export const PlayerbotGroupEventSchema = z.object({
   character_guid: z.number().int().positive(),
   outcome: z.enum(["completed", "timeout", "rejected"]),
   completion: z.enum(["grouped", "following", "party_filled", "follow_after_group", "ungrouped", "guidance", "status"]),
-  command: z.enum(["invite", "lfg 5", "follow", "leave"]).nullable().optional().default(null),
+  command: z
+    .enum([
+      "invite",
+      "lfg 5",
+      "follow",
+      "leave",
+      "accept",
+      "lfg_fill",
+      "setrole tank",
+      "setrole healer",
+      "setrole dps",
+      "setrole clear",
+    ])
+    .nullable()
+    .optional()
+    .default(null),
   member_count: z.number().int().min(0).max(40),
   in_lfg: z.boolean(),
   in_dungeon: z.boolean(),
@@ -152,10 +222,11 @@ export const PlayerbotGroupEventSchema = z.object({
 playerbotRoute.post("/group-event", zValidator("json", PlayerbotGroupEventSchema), async (c) => {
   const event = c.req.valid("json");
   const db = pool();
+  const { schemas } = resolveCoreDialect();
   const [mappedRows] = await db.execute<MapRow[]>(
     `SELECT sp.soul_id, ch.name AS character_name
      FROM soul_playerbot sp
-     JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+     JOIN ${schemas.characters}.characters ch ON ch.guid = sp.character_guid
      WHERE sp.character_guid = ? LIMIT 1`,
     [event.character_guid],
   );
@@ -192,7 +263,7 @@ const ChatSchema = z.object({
   character_guid: z.number().int().positive().optional(),
   char_name: z.string().min(1).max(32),
   // For random-bot fallback: their character's race/class/level inform the prompt.
-  char_race: z.number().int().min(0).max(11).optional(),
+  char_race: z.number().int().min(0).max(32).optional(),
   char_class: z.number().int().min(0).max(11).optional(),
   char_level: z.number().int().min(1).max(80).optional(),
   // Present for DIRECTED chat (whisper / near-bot say). When both this and a
@@ -210,6 +281,7 @@ const ChatSchema = z.object({
   channel: z.enum(["say", "yell", "general", "lfg", "trade", "party", "whisper"]).default("say"),
   group_intent: z.enum(["invite", "accept", "follow", "role", "queue", "leave", "status"]).optional(),
   group_correlation_id: z.string().uuid().optional(),
+  group_context: PlayerbotGroupContextSchema.optional(),
   zone_id: z.number().int().nonnegative().optional(),
   humans_online: z.number().int().nonnegative().max(10000).default(1),
   overnight_simulation: z.boolean().default(false),
@@ -250,6 +322,7 @@ const CHANNEL_GUIDE: Record<string, string> = {
 playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
   const req = c.req.valid("json");
   const db = pool();
+  const dialectCfg = resolveCoreDialect();
 
   let mappedSoulId: number | undefined;
   let canonicalReceiver = canonicalizePlayerbotLookupName(req.char_name);
@@ -257,7 +330,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     const [mappedRows] = await db.execute<MapRow[]>(
       `SELECT sp.soul_id, ch.name AS character_name
        FROM soul_playerbot sp
-       JOIN acore_characters.characters ch ON ch.guid = sp.character_guid
+       JOIN ${dialectCfg.schemas.characters}.characters ch ON ch.guid = sp.character_guid
        WHERE sp.character_guid = ? LIMIT 1`,
       [req.character_guid],
     );
@@ -288,28 +361,49 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     );
     const soul = souls[0];
     if (soul) {
+      const classifiedGroupIntent =
+        !req.proactive && req.group_context && req.original_msg
+          ? classifyPlayerbotGroupIntent(req.original_msg)
+          : null;
+      const autoGroupAction =
+        classifiedGroupIntent && req.group_context
+          ? dialectCfg.dialect === "forever"
+            ? buildForeverPlayerbotGroupAction(classifiedGroupIntent, req.group_context)
+            : buildPlayerbotGroupAction(classifiedGroupIntent, req.group_context)
+          : null;
+      const mergedHint = [
+        req.hint,
+        autoGroupAction ? playerbotGroupPromptHint(autoGroupAction) : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      const effectiveGroupIntent = req.group_intent ?? classifiedGroupIntent?.kind;
+      const effectiveCorrelationId =
+        req.group_correlation_id ?? (autoGroupAction ? randomUUID() : undefined);
+
       const result = await buildConversation(db, {
         soul,
         player_guid: req.player_guid,
         player_name: req.player_name ?? "a stranger",
         player_message: req.original_msg,
         proactive: req.proactive,
-        promptHint: req.hint || undefined,
+        promptHint: mergedHint || undefined,
         systemProfile: playerProfile ? profilePrompt(playerProfile) : undefined,
-        actionMode: "none", // playerbots are driven by mod-playerbots, not creature actions
-        speakerDescriptor: `a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
+        actionMode: "none", // playerbots are driven by mod-playerbots / PlayerbotV2, not creature actions
+        speakerDescriptor: `a real player-character in ${dialectCfg.gameLabel} speaking in the ${req.channel} channel.`,
         channelGuide: CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
-        correlationId: req.group_correlation_id,
+        correlationId: effectiveCorrelationId,
       });
-      if (req.group_intent) {
+      if (effectiveGroupIntent) {
         await recordSoulActivity(db, {
           eventType: "group.intent",
           source: "group",
           soulId: soul.id,
           playerPresent: true,
           correlationId: result.correlationId,
-          summary: `${soul.name} interpreted a natural-language ${req.group_intent} request.`,
-          detail: { intent: req.group_intent },
+          summary: `${soul.name} interpreted a natural-language ${effectiveGroupIntent} request.`,
+          detail: { intent: effectiveGroupIntent },
         });
       }
       return c.json({
@@ -323,6 +417,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
         tokens_in: result.tokensIn,
         tokens_out: result.tokensOut,
         correlation_id: result.correlationId,
+        ...(autoGroupAction ? { group_action: autoGroupAction } : {}),
       });
     }
     // fall through to persona-only if the soul row vanished
@@ -349,15 +444,16 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
   }
 
   if (!personaText) {
-    const race = RACE_NAMES[req.char_race ?? 1] ?? "Human";
-    const cls = CLASS_NAMES[req.char_class ?? 1] ?? "Warrior";
+    const race = dialectCfg.raceNames[req.char_race ?? 1] ?? RACE_NAMES[req.char_race ?? 1] ?? "Human";
+    const cls = dialectCfg.classNames[req.char_class ?? 1] ?? CLASS_NAMES[req.char_class ?? 1] ?? "Warrior";
     const lvl = req.char_level ?? 1;
+    const veteranLevel = dialectCfg.dialect === "forever" ? 55 : 70;
     personaText = JSON.stringify({
       name: req.char_name,
       race,
       class: cls,
       level: lvl,
-      vibe: lvl >= 70 ? "veteran adventurer, jaded but steady"
+      vibe: lvl >= veteranLevel ? "veteran adventurer, jaded but steady"
             : lvl >= 30 ? "mid-level grinder, busy with the grind"
             : "fresh-faced, learning the ropes",
     });
@@ -402,7 +498,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
   }
 
   const system = [
-    `You are ${speakerName}, a real player-character in WoW: WotLK speaking in the ${req.channel} channel.`,
+    `You are ${speakerName}, a real player-character in ${dialectCfg.gameLabel} speaking in the ${req.channel} channel.`,
     playerProfile ? profilePrompt(playerProfile) : `Use concise, ordinary MMO player chat. Do not pretend to be an identifiable real person.`,
     `Respond to what was said to you. Don't open with "Hello" or "Greetings" unless the prior message demands it.`,
     CHANNEL_GUIDE[req.channel] ?? CHANNEL_GUIDE.say,
@@ -416,7 +512,7 @@ playerbotRoute.post("/chat", zValidator("json", ChatSchema), async (c) => {
     : [
         `Compose one brief ${req.channel} post that fits your stable profile and current character.`,
         req.char_level ? `Character level: ${req.char_level}.` : "",
-        req.char_class ? `Class: ${CLASS_NAMES[req.char_class] ?? "adventurer"}.` : "",
+        req.char_class ? `Class: ${dialectCfg.classNames[req.char_class] ?? CLASS_NAMES[req.char_class] ?? "adventurer"}.` : "",
         req.zone_id != null ? `Current zone id: ${req.zone_id}.` : "",
         req.hint ? `Current event context: ${req.hint}` : "",
         `Prefer practical game talk, a question, a small achievement, group interest, or mild off-topic chat.`,

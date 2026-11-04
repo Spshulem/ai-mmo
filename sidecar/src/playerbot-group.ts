@@ -271,7 +271,11 @@ export function buildPlayerbotGroupResponse(
   });
 }
 
-export function playerbotGroupPromptHint(action: PlayerbotGroupAction): string {
+export function playerbotGroupPromptHint(action: {
+  acknowledgement: string;
+  chat_command: string | null;
+  fanout_limit: number;
+}): string {
   return [
     "Respond in character, but do not claim an action succeeded before its acknowledgement.",
     action.acknowledgement,
@@ -282,4 +286,238 @@ export function playerbotGroupPromptHint(action: PlayerbotGroupAction): string {
       ? `The adapter may fan this verified command out to at most ${action.fanout_limit} eligible mapped nearby bots.`
       : "The adapter targets only the addressed mapped bot.",
   ].join(" ");
+}
+
+// ---------- WoW Forever (PlayerbotV2) closed command surface ----------------
+// Verified against PlayerbotV2's PlayerbotAPI.cpp, LfgBotFill.h, and
+// BotCommandParser.cpp (IsAuthorized + /setrole). Model-authored text is still
+// never executable; only this closed enum can cross back to C++.
+
+export const ForeverPlayerbotGroupCommandSchema = z.enum([
+  "invite",
+  "accept",
+  "lfg_fill",
+  "follow",
+  "leave",
+  "setrole tank",
+  "setrole healer",
+  "setrole dps",
+  "setrole clear",
+]);
+export type ForeverPlayerbotGroupCommand = z.infer<typeof ForeverPlayerbotGroupCommandSchema>;
+
+export const ForeverPlayerbotGroupActionSchema = z.object({
+  intent: PlayerbotGroupIntentSchema,
+  chat_command: ForeverPlayerbotGroupCommandSchema.nullable(),
+  completion: PlayerbotGroupCompletionSchema,
+  acknowledgement: z.string().min(1).max(240),
+  timeout_ms: z.number().int().min(500).max(5_000),
+  fanout_limit: z.number().int().min(1).max(4),
+  follow_after_group: z.boolean(),
+});
+export type ForeverPlayerbotGroupAction = z.infer<typeof ForeverPlayerbotGroupActionSchema>;
+
+export const ForeverPlayerbotGroupActionResponseSchema = z.object({
+  say: z.string().min(1).max(500),
+  group_action: ForeverPlayerbotGroupActionSchema,
+});
+export type ForeverPlayerbotGroupActionResponse = z.infer<
+  typeof ForeverPlayerbotGroupActionResponseSchema
+>;
+
+export function buildForeverPlayerbotGroupAction(
+  intentInput: PlayerbotGroupIntent,
+  context: PlayerbotGroupContext,
+): ForeverPlayerbotGroupAction {
+  const intent = PlayerbotGroupIntentSchema.parse(intentInput);
+  context = PlayerbotGroupContextSchema.parse(context);
+  let action: ForeverPlayerbotGroupAction;
+
+  switch (intent.kind) {
+    case "invite":
+      action = {
+        intent,
+        chat_command: context.grouped || context.bot_in_other_group ? null : "invite",
+        completion: "grouped",
+        acknowledgement: context.grouped
+          ? "We are already in a party together."
+          : context.bot_in_other_group
+            ? "I already belong to another party and cannot invite you."
+            : "I will send you a party invitation.",
+        timeout_ms: 4_000,
+        fanout_limit: 1,
+        follow_after_group: false,
+      };
+      break;
+    case "accept":
+      action = {
+        intent,
+        chat_command: context.grouped || context.bot_in_other_group ? null : "accept",
+        completion: "grouped",
+        acknowledgement: context.grouped
+          ? "I am already in your party."
+          : context.bot_in_other_group
+            ? "I already belong to another party and will not abandon its leader."
+            : "I will join your party if an invite or open party slot is available.",
+        timeout_ms: 5_000,
+        fanout_limit: 1,
+        follow_after_group: false,
+      };
+      break;
+    case "follow":
+      if (context.grouped && context.sender_is_leader && context.allow_all_proven) {
+        action = {
+          intent,
+          chat_command: "follow",
+          completion: "following",
+          acknowledgement: "You lead our party and have command authority; I will follow you.",
+          timeout_ms: 4_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      } else if (context.grouped) {
+        action = {
+          intent,
+          chat_command: null,
+          completion: "guidance",
+          acknowledgement: context.sender_is_leader
+            ? "I am bound to another owner and cannot take follow orders without owner authority."
+            : "Only my current party leader can direct my follow behavior.",
+          timeout_ms: 1_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      } else if (context.bot_in_other_group) {
+        action = {
+          intent,
+          chat_command: null,
+          completion: "guidance",
+          acknowledgement: "I already belong to another party and cannot follow you.",
+          timeout_ms: 1_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      } else {
+        action = {
+          intent,
+          chat_command: "accept",
+          completion: "follow_after_group",
+          acknowledgement:
+            "I will join your party first and follow once party leadership and authority are verified.",
+          timeout_ms: 5_000,
+          fanout_limit: 1,
+          follow_after_group: true,
+        };
+      }
+      break;
+    case "role": {
+      const roleCommand =
+        intent.role === "tank"
+          ? ("setrole tank" as const)
+          : intent.role === "healer"
+            ? ("setrole healer" as const)
+            : intent.role === "damage"
+              ? ("setrole dps" as const)
+              : ("setrole clear" as const);
+      if (context.grouped && context.sender_is_leader && context.allow_all_proven) {
+        action = {
+          intent,
+          chat_command: roleCommand,
+          completion: "status",
+          acknowledgement:
+            intent.role === "auto"
+              ? "I will clear my pinned role override and return to my spec role."
+              : `I will switch my party role override to ${intent.role}.`,
+          timeout_ms: 3_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      } else {
+        action = {
+          intent,
+          chat_command: null,
+          completion: "guidance",
+          acknowledgement: context.grouped
+            ? "Only an authorized party leader can override my role."
+            : "Group with me first so an authorized party leader can assign my role.",
+          timeout_ms: 1_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      }
+      break;
+    }
+    case "queue":
+      if (context.bot_in_other_group) {
+        action = {
+          intent,
+          chat_command: null,
+          completion: "guidance",
+          acknowledgement: "I already belong to another party and will not start a competing group fill.",
+          timeout_ms: 1_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      } else if (context.grouped && (!context.sender_is_leader || context.member_count >= 5 || context.in_dungeon)) {
+        action = {
+          intent,
+          chat_command: null,
+          completion: "guidance",
+          acknowledgement: !context.sender_is_leader
+            ? "Only the party leader can fill the party or queue Group Finder."
+            : context.in_dungeon
+              ? "Our party is already inside a dungeon."
+              : "Our five-player party is already full; the party leader can queue Group Finder.",
+          timeout_ms: 1_000,
+          fanout_limit: 1,
+          follow_after_group: false,
+        };
+      } else {
+        action = {
+          intent,
+          chat_command: "lfg_fill",
+          completion: "party_filled",
+          acknowledgement:
+            "I will ask PlayerbotV2 to fill open party roles with level-matched companions; the human leader chooses the dungeon.",
+          timeout_ms: 5_000,
+          fanout_limit: 4,
+          follow_after_group: false,
+        };
+      }
+      break;
+    case "leave":
+      action = {
+        intent,
+        chat_command: context.grouped && context.allow_all_proven ? "leave" : null,
+        completion: context.grouped && !context.allow_all_proven ? "guidance" : "ungrouped",
+        acknowledgement: !context.grouped
+          ? "I am not currently in a party."
+          : !context.allow_all_proven
+            ? "Only my owner or authorized leader can dismiss me from the party."
+            : "I will leave the party cleanly.",
+        timeout_ms: context.grouped && context.allow_all_proven ? 4_000 : 1_000,
+        fanout_limit: 1,
+        follow_after_group: false,
+      };
+      break;
+    case "status":
+      action = {
+        intent,
+        chat_command: null,
+        completion: "status",
+        acknowledgement: context.in_dungeon
+          ? "The party is inside a dungeon."
+          : context.in_lfg
+            ? "The party is listed in Group Finder."
+            : context.grouped
+              ? `The party has ${context.member_count} members and is not currently queued.`
+              : "I am not currently in a party.",
+        timeout_ms: 1_000,
+        fanout_limit: 1,
+        follow_after_group: false,
+      };
+      break;
+  }
+
+  return ForeverPlayerbotGroupActionSchema.parse(action);
 }

@@ -21,6 +21,10 @@ export function pool(): mysql.Pool {
   return _pool;
 }
 
+export function setPoolForTests(mockPool: mysql.Pool | null): void {
+  _pool = mockPool;
+}
+
 export async function closePool(): Promise<void> {
   if (_pool) {
     await _pool.end();

@@ -607,6 +607,23 @@ export interface SoulProgramResponse {
       reason: string;
     }>;
   };
+  v2_plan?: {
+    personality: {
+      skill_tier: 0 | 1 | 2 | 3;
+      verbosity: 0 | 1 | 2 | 3 | 4;
+      aggression: 0 | 1 | 2 | 3;
+      risk_tolerance: 0 | 1 | 2 | 3;
+      politeness: 0 | 1 | 2;
+      loyalty: 0 | 1 | 2;
+      activity_pref: number;
+      response_delay_ms: number;
+      response_jitter_ms: number;
+      mistake_rate: number;
+    };
+    stance_order: "passive" | "flee" | null;
+    expected_non_combat_state: string;
+    expected_combat_state: string;
+  };
   model: string;
   tokens_in?: number;
   tokens_out?: number;
