@@ -7,7 +7,7 @@ local S={
     saysDelivered=0,sayAttempts=0,nextSayAt=0,sayPairTried={},
     attacksProposed=0,attackCooldown={},
     followsProposed=0,nextFollowAt=0,followCooldown={},
-    sequence=0,cursor=0,
+    sequence=0,cursor=0,windowStartedAt=nil,
 }
 AI_MMO.continuous_social_callout=S
 local Chat=AI_MMO.chat_runtime
@@ -239,6 +239,12 @@ function S.tick(players,now)
     if not S.enabled() or (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return nil end
     local N=AI_MMO.native_sessions
     if not N or not N.ready then return nil end
+    if not S.windowStartedAt or now-S.windowStartedAt>=86400 then
+        S.windowStartedAt=now
+        S.whispersDelivered,S.whisperAttempts,S.whisperPairTried=0,0,{}
+        S.saysDelivered,S.sayAttempts,S.sayPairTried=0,0,{}
+        S.attacksProposed,S.followsProposed=0,0
+    end
     if try_wsg_attack(players,now) then return 'wsg_attack' end
     if try_whisper(players,now) then return 'whisper' end
     if try_say(players,now) then return 'say' end

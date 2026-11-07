@@ -105,5 +105,8 @@ assert(S.tick(players,now+2)=='say' and S.saysDelivered==1 and a.selected==b)
 assert(S.tick(players,now+3)=='follow' and #coordCalls==2 and coordCalls[2].bot==4 and coordCalls[2].msg=='follow me')
 -- Once 1 whisper & 1 say delivered and WSG/follow on cooldown, tick is a no-op.
 assert(S.tick(players,now+4)==nil)
+-- After 24h rolling window elapses, bounded daily counters reset for the new 24h window.
+assert(S.tick(players,now+86400)=='wsg_attack')
+assert(S.whispersDelivered==0 and S.saysDelivered==0 and S.attacksProposed==1)
 
 print('PASS continuous social callout: stage2 gate, WSG attack priority, single whisper/say cap, follow callout')

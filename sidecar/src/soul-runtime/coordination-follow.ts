@@ -91,5 +91,5 @@ export async function inspectCoordinationFollows(db:Pick<Pool,'query'>,window:{f
     }catch{}
     return true;
   });
-  return summarizeCoordinationFollows(bootRows,window);
+  return {...summarizeCoordinationFollows(bootRows,window),truncated:rows.length>1000};
 }

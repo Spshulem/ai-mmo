@@ -102,7 +102,7 @@ export async function inspectChatDeliveries(db:Pick<Pool,'query'>,window:{fromMs
     }catch{}
     return true;
   });
-  const speech=summarizeChatDeliveries(bootRows,window),follow=await inspectCoordinationFollows(db,window);
+  const speech={...summarizeChatDeliveries(bootRows,window),truncated:rows.length>1000},follow=await inspectCoordinationFollows(db,window);
   const complete=speech.targeted_whisper_native_dispatches>0&&speech.public_say_native_dispatches>0&&
     speech.own_committed_reassessments===speech.targeted_whisper_native_dispatches+speech.public_say_native_dispatches&&
     follow.grounded_action_links+attack.grounded_action_links>0&&!speech.truncated&&!follow.truncated&&!attack.truncated&&
