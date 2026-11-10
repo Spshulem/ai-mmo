@@ -46,6 +46,10 @@ export const BotStateSchema = PlayerRefSchema.extend({
   in_instance: z.boolean().default(false),
   moving: z.boolean().default(false),
   role: z.enum(["tank", "healer", "damage", "unknown"]).default("unknown"),
+  // Social callouts (09_continuous_social_callout.lua idle_cohort_bot): IsAlive()
+  // and InBattleground(). Absent: alive = hp_pct > 0, not in a battleground.
+  alive: z.boolean().optional(),
+  in_battleground: z.boolean().optional(),
 });
 export type BotState = z.infer<typeof BotStateSchema>;
 
