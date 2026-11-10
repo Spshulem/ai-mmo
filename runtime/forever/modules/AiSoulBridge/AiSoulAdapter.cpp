@@ -9,17 +9,21 @@
 #include "Config.h"
 #include "Creature.h"
 #include "CreatureData.h"
+#include "DatabaseEnv.h"
 #include "Errors.h" // Required before rapidjson in TrinityCore (RAPIDJSON_ASSERT -> WPAssert)
+#include "GameObject.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Log.h"
+#include "Mail.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "MotionMaster.h"
 #include "MovementDefines.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "QuaternionData.h"
 #include "QuestDef.h"
 #include "SharedDefines.h"
 #include "UnitDefines.h"
@@ -62,7 +66,7 @@ constexpr std::uint64_t kHelloRefreshMs      = 5ULL * 60ULL * 1000ULL;
 // Features this adapter owns; the legacy Bridge path for each returns early.
 constexpr char const* kOwnedFeatures[] = {
     "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
-    "bot_chat", "group", "social", "public_chat", "population", "program",
+    "bot_chat", "group", "social", "public_chat", "population", "program", "economy",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -371,7 +375,7 @@ void Adapter::ApplyResponse(std::string const& body)
     }
 }
 
-void Adapter::Report(std::string const& actionId, bool ok, char const* error)
+void Adapter::Report(std::string const& actionId, bool ok, char const* error, std::string const& dataJson)
 {
     rapidjson::StringBuffer buf;
     Writer w(buf);
@@ -382,6 +386,11 @@ void Adapter::Report(std::string const& actionId, bool ok, char const* error)
     if (!ok && error)
     {
         w.Key("error"); w.String(error);
+    }
+    if (!dataJson.empty())
+    {
+        w.Key("data");
+        w.RawValue(dataJson.c_str(), dataJson.size(), rapidjson::kObjectType);
     }
     w.EndObject();
     Emit(Finish(buf));
@@ -450,6 +459,7 @@ void Adapter::Execute(std::string const& actionJson)
     };
 
     char const* error = nullptr;
+    std::string resultData;
     if (kind == "adapter.config")
     {
         soulCreatures_.clear();
@@ -612,11 +622,87 @@ void Adapter::Execute(std::string const& actionJson)
         }
 #endif
     }
+    else if (kind == "player.money")
+    {
+        Player* player = FindPlayer(GuidField(a, "player"));
+        auto it = a.FindMember("delta_copper");
+        std::int64_t const delta = (it != a.MemberEnd() && it->value.IsInt64()) ? it->value.GetInt64() : 0;
+        if (!player)
+            error = "target_unavailable";
+        else if (delta < 0 && player->GetMoney() < static_cast<std::uint64_t>(-delta))
+        {
+            error = "insufficient_funds";
+            resultData = R"({"coinage":)" + std::to_string(player->GetMoney()) + "}";
+        }
+        else if (!player->ModifyMoney(delta, false))
+            error = "money_limit";
+    }
+    else if (kind == "player.mail")
+    {
+        std::uint64_t const guid = GuidField(a, "player");
+        std::uint64_t const copper = GuidField(a, "copper");
+        if (!guid)
+            error = "target_unavailable";
+        else
+        {
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            MailDraft(StringField(a, "subject"), StringField(a, "body"))
+                .AddMoney(copper)
+                .SendMailTo(trans, MailReceiver(FindPlayer(guid), static_cast<ObjectGuid::LowType>(guid)),
+                            MailSender(MAIL_NORMAL, UI64LIT(0), MAIL_STATIONERY_DEFAULT));
+            CharacterDatabase.CommitTransaction(trans);
+        }
+    }
+    else if (kind == "player.teleport")
+    {
+        Player* player = FindPlayer(GuidField(a, "player"));
+        if (!player)
+            error = "target_unavailable";
+        else if (!player->TeleportTo(static_cast<std::uint32_t>(NumberField(a, "map", 0.0)),
+                                     static_cast<float>(NumberField(a, "x", 0.0)), static_cast<float>(NumberField(a, "y", 0.0)),
+                                     static_cast<float>(NumberField(a, "z", 0.0)), static_cast<float>(NumberField(a, "o", 0.0))))
+            error = "teleport_failed";
+    }
+    else if (kind == "world.spawn_object")
+    {
+        Player* player = FindPlayer(GuidField(a, "near_player"));
+        Map* map = player ? player->GetMap() : nullptr;
+        float const o = static_cast<float>(NumberField(a, "o", 0.0));
+        Position const pos(static_cast<float>(NumberField(a, "x", 0.0)), static_cast<float>(NumberField(a, "y", 0.0)),
+                           static_cast<float>(NumberField(a, "z", 0.0)), o);
+        GameObject* go = (map && map->GetId() == static_cast<std::uint32_t>(NumberField(a, "map", -1.0)))
+            ? GameObject::CreateGameObject(static_cast<std::uint32_t>(NumberField(a, "entry", 0.0)), map, pos,
+                                           QuaternionData::fromEulerAnglesZYX(o, 0.0f, 0.0f), 255, GO_STATE_READY)
+            : nullptr;
+        if (!go || !map->AddToMap(go))
+        {
+            delete go;
+            error = "spawn_failed";
+        }
+        else
+        {
+            std::uint64_t const handle = go->GetGUID().GetCounter();
+            spawnedObjects_[handle] = SpawnedObject{ map->GetId(), map->GetInstanceId(), go->GetGUID() };
+            resultData = R"({"guid":)" + std::to_string(handle) + "}";
+        }
+    }
+    else if (kind == "world.despawn_object")
+    {
+        auto it = spawnedObjects_.find(GuidField(a, "guid"));
+        Map* map = it != spawnedObjects_.end() ? sMapMgr->FindMap(it->second.map_id, it->second.instance_id) : nullptr;
+        GameObject* go = map ? map->GetGameObject(it->second.guid) : nullptr;
+        if (it != spawnedObjects_.end())
+            spawnedObjects_.erase(it);
+        if (!go)
+            error = "target_unavailable";
+        else
+            go->Delete();
+    }
     else
         error = "unsupported_action";
 
     if (ack && !id.empty())
-        Report(id, error == nullptr, error);
+        Report(id, error == nullptr, error, resultData);
 }
 
 // ---------- world snapshot (world thread) ------------------------------------
@@ -884,6 +970,21 @@ void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* 
             if (Player const* member = ref.GetSource())
                 w.Uint64(member->GetGUID().GetCounter());
     w.EndArray();
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnShopCommand(Player* player, std::string const& text)
+{
+    if (!Enabled() || !player)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.command");
+    WritePlayer(w, "player", player);
+    std::string const trimmed = text.substr(0, 500);
+    Str(w, "text", trimmed);
     w.EndObject();
     Emit(Finish(buf));
 }

@@ -16,6 +16,7 @@
 
 #include "AiSoulHttpClient.h"
 #include "Define.h"
+#include "ObjectGuid.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -59,6 +60,8 @@ public:
     void OnQuestStatusChange(Player* player, std::uint32_t questId);
     void OnChat(Player* player, char const* channel, std::string const& text, Player* target);
     void OnPartyChat(Player* player, std::string const& text, Group const* group);
+    // ".shop ..." / ".econ ..." from the command script (world thread).
+    void OnShopCommand(Player* player, std::string const& text);
 
     // Observed party-command outcome from Bridge::TickPendingGroupOutcomes (world thread).
     void OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char const* outcome,
@@ -102,6 +105,13 @@ private:
         std::uint32_t instance_id = 0;
     };
 
+    struct SpawnedObject
+    {
+        std::uint32_t map_id      = 0;
+        std::uint32_t instance_id = 0;
+        ObjectGuid    guid;
+    };
+
     void Emit(std::string eventJson);
     void WorkerLoop();
     void Submit(Request&& request);
@@ -111,7 +121,7 @@ private:
     void Snapshot();
     void ApplyResponse(std::string const& body);
     void Execute(std::string const& actionJson);
-    void Report(std::string const& actionId, bool ok, char const* error);
+    void Report(std::string const& actionId, bool ok, char const* error, std::string const& dataJson = {});
 
     Player*   FindPlayer(std::uint64_t guidLow) const;
     Creature* FindCreature(std::uint64_t spawnId) const;
@@ -141,6 +151,7 @@ private:
     // World-thread-only state
     std::unordered_set<std::uint64_t> soulCreatures_;
     std::vector<DelayedAction>        delayed_;
+    std::unordered_map<std::uint64_t, SpawnedObject> spawnedObjects_;
     bool          configured_      = false;
     bool          eventsInFlight_  = false;
     bool          pollInFlight_    = false;

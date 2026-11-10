@@ -3,7 +3,10 @@
 
 #include "AiSoulAdapter.h"
 #include "AiSoulBridge.h"
+#include "Chat.h"
+#include "ChatCommand.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 
@@ -97,10 +100,38 @@ public:
     }
 };
 
+// ".shop ..." and ".econ ..." forward to the sidecar's economy controller.
+class ai_soul_bridge_commands : public CommandScript
+{
+public:
+    ai_soul_bridge_commands() : CommandScript("ai_soul_bridge_commands") { }
+
+    std::span<Trinity::ChatCommands::ChatCommandBuilder const> GetCommands() const override
+    {
+        using namespace Trinity::ChatCommands;
+        static ChatCommandTable commandTable =
+        {
+            { "shop", HandleShop, rbac::RBAC_PERM_COMMAND_HELP, Console::No },
+            { "econ", HandleShop, rbac::RBAC_PERM_COMMAND_HELP, Console::No },
+        };
+        return commandTable;
+    }
+
+    static bool HandleShop(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+    {
+        Player* player = handler->GetPlayer();
+        if (!player || !AiSoul::Adapter::Instance().Owns("economy"))
+            return false;
+        AiSoul::Adapter::Instance().OnShopCommand(player, ".shop " + std::string(args));
+        return true;
+    }
+};
+
 } // namespace
 
 void AddSC_ai_soul_bridge()
 {
     new ai_soul_bridge_world();
     new ai_soul_bridge_player();
+    new ai_soul_bridge_commands();
 }
