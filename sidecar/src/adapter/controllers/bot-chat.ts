@@ -1,21 +1,44 @@
-// Humans talking to soul bots: whispers (with natural-language party control),
-// /say naming a nearby bot, and questions in party chat. Also rewrites a mapped
-// bot's own /say line on 3.3.5, where the engine holds the line back first.
+// Humans talking to soul bots (port of lua/scripts/playerbot_bridge.lua):
+//  - directed /say: the human's SELECTED player within 25 yd, 8 s per human;
+//  - whispers: duel -> activity -> group-offer acceptance -> group plan ->
+//    /playerbot/chat -> whisper reply -> delivery outcome -> re-plan against
+//    fresh engine state, then dispatch;
+//  - enrolled bots (soul authority) decide through soul-authority.ts instead;
+//  - a mapped bot's own held-back /say (3.3.5 adapter only) gets a soul rewrite.
+// Party/raid/battleground chat is not handled here: 3.3.5 LIVE does not register
+// HandleGroupChat; group traffic belongs to coordination (F4).
 //
-// Replies for one (bot, player) pair run strictly in order, four deep, so the
-// soul's memory rows stay in conversation order.
+// Conversation requests run strictly in order per (player, bot) pair, at most
+// four per pair and 32 overall, so the soul's memory rows stay in order.
 
+import { randomUUID } from "node:crypto";
 import { featureRoutes } from "../feature-routes.ts";
+import { accept, attend, attending, capture, currentPlayer, isAcceptance, near, resolve, type ActorRef } from "../chat-runtime.ts";
+import { acked, generationOf, heardContext, readAuthority } from "../chat-observe.ts";
+import { classifyGroupRequest, dispatchGroup, planGroup, type GroupPlan } from "../group-dispatch.ts";
 import type { EventOf, PlayerRef } from "../protocol.ts";
+import type { PlayerbotGroupIntent } from "../../playerbot-group.ts";
 import { callRoute, type AdapterContext, type Controller } from "../runtime.ts";
 import { soulForBot } from "../bot-souls.ts";
+import { activityDescriber, activityReply } from "../soul-activity.ts";
+import { authorityEnabled, handleAuthority } from "../soul-authority.ts";
+import { handleDuel } from "../soul-duel.ts";
+import { observe } from "../v2.ts";
 import { distance, worldView } from "../world-state.ts";
 
-const PAIR_QUEUE_DEPTH = 4;
-const SAY_NAME_RANGE = 25;
-const SAY_NEAREST_RANGE = 12;
-const SAY_REWRITE_RANGE = 35;
-const NO_ANSWER = "I could not form an answer just now.";
+export const MAX_CHAT_QUEUE_DEPTH = 4;
+export const MAX_CHAT_QUEUED = 32;
+export const DIRECTED_SAY_RANGE = 25;
+export const DIRECTED_SAY_COOLDOWN_MS = 8_000;
+const OVERRIDE_RANGE = 35;
+
+export const BRIDGE_LINES = {
+  missed: "sorry, missed that - try again?",
+  catching_up: "one sec, catching up",
+} as const;
+
+const GROUP_PENDING_NOTE =
+  " Do not claim the action has already succeeded; describe it as pending until the observed-state follow-up.";
 
 const CLASS_WORDS: Record<number, string> = {
   1: "warrior", 2: "paladin", 3: "hunter", 4: "rogue", 5: "priest", 6: "DK",
@@ -28,17 +51,20 @@ type WhisperIntent =
 
 export function classifyWhisperIntent(message: string): WhisperIntent {
   const lower = message.toLowerCase();
-  if (/boost|carry|run me/.test(lower)) return "boost_request";
-  if (/heal|rez|res /.test(lower)) return "heal_request";
-  if (/port|portal|teleport/.test(lower)) return "port_request";
-  if (/trade|buy|sell|wts|wtb/.test(lower)) return "trade_inquiry";
-  if (/group|party|invite|inv /.test(lower)) return "group_request";
+  if (lower.includes("boost") || lower.includes("carry") || lower.includes("run me")) return "boost_request";
+  if (lower.includes("heal") || lower.includes("rez") || lower.includes("res ")) return "heal_request";
+  if (lower.includes("port") || lower.includes("portal") || lower.includes("teleport")) return "port_request";
+  if (lower.includes("trade") || lower.includes("buy") || lower.includes("sell") || lower.includes("wts") || lower.includes("wtb")) {
+    return "trade_inquiry";
+  }
+  if (lower.includes("group") || lower.includes("party") || lower.includes("invite") || lower.includes("inv ")) return "group_request";
   if (lower.includes("?")) return "question";
   return "smalltalk";
 }
 
+/** INTENT_PROMPTS with every %s replaced by the class word and every %d by the level, as 3.3.5 does. */
 export function whisperHint(message: string, bot: PlayerRef): string {
-  const cls = CLASS_WORDS[bot.class] ?? "adventurer";
+  const cls = CLASS_WORDS[bot.class || 1] ?? "adventurer";
   const lvl = bot.level || 1;
   switch (classifyWhisperIntent(message)) {
     case "boost_request":
@@ -58,163 +84,356 @@ export function whisperHint(message: string, bot: PlayerRef): string {
   }
 }
 
-function isCommandLike(text: string): boolean {
-  return /^[.;/!]/.test(text.trimStart());
+// ---------- conversation queue ----------
+
+type Reply = (ctx: AdapterContext, status: number, json: Record<string, unknown> | null) => Promise<void>;
+
+interface Lane {
+  running: boolean;
+  items: Array<{ body: Record<string, unknown>; reply: Reply }>;
 }
 
-interface ChatReply {
-  say?: string;
-  correlation_id?: string;
-  group_action?: {
-    chat_command: string | null;
-    completion: string;
-    acknowledgement: string;
-    timeout_ms: number;
-    fanout_limit: number;
-    follow_after_group: boolean;
-  };
+interface Queues {
+  lanes: Map<string, Lane>;
+  total: number;
 }
 
-/** Run `work` after earlier work for the same pair; drop when four are waiting. */
-function enqueuePair(ctx: AdapterContext, bot: number, player: number, work: (bg: AdapterContext) => Promise<void>): boolean {
-  const lanes = ctx.state("bot-chat-lanes", () => new Map<string, { depth: number; tail: Promise<void> }>());
-  const key = `${bot}:${player}`;
-  const lane = lanes.get(key) ?? { depth: 0, tail: Promise.resolve() };
-  if (lane.depth >= PAIR_QUEUE_DEPTH) return false;
-  lane.depth += 1;
-  lanes.set(key, lane);
-  ctx.background("bot-chat", async (bg) => {
-    const previous = lane.tail;
-    let release!: () => void;
-    lane.tail = new Promise<void>((resolve) => { release = resolve; });
-    try {
-      await previous;
-      await work(bg);
-    } finally {
-      lane.depth -= 1;
-      if (lane.depth === 0) lanes.delete(key);
-      release();
-    }
-  });
+function queues(ctx: AdapterContext): Queues {
+  return ctx.state("bot-chat-queues", () => ({ lanes: new Map<string, Lane>(), total: 0 }));
+}
+
+/** ConversationKey(speaker, addressingPlayer): "player:bot". */
+function conversationKey(bot: number, player: number): string {
+  return `${player}:${bot}`;
+}
+
+/** EnqueueConversation: false (backpressure) when 32 are queued overall or four for this pair. */
+export function enqueueConversation(ctx: AdapterContext, key: string, body: Record<string, unknown>, reply: Reply): boolean {
+  const q = queues(ctx);
+  if (q.total >= MAX_CHAT_QUEUED) return false;
+  const lane = q.lanes.get(key) ?? { running: false, items: [] };
+  if (lane.items.length >= MAX_CHAT_QUEUE_DEPTH) return false;
+  q.lanes.set(key, lane);
+  lane.items.push({ body, reply });
+  q.total += 1;
+  startNext(ctx, key);
   return true;
 }
 
-function chatBody(bot: PlayerRef, soulId: number, player: PlayerRef, channel: string, message: string) {
-  return {
-    soul_id: soulId,
+function startNext(ctx: AdapterContext, key: string): void {
+  const q = queues(ctx);
+  const lane = q.lanes.get(key);
+  if (!lane || lane.running || lane.items.length === 0) return;
+  lane.running = true;
+  const job = lane.items[0]!;
+  ctx.background("bot-chat-conversation", async (bg) => {
+    let status = 0;
+    let json: Record<string, unknown> | null = null;
+    try {
+      const res = await callRoute(featureRoutes.playerbot, "/chat", job.body);
+      status = res.status;
+      json = res.json;
+    } catch (err) {
+      console.error("[adapter] /playerbot/chat failed:", err);
+    }
+    try {
+      await job.reply(bg, status, json);
+    } catch (err) {
+      console.error(`[adapter] conversation callback failed key=${key}:`, err);
+    }
+    lane.items.shift();
+    q.total = Math.max(0, q.total - 1);
+    lane.running = false;
+    if (lane.items.length === 0) q.lanes.delete(key);
+    else startNext(bg, key);
+  });
+}
+
+/** BuildChatBody: a mapped soul's directed request with the public lines it heard. */
+async function chatBody(
+  ctx: AdapterContext,
+  bot: PlayerRef,
+  soulId: number,
+  message: string,
+  channel: "say" | "whisper",
+  player: PlayerRef,
+): Promise<Record<string, unknown>> {
+  const body: Record<string, unknown> = {
     character_guid: bot.guid,
     char_name: bot.name,
-    char_race: bot.race,
-    char_class: Math.min(bot.class, 11),
-    char_level: Math.min(Math.max(bot.level, 1), 80),
-    player_guid: player.guid,
-    player_name: player.name,
     original_msg: message,
     channel,
-    zone_id: bot.zone,
+    soul_id: soulId,
+    player_guid: player.guid,
+    player_name: player.name,
   };
-}
-
-async function handleWhisper(ctx: AdapterContext, event: EventOf<"player.chat">, bot: PlayerRef): Promise<void> {
-  const player = event.player;
-  const soulId = await soulForBot(ctx, bot.guid);
-  if (!soulId) return;
-  enqueuePair(ctx, bot.guid, player.guid, async (bg) => {
-    const body = {
-      ...chatBody(bot, soulId, player, "whisper", event.text),
-      hint: whisperHint(event.text, bot),
-      ...(event.group_context ? { group_context: event.group_context } : {}),
-    };
-    const res = await callRoute<ChatReply>(featureRoutes.playerbot, "/chat", body);
-    const ok = res.status >= 200 && res.status < 300;
-    const reply = ok ? res.json : null;
-    const group = reply?.group_action;
-    bg.emit({ kind: "bot.whisper", bot: bot.guid, to: player.guid, text: reply?.say || group?.acknowledgement || NO_ANSWER });
-    if (group && reply?.correlation_id) {
-      bg.emit({
-        kind: "bot.group",
-        bot: bot.guid,
-        sender: player.guid,
-        chat_command: group.chat_command as never,
-        completion: group.completion,
-        acknowledgement: group.acknowledgement,
-        correlation_id: reply.correlation_id,
-        timeout_ms: group.timeout_ms,
-        fanout_limit: group.fanout_limit,
-        follow_after_group: group.follow_after_group,
-      });
-    }
-  });
-}
-
-/** The bot a human's /say addresses: one named within 25 yd, else the nearest within 12 yd. */
-export async function addressedBot(ctx: AdapterContext, player: PlayerRef, text: string): Promise<PlayerRef | null> {
-  const lower = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  const nearby = worldView(ctx).current.bots
-    .map((b) => ({ b, d: distance(player, b) }))
-    .filter(({ d }) => d <= SAY_NAME_RANGE)
-    .sort((x, y) => x.d - y.d);
-  const named = nearby.filter(({ b }) => b.name.length >= 3 && lower.includes(` ${b.name.toLowerCase()} `));
-  for (const { b } of [...named, ...nearby.filter(({ d }) => d <= SAY_NEAREST_RANGE)]) {
-    if (await soulForBot(ctx, b.guid)) return b;
+  const lines = await heardContext(ctx, bot);
+  const describe = activityDescriber();
+  if (describe) {
+    const activity = await describe(ctx, bot);
+    body.hint = activity;
+    body.activity_context = activity;
+    if (lines.length >= 8) lines.shift();
+    lines.push({ speaker: "Native activity", text: activity });
   }
-  return null;
+  body.context_lines = lines;
+  return body;
 }
 
-async function handleSay(ctx: AdapterContext, event: EventOf<"player.chat">): Promise<void> {
-  if (isCommandLike(event.text)) return;
-  const bot = await addressedBot(ctx, event.player, event.text);
-  if (!bot) return;
-  const soulId = (await soulForBot(ctx, bot.guid))!;
-  enqueuePair(ctx, bot.guid, event.player.guid, async (bg) => {
-    const res = await callRoute<ChatReply>(featureRoutes.playerbot, "/chat", chatBody(bot, soulId, event.player, "say", event.text));
-    if (res.status >= 200 && res.status < 300 && res.json?.say) {
-      bg.emit({ kind: "bot.say", bot: bot.guid, text: res.json.say });
-    }
-  });
+function sayText(status: number, json: Record<string, unknown> | null): string | null {
+  const say = status >= 200 && status < 300 && typeof json?.say === "string" ? json.say : "";
+  return say !== "" ? say : null;
 }
 
-async function handleParty(ctx: AdapterContext, event: EventOf<"player.chat">): Promise<void> {
-  if (!event.text.includes("?") || !event.members?.length) return;
-  const bots = new Map(worldView(ctx).current.bots.map((b) => [b.guid, b]));
-  for (const guid of event.members) {
-    const bot = bots.get(guid);
-    if (!bot || guid === event.player.guid) continue;
-    const soulId = await soulForBot(ctx, guid);
-    if (!soulId) continue;
-    enqueuePair(ctx, guid, event.player.guid, async (bg) => {
-      const res = await callRoute<ChatReply>(featureRoutes.playerbot, "/chat", chatBody(bot, soulId, event.player, "party", event.text));
-      if (res.status >= 200 && res.status < 300 && res.json?.say) {
-        bg.emit({ kind: "bot.party", bot: guid, text: res.json.say });
-      }
-    });
+// ---------- directed /say ----------
+
+function cooldowns(ctx: AdapterContext): Map<number, number> {
+  return ctx.state("bot-chat-directed-say", () => new Map<number, number>());
+}
+
+/**
+ * SelectedSayBot / StillSelected: the human still has `bot` selected and is
+ * within 25 yd in the same scope, read natively (chat_authority on the bot).
+ */
+async function stillSelected(ctx: AdapterContext, player: PlayerRef, bot: PlayerRef): Promise<boolean> {
+  const auth = await readAuthority(ctx, bot, player);
+  return !!auth && auth.peer_selected_guid === bot.guid && auth.near25 === true;
+}
+
+function reemitDirectedSay(ctx: AdapterContext, bot: PlayerRef, player: PlayerRef, text: string): void {
+  // selected_by: the engine delivers only while the human still has the bot selected within 25 yd.
+  ctx.emit({ kind: "bot.say", bot: bot.guid, text, selected_by: player.guid });
+}
+
+async function handleHumanSay(ctx: AdapterContext, event: EventOf<"player.chat">): Promise<void> {
+  const selected = event.selected_guid;
+  const target = selected && selected !== event.player.guid ? currentPlayer(ctx, selected) : null;
+  if (!target) {
+    console.log("[adapter] directed say ignored reason=no_near_selected_player");
     return;
   }
+  const human = event.player.guid;
+  const next = cooldowns(ctx);
+  const now = ctx.now();
+  for (const [guid, deadline] of next) if (deadline <= now) next.delete(guid);
+  if ((next.get(human) ?? 0) > now) {
+    console.log("[adapter] directed say ignored reason=human_cooldown");
+    return;
+  }
+  // Held while the native selection check runs, released if it fails.
+  const deadline = now + DIRECTED_SAY_COOLDOWN_MS;
+  next.set(human, deadline);
+  const playerRef = capture(event.player);
+  const botRef = capture(target);
+  const message = event.text;
+  ctx.background("bot-chat-say", async (bg) => {
+    if (!(await stillSelected(bg, event.player, target))) {
+      if (next.get(human) === deadline) next.delete(human);
+      console.log("[adapter] directed say ignored reason=no_near_selected_player");
+      return;
+    }
+    const correlation = randomUUID();
+    const soulId = await soulForBot(bg, botRef.guid);
+    const player = resolve(bg, playerRef);
+    const bot = resolve(bg, botRef);
+    if (!soulId || !player || !bot || !(await stillSelected(bg, player, bot))) return;
+    attend(bg, bot.guid, 120);
+    console.log(`[adapter] directed say received correlation=${correlation} bot=${bot.guid} bytes=${message.length}`);
+    if (authorityEnabled(bot.guid)) {
+      await handleAuthority(bg, { player, bot, message, channel: "say", decision_id: correlation });
+      return;
+    }
+    if (await handleDuel(bg, player, bot, message, correlation)) return;
+    const status = await activityReply(bg, bot, message);
+    if (status) {
+      reemitDirectedSay(bg, bot, player, status);
+      return;
+    }
+    const body = await chatBody(bg, bot, soulId, message, "say", player);
+    body.conversation_id = correlation;
+    // /say stays on the public-context route, never private pair recall.
+    const queued = enqueueConversation(bg, conversationKey(bot.guid, player.guid), body, async (cb, code, json) => {
+      const p = resolve(cb, playerRef);
+      const b = resolve(cb, botRef);
+      if (!p || !b) {
+        console.log("[adapter] directed say cancelled actor_or_target_changed");
+        return;
+      }
+      reemitDirectedSay(cb, b, p, sayText(code, json) ?? BRIDGE_LINES.missed);
+    });
+    if (!queued) reemitDirectedSay(bg, bot, player, BRIDGE_LINES.catching_up);
+  });
 }
 
-/** 3.3.5: a mapped bot's own /say, held back by the engine, gets a soul rewrite. */
-async function handleBotSay(ctx: AdapterContext, event: EventOf<"bot.chat_out">): Promise<void> {
+// ---------- whispers ----------
+
+async function whisperFromBot(ctx: AdapterContext, bot: PlayerRef, to: PlayerRef, text: string): Promise<boolean> {
+  const result = await acked(ctx, { kind: "bot.whisper", bot: bot.guid, to: to.guid, text });
+  if (!result?.ok) {
+    console.log(`[adapter] whisper delivery failed bot=${bot.name} error=${result?.error ?? "no_result"}`);
+    return false;
+  }
+  return true;
+}
+
+function deliveryOutcome(ctx: AdapterContext, bot: number, correlation: string, outcome: string): void {
+  console.log(`[adapter] whisper outcome correlation=${correlation} bot=${bot} outcome=${outcome}`);
+  ctx.background("bot-chat-whisper-delivery", async () => {
+    try {
+      await callRoute(featureRoutes.playerbot, "/whisper-delivery", { character_guid: bot, correlation_id: correlation, outcome });
+    } catch (err) {
+      console.error("[adapter] /playerbot/whisper-delivery failed:", err);
+    }
+  });
+}
+
+/** Chat.accept with the engine's live state: group membership and shared General. */
+async function acceptance(ctx: AdapterContext, human: PlayerRef, bot: PlayerRef, message: string): Promise<"invite me" | null> {
+  if (!isAcceptance(message)) return null;
+  try {
+    const [botSide, humanSide] = await Promise.all([
+      observe(ctx, bot.guid, generationOf(ctx, bot), ["chat_audience"], { peers: [human.guid] }),
+      observe(ctx, human.guid, generationOf(ctx, human), ["body"]),
+    ]);
+    const audience = botSide.chat_audience ?? {};
+    return accept(ctx, human, bot, message, {
+      bot_in_group: audience.in_group === true,
+      human_in_group: humanSide.body?.in_group === true,
+      shares: Array.isArray(audience.shares) && (audience.shares as number[]).includes(human.guid),
+    });
+  } catch {
+    return null;
+  }
+}
+
+interface GroupDecision {
+  intent: PlayerbotGroupIntent;
+  plan: GroupPlan;
+}
+
+/** group.handle_whisper: classify, then plan against the engine's observed group state. */
+async function groupDecision(ctx: AdapterContext, sender: PlayerRef, bot: PlayerRef, message: string): Promise<GroupDecision | null> {
+  const intent = classifyGroupRequest(message);
+  if (!intent) return null;
+  const auth = await readAuthority(ctx, bot, sender);
+  if (!auth) return null;
+  return { intent, plan: planGroup(ctx.core, intent, auth.group) };
+}
+
+async function handleWhisper(ctx: AdapterContext, event: EventOf<"player.chat">): Promise<void> {
+  const receiverEvent = event.target;
+  if (!receiverEvent || receiverEvent.guid === event.player.guid) return;
+  const senderRef = capture(event.player);
+  const receiverRef = capture(receiverEvent);
+  const message = event.text;
+  ctx.background("bot-chat-whisper", async (bg) => {
+    const correlation = randomUUID();
+    const soulId = await soulForBot(bg, receiverRef.guid);
+    const sender = resolve(bg, senderRef);
+    const receiver = resolve(bg, receiverRef);
+    if (!soulId || !sender || !receiver) return;
+    attend(bg, receiver.guid, 120);
+    if (authorityEnabled(receiver.guid)) {
+      await handleAuthority(bg, {
+        player: sender, bot: receiver, message, channel: "whisper", decision_id: correlation,
+        on_delivery: (o) => deliveryOutcome(bg, receiverRef.guid, correlation, o.delivered ? "native_accepted" : "native_rejected"),
+      });
+      return;
+    }
+    if (await handleDuel(bg, sender, receiver, message, correlation)) return;
+    const status = await activityReply(bg, receiver, message);
+    if (status) {
+      const delivered = await whisperFromBot(bg, receiver, sender, status);
+      deliveryOutcome(bg, receiverRef.guid, correlation, delivered ? "fallback_accepted" : "native_rejected");
+      return;
+    }
+    const accepted = await acceptance(bg, sender, receiver, message);
+    const decision = await groupDecision(bg, sender, receiver, accepted ?? message);
+    console.log(`[adapter] mapped player whisper received bytes=${message.length}`);
+
+    const body = await chatBody(bg, receiver, soulId, message, "whisper", sender);
+    body.conversation_id = correlation;
+    body.hint = whisperHint(message, receiver);
+    if (decision?.plan.acknowledgement) {
+      body.group_intent = decision.intent.kind;
+      body.group_correlation_id = correlation;
+      body.hint = `${body.hint} ${decision.plan.acknowledgement}${GROUP_PENDING_NOTE}`;
+    }
+
+    const replyAndDispatch: Reply = async (cb, code, json) => {
+      const liveSender = resolve(cb, senderRef);
+      const liveReceiver = resolve(cb, receiverRef);
+      if (!liveSender || !liveReceiver) {
+        deliveryOutcome(cb, receiverRef.guid, correlation, "actor_unavailable");
+        return;
+      }
+      const generated = sayText(code, json);
+      const say = generated ?? decision?.plan.acknowledgement ?? BRIDGE_LINES.missed;
+      const delivered = await whisperFromBot(cb, liveReceiver, liveSender, say);
+      deliveryOutcome(cb, receiverRef.guid, correlation,
+        delivered ? (generated ? "native_accepted" : "fallback_accepted") : "native_rejected");
+      if (delivered && decision) {
+        // Re-plan against current native membership before dispatching.
+        const fresh = await groupDecision(cb, liveSender, liveReceiver, accepted ?? message);
+        if (fresh) {
+          await dispatchGroup(cb, { bot: liveReceiver.guid, sender: liveSender.guid, plan: fresh.plan, correlation_id: correlation });
+        }
+      }
+    };
+    const queued = enqueueConversation(bg, conversationKey(receiver.guid, sender.guid), body, replyAndDispatch);
+    if (!queued) await replyAndDispatch(bg, 0, null);
+  });
+}
+
+// ---------- a mapped bot's own /say (3.3.5 adapter) ----------
+
+function reemitSay(ctx: AdapterContext, bot: PlayerRef, text: string): void {
+  if (attending(ctx, bot.guid) || text === "") return;
+  ctx.emit({ kind: "bot.say", bot: bot.guid, text });
+}
+
+function nearestHuman(ctx: AdapterContext, bot: PlayerRef): PlayerRef | undefined {
+  return worldView(ctx).current.humans
+    .filter((h) => near(bot, h, OVERRIDE_RANGE))
+    .sort((a, b) => distance(bot, a) - distance(bot, b))[0];
+}
+
+/**
+ * The engine already held the line (a human within 35 yd, 8 s per bot, half the
+ * time). A bot attending a conversation stays quiet; an unmapped bot gets its
+ * original line back; a mapped one gets its soul's rewrite.
+ */
+function handleBotSay(ctx: AdapterContext, event: EventOf<"bot.chat_out">): void {
   const bot = event.bot;
   const original = event.text;
-  const nearest = worldView(ctx).current.humans
-    .map((h) => ({ h, d: distance(bot, h) }))
-    .filter(({ d }) => d <= SAY_REWRITE_RANGE)
-    .sort((a, b) => a.d - b.d)[0]?.h;
-  const soulId = nearest ? await soulForBot(ctx, bot.guid) : null;
-  if (!nearest || !soulId) {
-    ctx.emit({ kind: "bot.say", bot: bot.guid, text: original });
+  if (attending(ctx, bot.guid)) return;
+  const nearby = nearestHuman(ctx, bot);
+  if (!nearby) {
+    reemitSay(ctx, bot, original);
     return;
   }
-  const queued = enqueuePair(ctx, bot.guid, nearest.guid, async (bg) => {
-    const res = await callRoute<ChatReply>(featureRoutes.playerbot, "/chat", {
-      ...chatBody(bot, soulId, nearest, "say", ""),
-      proactive: true,
-      hint: `You were about to say aloud: ${original}`.slice(0, 400),
+  const botRef: ActorRef = capture(bot);
+  const nearbyRef: ActorRef = capture(nearby);
+  ctx.background("bot-chat-rewrite", async (bg) => {
+    const soulId = await soulForBot(bg, botRef.guid);
+    const liveBot = resolve(bg, botRef);
+    const liveHuman = resolve(bg, nearbyRef);
+    if (!liveBot || !liveHuman || !near(liveBot, liveHuman, OVERRIDE_RANGE)) return;
+    if (!soulId) {
+      reemitSay(bg, liveBot, original);
+      return;
+    }
+    const body = await chatBody(bg, liveBot, soulId, "", "say", liveHuman);
+    body.proactive = true;
+    body.hint = `You were about to say aloud: ${original}`;
+    const queued = enqueueConversation(bg, conversationKey(liveBot.guid, liveHuman.guid), body, async (cb, code, json) => {
+      const b = resolve(cb, botRef);
+      const h = resolve(cb, nearbyRef);
+      if (!b || !h || !near(b, h, OVERRIDE_RANGE)) return;
+      reemitSay(cb, b, sayText(code, json) ?? original);
     });
-    const say = res.status >= 200 && res.status < 300 ? res.json?.say : undefined;
-    bg.emit({ kind: "bot.say", bot: bot.guid, text: say || original });
+    if (!queued) reemitSay(bg, liveBot, original);
   });
-  if (!queued) ctx.emit({ kind: "bot.say", bot: bot.guid, text: original });
 }
 
 export const botChatController: Controller<"player.chat" | "bot.chat_out"> = {
@@ -223,18 +442,11 @@ export const botChatController: Controller<"player.chat" | "bot.chat_out"> = {
   kinds: ["player.chat", "bot.chat_out"],
   async handle(ctx, event) {
     if (event.kind === "bot.chat_out") {
-      await handleBotSay(ctx, event);
+      handleBotSay(ctx, event);
       return;
     }
     if (event.player.is_bot) return;
-    if (event.channel === "whisper") {
-      if (event.target?.is_bot && event.target.guid !== event.player.guid && !isCommandLike(event.text)) {
-        await handleWhisper(ctx, event, event.target);
-      }
-    } else if (event.channel === "say") {
-      await handleSay(ctx, event);
-    } else if (event.channel === "party") {
-      await handleParty(ctx, event);
-    }
+    if (event.channel === "whisper") await handleWhisper(ctx, event);
+    else if (event.channel === "say") await handleHumanSay(ctx, event);
   },
 };
