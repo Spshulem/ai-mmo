@@ -46,6 +46,7 @@ import { DungeonEncounterConsumeSchema, DungeonEncounterCurrentSchema, consumeDu
   DungeonEncounterCastActionSchema,authorizeDungeonEncounterCastAction } from "./dungeon-encounter-current.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { DungeonEncounterObservationBatchSchema, ingestDungeonEncounterObservationBatch } from "./dungeon-encounter-observation-batch.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 export function gatheringObservationCohort(config: { mode: string; cohort: number[] }): Set<number> {
   return config.mode === "hybrid" && config.cohort.length === fixedCohortSize() && new Set(config.cohort).size === fixedCohortSize()
@@ -167,7 +168,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
   const dungeonOffer = body ? await hydrateDungeonPreparationOffer(db,event,Number(body.character_guid),duelCohort,
     dungeonOffering) : null;
   const encounterObservation = duelCohort.has(event.soul_id) && event.kind==="quest.snapshot" && body &&
-    observedBody.success && observedBody.data.in_dungeon && observedBody.data.grouped && observedBody.data.map_id===36
+    observedBody.success && observedBody.data.in_dungeon && observedBody.data.grouped && observedBody.data.map_id===DEADMINES_MAP_ID
     ? bindDungeonEncounterObservation(event.payload.dungeon_encounter_observation,Number(body.character_guid),
       event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null;
   const encounterOffer = body && encounterObservation ? await hydrateDungeonEncounterOffer(db,
@@ -192,7 +193,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
     position_z: z.number().finite() }).safeParse(body);
   const dungeonInstanceObs = duelCohort.has(event.soul_id) &&
     event.kind==="quest.snapshot" && body && observedBody.success && observedBody.data.in_dungeon &&
-    observedBody.data.map_id===36 && observedBody.data.instance_id>0 && observedBody.data.grouped
+    observedBody.data.map_id===DEADMINES_MAP_ID && observedBody.data.instance_id>0 && observedBody.data.grouped
     ? bindDungeonInstanceObservation(event.payload.dungeon_instance_observation,Number(body.character_guid),
         event.actor_generation??-1,observedBody.data.native_generation,observedBody.data.instance_id) : null;
   const activeDungeonRun = Boolean(dungeonInstanceObs?.run_progress &&

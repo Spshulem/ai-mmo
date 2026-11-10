@@ -6,11 +6,13 @@ import {NativeSessionStore} from './native-sessions.ts';
 import {ProposalSchema,type CommitmentAuthority} from './commitments.ts';
 import {ProfessionPreferenceSchema} from './profession-preferences.ts';
 import {payloadHash,WorkConflict} from './actions.ts';
+import {resolveCoreDialect} from "../core-dialect.ts";
+const CRAFTING_SKILL_IDS:readonly number[]=resolveCoreDialect().craftingSkillIds;
 const id=z.number().int().positive().max(0xffffffff),money=z.number().int().nonnegative().max(2147483647);
 const Offer=z.object({kind:z.literal('craft_training_offer'),event_id:z.string().uuid(),commitment_id:z.string().uuid(),
   decision:z.literal('train'),boot_id:z.string().uuid(),
   soul_id:id,character_guid:id,generation:z.number().int().nonnegative().safe(),trainer_guid:id,spell_id:id,
-  skill_id:z.number().int().refine(n=>[164,165,171,197,202,755,773].includes(n)),
+  skill_id:z.number().int().refine(n=>CRAFTING_SKILL_IDS.includes(n)),
   observed_ms:z.number().int().positive().safe(),quoted_cost:money,money_before:money,
   max_cost:money,reserve_gold:money,attempted:z.literal(false),learned:z.literal(false)}).strict();
 const Result=z.object({kind:z.literal('craft_training_result'),event_id:z.string().uuid(),receipt:CraftTrainingReceipt}).strict();

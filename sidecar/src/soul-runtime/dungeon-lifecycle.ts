@@ -14,6 +14,7 @@ import {validateDungeonRunEvent,DUNGEON_RUN_ORIGIN_SQL} from "./dungeon-run-even
 import type {CoverageWindow} from "./gameplay-coverage.ts";
 import type {DungeonProgress} from "./dungeon-progress.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 const LIMIT=1000;
 type Row=Record<string,any>;
 const decode=(v:any):any=>typeof v==="string"?JSON.parse(v):v;
@@ -140,7 +141,7 @@ export function summarizeDungeonLifecycles(input:{origins:Row[];observations:Row
       const r=validateDungeonEncounterTerminal(e,{leaseId:row.lease_id,encounterId:run.encounter_id,
         dispatchId:dispatch.dispatch_id,characterGuid:Number(row.character_guid),nativeGeneration:i.native_generation,
         actorGeneration:Number(row.actor_generation),targetGuid:b.observation.target.guid,targetEntry:b.observation.target.entry,
-        issuedAtMs:Number(row.issued_ms),expiresAtMs:Number(row.expiry_ms),mapId:36,instanceId:i.instance_id,
+        issuedAtMs:Number(row.issued_ms),expiresAtMs:Number(row.expiry_ms),mapId:DEADMINES_MAP_ID,instanceId:i.instance_id,
         groupGuid:i.group_guid,phaseMask:i.actor_phase_mask,targetPhaseMask:b.observation.target.phase_mask});
       if(!r.defeat)continue;
       const a=decode(row.action_detail),at=Number(row.action_ms);

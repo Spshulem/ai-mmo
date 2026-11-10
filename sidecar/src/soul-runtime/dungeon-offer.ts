@@ -5,11 +5,12 @@ import type { SoulLifeDecision, SoulLifeEvent } from "./continuous-life.ts";
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { fixedCohortSize } from "../jev.ts";
 import { coreSchemas } from "../core-dialect.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 const member = z.object({ soul_id: z.number().int().safe().positive(), observation: DungeonObservationSchema }).strict();
 export const DungeonPreparationOfferSchema = z.object({
   run_id: z.string().uuid(), boot_id: z.string().min(1).max(128),
-  dungeon_id: z.literal(6), dungeon_map_id: z.literal(36),
+  dungeon_id: z.literal(DEADMINES_LFG_DUNGEON_ID), dungeon_map_id: z.literal(DEADMINES_MAP_ID),
   window_start_ms: z.number().int().safe().nonnegative(), expires_at_ms: z.number().int().safe().positive(),
   members: z.array(member).length(5), preparation_available: z.literal(true), execution_available: z.literal(false),
   evidence_source: z.literal("persisted_native_roster"),
@@ -81,7 +82,7 @@ export function buildDungeonPreparationOffer(event: SoulLifeEvent,
           JSON.stringify(own.observation) !== JSON.stringify(observed.data)) continue;
       const digest = createHash("sha256").update(JSON.stringify({ boot: event.source.boot_id, start, roster })).digest("hex");
       const run = `${digest.slice(0,8)}-${digest.slice(8,12)}-5${digest.slice(13,16)}-8${digest.slice(17,20)}-${digest.slice(20,32)}`;
-      return DungeonPreparationOfferSchema.parse({ run_id:run, boot_id:event.source.boot_id, dungeon_id:6, dungeon_map_id:36,
+      return DungeonPreparationOfferSchema.parse({ run_id:run, boot_id:event.source.boot_id, dungeon_id:DEADMINES_LFG_DUNGEON_ID, dungeon_map_id:DEADMINES_MAP_ID,
         window_start_ms:start, expires_at_ms:start+300_000, members:roster, preparation_available:true,
         execution_available:false, evidence_source:"persisted_native_roster" });
     }

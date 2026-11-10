@@ -3,6 +3,7 @@ import {lifeDigest,offeredLifeAdapters,validateDecisionForEvent,SoulLifeEventSch
 import {DungeonEncounterReceiptSchema} from "./dungeon-encounter-terminal.ts";
 import {DungeonLootReadSchema,DungeonLootRosterSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 const id=z.number().int().safe().positive().max(0xffffffff);
 const time=z.number().int().safe().nonnegative();
@@ -11,7 +12,7 @@ export const DungeonLootOfferSchema=z.object({
   soul_id:id,character_guid:id,actor_generation:time,native_generation:time.refine(n=>n>0),
   encounter_id:z.string().uuid(),dispatch_id:z.string().uuid(),defeat_lease_id:z.string().uuid(),
   defeat_action_id:z.string().uuid(),defeat_observed_at_ms:time,observed_at_ms:time,expires_at_ms:time,
-  map_id:z.literal(36),instance_id:id,group_guid:id,phase_mask:id,target_phase_mask:id,
+  map_id:z.literal(DEADMINES_MAP_ID),instance_id:id,group_guid:id,phase_mask:id,target_phase_mask:id,
   target_guid:z.string().regex(/^[0-9a-f]{16}$/).refine(s=>s!=="0000000000000000"),target_entry:id,
   loot_method:z.number().int().min(0).max(4),slot:z.number().int().min(0).max(15),
   item_id:id,quantity:z.number().int().min(1).max(255),
@@ -24,7 +25,7 @@ export type DungeonLootOffer=z.infer<typeof DungeonLootOfferSchema>;
 // Server-hydrated provenance, not a native producer's claimed permission.
 // The lease transaction rereads the original event and exact settled run.
 export const DungeonLootOriginSchema=z.object({event:z.lazy(()=>SoulLifeEventSchema),member_character_guids:DungeonLootRosterSchema,
-  map_id:z.literal(36),instance_id:id,group_guid:id,phase_mask:id,target_phase_mask:id}).strict();
+  map_id:z.literal(DEADMINES_MAP_ID),instance_id:id,group_guid:id,phase_mask:id,target_phase_mask:id}).strict();
 const cohortValid=(cohort:ReadonlySet<number>)=>cohort.size===fixedCohortSize()&&
   [...cohort].every(n=>Number.isSafeInteger(n)&&n>0&&n<=0xffffffff);
 const nativeOwn=(e:SoulLifeEvent,boot:string)=>e.kind==="dungeon.encounter.ended"&&
@@ -83,7 +84,7 @@ function sourceLootOffers(e:SoulLifeEvent,characterGuid:number,nativeGeneration:
 }
 export function dungeonLootConstraints(o:DungeonLootOffer){
   return [`dungeon_loot:${o.offer_id}`,`native_corpse:${o.target_guid}:${o.slot}`,
-    `native_instance:36:${o.instance_id}:${o.group_guid}:${o.phase_mask}`,`native_defeat:${o.defeat_action_id}`];
+    `native_instance:${DEADMINES_MAP_ID}:${o.instance_id}:${o.group_guid}:${o.phase_mask}`,`native_defeat:${o.defeat_action_id}`];
 }
 export function validateDungeonLootScope(d:SoulLifeDecision,e:SoulLifeEvent,nowMs=Date.now()){
   const o=DungeonLootOfferSchema.parse(e.payload.dungeon_loot_offer),a=d.activity;

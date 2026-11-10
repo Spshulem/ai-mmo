@@ -12,6 +12,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface PropertyRow extends RowDataPacket {
   id: number;
@@ -204,7 +205,7 @@ economyRoute.post("/commission", zValidator("json", CommissionSchema), async (c)
   const req = c.req.valid("json");
   const { parsed, tokensIn, tokensOut } = await completeStructured({
     model: env.MODEL_DM,
-    system: "You design custom items for a WoW: WotLK RP server. Period-appropriate fantasy. Quality reflects price tier.",
+    system: `You design custom items for a ${resolveCoreDialect().gameLabel} RP server. Period-appropriate fantasy. Quality reflects price tier.`,
     user: `Player wants: "${req.request_text}". Cost paid: ${req.cost_copper}c. Generate a fitting name, 1-2 sentence lore, stat hint, quality tier.`,
     schema: CommissionLLMSchema,
     schemaName: "item_commission",

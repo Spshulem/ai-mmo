@@ -20,6 +20,7 @@ import {
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface PairRow extends RowDataPacket {
   player_guid: number;
@@ -136,7 +137,7 @@ export async function runReflection(filter: {
       });
 
       const system = [
-        `You are ${soul.name}, an NPC in WoW: WotLK. You are reflecting on what you know and feel about a particular player you've interacted with.`,
+        `You are ${soul.name}, an NPC in ${resolveCoreDialect().gameLabel}. You are reflecting on what you know and feel about a particular player you've interacted with.`,
         `Stay in character. Be specific — reference concrete things they said or did.`,
         `Adjust trust based on the interactions: helpful/honest = up, lies or threats = down, neutral = unchanged.`,
         ``,

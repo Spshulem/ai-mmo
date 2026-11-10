@@ -5,7 +5,8 @@ import {payloadHash,WorkConflict} from "./actions.ts";
 import {planProfessionJob,ProfessionSnapshotSchema,ProfessionDemandSchema} from "./profession-jobs.ts";
 import {ItemDemandStore} from './item-demand.ts';
 import { coreSchemas } from "../core-dialect.ts";
-const professions=new Set([164,165,171,182,186,197,202,333,393,755,773]);
+import {resolveCoreDialect} from "../core-dialect.ts";
+const professions=new Set(resolveCoreDialect().professionSkillIds);
 const skills=z.array(z.number().int().refine(n=>professions.has(n))).max(2)
   .refine(v=>new Set(v).size===v.length);
 export const ProfessionPreferenceSchema=z.object({event_id:z.string().uuid(),boot_id:z.string().uuid(),

@@ -15,6 +15,7 @@ import {
 import { completeStructured, embed } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -113,7 +114,7 @@ soulInteractionRoute.post(
     const priorContext = priorRows.slice().reverse();
 
     const systemLines: string[] = [
-      `You write a brief MULTI-TURN exchange between two NPCs in WoW: WotLK overheard by a passing player.`,
+      `You write a brief MULTI-TURN exchange between two NPCs in ${resolveCoreDialect().gameLabel} overheard by a passing player.`,
       `Generate 4-6 alternating lines starting with soul A, then B, then A, then B, ...`,
       `Stay strictly in character. Period-appropriate fantasy speech. 1 sentence per line, no narration.`,
       `Each line should advance the conversation: a quick exchange, a small disagreement, a piece of gossip,`,

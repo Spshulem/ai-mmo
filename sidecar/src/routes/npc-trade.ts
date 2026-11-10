@@ -15,6 +15,7 @@ import {
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -75,7 +76,7 @@ npcTradeRoute.post(
 
     // 3. Build LLM prompt.
     const systemLines = [
-      `You are ${soul.name}, an NPC in WoW: WotLK. A player is trying to ${
+      `You are ${soul.name}, an NPC in ${resolveCoreDialect().gameLabel}. A player is trying to ${
         req.direction === "buy_from_soul"
           ? "BUY an item from you"
           : "SELL an item to you"
