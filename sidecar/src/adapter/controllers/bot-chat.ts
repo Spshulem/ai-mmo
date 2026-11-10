@@ -168,7 +168,7 @@ async function chatBody(
     player_name: player.name,
   };
   const lines = await heardContext(ctx, bot);
-  const describe = activityDescriber();
+  const describe = activityDescriber(ctx);
   if (describe) {
     const activity = await describe(ctx, bot);
     body.hint = activity;

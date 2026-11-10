@@ -13,13 +13,25 @@ import { observe } from "./v2.ts";
 export type ActivityDescriber = (ctx: AdapterContext, bot: PlayerRef) => Promise<string>;
 
 let describer: ActivityDescriber | null = null;
+let describerFeature: string | null = null;
 
-/** Install (or clear) the F21 activity describer. */
-export function setActivityDescriber(fn: ActivityDescriber | null): void {
+/**
+ * Install (or clear) the F21 activity describer. With `feature`, it answers only for a
+ * core that hands that feature to the sidecar (3.3.5: only when soul_progress is loaded).
+ */
+export function setActivityDescriber(fn: ActivityDescriber | null, feature: string | null = null): () => void {
+  const prior = { describer, describerFeature };
   describer = fn;
+  describerFeature = fn ? feature : null;
+  return () => {
+    describer = prior.describer;
+    describerFeature = prior.describerFeature;
+  };
 }
 
-export function activityDescriber(): ActivityDescriber | null {
+export function activityDescriber(ctx: AdapterContext): ActivityDescriber | null {
+  if (!describer) return null;
+  if (describerFeature && !ctx.has(describerFeature)) return null;
   return describer;
 }
 
@@ -40,7 +52,8 @@ export function asksActivity(message: string): boolean {
 /** ActivityReply: null when the message is not an activity question. */
 export async function activityReply(ctx: AdapterContext, bot: PlayerRef, message: string): Promise<string | null> {
   if (!asksActivity(message)) return null;
-  if (describer) return describer(ctx, bot);
+  const describe = activityDescriber(ctx);
+  if (describe) return describe(ctx, bot);
   try {
     const body = (await observe(ctx, bot.guid, generationOf(ctx, bot), ["body"])).body ?? {};
     if (body.alive !== true) return "I'm dead right now.";

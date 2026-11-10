@@ -230,7 +230,7 @@ async function generateAndDeliver(
   let res: { status: number; json: Record<string, unknown> | null };
   try {
     let activity: string | undefined;
-    const describe = activityDescriber();
+    const describe = activityDescriber(ctx);
     if (describe) {
       try {
         const value = await describe(ctx, bot);

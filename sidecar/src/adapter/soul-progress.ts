@@ -12,6 +12,8 @@
 
 import { resolveCoreDialect } from "../core-dialect.ts";
 import { soulForBot } from "./bot-souls.ts";
+import { attending as chatAttending } from "./chat-runtime.ts";
+import { setActivityDescriber } from "./soul-activity.ts";
 import { enqueueLifeEvent } from "./life-events.ts";
 import type { BotState, EventOf } from "./protocol.ts";
 import type { AdapterContext, Controller } from "./runtime.ts";
@@ -70,9 +72,9 @@ function progress(ctx: AdapterContext): ProgressState {
   }));
 }
 
-/** Directed attention (chat runtime); the chat families install it. A bot attending a human is protected. */
+/** Directed attention (07_soul_progress.lua: AI_MMO.chat_runtime.attending). A bot attending a human is protected. */
 export const progressHooks: { attending: (ctx: AdapterContext, guid: number) => boolean } = {
-  attending: () => false,
+  attending: chatAttending,
 };
 
 function emit(guid: number, state: string): void {
@@ -317,3 +319,7 @@ export const soulProgressController: Controller<"world.snapshot" | "player.quest
     st.seenQuests.delete(guid);
   },
 };
+
+// The activity line every chat family reads (playerbot_bridge.lua, 02_soul_authority.lua,
+// bot_alive_chat.lua: AI_MMO.soul_progress.describe), wherever soul progress runs.
+setActivityDescriber(async (ctx, bot) => describe(ctx, bot.guid), "soul_progress");

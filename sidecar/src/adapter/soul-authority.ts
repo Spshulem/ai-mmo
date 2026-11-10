@@ -186,7 +186,7 @@ async function run(ctx: AdapterContext, req: AuthorityRequest, job: Job, refs: {
   const requestSnapshot = native ? `${snapshot}|${native.snapshot}` : snapshot;
   const { options } = candidates(ctx.core, reads.authority);
   const lines = (await heardContext(ctx, req.bot)).map((l) => `${l.speaker}: ${l.text}`);
-  const describe = activityDescriber();
+  const describe = activityDescriber(ctx);
   if (describe) lines.push(await describe(ctx, req.bot));
   if (pending(ctx).get(key) !== job) return;
   job.stage = "deciding";

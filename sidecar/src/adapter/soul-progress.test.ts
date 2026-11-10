@@ -180,3 +180,28 @@ describe("soul progress", () => {
     expect(metrics.pending).toBeLessThanOrEqual(2);
   });
 });
+
+describe("soul progress wiring", () => {
+  test("chat families read describe() only where soul_progress is handed to the sidecar", async () => {
+    const { activityDescriber } = await import("./soul-activity.ts");
+    const w = new World();
+    w.bot(7);
+    await w.runtime.dispatch("forever", [{ kind: "world.snapshot", humans: [],
+      bots: [botState(7, { level: 10, xp: 0 })], creatures: [] }], ["soul_progress", "bot_chat"]);
+    const ref = { guid: 7, name: "Bot7", level: 10, is_bot: true, generation: 1 };
+    const owned = activityDescriber(w.ctx);
+    expect(owned).not.toBeNull();
+    expect(await owned!(w.ctx, ref as never)).toBe(P.describe(w.ctx, 7));
+    await w.runtime.dispatch("forever", [], ["bot_chat"]);
+    expect(activityDescriber(w.ctx)).toBeNull(); // 3.3.5 fallback: observable state only
+  });
+
+  test("a bot attending a human in chat is protected (chat_runtime.attending)", async () => {
+    const { attend } = await import("./chat-runtime.ts");
+    const w = new World();
+    P.progressHooks.attending = originalAttending;
+    expect(P.progressHooks.attending(w.ctx, 9)).toBe(false);
+    attend(w.ctx, 9, 60);
+    expect(P.progressHooks.attending(w.ctx, 9)).toBe(true);
+  });
+});

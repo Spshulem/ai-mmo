@@ -10,9 +10,14 @@ import { featureRoutes } from "./feature-routes.ts";
 import { setActivityDescriber } from "./soul-activity.ts";
 
 const original = { ...featureRoutes };
+// Each test starts without soul progress's describer (the 3.3.5 fallback) and puts it back.
+let restoreDescriber = () => {};
+beforeEach(() => {
+  restoreDescriber = setActivityDescriber(null);
+});
 afterEach(() => {
   Object.assign(featureRoutes, original);
-  setActivityDescriber(null);
+  restoreDescriber();
   delete process.env.AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS;
   delete process.env.AI_MMO_SOUL_DUEL_ENABLED;
 });
@@ -164,7 +169,9 @@ describe("directed /say (playerbot_bridge.lua HandleHumanSay)", () => {
   });
 
   test("an installed activity describer (F21) answers and grounds the prompt", async () => {
-    setActivityDescriber(async (_ctx, b) => `${b.name} is gathering copper.`);
+    const restore = setActivityDescriber(async (_ctx, b) => `${b.name} is gathering copper.`);
+    const prev = restoreDescriber;
+    restoreDescriber = () => { restore(); prev(); };
     const w = await world();
     w.selected = 7;
     await say(w, "what are you doing", 7);

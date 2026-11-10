@@ -19,10 +19,11 @@ class CapturingAudit extends CommunityAudit {
 }
 
 let audit: CapturingAudit;
+let restoreDescriber = () => {};
 beforeEach(() => {
   audit = new CapturingAudit();
   setCommunityAuditForTests(audit);
-  setActivityDescriber(async () => "No measurable objective yet.");
+  restoreDescriber = setActivityDescriber(async () => "No measurable objective yet.");
   process.env.AI_MMO_PLAYERBOT_PUBLIC_CHAT = "1";
   process.env.AI_MMO_PLAYERBOT_OVERNIGHT_CHAT = "1";
   delete process.env.AI_MMO_PLAYERBOT_DINGS;
@@ -30,7 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(featureRoutes, original);
   setCommunityAuditForTests(null);
-  setActivityDescriber(null);
+  restoreDescriber();
   for (const k of ENV) {
     if (savedEnv[k] === undefined) delete process.env[k];
     else process.env[k] = savedEnv[k];
