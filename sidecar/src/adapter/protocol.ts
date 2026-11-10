@@ -43,6 +43,11 @@ export const BotStateSchema = PlayerRefSchema.extend({
   in_instance: z.boolean().default(false),
   moving: z.boolean().default(false),
   role: z.enum(["tank", "healer", "damage", "unknown"]).default("unknown"),
+  // v2: native activity facts (06_native_activity_audit on Forever).
+  alive: z.boolean().optional(),
+  bg_queued: z.boolean().optional(),
+  bg_instance: z.number().int().min(0).optional(),
+  bg_type: z.number().int().min(0).optional(),
 });
 export type BotState = z.infer<typeof BotStateSchema>;
 
@@ -469,13 +474,22 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     bot: guid,
     channel: z.enum(["party", "raid", "battleground"]),
     text: text.min(1),
+    // Recipients observed with the callout; the engine sends to those still live in the bot's group.
+    members: z.array(guid).max(40).optional(),
   }),
   z.object({
     kind: z.literal("bot.coordinate"),
     bot: guid,
     speaker: guid,
     command: z.string().min(1).max(40),
+    // The classified intent the engine checks completion against, and the AB node.
+    intent: z.string().max(40).optional(),
+    objective: z.string().max(20).optional(),
+    // Correlates coordination.outcome; equals decision_id for consented callouts.
+    correlation_id: z.string().max(64).optional(),
     decision_id: z.string().max(64).optional(),
+    // A claimed leader-relative callout: fail closed without its binding and deadline.
+    binding_required: z.boolean().optional(),
     binding: jsonObject.optional(),
     expires_at_ms: epochMs.optional(),
   }),

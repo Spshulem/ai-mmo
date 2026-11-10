@@ -233,7 +233,9 @@ export const botChatController: Controller<"player.chat" | "bot.chat_out"> = {
       }
     } else if (event.channel === "say") {
       await handleSay(ctx, event);
-    } else if (event.channel === "party") {
+    } else if (event.channel === "party" && !ctx.has("coordination")) {
+      // A core that hands over coordination answers group questions there
+      // (one rotating soul, 06_playerbot_coordination.lua's compose_group_reply).
       await handleParty(ctx, event);
     }
   },

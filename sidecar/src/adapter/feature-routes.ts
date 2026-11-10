@@ -13,6 +13,7 @@ import { soulInteractionRoute } from "../routes/soul-interaction.ts";
 import { soulObserveRoute } from "../routes/soul-observe.ts";
 import { soulProgramRoute } from "../routes/soul-program.ts";
 import { worldEventRoute } from "../routes/world-event.ts";
+import { createAuthorityRoute } from "../soul-runtime/authority-route.ts";
 
 export const featureRoutes: Record<
   | "economy"
@@ -24,6 +25,7 @@ export const featureRoutes: Record<
   | "soulEmotes"
   | "soulInteraction"
   | "soulObserve"
+  | "soulAuthority"
   | "soulProgram"
   | "worldEvent",
   Hono
@@ -37,6 +39,7 @@ export const featureRoutes: Record<
   soulEmotes: soulEmotesRoute,
   soulInteraction: soulInteractionRoute,
   soulObserve: soulObserveRoute,
+  soulAuthority: createAuthorityRoute(),
   soulProgram: soulProgramRoute,
   worldEvent: worldEventRoute,
 };

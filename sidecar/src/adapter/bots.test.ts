@@ -152,7 +152,8 @@ describe("bot chat", () => {
     playerbotStub(calls, () => ({ say: "Left at the fork." }));
     const runtime = createAdapterRuntime();
     await snapshot(runtime, [stranger, kaelen]);
-    await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "party", text: "which way?", members: [7, 950, 900] }]);
+    // A core that keeps coordination (06_playerbot_coordination.lua) itself; with it, the coordination controller answers.
+    await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "party", text: "which way?", members: [7, 950, 900] }], ["bot_chat"]);
     await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "party", text: "no question", members: [900] }]);
     await runtime.settle();
     expect(drained(runtime)).toEqual([{ kind: "bot.party", bot: 900, text: "Left at the fork." }]);
