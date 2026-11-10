@@ -5,7 +5,6 @@ const luaRoot = new URL("../../lua/scripts/", import.meta.url);
 describe("active soul Lua async contracts", () => {
   test("keeps every active soul/social timer and event hook off synchronous curl", async () => {
     const activeSources = [
-      "01_soul_adapter.lua",
       "bot_alive_chat.lua",
       "bot_social.lua",
       "playerbot_bridge.lua",
@@ -35,5 +34,7 @@ describe("active soul Lua async contracts", () => {
     expect(adapter).toContain("local MAX_OUTBOX = 256");
     expect(adapter).toContain("if A.sending or #A.outbox == 0 then return end");
     expect(adapter).toContain("if A.polling or not A.configured then return end");
+    expect(adapter).toContain('pcall(HttpRequest, "POST", AI_MMO.SIDECAR_URL .. path');
+    expect(adapter).not.toContain("io.popen");
   });
 });

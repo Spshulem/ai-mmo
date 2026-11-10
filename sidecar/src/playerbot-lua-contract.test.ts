@@ -125,7 +125,7 @@ describe("Playerbot Lua production contracts", () => {
   });
 
   test("keeps registered soul conversation hooks on ALE HttpRequest", async () => {
-    for (const file of ["playerbot_bridge.lua", "soul_observe.lua", "01_soul_adapter.lua"]) {
+    for (const file of ["playerbot_bridge.lua", "soul_observe.lua"]) {
       const source = await Bun.file(new URL(file, luaRoot)).text();
       expect(source).toContain("AI_MMO.sidecar_post_async(");
       expect(source).not.toContain("AI_MMO.sidecar_post(");

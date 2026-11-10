@@ -272,6 +272,29 @@ end
 
 local apply_actions
 
+-- The adapter keeps at most one event batch and one poll in flight, so it uses
+-- its own transport instead of the realm's shared request budget, which may
+-- reserve most slots for other work and would starve the adapter.
+local REQUEST_TIMEOUT_MS = 8000
+
+local function post(path, body, callback)
+    local done = false
+    local function finish(status, response, err)
+        if done then return end
+        done = true
+        local ok, cbErr = pcall(callback, status, response, err)
+        if not ok then print("[ai-mmo] adapter callback failed: " .. tostring(cbErr)) end
+    end
+    if AI_MMO.SIDECAR_TOKEN == "" then return finish(0, nil, "internal_token_unavailable") end
+    local encoded, payload = pcall(AI_MMO.json_encode, body)
+    if not encoded then return finish(0, nil, "invalid_json_body") end
+    local ok, err = pcall(HttpRequest, "POST", AI_MMO.SIDECAR_URL .. path, payload, "application/json",
+        { Authorization = "Bearer " .. AI_MMO.SIDECAR_TOKEN },
+        function(status, response) finish(tonumber(status) or 0, response) end)
+    if not ok then return finish(0, nil, tostring(err)) end
+    CreateLuaEvent(function() finish(0, nil, "timeout") end, REQUEST_TIMEOUT_MS, 1)
+end
+
 local function flush()
     if A.sending or #A.outbox == 0 then return end
     local batch = {}
@@ -279,11 +302,11 @@ local function flush()
         batch[#batch + 1] = table.remove(A.outbox, 1)
     end
     A.sending = true
-    AI_MMO.sidecar_post_async("/adapter/v1/events", { core = CORE, features = A.feature_list(), events = batch }, nil,
-        function(status, body)
+    post("/adapter/v1/events", { core = CORE, features = A.feature_list(), events = batch },
+        function(status, body, err)
             A.sending = false
             if status < 200 or status >= 300 then
-                print(string.format("[ai-mmo] adapter events failed status=%d", tonumber(status) or 0))
+                print(string.format("[ai-mmo] adapter events failed status=%d %s", status, tostring(err or "")))
                 return
             end
             local decoded = json_decode(body)
@@ -294,7 +317,7 @@ end
 local function poll()
     if A.polling or not A.configured then return end
     A.polling = true
-    AI_MMO.sidecar_post_async("/adapter/v1/poll", { core = CORE, max = 32 }, nil, function(status, body)
+    post("/adapter/v1/poll", { core = CORE, max = 32 }, function(status, body)
         A.polling = false
         if status < 200 or status >= 300 then return end
         local decoded = json_decode(body)
