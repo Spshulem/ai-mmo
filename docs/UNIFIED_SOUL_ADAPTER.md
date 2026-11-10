@@ -55,7 +55,11 @@ adapter guesses which creatures are souls.
 | `player.killed_by_creature` | `{ player, creature }` |
 | `player.killed_by_player` | `{ player, killer }` |
 | `player.quest_complete` / `player.quest_accept` | `{ player, quest_id }` |
-| `player.chat` | `{ player, channel: say\|whisper\|party, text, target? }` (`target` is the whisper receiver) |
+| `player.first_login` | `{ player }` |
+| `player.enter_combat` | `{ player, enemy? }` (3.3.5 only; TrinityCore has no hook) |
+| `player.group_invite` | `{ player, member_name }` (3.3.5 only) |
+| `player.chat` | `{ player, channel: say\|whisper\|party, text, target?, group_context?, members? }`. A whisper to a bot carries the engine's observed party state; party chat carries member guids |
+| `player.command` | `{ player, text }`. `.shop ...` / `.econ ...`, already swallowed by the engine |
 | `bot.chat_out` | `{ bot, channel: "say", text }`. A mapped bot was about to speak; the engine suppressed it and waits for a `bot.say` |
 | `group.outcome` | `{ bot, correlation_id, outcome, completion, command, member_count, in_lfg, in_dungeon }` |
 | `world.snapshot` | `{ humans: player[], bots: bot[], creatures: creature[] }`, every 5 s. Bots carry `hp_pct, mana_pct, in_combat, in_group, in_lfg, in_instance, moving, role`. Creatures are the soul creatures within 50 yd of a human, with `home_x/y/z` |
@@ -75,9 +79,22 @@ adapter guesses which creatures are souls.
 | `bot.say` | `{ bot, text }` | `Say` (marked synthetic) | `Playerbot::API::say` |
 | `bot.party` | `{ bot, text }` | party chat to each member | party chat |
 | `bot.channel` | `{ bot, channel: general\|lfg, text, delivery_id }`, acked | `SendChatMessageToChannel` | `Channel::Say` |
-| `bot.group` | `{ bot, sender, op, role?, correlation_id, completion, timeout_ms, follow_after_group }` | whisper command + poll | `Playerbot::API` + poll |
-| `bot.strategy` | `{ bot, acore_commands[]?, forever_personality?, stance_order? }` | self-whisper `nc`/`co` | personality upsert |
+| `bot.group` | `{ bot, sender, chat_command, completion, acknowledgement, correlation_id, timeout_ms, fanout_limit, follow_after_group }` | `playerbot_group.dispatch` (whisper command, fan-out, poll) | `Bridge::DispatchGroupAction` (PlayerbotV2 API, poll) |
+| `bot.strategy` | `{ bot, acore_commands[]?, stance_order? }` | self-whisper `nc`/`co` | close the owner-order window for `passive` |
 | `player.message` | `{ player, text }` | `SendBroadcastMessage` | `ChatHandler::SendSysMessage` |
+| `player.money` | `{ player, delta_copper }`, acked; debits fail with `insufficient_funds` + `data.coinage` | `ModifyMoney` | `ModifyMoney` |
+| `player.mail` | `{ player, subject, body, copper }`, acked | `SendMail` | `MailDraft` |
+| `player.teleport` | `{ player, map, x, y, z, o }` | `Teleport` | `TeleportTo` |
+| `world.spawn_object` | `{ near_player, entry, map, x, y, z, o }`, acked with `data.guid` | `PerformIngameSpawn` | `GameObject::CreateGameObject` |
+| `world.despawn_object` | `{ near_player, guid }` | `RemoveFromWorld` | `GameObject::Delete` |
+
+`bot.group` names a command from the closed allowlist of whichever core sent the
+whisper (mod-playerbots `invite`/`lfg 5`/`follow`/`leave`; PlayerbotV2 adds
+`accept`, `lfg_fill`, `setrole ...`). The engine dispatches it, polls for completion,
+and reports a `group.outcome` event.
+
+On Forever the sidecar writes the `playerbot_v2_personality` row itself; only the
+stance reaches the engine.
 
 Every text field is sanitized again by the engine for its client.
 
@@ -94,27 +111,54 @@ Every text field is sanitized again by the engine for its client.
 | decisions | `soul_decide.lua` | `decide` | snapshot |
 | job emotes | `soul_jobs.lua` | `jobs` | snapshot |
 | bot chat | `playerbot_bridge.lua`, C++ | `bot-chat` | `player.chat`, `bot.chat_out` |
-| group control | `playerbot_group.lua`, C++ | `bot-chat` + `bot.group` | whisper |
+| group control | `playerbot_group.lua`, C++ | `bot-chat` + `group-outcome` | whisper, `group.outcome` |
 | social whispers | `bot_social.lua` | `social` | snapshot |
 | public chat | `bot_alive_chat.lua`, C++ | `public-chat` | snapshot, `player.level` |
 | population | `living_population.lua`, C++ | `population` | snapshot |
 | programs | `playerbot_program.lua`, C++ | `program` | login, level, death, snapshot |
-| economy | `economy.lua` | phase 4 | `.shop` command |
+| economy | `economy.lua` | `economy` | `player.command`, login, snapshot |
 | RTS | `rts_*.lua` | unchanged (3.3.5 only) | |
 
 ## Rollout
 
-`AI_MMO_ADAPTER_V1=1` (Lua env) or `AiSoulBridge.AdapterV1 = 1` (C++) switches a core
-to the adapter. The legacy scripts and C++ handlers return early when it is on. Once both
-cores are verified in game, the legacy code is deleted.
+`AI_MMO_ADAPTER_V1=1` in `.env` switches both world servers to the adapter (the C++
+module also accepts `AiSoulBridge.AdapterV1 = 1`). Each legacy script and C++ handler
+returns early for features the adapter owns. Once both cores are verified in game, the
+legacy code is deleted.
+
+With the adapter on, the sidecar reads the feature switches
+(`AI_MMO_PLAYERBOT_PUBLIC_CHAT`, `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT`,
+`AI_MMO_PLAYERBOT_DINGS`, `ECONOMY_ENABLED`); both compose files pass them through.
+
+Reflexes that stay in the engines:
+- Holding back a mapped bot's own /say on 3.3.5 (a human within 35 yd, 8 s per bot,
+  half the time) so the sidecar can rewrite it.
+- The soul-bot lookup that suppresses PlayerbotV2's canned chat on Forever.
+- Party command dispatch, fan-out, and completion polling.
+
+Behavior changes from the legacy code:
+- Only soul-mapped bots answer whispers with the model (3.3.5 random bots used to).
+- A trade message no longer also gets a talk reply.
+- Observations ignore bots; world events still count them.
+- Economy whisper commands are gone (they never fired: `economy.lua` hooked event 33,
+  which is enter-combat); `.shop`/`.econ` work, and yield mail now uses `SendMail`'s
+  documented argument order.
+- Soul creature jobs only run for souls a human can see.
 
 Phases:
 1. Protocol, queue, routes, both adapters' runtime and executor; presence, world events,
-   observe.
-2. Creature souls: NPC talk, trade, chatter, decide, jobs.
-3. Playerbots: bot chat, group, social, public chat, population, programs.
-4. Economy.
-5. Delete the legacy scripts and handlers.
+   observe. Done.
+2. Creature souls: NPC talk, trade, chatter, decide, jobs. Done.
+3. Playerbots: bot chat, group, social, public chat, population, programs. Done.
+4. Economy. Done.
+5. Verify both cores in game, then delete the legacy scripts and handlers.
+
+## Tests
+
+- Sidecar: `bun test` in `sidecar/` (controllers in `src/adapter/*.test.ts`).
+- Lua: `lua lua/tests/soul_adapter_test.lua` from the repo root runs both scripts
+  against a fake ALE.
+- C++: syntax-checked against the pinned Forever TrinityCore tree with PlayerbotV2.
 
 Known content gap: WoW Forever has no soul creatures yet (all 3,028 Forever souls are
 Playerbots), so phase 2 features run on 3.3.5 only until souls are spawned in the
