@@ -17,6 +17,9 @@
   port; etc.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("social") then return end
+
 local TICK_MS = 45000          -- global cadence
 local PER_BOT_COOLDOWN_SEC = 240
 local BOT_NEAR_RANGE = 60      -- a "nearby" human for proactive DMs

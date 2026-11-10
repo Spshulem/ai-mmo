@@ -300,6 +300,7 @@ AI_MMO.ADAPTER_V1 = (os.getenv("AI_MMO_ADAPTER_V1") or "0") == "1"
 AI_MMO.ADAPTER_FEATURES = {
     presence = true, world_events = true, observe = true,
     npc_chat = true, trade = true, chatter = true, decide = true, jobs = true,
+    bot_chat = true, group = true, social = true, public_chat = true, population = true, program = true,
 }
 
 function AI_MMO.adapter_owns(feature)
@@ -385,6 +386,15 @@ function AI_MMO.cached_playerbot_soul(playerOrGuid)
     if not guid then return nil end
     local cached = PLAYERBOT_MAPPING_CACHE[guid]
     return cached and cached.soul_id or nil
+end
+
+-- The unified adapter only sends bot.group for bots the sidecar verified as
+-- soul-mapped; record that so the group library accepts them.
+function AI_MMO.mark_playerbot_verified(playerOrGuid)
+    local guid = playerbot_guid(playerOrGuid)
+    if guid and not PLAYERBOT_MAPPING_CACHE[guid] then
+        PLAYERBOT_MAPPING_CACHE[guid] = { soul_id = true }
+    end
 end
 
 -- Nonblocking mapping lookup for registered chat/group handlers. Concurrent

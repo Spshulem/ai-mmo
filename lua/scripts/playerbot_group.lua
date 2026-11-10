@@ -412,6 +412,18 @@ local function record_group_outcome(bot, outcome, decision, snapshot)
     local botName = bot:GetName() or tostring(botGuid)
     local command = decision and decision.chat_command or nil
     if not command and decision and COMMANDS[decision.command] then command = decision.command end
+    if AI_MMO.adapter_owns("group") and AI_MMO.adapter then
+        if decision and decision.correlation_id then
+            AI_MMO.adapter.emit({
+                kind = "group.outcome", bot = AI_MMO.adapter.player_ref(bot),
+                correlation_id = decision.correlation_id, outcome = outcome,
+                completion = decision.completion or "guidance", command = command,
+                member_count = snapshot.member_count or 0,
+                in_lfg = snapshot.in_lfg == true, in_dungeon = snapshot.in_dungeon == true,
+            })
+        end
+        return
+    end
     AI_MMO.sidecar_post_async("/playerbot/group-event", {
         character_guid = botGuid,
         outcome = outcome,

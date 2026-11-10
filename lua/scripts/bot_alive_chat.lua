@@ -1,6 +1,9 @@
 -- Bounded public chatter for mapped Playerbots. The deterministic world owns
 -- eligibility and delivery; the sidecar composes one profile-grounded line.
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("public_chat") then return end
+
 local function IsMappedBot(player)
     return AI_MMO.is_playerbot_session(player) and AI_MMO.cached_playerbot_soul(player) ~= nil
 end

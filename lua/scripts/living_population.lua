@@ -5,6 +5,9 @@
 -- can persist an auditable simulated/embodied/hot classification. Work is
 -- bounded to four bots per tick and every HTTP call uses ALE's async queue.
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("population") then return end
+
 local UPDATE_INTERVAL_MS = 10000
 local MAX_UPDATES_PER_TICK = 4
 local NEAR_HUMAN_RANGE = 150

@@ -8,6 +8,9 @@
   deterministic and free.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("program") then return end
+
 local RETRY_MS = 60 * 1000
 local DAILY_MS = 24 * 60 * 60 * 1000
 local VERIFY_BASE_DELAY_MS = 1000

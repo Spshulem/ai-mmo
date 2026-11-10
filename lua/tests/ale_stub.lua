@@ -100,6 +100,11 @@ function Stub.player(t)
     t.GetMap = function() return { IsDungeon = function() return false end } end
     t.GetCreaturesInRange = function() return t.nearby or {} end
     t.Say = function(self, text) record("player_say", self.name, text) end
+    t.SendWhisperToPlayer = function(self, text, to) record("whisper", self.name, to.name, text) return true end
+    t.Whisper = function(self, text, _lang, to) record("self_whisper", self.name, to.name, text) end
+    t.SendChatMessageToChannel = function(self, id, text) record("channel", self.name, id, text) return true end
+    t.SendChatMessageToPlayer = function(self, type_, _lang, text, to) record("party", self.name, to.name, text) end
+    t.GetPlayersInRange = function() return t.inRange or {} end
     t.SendBroadcastMessage = function(self, text) record("broadcast", self.name, text) end
     table.insert(Stub.players, t)
     return t

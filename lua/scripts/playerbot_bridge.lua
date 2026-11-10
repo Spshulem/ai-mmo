@@ -7,6 +7,9 @@
   (player, soul) pair so the sidecar's two-turn memory stays in order.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("bot_chat") then return end
+
 local OVERRIDE_RANGE = 35
 local OVERRIDE_PROB_SAY = 0.5
 local PER_BOT_COOLDOWN = 8

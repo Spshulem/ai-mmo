@@ -17,7 +17,7 @@ local helloReq = Stub.http[1]
 check(helloReq.headers.Authorization == "Bearer test-token", "bearer auth")
 local helloBody = AI_MMO.json_decode(helloReq.body)
 check(helloBody.core == "acore" and helloBody.events[1].kind == "adapter.hello", "hello body")
-check(table.concat(helloBody.events[1].features, ",") == "chatter,decide,jobs,npc_chat,observe,presence,trade,world_events", "features")
+check(table.concat(helloBody.events[1].features, ",") == "bot_chat,chatter,decide,group,jobs,npc_chat,observe,population,presence,program,public_chat,social,trade,world_events", "features")
 
 -- 2. config arrives in the events response; poll + snapshot timers start.
 local human = Stub.player({ guid = 7, name = "Blah", level = 20, x = 100, y = 100, z = 50 })
@@ -89,5 +89,37 @@ Stub.fire(18, bot, "bot line", 1, 0)
 local says = {}
 for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "player.chat" then says[#says + 1] = ev end end
 check(#says == 1 and says[1].channel == "say" and says[1].text == "hello there", "say event from humans only")
+
+-- 7. bot executors.
+local function last(name) local f; for _, c in ipairs(Stub.calls) do if c.name == name then f = c end end return f end
+bot.inRange = { human }
+AI_MMO.adapter.executors["bot.whisper"]({ kind = "bot.whisper", bot = 900, to = 7, text = "psst" })
+check(last("whisper").args[2] == "Blah" and last("whisper").args[3] == "psst", "bot whisper")
+AI_MMO.adapter.executors["bot.channel"]({ kind = "bot.channel", bot = 900, channel = "lfg", text = "LFG" })
+check(last("channel").args[2] == 26, "lfg channel id")
+AI_MMO.adapter.executors["bot.strategy"]({ kind = "bot.strategy", bot = 900, acore_commands = { "nc +rpg", "co +flee" } })
+check(last("self_whisper").args[3] == "co +flee" and last("self_whisper").args[2] == "Kaelen", "strategy self-whisper")
+
+-- 8. a bot /say near a human is held back (hook returns false) and our re-say is not.
+local realRandom = math.random
+math.random = function() return 0 end
+local held = Stub.fire(18, bot, "native line", 1, 0)
+check(held == false, "bot say held back")
+local chatOut
+for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "bot.chat_out" then chatOut = ev end end
+check(chatOut and chatOut.text == "native line", "bot.chat_out emitted")
+AI_MMO.adapter.executors["bot.say"]({ kind = "bot.say", bot = 900, text = "soul line" })
+check(Stub.fire(18, bot, "soul line", 1, 0) == nil, "synthetic re-say passes through")
+math.random = realRandom
+
+-- 9. whisper to a bot carries group context when the group library is loaded.
+AI_MMO.playerbot_group = {
+    is_synthetic = function() return false end,
+    snapshot = function() return { grouped = false, member_count = 0 } end,
+}
+Stub.fire(19, human, "inv please", 7, 0, bot)
+local whisper
+for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "player.chat" and ev.channel == "whisper" then whisper = ev end end
+check(whisper and whisper.target.guid == 900 and whisper.group_context.grouped == false, "whisper event with group context")
 
 print("soul adapter lua harness: ok")

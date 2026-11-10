@@ -315,6 +315,83 @@ A.executors["player.message"] = function(action)
     player:SendBroadcastMessage(text)
 end
 
+-- Lines a bot re-says on the sidecar's behalf must not loop back as bot.chat_out.
+local SYNTHETIC_SAY = {}
+
+local function mark_synthetic(guid, text)
+    local bucket = SYNTHETIC_SAY[guid] or {}
+    bucket[text] = (bucket[text] or 0) + 1
+    bucket.expires_at = os.time() + 3
+    SYNTHETIC_SAY[guid] = bucket
+end
+
+local function consume_synthetic(guid, text)
+    local bucket = SYNTHETIC_SAY[guid]
+    if not bucket then return false end
+    if (bucket.expires_at or 0) < os.time() then SYNTHETIC_SAY[guid] = nil return false end
+    local count = bucket[text] or 0
+    if count < 1 then return false end
+    bucket[text] = count > 1 and count - 1 or nil
+    return true
+end
+
+-- 3.3.5 ChatChannels.dbc ids.
+local CHANNEL_ID = { general = 1, lfg = 26 }
+
+A.executors["bot.say"] = function(action)
+    local bot, text = A.find_player(action.bot), text_of(action)
+    if not bot or not text then return false end
+    mark_synthetic(action.bot, text)
+    bot:Say(text, 0)
+end
+
+A.executors["bot.whisper"] = function(action)
+    local bot, to, text = A.find_player(action.bot), A.find_player(action.to), text_of(action)
+    if not bot or not to or not text then return false end
+    if bot:SendWhisperToPlayer(text, to) == false then return false, "native_delivery_rejected" end
+end
+
+A.executors["bot.party"] = function(action)
+    local bot, text = A.find_player(action.bot), text_of(action)
+    local group = bot and safe(function() return bot:GetGroup() end, nil)
+    if not group or not text then return false end
+    for _, member in ipairs(safe(function() return group:GetMembers() end, {})) do
+        pcall(function() bot:SendChatMessageToPlayer(2, 0, text, member) end)
+    end
+end
+
+A.executors["bot.channel"] = function(action)
+    local bot, text = A.find_player(action.bot), text_of(action)
+    local channel = CHANNEL_ID[action.channel]
+    if not bot or not text or not channel then return false end
+    if bot:SendChatMessageToChannel(channel, text) ~= true then return false, "channel_unavailable" end
+end
+
+A.executors["bot.group"] = function(action)
+    local bot, sender = A.find_player(action.bot), A.find_player(action.sender)
+    if not bot or not sender or not AI_MMO.playerbot_group then return false end
+    AI_MMO.mark_playerbot_verified(bot)
+    local result = AI_MMO.playerbot_group.dispatch(sender, bot, {
+        chat_command = action.chat_command,
+        completion = action.completion,
+        acknowledgement = action.acknowledgement,
+        correlation_id = action.correlation_id,
+        timeout_ms = action.timeout_ms,
+        fanout_limit = action.fanout_limit,
+        follow_after_group = action.follow_after_group,
+    })
+    local status = result and result.status or "unknown"
+    if status == "rejected" or status == "failed" or status == "busy" then return false, status end
+end
+
+A.executors["bot.strategy"] = function(action)
+    local bot = A.find_player(action.bot)
+    if not bot then return false end
+    for _, command in ipairs(action.acore_commands or {}) do
+        bot:Whisper(command, 0, bot)
+    end
+end
+
 -- ---------- world snapshot -----------------------------------------------------
 
 function A.snapshot()
@@ -376,7 +453,7 @@ RegisterPlayerEvent(EV.KILL_CREATURE, function(_, killer, victim)
 end)
 
 RegisterPlayerEvent(EV.KILLED_BY_CREATURE, function(_, killer, killed)
-    if not killed or not human(killed) then return end
+    if not killed then return end
     A.emit({
         kind = "player.killed_by_creature",
         player = A.player_ref(killed),
@@ -385,7 +462,7 @@ RegisterPlayerEvent(EV.KILLED_BY_CREATURE, function(_, killer, killed)
 end)
 
 RegisterPlayerEvent(EV.KILL_PLAYER, function(_, killer, killed)
-    if not killer or not killed or not human(killed) then return end
+    if not killer or not killed then return end
     A.emit({ kind = "player.killed_by_player", player = A.player_ref(killed), killer = A.player_ref(killer) })
 end)
 
@@ -418,16 +495,67 @@ RegisterPlayerEvent(EV.CAN_GROUP_INVITE, function(_, p, memberName)
     end
 end)
 
-RegisterPlayerEvent(EV.CHAT, function(_, p, msg)
-    if human(p) and type(msg) == "string" and msg ~= "" then
-        A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "say", text = msg:sub(1, 500) })
+-- A mapped bot's own /say near a human may be rewritten in its soul's voice.
+-- The engine must decide synchronously whether to hold the line back, so this
+-- cheap gate (a human within 35 yd, 8 s per bot, half the time) stays here;
+-- the sidecar re-emits either the rewrite or the original line.
+local SAY_REWRITE_RANGE = 35
+local SAY_REWRITE_COOLDOWN_SEC = 8
+local SAY_REWRITE_CHANCE = 0.5
+local LAST_REWRITE = {}
+
+local function hold_bot_say(bot, msg)
+    local guid = bot:GetGUIDLow()
+    if (LAST_REWRITE[guid] or 0) > os.time() or math.random() > SAY_REWRITE_CHANCE then return false end
+    local nearHuman = false
+    for _, p in ipairs(safe(function() return bot:GetPlayersInRange(SAY_REWRITE_RANGE) end, {})) do
+        if not is_bot(p) then nearHuman = true break end
     end
+    if not nearHuman then return false end
+    LAST_REWRITE[guid] = os.time() + SAY_REWRITE_COOLDOWN_SEC
+    A.emit({ kind = "bot.chat_out", bot = A.player_ref(bot), channel = "say", text = msg:sub(1, 500) })
+    return true
+end
+
+RegisterPlayerEvent(EV.CHAT, function(_, p, msg)
+    if not p or type(msg) ~= "string" or msg == "" then return end
+    if is_bot(p) then
+        if consume_synthetic(p:GetGUIDLow(), msg) then return end
+        if hold_bot_say(p, msg) then return false end
+        return
+    end
+    A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "say", text = msg:sub(1, 500) })
 end)
 
-RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg)
-    if human(p) and type(msg) == "string" and msg ~= "" then
-        A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "party", text = msg:sub(1, 500) })
+RegisterPlayerEvent(EV.WHISPER, function(_, sender, msg, _type, _lang, receiver)
+    if not sender or not receiver or sender == receiver or not human(sender) then return end
+    if type(msg) ~= "string" or msg == "" then return end
+    local lib = AI_MMO.playerbot_group
+    if lib and lib.is_synthetic(sender, receiver, msg) then return end
+    local event = {
+        kind = "player.chat", player = A.player_ref(sender), channel = "whisper",
+        text = msg:sub(1, 500), target = A.player_ref(receiver),
+    }
+    if lib and is_bot(receiver) then
+        local snap = lib.snapshot(sender, receiver)
+        event.group_context = {
+            grouped = snap.grouped == true, bot_in_other_group = snap.bot_in_other_group == true,
+            sender_is_leader = snap.sender_is_leader == true, allow_all_proven = snap.allow_all_proven == true,
+            in_lfg = snap.in_lfg == true, in_dungeon = snap.in_dungeon == true,
+            member_count = tonumber(snap.member_count) or 0,
+        }
     end
+    A.emit(event)
+end)
+
+RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg, _type, _lang, group)
+    if not human(p) or type(msg) ~= "string" or msg == "" then return end
+    local members = {}
+    for _, member in ipairs(group and safe(function() return group:GetMembers() end, {}) or {}) do
+        local guid = safe(function() return member:GetGUIDLow() end, nil)
+        if guid then members[#members + 1] = guid end
+    end
+    A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "party", text = msg:sub(1, 500), members = members })
 end)
 
 CreateLuaEvent(flush, FLUSH_MS, 0)
