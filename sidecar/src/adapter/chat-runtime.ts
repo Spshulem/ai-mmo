@@ -177,6 +177,19 @@ export function context(ctx: AdapterContext, viewer: PlayerRef, shares: SharesFn
   return out;
 }
 
+/**
+ * Speakers of the public lines `viewer` heard that are still in scope, so a caller
+ * can ask the engine (chat_audience) which of them still share General with it.
+ */
+export function heardSpeakers(ctx: AdapterContext, viewer: PlayerRef): number[] {
+  const out = new Set<number>();
+  for (const e of state(ctx).history) {
+    if (ctx.now() - e.at <= TTL_MS && e.scope === scopeOf(viewer) &&
+        resolve(ctx, e.audience.get(viewer.guid)) !== null && resolve(ctx, e.speaker) !== null) out.add(e.speaker.guid);
+  }
+  return [...out];
+}
+
 /** Audit provenance is stricter than hearing: any eligible human/tainted line excludes capture. */
 export function auditSafe(ctx: AdapterContext, viewer: PlayerRef, shares: SharesFn): boolean {
   for (const e of state(ctx).history) {
@@ -250,6 +263,11 @@ export function offer(ctx: AdapterContext, bot: PlayerRef, listeners: readonly P
 
 const ACCEPTANCES = new Set(["im down", "i am down", "yes", "yeah", "yep", "sure", "lets go", "count me in"]);
 
+/** Whether a line is one of the short consents `accept` understands (callers read live state only then). */
+export function isAcceptance(message: string): boolean {
+  return ACCEPTANCES.has(message.toLowerCase().replace(/[!-/:-@[-`{-~]/g, "").trim());
+}
+
 export interface AcceptState {
   human_in_group: boolean;
   bot_in_group: boolean;
@@ -262,8 +280,7 @@ export interface AcceptState {
  * "invite me" group request, once. Returns null when it is not an acceptance.
  */
 export function accept(ctx: AdapterContext, human: PlayerRef, bot: PlayerRef, message: string, live: AcceptState): "invite me" | null {
-  const text = message.toLowerCase().replace(/[!-/:-@[-`{-~]/g, "").trim();
-  if (!ACCEPTANCES.has(text)) return null;
+  if (!isAcceptance(message)) return null;
   const s = state(ctx);
   const o = s.offers.get(bot.guid);
   if (!o || o.expires < ctx.now() || !resolve(ctx, o.actor) || !resolve(ctx, o.audience.get(human.guid))) return null;
