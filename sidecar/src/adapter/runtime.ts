@@ -100,11 +100,15 @@ export class AdapterRuntime {
 
   private async handleOne(core: Core, event: AdapterEvent, sink: QueuedAction[]): Promise<void> {
     if (event.kind === "action.result") {
-      await this.queue.resolve(core, event.action_id, {
-        ok: event.ok,
-        error: event.error,
-        data: event.data,
-      });
+      try {
+        await this.queue.resolve(core, event.action_id, {
+          ok: event.ok,
+          error: event.error,
+          data: event.data,
+        }, this.context(core, sink));
+      } catch (err) {
+        console.error(`[adapter] action.result handler failed for ${event.action_id}:`, err);
+      }
       return;
     }
     const ctx = this.context(core, sink);
@@ -146,17 +150,18 @@ export class AdapterRuntime {
   }
 }
 
-/** Call a mounted feature route in-process, bypassing HTTP and auth. */
+/** Call a mounted feature route in-process, bypassing HTTP and auth. A null body sends a GET. */
 export async function callRoute<T = Record<string, unknown>>(
   route: Hono,
   path: string,
   body: unknown,
 ): Promise<{ status: number; json: T | null }> {
-  const res = await route.request(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  const res = await route.request(
+    path,
+    body === null
+      ? { method: "GET" }
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+  );
   let json: T | null = null;
   try {
     json = (await res.json()) as T;

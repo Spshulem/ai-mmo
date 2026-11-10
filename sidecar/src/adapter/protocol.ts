@@ -136,6 +136,8 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     // Party chat: the other members' low guids.
     members: z.array(guid).max(40).optional(),
   }),
+  // A player's ".shop ..." / ".econ ..." command, already swallowed by the engine.
+  z.object({ kind: z.literal("player.command"), player: PlayerRefSchema, text: text }),
   z.object({
     kind: z.literal("bot.chat_out"),
     bot: PlayerRefSchema,
@@ -251,6 +253,33 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     stance_order: z.string().max(40).optional(),
   }),
   z.object({ kind: z.literal("player.message"), player: guid, text: text.min(1) }),
+  // Debits fail with error "insufficient_funds" and data.coinage when the
+  // player cannot cover them; credits always apply.
+  z.object({ kind: z.literal("player.money"), player: guid, delta_copper: z.number().int() }),
+  z.object({
+    kind: z.literal("player.mail"),
+    player: guid,
+    subject: z.string().max(120),
+    body: z.string().max(4000),
+    copper: z.number().int().min(0),
+  }),
+  z.object({
+    kind: z.literal("player.teleport"),
+    player: guid,
+    map: z.number().int().min(0),
+    x: coord, y: coord, z: coord,
+    o: coord.default(0),
+  }),
+  // Spawns a temporary game object in the given player's map instance. The
+  // engine answers with data.guid, the handle world.despawn_object takes.
+  z.object({
+    kind: z.literal("world.spawn_object"),
+    near_player: guid,
+    entry: z.number().int().positive(),
+    map: z.number().int().min(0),
+    x: coord, y: coord, z: coord, o: coord,
+  }),
+  z.object({ kind: z.literal("world.despawn_object"), near_player: guid, guid }),
 ]);
 export type ActionBody = z.infer<typeof ActionBodySchema>;
 export type ActionKind = ActionBody["kind"];

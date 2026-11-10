@@ -3,6 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { ActionBody, Core, QueuedAction } from "./protocol.ts";
+import type { AdapterContext } from "./runtime.ts";
 
 export const DEFAULT_ACTION_TTL_MS = 30_000;
 const MAX_QUEUE_PER_CORE = 2_000;
@@ -11,8 +12,11 @@ const ACK_TTL_MS = 120_000;
 export interface EmitOptions {
   delay_ms?: number;
   ttl_ms?: number;
-  /** Called when the engine reports `action.result` for this action. */
-  onResult?: (result: ActionResult) => void | Promise<void>;
+  /**
+   * Called when the engine reports `action.result` for this action. Emit follow-up
+   * actions through the `ctx` passed here; the emitting context may be long gone.
+   */
+  onResult?: (result: ActionResult, ctx: AdapterContext) => void | Promise<void>;
 }
 
 export interface ActionResult {
@@ -82,11 +86,11 @@ export class ActionQueue {
     return out;
   }
 
-  async resolve(core: Core, actionId: string, result: ActionResult): Promise<boolean> {
+  async resolve(core: Core, actionId: string, result: ActionResult, ctx: AdapterContext): Promise<boolean> {
     const pending = this.acks.get(actionId);
     if (!pending || pending.core !== core) return false;
     this.acks.delete(actionId);
-    await pending.onResult(result);
+    await pending.onResult(result, ctx);
     return true;
   }
 

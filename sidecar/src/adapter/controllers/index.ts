@@ -6,6 +6,7 @@ import { botChatController } from "./bot-chat.ts";
 import { chatterController } from "./chatter.ts";
 import { configController } from "./config.ts";
 import { decideController } from "./decide.ts";
+import { economyController } from "./economy.ts";
 import { groupOutcomeController } from "./group-outcome.ts";
 import { jobsController } from "./jobs.ts";
 import { npcChatController } from "./npc-chat.ts";
@@ -34,5 +35,6 @@ export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRunti
     .register(socialController)
     .register(publicChatController)
     .register(populationController)
-    .register(programController);
+    .register(programController)
+    .register(economyController);
 }
