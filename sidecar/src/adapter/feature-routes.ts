@@ -4,21 +4,36 @@
 import type { Hono } from "hono";
 import { npcTalkRoute } from "../routes/npc-talk.ts";
 import { npcTradeRoute } from "../routes/npc-trade.ts";
+import { playerbotRoute } from "../routes/playerbot.ts";
+import { populationRoute } from "../routes/population.ts";
 import { soulDecideRoute } from "../routes/soul-decide.ts";
 import { soulEmotesRoute } from "../routes/soul-emotes.ts";
 import { soulInteractionRoute } from "../routes/soul-interaction.ts";
 import { soulObserveRoute } from "../routes/soul-observe.ts";
+import { soulProgramRoute } from "../routes/soul-program.ts";
 import { worldEventRoute } from "../routes/world-event.ts";
 
 export const featureRoutes: Record<
-  "npcTalk" | "npcTrade" | "soulDecide" | "soulEmotes" | "soulInteraction" | "soulObserve" | "worldEvent",
+  | "npcTalk"
+  | "npcTrade"
+  | "playerbot"
+  | "population"
+  | "soulDecide"
+  | "soulEmotes"
+  | "soulInteraction"
+  | "soulObserve"
+  | "soulProgram"
+  | "worldEvent",
   Hono
 > = {
   npcTalk: npcTalkRoute,
   npcTrade: npcTradeRoute,
+  playerbot: playerbotRoute,
+  population: populationRoute,
   soulDecide: soulDecideRoute,
   soulEmotes: soulEmotesRoute,
   soulInteraction: soulInteractionRoute,
   soulObserve: soulObserveRoute,
+  soulProgram: soulProgramRoute,
   worldEvent: worldEventRoute,
 };

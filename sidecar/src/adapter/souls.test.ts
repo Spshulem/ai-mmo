@@ -68,7 +68,7 @@ describe("npc chat and trade", () => {
     const calls: Calls = [];
     stub("npcTalk", calls, () => ({ say: "Fresh eggs, love?", action: "bow" }));
     const c = clock();
-    const runtime = createAdapterRuntime(c.now);
+    const runtime = createAdapterRuntime({ clock: c.now });
     await seed(runtime);
     await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "say", text: "hello there" }]);
     await runtime.settle();
@@ -121,7 +121,7 @@ describe("ambient chatter", () => {
     }));
     const c = clock();
     // 0.1: player roll passes; 0.0 / 0.0: pick souls 0 then 1; 0.0 jitter.
-    const runtime = createAdapterRuntime(c.now, sequence(0.1, 0, 0, 0));
+    const runtime = createAdapterRuntime({ clock: c.now, random: sequence(0.1, 0, 0, 0) });
     await seed(runtime);
     await runtime.settle();
     expect(calls).toHaveLength(0);
@@ -139,7 +139,7 @@ describe("ambient chatter", () => {
 
 describe("soul decisions", () => {
   function runIntent(decision: Record<string, unknown>, random = sequence(0)) {
-    const runtime = createAdapterRuntime(Date.now, random);
+    const runtime = createAdapterRuntime({ random });
     const actions: ActionBody[] = [];
     const ctx = {
       core: "acore" as const,
@@ -152,6 +152,7 @@ describe("soul decisions", () => {
       },
       now: () => 1_000_000,
       random,
+      sleep: async () => undefined,
     };
     executeIntent(ctx, elsa as never, decision, [human as never], [tom as never]);
     return actions;
@@ -178,7 +179,7 @@ describe("soul decisions", () => {
     const calls: Calls = [];
     stub("soulDecide", calls, () => ({ intent: "rest" }));
     const c = clock();
-    const runtime = createAdapterRuntime(c.now, sequence(0.99));
+    const runtime = createAdapterRuntime({ clock: c.now, random: sequence(0.99) });
     await seed(runtime);
     c.advance(10_000);
     await seed(runtime);
@@ -210,7 +211,7 @@ describe("job emotes", () => {
     const calls: Calls = [];
     stub("soulEmotes", calls, () => ({ emotes: ["sorts eggs by size"] }));
     const c = clock();
-    const runtime = createAdapterRuntime(c.now, sequence(0));
+    const runtime = createAdapterRuntime({ clock: c.now, random: sequence(0) });
     expect(await seed(runtime, [elsa])).toEqual([]);
     c.advance(5_000);
     expect((await seed(runtime, [elsa])).map((a) => a.kind)).toEqual(["unit.emote"]);

@@ -65,6 +65,13 @@ export const UnitTargetSchema = z.object({
 });
 export type UnitTarget = z.infer<typeof UnitTargetSchema>;
 
+// Union of mod-playerbots ("lfg 5") and PlayerbotV2 (lfg_fill, accept, setrole)
+// commands; each core's planner only ever produces its own.
+export const GROUP_COMMANDS = [
+  "invite", "lfg 5", "follow", "leave", "accept", "lfg_fill",
+  "setrole tank", "setrole healer", "setrole dps", "setrole clear",
+] as const;
+
 // ---------- events (engine -> sidecar) ---------------------------------------
 
 export const AdapterEventSchema = z.discriminatedUnion("kind", [
@@ -141,7 +148,7 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     correlation_id: z.string().uuid(),
     outcome: z.enum(["completed", "timeout", "rejected"]),
     completion: z.string().max(40),
-    command: z.string().max(40),
+    command: z.enum(GROUP_COMMANDS).nullable().default(null),
     member_count: z.number().int().min(0).max(40).default(0),
     in_lfg: z.boolean().default(false),
     in_dungeon: z.boolean().default(false),
@@ -176,12 +183,6 @@ export const PollRequestSchema = z.object({
 
 // ---------- actions (sidecar -> engine) --------------------------------------
 
-// Union of mod-playerbots ("lfg 5") and PlayerbotV2 (lfg_fill, accept, setrole)
-// commands; each core's planner only ever produces its own.
-export const GROUP_COMMANDS = [
-  "invite", "lfg 5", "follow", "leave", "accept", "lfg_fill",
-  "setrole tank", "setrole healer", "setrole dps", "setrole clear",
-] as const;
 
 export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({

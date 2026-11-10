@@ -26,6 +26,14 @@ export interface AdapterContext {
   now(): number;
   /** Uniform [0, 1). Injectable so controller tests are deterministic. */
   random(): number;
+  /** Wait inside background work (verification backoff, staggers). */
+  sleep(ms: number): Promise<void>;
+}
+
+export interface RuntimeOptions {
+  clock?: () => number;
+  random?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface Controller<K extends AdapterEventKind = AdapterEventKind> {
@@ -46,11 +54,15 @@ export class AdapterRuntime {
   private readonly coreState = new Map<string, unknown>();
   private readonly inflight = new Set<Promise<void>>();
 
-  constructor(
-    private readonly clock: () => number = Date.now,
-    private readonly rng: () => number = Math.random,
-  ) {
-    this.queue = new ActionQueue(clock);
+  private readonly clock: () => number;
+  private readonly rng: () => number;
+  private readonly wait: (ms: number) => Promise<void>;
+
+  constructor(options: RuntimeOptions = {}) {
+    this.clock = options.clock ?? Date.now;
+    this.rng = options.random ?? Math.random;
+    this.wait = options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    this.queue = new ActionQueue(this.clock);
   }
 
   register<K extends AdapterEventKind>(controller: Controller<K>): this {
@@ -129,6 +141,7 @@ export class AdapterRuntime {
       },
       now: runtime.clock,
       random: runtime.rng,
+      sleep: runtime.wait,
     };
   }
 }

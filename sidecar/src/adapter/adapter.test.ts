@@ -88,7 +88,7 @@ describe("adapter runtime", () => {
   test("observe emotes nearby soul creatures, writes memory, and throttles per kind", async () => {
     const queries = installMockPool((sql) => (sql.includes("SELECT DISTINCT s.id") ? [{ id: 3 }] : []));
     const c = clock();
-    const runtime = createAdapterRuntime(c.now);
+    const runtime = createAdapterRuntime({ clock: c.now });
     await runtime.dispatch("acore", [{
       kind: "world.snapshot",
       humans: [human],
@@ -132,7 +132,7 @@ describe("adapter runtime", () => {
 describe("action queue", () => {
   test("background actions are polled, expire, and acks resolve once", async () => {
     const c = clock();
-    const runtime = new AdapterRuntime(c.now);
+    const runtime = new AdapterRuntime({ clock: c.now });
     const results: unknown[] = [];
     runtime.register({
       name: "probe",
