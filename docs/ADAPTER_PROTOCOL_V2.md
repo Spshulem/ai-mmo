@@ -436,3 +436,54 @@ Forever only; 3.3.5 keeps `06_playerbot_coordination.lua`, `13_native_time.lua`,
   with the exact 3.3.5 line; with `AI_MMO_CORE_DIALECT=forever` the sidecar's
   `readNative*` functions read them through `soul.observe`.
 - `BotState` adds `alive`, `bg_queued`, `bg_instance`, `bg_type` for the activity audit.
+
+## F15 material trade (and its operator trial)
+
+Forever only; 3.3.5 keeps `28_material_trade.lua` / `29_material_trade_trial.lua` (it never hands
+`material_trade` to the sidecar). Sidecar `adapter/material-trade.ts` (`materialTrade`, the trial,
+`materialTradeMeetingObserved` and `materialTradeHooks.handoffConfirmed` for F16) and
+`adapter/item-demand.ts` (`publishItemDemand`, the `18_item_demand.lua` publisher); engine
+`AiSoulMaterialTrade.{h,cpp}`, `AiSoulMaterialTradeCore.h`; patch `0011`.
+
+Readers:
+
+| kind | params | data |
+|---|---|---|
+| `material_trade` | `{peer, bag?, slot?, item_id?, stack_guid?, count?, price_copper?, supplier_reserve?, recipient_gold_reserve?}` | `{peer_online, peer_generation, peer_native_generation, same_map, same_instance, distance, near (≤ 5 yd), supplier_ready, recipient_ready}`; with the stack fields also `measured, reason, before?: {supplier_inventory, recipient_inventory, supplier_money, recipient_money}, snapshot` (`28_material_trade.lua` `measure()`) |
+| `body_ready` | `{ungrouped?}` | `{ready}`: alive, out of combat, not moving, not in flight, not casting (`UNIT_STATE_CASTING`), ungrouped when asked (`AI_MMO.profession_body_ready`) |
+| `item_holdings` | `{item_id}` | `{item_id, count (carried), count_with_bank, usable (CanUseItem(template) == OK), money}` |
+| `stack_candidates` | `{item_id}` | `{item_id, total, quest_item, backpack: 255, bags: [{bag, size}], stacks: [{bag, slot, guid, count, tradeable, soul_bound, account_bound}]}`: backpack then the four bags in slot order (the 3.3.5 scan of bags 255, 19-22; Forever 255 and 30-33) |
+| `craft_recipe` | `{spell_id}` | `{recipe: null \| {spell_id, skill_id, required_rank, output: {item_id, count}, reagents: [{item_id, count}]}}` (`ReadCraftRecipe`; a random count is the effect's scaling variance, Classic DB2 has no DieSides) |
+
+`material_trade` snapshot: `material_trade|supplier=|recipient=|recipient_generation=|recipient_native=|bag=|slot=|stack=|item=|count=|price=|supplier_reserve=|recipient_gold_reserve=|si=|ri=|sg=|rg=`
+(`material_trade|unmeasured|<reason>` when the pair cannot be measured).
+
+| lease | params | admission | completion (the engine's) |
+|---|---|---|---|
+| `material_trade` (body: supplier) | the reader params + `{peer_generation, peer_native_generation, commitment_id, permit?: {operation_id, meeting_operation_id, meeting_event_id, meeting_spawn_id, expires_ms}}` | the fence is the dispatch-authorized `measure()`; fence expiry = the intent's `expires_ms`; recipient generation / native unchanged; holds `errand+motor` on both bodies (`soul_lease_held`); a `permit` is installed first (`InstallMaterialTradePermit`: `gate_disabled`, `actor_ineligible`, `meeting_permit_missing`, `permit_rejected`, `permit_duplicate`); then `AiMmoMaterialTrade::Execute` through `Playerbot::API::propose_trade / open_trade / set_trade_item / set_trade_gold / accept_trade` (one world-thread call, no tick between the exact-window check and both accepts). Not attempted → `native_denied not_attempted` | phase `pending` until the trade commit witness resolves: `completed trade_committed` / `failed persistence_failed` / `failed persistence_unconfirmed` (no witnessed accept) with receipt `{material_trade: {attempted, persistence, supplier_inventory: {before, after}, recipient_inventory, supplier_money, recipient_money}}` (`ReadMaterialTrade` verbatim); recipient gone / relogged → `failed actor_changed`, intent expiry → `failed expired`, both with `{}` |
+| `stack_prepare` (body: supplier) | `{bag, slot, guid, item_id, count, reserve, trial, recipient?, meeting_spawn_id?}` | the scanned source is still that stack; `AiMmoMaterialTrade::PrepareStack` (env gates, or the F16 meeting permits when `recipient` is given) else `native_denied stack_preparation_unconfirmed` | immediate `completed stack_prepared` `{bag, slot, guid, count, item_id}` |
+
+The sidecar maps every terminal exactly as `28_material_trade.lua` `poll()` did: no admitted lease,
+a synthetic / revoked / expired terminal, no `material_trade` result, `attempted != true`, or an
+actor no longer current → `native_indeterminate`; `persistence != committed` → `save_unconfirmed`;
+then the four balance pairs must equal the authorized `measure()` and move by exactly `count` /
+`price_copper` (`snapshot_unreconciled`) before the `material_trade_result` evidence and `settle`.
+
+Patch `0011` (`0011-playerbot-v2-soul-trade-commit-witness.patch`): TrinityCore
+`TradeCommitWitness.h` + `TradeData::ObserveCommit()` (only before either side accepted) and
+`HandleAcceptTradeOpcode` committing a witnessed trade's save with `AsyncCommitTransaction`,
+completing the witness from the transaction callback (an abandoned callback stays pending, as
+`azerothcore-trade-completion.patch`); PlayerbotV2 `API::propose_trade / open_trade /
+set_trade_item / set_trade_gold / accept_trade` (the normal trade opcode handlers).
+
+- Native gates (worldserver env, as on 3.3.5): `LIVING_WORLD_NATIVE_EVIDENCE_ENABLED`,
+  `LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID`, `_SUPPLIER_GUID`, `_RECIPIENT_GUID`, `_ITEM_ID`,
+  `AI_MMO_DYNAMIC_MEETINGS_ENABLED`. The permit claim is `<LogsDir>/ai-mmo-trade-permit-<op>.once`.
+- `LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA` stays explicit on 3.3.5; with
+  `AI_MMO_CORE_DIALECT=forever` an empty value derives it from the dialect (`AI_MMO_CHARACTERS_DB`,
+  `characters`). The Forever compose sets it empty so the shared `.env` value never applies.
+- The trial's one-shot markers (`ai-mmo-material-preparation-<trial>`, `ai-mmo-material-<trial>`)
+  are `mkdir -m 700` directories in the sidecar's persistent volume
+  (`AI_MMO_SIDECAR_ONCE_DIR`, default `/runtime-data/ai-mmo-once`), since the trial runs there.
+- F16 installs `AiSoul::MaterialTrade::SetMeetingPermitCheck` (the 3.3.5 `MeetingPermitRegistry().Allows`);
+  until then dynamic permits and dynamic stack preparation are refused.
