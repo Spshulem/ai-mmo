@@ -59,6 +59,8 @@ MODULE_FILES=(
   "CMakeLists.txt"
   "AiSoulHttpClient.h"
   "AiSoulHttpClient.cpp"
+  "AiSoulAdapter.h"
+  "AiSoulAdapter.cpp"
   "AiSoulBridge.h"
   "AiSoulBridge.cpp"
   "AiSoulBridgeScripts.cpp"
