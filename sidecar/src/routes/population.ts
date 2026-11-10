@@ -6,6 +6,7 @@ import { pool } from "../db.ts";
 import { populationAdmission } from "../living-population.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { currentModelBudget } from "../model-budget.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 const AdmissionRequest = z.object({
   soul_id: z.number().int().positive(),
@@ -52,11 +53,12 @@ route.post("/admission", zValidator("json", AdmissionRequest), async (c) => {
 
 route.post("/reconcile", async (c) => {
   const db = getDb();
+  const { schemas } = resolveCoreDialect();
   const [offline] = await db.execute<OfflineRow[]>(
     `SELECT pop.soul_id, pop.tier, pop.admission_reason
      FROM soul_population_state pop
      JOIN soul_playerbot map ON map.soul_id = pop.soul_id
-     JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+     JOIN ${schemas.characters}.characters ch ON ch.guid = map.character_guid
      WHERE ch.online = 0 AND pop.tier <> 'simulated'
      ORDER BY pop.priority_score DESC, pop.soul_id LIMIT 500`);
   let reconciled = 0;

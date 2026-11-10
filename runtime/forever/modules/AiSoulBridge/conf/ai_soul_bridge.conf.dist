@@ -1,0 +1,19 @@
+[ai_soul_bridge]
+###############################################################################
+# AI MMO Soul Bridge Configuration (WoW Forever / PlayerbotV2)
+#
+# NOTE: Every file in worldserver.conf.d/ MUST begin with an [ini_section]
+# header or Boost's INI parser silently discards all keys before the first
+# section.
+#
+# Environment variables (when set) override the corresponding keys at startup:
+#   AI_MMO_SIDECAR_URL             -> SidecarHost + SidecarPort
+#   AI_MMO_SIDECAR_TOKEN           -> SidecarToken
+###############################################################################
+
+AiSoulBridge.Enable              = 1
+AiSoulBridge.SidecarHost         = "127.0.0.1"
+AiSoulBridge.SidecarPort         = 8788
+AiSoulBridge.SidecarToken        = ""
+AiSoulBridge.TimeoutMs           = 12000
+AiSoulBridge.MaxQueue            = 64

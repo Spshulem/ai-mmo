@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Stage or verify the WoW Forever (TrinityCore Classic 1.60 + PlayerbotV2)
+# source tree with AI MMO's AiSoulBridge module, PlayerbotV2 Soul hooks patch,
+# and Docker build files. Safe to rerun idempotently.
+#
+# Usage:
+#   ./scripts/setup-forever-runtime.sh [--apply|--check|--download]
+
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LOCK_FILE="$PROJECT_ROOT/runtime/forever/forever.lock"
+PATCH_FILE="$PROJECT_ROOT/runtime/forever/patches/0001-playerbot-v2-soul-hooks.patch"
+MODULE_SRC_DIR="$PROJECT_ROOT/runtime/forever/modules/AiSoulBridge"
+DOCKERFILE_SRC="$PROJECT_ROOT/runtime/forever/Dockerfile"
+ENTRYPOINT_SRC="$PROJECT_ROOT/runtime/forever/entrypoint.sh"
+COMPOSE_FILE="$PROJECT_ROOT/runtime/forever/docker-compose.forever.yml"
+
+# Preserve explicit caller environment overrides before reading .env (if present).
+CALLER_RUNTIME_DIR="${FOREVER_RUNTIME_DIR-}"
+CALLER_SOURCE_DIR="${FOREVER_SOURCE_DIR-}"
+
+if [ -f "$PROJECT_ROOT/.env" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$PROJECT_ROOT/.env"
+  set +a
+fi
+
+# shellcheck source=/dev/null
+source "$LOCK_FILE"
+
+if [ -n "$CALLER_RUNTIME_DIR" ]; then
+  FOREVER_RUNTIME_DIR="$CALLER_RUNTIME_DIR"
+fi
+if [ -n "$CALLER_SOURCE_DIR" ]; then
+  FOREVER_SOURCE_DIR="$CALLER_SOURCE_DIR"
+fi
+
+FOREVER_RUNTIME_DIR="${FOREVER_RUNTIME_DIR:-$PROJECT_ROOT/forever-runtime}"
+FOREVER_SOURCE_DIR="${FOREVER_SOURCE_DIR:-$FOREVER_RUNTIME_DIR/$WOW_FOREVER_SUBDIR}"
+
+MODE="${1:---apply}"
+if [ $# -gt 1 ]; then
+  echo "Usage: $0 [--apply|--check|--download]" >&2
+  exit 2
+fi
+
+PATCHED_FILES=(
+  "src/modules/PlayerbotV2/CMakeLists.txt"
+  "src/modules/PlayerbotV2/PlayerbotV2.cpp"
+  "src/modules/PlayerbotV2/Bot/BotChatReactor.h"
+  "src/modules/PlayerbotV2/Bot/BotChatReactor.cpp"
+  "src/modules/PlayerbotV2/Bot/ChannelChat.cpp"
+)
+
+MODULE_FILES=(
+  "LICENSE"
+  "CMakeLists.txt"
+  "AiSoulHttpClient.h"
+  "AiSoulHttpClient.cpp"
+  "AiSoulAdapter.h"
+  "AiSoulAdapter.cpp"
+  "AiSoulBridge.h"
+  "AiSoulBridge.cpp"
+  "AiSoulBridgeScripts.cpp"
+  "conf/ai_soul_bridge.conf.dist"
+  "conf/zz-ai-soul-bridge.conf"
+)
+
+sha256_file() {
+  local target="$1"
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$target" | awk '{print $1}'
+  else
+    sha256sum "$target" | awk '{print $1}'
+  fi
+}
+
+git_apply_in_source() {
+  local parent_dir
+  parent_dir="$(cd "$FOREVER_SOURCE_DIR/.." && pwd)"
+  (
+    cd "$FOREVER_SOURCE_DIR"
+    GIT_CEILING_DIRECTORIES="$parent_dir" git apply "$@"
+  )
+}
+
+normalize_lf_if_needed() {
+  local file="$1"
+  if LC_ALL=C grep -q $'\r' "$file"; then
+    local tmp="${file}.lf.$$"
+    tr -d '\r' < "$file" > "$tmp"
+    mv "$tmp" "$file"
+  fi
+}
+
+check_ini_header() {
+  local conf_file="$1"
+  if ! grep -Eq '^\[[A-Za-z0-9_.-]+\][[:space:]]*$' "$conf_file"; then
+    echo "ERROR: missing [section] INI header in $conf_file" >&2
+    return 1
+  fi
+}
+
+download_source_archive() {
+  mkdir -p "$FOREVER_RUNTIME_DIR/wow-forever-source"
+  local zip_path="$FOREVER_RUNTIME_DIR/wow-forever-source/wow-forever-source-${WOW_FOREVER_SOURCE_VERSION}.zip"
+  if [ ! -f "$zip_path" ]; then
+    echo "Downloading WoW Forever source ${WOW_FOREVER_SOURCE_VERSION}..."
+    curl -fL --retry 3 -o "$zip_path" "$WOW_FOREVER_SOURCE_URL"
+  fi
+  local actual_sha
+  actual_sha="$(sha256_file "$zip_path")"
+  if [ "$actual_sha" != "$WOW_FOREVER_SOURCE_SHA256" ]; then
+    echo "ERROR: SHA256 mismatch for $zip_path" >&2
+    echo "  expected: $WOW_FOREVER_SOURCE_SHA256" >&2
+    echo "  actual:   $actual_sha" >&2
+    exit 1
+  fi
+  if [ ! -d "$FOREVER_SOURCE_DIR/src/modules/PlayerbotV2" ]; then
+    unzip -q -o "$zip_path" -d "$FOREVER_RUNTIME_DIR/wow-forever-source"
+  fi
+  echo "Verified and extracted WoW Forever ${WOW_FOREVER_SOURCE_VERSION} at $FOREVER_SOURCE_DIR"
+}
+
+require_source_tree() {
+  if [ ! -f "$FOREVER_SOURCE_DIR/src/modules/CMakeLists.txt" ] ||
+     [ ! -f "$FOREVER_SOURCE_DIR/src/modules/PlayerbotV2/CMakeLists.txt" ]; then
+    echo "ERROR: WoW Forever source tree not found at: $FOREVER_SOURCE_DIR" >&2
+    echo "       Set FOREVER_RUNTIME_DIR or run: $0 --download" >&2
+    exit 1
+  fi
+}
+
+apply_stage() {
+  require_source_tree
+
+  for rel in "${PATCHED_FILES[@]}"; do
+    normalize_lf_if_needed "$FOREVER_SOURCE_DIR/$rel"
+  done
+
+  if git_apply_in_source --reverse --check "$PATCH_FILE" >/dev/null 2>&1; then
+    echo "[setup-forever] PlayerbotV2 Soul hooks patch already applied."
+  else
+    git_apply_in_source --check "$PATCH_FILE"
+    git_apply_in_source "$PATCH_FILE"
+    echo "[setup-forever] Applied 0001-playerbot-v2-soul-hooks.patch."
+  fi
+
+  local dst_mod="$FOREVER_SOURCE_DIR/src/modules/AiSoulBridge"
+  mkdir -p "$dst_mod/conf"
+  for rel in "${MODULE_FILES[@]}"; do
+    cp "$MODULE_SRC_DIR/$rel" "$dst_mod/$rel"
+  done
+
+  mkdir -p "$FOREVER_SOURCE_DIR/docker"
+  cp "$ENTRYPOINT_SRC" "$FOREVER_SOURCE_DIR/docker/forever-entrypoint.sh"
+  chmod +x "$FOREVER_SOURCE_DIR/docker/forever-entrypoint.sh"
+  cp "$DOCKERFILE_SRC" "$FOREVER_SOURCE_DIR/Dockerfile.ai-mmo-forever"
+
+  echo "[setup-forever] Staged AiSoulBridge and Docker build files into $FOREVER_SOURCE_DIR."
+}
+
+check_stage() {
+  require_source_tree
+
+  check_ini_header "$MODULE_SRC_DIR/conf/ai_soul_bridge.conf.dist"
+  check_ini_header "$MODULE_SRC_DIR/conf/zz-ai-soul-bridge.conf"
+
+  if ! git_apply_in_source --reverse --check "$PATCH_FILE" >/dev/null 2>&1; then
+    echo "ERROR: 0001-playerbot-v2-soul-hooks.patch is not applied in $FOREVER_SOURCE_DIR" >&2
+    exit 1
+  fi
+
+  local dst_mod="$FOREVER_SOURCE_DIR/src/modules/AiSoulBridge"
+  for rel in "${MODULE_FILES[@]}"; do
+    if [ ! -f "$dst_mod/$rel" ]; then
+      echo "ERROR: missing staged module file: $dst_mod/$rel" >&2
+      exit 1
+    fi
+    if ! cmp -s "$MODULE_SRC_DIR/$rel" "$dst_mod/$rel"; then
+      echo "ERROR: staged module file differs from tracked source: $rel" >&2
+      exit 1
+    fi
+  done
+
+  if [ ! -f "$FOREVER_SOURCE_DIR/docker/forever-entrypoint.sh" ] ||
+     ! cmp -s "$ENTRYPOINT_SRC" "$FOREVER_SOURCE_DIR/docker/forever-entrypoint.sh"; then
+    echo "ERROR: docker/forever-entrypoint.sh missing or out of sync in $FOREVER_SOURCE_DIR" >&2
+    exit 1
+  fi
+
+  if [ ! -f "$FOREVER_SOURCE_DIR/Dockerfile.ai-mmo-forever" ] ||
+     ! cmp -s "$DOCKERFILE_SRC" "$FOREVER_SOURCE_DIR/Dockerfile.ai-mmo-forever"; then
+    echo "ERROR: Dockerfile.ai-mmo-forever missing or out of sync in $FOREVER_SOURCE_DIR" >&2
+    exit 1
+  fi
+
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    local tmp_env
+    tmp_env="$(mktemp)"
+    cat > "$tmp_env" <<EOF
+MYSQL_PASSWORD=check_only_password
+SIDECAR_INTERNAL_TOKEN=check_only_token
+FOREVER_SOURCE_DIR=$FOREVER_SOURCE_DIR
+EOF
+    docker compose \
+      --project-directory "$PROJECT_ROOT/runtime/forever" \
+      --env-file "$tmp_env" \
+      -f "$COMPOSE_FILE" \
+      config --quiet
+    rm -f "$tmp_env"
+  fi
+
+  echo "WoW Forever runtime check passed ($FOREVER_SOURCE_DIR)."
+}
+
+case "$MODE" in
+  --download)
+    download_source_archive
+    ;;
+  --apply)
+    apply_stage
+    check_stage
+    ;;
+  --check)
+    check_stage
+    ;;
+  *)
+    echo "Usage: $0 [--apply|--check|--download]" >&2
+    exit 2
+    ;;
+esac

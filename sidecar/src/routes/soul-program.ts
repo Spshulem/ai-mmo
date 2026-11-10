@@ -22,6 +22,8 @@ import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
 import { continuousSoulExecutionEnabled, translateProgram } from "../playerbot-strategy.ts";
+import { translateProgramForV2 } from "../playerbot-v2-strategy.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 import { recordSoulActivity } from "../activity.ts";
 import { modelUsageDetail } from "../model-usage.ts";
 
@@ -96,13 +98,25 @@ soulProgramRoute.post("/current", zValidator("json", SoulProgramRequestSchema), 
     ? JSON.parse(stored.program_json)
     : stored.program_json;
   const program = SoulBehaviorProgramSchema.parse(raw);
+  const dialectCfg = resolveCoreDialect();
+  const v2 = dialectCfg.dialect === "forever" ? translateProgramForV2(program) : undefined;
   return c.json({
     status: "ready",
     soul_id: soul.id,
     soul_name: soul.name,
     program,
     objective_kind: program.objective.kind,
-    strategy_plan: translateProgram(program, continuousSoulExecutionEnabled()),
+    strategy_plan: v2 ? v2.strategy_plan : translateProgram(program, continuousSoulExecutionEnabled()),
+    ...(v2
+      ? {
+          v2_plan: {
+            personality: v2.personality,
+            stance_order: v2.stance_order,
+            expected_non_combat_state: v2.expected_non_combat_state,
+            expected_combat_state: v2.expected_combat_state,
+          },
+        }
+      : {}),
     compiled_at: stored.compiled_at,
     trigger: stored.trigger,
     model: stored.model,
@@ -114,6 +128,7 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
   const db = pool();
   const soul = await resolveSoul(req);
   if (!soul) return c.json({ error: "soul not found" }, 404);
+  const dialectCfg = resolveCoreDialect();
 
   const persona = (typeof soul.persona_json === "string"
     ? JSON.parse(soul.persona_json)
@@ -127,9 +142,9 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
   const currentGoal = goalRows[0]?.goal_text ?? soul.primary_goal ?? "live your own life and pursue what your persona wants";
 
   const system = [
-    `You are the planning mind for ${soul.name}, an adventurer in WoW: WotLK who plays the game`,
+    `You are the planning mind for ${soul.name}, an adventurer in ${dialectCfg.gameLabel} who plays the game`,
     `like a real person. You do NOT control them moment-to-moment — instead you compile a BEHAVIOR`,
-    `PROGRAM that a deterministic engine (mod-playerbots) will execute on its own until something`,
+    `PROGRAM that a deterministic engine (${dialectCfg.botEngineLabel}) will execute on its own until something`,
     `meaningful changes.`,
     ``,
     `Produce a program that fits THIS character's persona and goal. Loose leash: record the objective,`,
@@ -202,12 +217,23 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
     },
   });
 
+  const v2 = dialectCfg.dialect === "forever" ? translateProgramForV2(parsed) : undefined;
   const response: SoulProgramResponse = {
     soul_id: soul.id,
     soul_name: soul.name,
     program: parsed,
     objective_kind: parsed.objective.kind,
-    strategy_plan: translateProgram(parsed, continuousSoulExecutionEnabled()),
+    strategy_plan: v2 ? v2.strategy_plan : translateProgram(parsed, continuousSoulExecutionEnabled()),
+    ...(v2
+      ? {
+          v2_plan: {
+            personality: v2.personality,
+            stance_order: v2.stance_order,
+            expected_non_combat_state: v2.expected_non_combat_state,
+            expected_combat_state: v2.expected_combat_state,
+          },
+        }
+      : {}),
     model: env.MODEL_CHATTER,
     tokens_in: tokensIn,
     tokens_out: tokensOut,

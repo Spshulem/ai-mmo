@@ -1,0 +1,1010 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "AiSoulAdapter.h"
+#include "AiSoulBridge.h"
+
+#include "CellImpl.h"
+#include "Chat.h"
+#include "ChatPackets.h"
+#include "Config.h"
+#include "Creature.h"
+#include "CreatureData.h"
+#include "DatabaseEnv.h"
+#include "Errors.h" // Required before rapidjson in TrinityCore (RAPIDJSON_ASSERT -> WPAssert)
+#include "GameObject.h"
+#include "GameTime.h"
+#include "GridNotifiersImpl.h"
+#include "Group.h"
+#include "Log.h"
+#include "Mail.h"
+#include "Map.h"
+#include "MapManager.h"
+#include "MotionMaster.h"
+#include "MovementDefines.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
+#include "QuaternionData.h"
+#include "QuestDef.h"
+#include "SharedDefines.h"
+#include "UnitDefines.h"
+#include "WorldSession.h"
+
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+#include "Api/PlayerbotAPI.h"
+#include "Bot/BotAI.h"
+#include "Bot/BotRegistry.h"
+#include "Services.h"
+#endif
+
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <list>
+#include <shared_mutex>
+
+namespace AiSoul
+{
+
+namespace
+{
+
+constexpr std::uint32_t kAdapterVersion      = 1;
+constexpr std::size_t   kMaxBatch            = 32;
+constexpr std::size_t   kMaxOutbox           = 256;
+constexpr std::size_t   kMaxDelayed          = 512;
+constexpr std::size_t   kMaxSnapshotBots     = 800;
+constexpr float         kSoulCreatureRange   = 50.0f;
+constexpr std::uint64_t kFlushMs             = 250;
+constexpr std::uint64_t kHelloRetryMs        = 5000;
+constexpr std::uint64_t kHelloRefreshMs      = 5ULL * 60ULL * 1000ULL;
+
+// Features reported in adapter.hello; the sidecar decides all of them.
+constexpr char const* kFeatures[] = {
+    "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
+    "bot_chat", "group", "social", "public_chat", "population", "program", "economy",
+};
+
+using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
+
+bool IsBot(Player const* p)
+{
+    return p && p->GetSession() && p->GetSession()->IsBot();
+}
+
+
+double Finite(float v)
+{
+    return std::isfinite(v) ? static_cast<double>(v) : 0.0;
+}
+
+void Str(Writer& w, char const* key, std::string const& value)
+{
+    w.Key(key);
+    w.String(value.c_str(), static_cast<rapidjson::SizeType>(value.size()));
+}
+
+void WritePlayerFields(Writer& w, Player const* p)
+{
+    w.Key("guid");   w.Uint64(p->GetGUID().GetCounter());
+    Str(w, "name", p->GetName());
+    w.Key("level");  w.Uint(p->GetLevel());
+    w.Key("race");   w.Uint(p->GetRace());
+    w.Key("class");  w.Uint(p->GetClass());
+    w.Key("map");    w.Uint(p->GetMapId());
+    w.Key("zone");   w.Uint(p->GetZoneId());
+    w.Key("x");      w.Double(Finite(p->GetPositionX()));
+    w.Key("y");      w.Double(Finite(p->GetPositionY()));
+    w.Key("z");      w.Double(Finite(p->GetPositionZ()));
+    w.Key("o");      w.Double(Finite(p->GetOrientation()));
+    w.Key("is_bot"); w.Bool(IsBot(p));
+}
+
+void WritePlayer(Writer& w, char const* key, Player const* p)
+{
+    w.Key(key);
+    w.StartObject();
+    WritePlayerFields(w, p);
+    w.EndObject();
+}
+
+void WriteCreatureFields(Writer& w, Creature const* c)
+{
+    w.Key("guid");  w.Uint64(c->GetSpawnId());
+    w.Key("entry"); w.Uint(c->GetEntry());
+    Str(w, "name", c->GetName());
+    w.Key("level"); w.Uint(c->GetLevel());
+    w.Key("map");   w.Uint(c->GetMapId());
+    w.Key("x");     w.Double(Finite(c->GetPositionX()));
+    w.Key("y");     w.Double(Finite(c->GetPositionY()));
+    w.Key("z");     w.Double(Finite(c->GetPositionZ()));
+}
+
+std::string Finish(rapidjson::StringBuffer const& buf)
+{
+    return std::string(buf.GetString(), buf.GetSize());
+}
+
+std::string StringField(rapidjson::Value const& v, char const* key)
+{
+    auto it = v.FindMember(key);
+    return (it != v.MemberEnd() && it->value.IsString()) ? std::string(it->value.GetString()) : std::string{};
+}
+
+double NumberField(rapidjson::Value const& v, char const* key, double fallback)
+{
+    auto it = v.FindMember(key);
+    return (it != v.MemberEnd() && it->value.IsNumber()) ? it->value.GetDouble() : fallback;
+}
+
+std::uint64_t GuidField(rapidjson::Value const& v, char const* key)
+{
+    auto it = v.FindMember(key);
+    return (it != v.MemberEnd() && it->value.IsUint64()) ? it->value.GetUint64() : 0;
+}
+
+} // namespace
+
+Adapter& Adapter::Instance()
+{
+    static Adapter instance;
+    return instance;
+}
+
+Adapter::~Adapter()
+{
+    Shutdown();
+}
+
+
+void Adapter::Init(SidecarEndpoint const& endpoint)
+{
+    if (Enabled())
+        return;
+
+    endpoint_ = endpoint;
+    stopping_.store(false, std::memory_order_release);
+    worker_ = std::thread(&Adapter::WorkerLoop, this);
+    enabled_.store(true, std::memory_order_release);
+    nextHelloMs_ = 0;
+    TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] enabled; sidecar=http://{}:{}", endpoint_.host, endpoint_.port);
+}
+
+void Adapter::Shutdown()
+{
+    if (!enabled_.exchange(false, std::memory_order_acq_rel))
+        return;
+    stopping_.store(true, std::memory_order_release);
+    client_.Cancel();
+    requestCv_.notify_all();
+    if (worker_.joinable())
+        worker_.join();
+    std::lock_guard<std::mutex> lk(outboxMtx_);
+    outbox_.clear();
+}
+
+// ---------- transport --------------------------------------------------------
+
+void Adapter::Emit(std::string eventJson)
+{
+    std::lock_guard<std::mutex> lk(outboxMtx_);
+    if (outbox_.size() >= kMaxOutbox)
+        outbox_.pop_front();
+    outbox_.push_back(std::move(eventJson));
+}
+
+void Adapter::Submit(Request&& request)
+{
+    {
+        std::lock_guard<std::mutex> lk(requestMtx_);
+        requests_.push_back(std::move(request));
+    }
+    requestCv_.notify_one();
+}
+
+void Adapter::WorkerLoop()
+{
+    while (!stopping_.load(std::memory_order_acquire))
+    {
+        Request request;
+        {
+            std::unique_lock<std::mutex> lk(requestMtx_);
+            requestCv_.wait(lk, [this] { return stopping_.load(std::memory_order_acquire) || !requests_.empty(); });
+            if (stopping_.load(std::memory_order_acquire))
+                return;
+            request = std::move(requests_.front());
+            requests_.pop_front();
+        }
+        char const* path = request.kind == RequestKind::Events ? "/adapter/v1/events" : "/adapter/v1/poll";
+        HttpResult res = client_.Request(endpoint_, "POST", path, request.body);
+        std::lock_guard<std::mutex> lk(completedMtx_);
+        completed_.push_back(Completed{ request.kind, std::move(res) });
+    }
+}
+
+void Adapter::Hello()
+{
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("adapter.hello");
+    w.Key("adapter_version"); w.Uint(kAdapterVersion);
+    w.Key("features");
+    w.StartArray();
+    for (char const* feature : kFeatures)
+        w.String(feature);
+    w.EndArray();
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::Flush()
+{
+    std::vector<std::string> batch;
+    {
+        std::lock_guard<std::mutex> lk(outboxMtx_);
+        while (!outbox_.empty() && batch.size() < kMaxBatch)
+        {
+            batch.push_back(std::move(outbox_.front()));
+            outbox_.pop_front();
+        }
+    }
+    if (batch.empty())
+        return;
+
+    std::string body = R"({"core":"forever","events":[)";
+    for (std::size_t i = 0; i < batch.size(); ++i)
+    {
+        if (i)
+            body += ',';
+        body += batch[i];
+    }
+    body += "]}";
+    eventsInFlight_ = true;
+    Submit(Request{ RequestKind::Events, std::move(body) });
+}
+
+void Adapter::Poll()
+{
+    pollInFlight_ = true;
+    Submit(Request{ RequestKind::Poll, R"({"core":"forever","max":32})" });
+}
+
+void Adapter::OnWorldUpdate(std::uint64_t nowMs)
+{
+    if (!Enabled())
+        return;
+
+    std::deque<Completed> done;
+    {
+        std::lock_guard<std::mutex> lk(completedMtx_);
+        done.swap(completed_);
+    }
+    for (Completed& c : done)
+    {
+        if (c.kind == RequestKind::Events)
+            eventsInFlight_ = false;
+        else
+            pollInFlight_ = false;
+        if (!c.res.transport_ok || c.res.status_code < 200 || c.res.status_code >= 300)
+        {
+            TC_LOG_DEBUG("server.worldserver", "[ai-soul-adapter] request failed status={} error={}", c.res.status_code, c.res.error);
+            continue;
+        }
+        ApplyResponse(c.res.body);
+    }
+
+    if (!delayed_.empty())
+    {
+        std::vector<DelayedAction> due;
+        auto split = std::stable_partition(delayed_.begin(), delayed_.end(),
+            [nowMs](DelayedAction const& d) { return d.due_ms > nowMs; });
+        due.assign(std::make_move_iterator(split), std::make_move_iterator(delayed_.end()));
+        delayed_.erase(split, delayed_.end());
+        for (DelayedAction const& d : due)
+            Execute(d.json);
+    }
+
+    if (nowMs >= nextHelloMs_)
+    {
+        Hello();
+        nextHelloMs_ = nowMs + (configured_ ? kHelloRefreshMs : kHelloRetryMs);
+    }
+    if (configured_ && nowMs >= nextSnapshotMs_)
+    {
+        Snapshot();
+        nextSnapshotMs_ = nowMs + snapshotMs_;
+    }
+    if (!eventsInFlight_ && nowMs >= nextFlushMs_)
+    {
+        Flush();
+        nextFlushMs_ = nowMs + kFlushMs;
+    }
+    if (configured_ && !pollInFlight_ && nowMs >= nextPollMs_)
+    {
+        Poll();
+        nextPollMs_ = nowMs + pollMs_;
+    }
+}
+
+void Adapter::ApplyResponse(std::string const& body)
+{
+    rapidjson::Document doc;
+    if (doc.Parse(body.c_str()).HasParseError() || !doc.IsObject())
+        return;
+    auto it = doc.FindMember("actions");
+    if (it == doc.MemberEnd() || !it->value.IsArray())
+        return;
+
+    std::uint64_t const now = static_cast<std::uint64_t>(GameTime::GetGameTimeMS());
+    for (auto const& action : it->value.GetArray())
+    {
+        if (!action.IsObject())
+            continue;
+        rapidjson::StringBuffer buf;
+        Writer w(buf);
+        action.Accept(w);
+        double const delay = NumberField(action, "delay_ms", 0.0);
+        if (delay > 0.0 && delayed_.size() < kMaxDelayed)
+            delayed_.push_back(DelayedAction{ now + static_cast<std::uint64_t>(delay), Finish(buf) });
+        else
+            Execute(Finish(buf));
+    }
+}
+
+void Adapter::Report(std::string const& actionId, bool ok, char const* error, std::string const& dataJson)
+{
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind");      w.String("action.result");
+    Str(w, "action_id", actionId);
+    w.Key("ok");        w.Bool(ok);
+    if (!ok && error)
+    {
+        w.Key("error"); w.String(error);
+    }
+    if (!dataJson.empty())
+    {
+        w.Key("data");
+        w.RawValue(dataJson.c_str(), dataJson.size(), rapidjson::kObjectType);
+    }
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+// ---------- unit lookup ------------------------------------------------------
+
+Player* Adapter::FindPlayer(std::uint64_t guidLow) const
+{
+    if (!guidLow)
+        return nullptr;
+    Player* p = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guidLow));
+    return (p && p->IsInWorld()) ? p : nullptr;
+}
+
+Creature* Adapter::FindCreature(std::uint64_t spawnId) const
+{
+    CreatureLocation loc;
+    {
+        std::lock_guard<std::mutex> lk(creatureMtx_);
+        auto it = creatureIndex_.find(spawnId);
+        if (it == creatureIndex_.end())
+            return nullptr;
+        loc = it->second;
+    }
+    Map* map = sMapMgr->FindMap(loc.map_id, loc.instance_id);
+    if (!map)
+        return nullptr;
+    Creature* c = map->GetCreatureBySpawnId(spawnId);
+    return (c && c->IsInWorld()) ? c : nullptr;
+}
+
+void Adapter::IndexCreature(Creature const* creature)
+{
+    if (!creature || !creature->GetSpawnId())
+        return;
+    std::lock_guard<std::mutex> lk(creatureMtx_);
+    if (creatureIndex_.size() > 8192)
+        creatureIndex_.clear();
+    creatureIndex_[creature->GetSpawnId()] = CreatureLocation{ creature->GetMapId(), creature->GetInstanceId() };
+}
+
+// ---------- executor ---------------------------------------------------------
+
+void Adapter::Execute(std::string const& actionJson)
+{
+    rapidjson::Document a;
+    if (a.Parse(actionJson.c_str()).HasParseError() || !a.IsObject())
+        return;
+
+    std::string const kind = StringField(a, "kind");
+    std::string const id   = StringField(a, "id");
+    bool const ack         = a.HasMember("ack") && a["ack"].IsBool() && a["ack"].GetBool();
+
+    auto unitOf = [this](rapidjson::Value const& v, char const* key) -> Unit* {
+        auto it = v.FindMember(key);
+        if (it == v.MemberEnd() || !it->value.IsObject())
+            return nullptr;
+        std::string const type = StringField(it->value, "type");
+        std::uint64_t const guid = GuidField(it->value, "guid");
+        if (type == "player")
+            return FindPlayer(guid);
+        if (type == "creature")
+            return FindCreature(guid);
+        return nullptr;
+    };
+
+    char const* error = nullptr;
+    std::string resultData;
+    if (kind == "adapter.config")
+    {
+        soulCreatures_.clear();
+        if (auto it = a.FindMember("soul_creature_guids"); it != a.MemberEnd() && it->value.IsArray())
+            for (auto const& g : it->value.GetArray())
+                if (g.IsUint64())
+                    soulCreatures_.insert(g.GetUint64());
+        pollMs_     = static_cast<std::uint32_t>(std::clamp(NumberField(a, "poll_ms", 500.0), 100.0, 10000.0));
+        snapshotMs_ = static_cast<std::uint32_t>(std::clamp(NumberField(a, "snapshot_ms", 5000.0), 1000.0, 60000.0));
+        if (!configured_)
+            TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] configured: {} soul creatures", soulCreatures_.size());
+        configured_ = true;
+    }
+    else if (kind == "unit.say")
+    {
+        Unit* unit = unitOf(a, "unit");
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!unit || text.empty())
+            error = "target_unavailable";
+        else
+            unit->Say(text, LANG_UNIVERSAL);
+    }
+    else if (kind == "unit.emote")
+    {
+        if (Unit* unit = unitOf(a, "unit"))
+            unit->HandleEmoteCommand(static_cast<Emote>(static_cast<std::uint32_t>(NumberField(a, "emote_id", 0.0))));
+        else
+            error = "target_unavailable";
+    }
+    else if (kind == "unit.stand")
+    {
+        std::string const state = StringField(a, "state");
+        if (Unit* unit = unitOf(a, "unit"))
+            unit->SetStandState(state == "sit" ? UNIT_STAND_STATE_SIT
+                              : state == "kneel" ? UNIT_STAND_STATE_KNEEL
+                              : UNIT_STAND_STATE_STAND);
+        else
+            error = "target_unavailable";
+    }
+    else if (kind == "unit.move")
+    {
+        Unit* unit = unitOf(a, "unit");
+        std::string const mode = StringField(a, "mode");
+        if (!unit)
+            error = "target_unavailable";
+        else if (mode == "follow")
+        {
+            if (Unit* target = unitOf(a, "target"))
+                unit->GetMotionMaster()->MoveFollow(target, static_cast<float>(NumberField(a, "dist", 3.0)),
+                                                    ChaseAngle(static_cast<float>(NumberField(a, "angle", 0.0))));
+            else
+                error = "follow_target_unavailable";
+        }
+        else if (mode == "point")
+            unit->GetMotionMaster()->MovePoint(0, static_cast<float>(NumberField(a, "x", 0.0)),
+                                               static_cast<float>(NumberField(a, "y", 0.0)),
+                                               static_cast<float>(NumberField(a, "z", 0.0)));
+        else if (mode == "home")
+            unit->GetMotionMaster()->MoveTargetedHome();
+        else if (mode == "idle")
+            unit->GetMotionMaster()->MoveIdle();
+        else if (mode == "random")
+            unit->GetMotionMaster()->MoveRandom(static_cast<float>(NumberField(a, "radius", 4.0)));
+        else
+            error = "unknown_move_mode";
+    }
+    else if (kind == "unit.wander")
+    {
+        Unit* unit = unitOf(a, "unit");
+        Creature* creature = unit ? unit->ToCreature() : nullptr;
+        if (!creature)
+            error = "target_unavailable";
+        else
+        {
+            float const radius = static_cast<float>(NumberField(a, "radius", 0.0));
+            creature->SetWanderDistance(radius);
+            creature->SetDefaultMovementType(radius > 0.0f ? RANDOM_MOTION_TYPE : IDLE_MOTION_TYPE);
+        }
+    }
+    else if (kind == "player.message")
+    {
+        Player* player = FindPlayer(GuidField(a, "player"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!player || text.empty())
+            error = "target_unavailable";
+        else
+            ChatHandler(player->GetSession()).SendSysMessage(text);
+    }
+    else if (kind == "bot.say")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!bot || text.empty())
+            error = "target_unavailable";
+        else
+        {
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+            Playerbot::API(bot).say(text);
+#else
+            bot->Say(text, LANG_UNIVERSAL);
+#endif
+        }
+    }
+    else if (kind == "bot.whisper")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        Player* to  = FindPlayer(GuidField(a, "to"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!bot || !to || text.empty())
+            error = "target_unavailable";
+        else
+            Bridge::DeliverWhisperNonReentrant(bot, to, text);
+    }
+    else if (kind == "bot.party")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        Group* group = bot ? bot->GetGroup() : nullptr;
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!group || text.empty())
+            error = "target_unavailable";
+        else
+        {
+            WorldPackets::Chat::Chat packet;
+            packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, nullptr, text);
+            group->BroadcastPacket(packet.Write(), false);
+        }
+    }
+    else if (kind == "bot.channel")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!bot || text.empty())
+            error = "target_unavailable";
+        else if (!Bridge::DeliverPublicChannelLine(bot, StringField(a, "channel"), text))
+            error = "channel_unavailable";
+    }
+    else if (kind == "bot.group")
+    {
+        Player* bot    = FindPlayer(GuidField(a, "bot"));
+        Player* sender = FindPlayer(GuidField(a, "sender"));
+        if (!bot || !sender)
+            error = "target_unavailable";
+        else
+            Bridge::Instance().DispatchGroupAction(bot, sender, StringField(a, "chat_command"), StringField(a, "completion"),
+                                                   StringField(a, "correlation_id"),
+                                                   static_cast<std::uint32_t>(NumberField(a, "timeout_ms", 5000.0)),
+                                                   a.HasMember("follow_after_group") && a["follow_after_group"].IsBool() &&
+                                                       a["follow_after_group"].GetBool());
+    }
+    else if (kind == "bot.strategy")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        if (!bot)
+            error = "target_unavailable";
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+        else if (StringField(a, "stance_order") == "passive" && Playerbot::Services::Initialized())
+        {
+            if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(bot->GetGUID().GetCounter()))
+                ai->close_owner_order_window();
+        }
+#endif
+    }
+    else if (kind == "player.money")
+    {
+        Player* player = FindPlayer(GuidField(a, "player"));
+        auto it = a.FindMember("delta_copper");
+        std::int64_t const delta = (it != a.MemberEnd() && it->value.IsInt64()) ? it->value.GetInt64() : 0;
+        if (!player)
+            error = "target_unavailable";
+        else if (delta < 0 && player->GetMoney() < static_cast<std::uint64_t>(-delta))
+        {
+            error = "insufficient_funds";
+            resultData = R"({"coinage":)" + std::to_string(player->GetMoney()) + "}";
+        }
+        else if (!player->ModifyMoney(delta, false))
+            error = "money_limit";
+    }
+    else if (kind == "player.mail")
+    {
+        std::uint64_t const guid = GuidField(a, "player");
+        std::uint64_t const copper = GuidField(a, "copper");
+        if (!guid)
+            error = "target_unavailable";
+        else
+        {
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            MailDraft(StringField(a, "subject"), StringField(a, "body"))
+                .AddMoney(copper)
+                .SendMailTo(trans, MailReceiver(FindPlayer(guid), static_cast<ObjectGuid::LowType>(guid)),
+                            MailSender(MAIL_NORMAL, UI64LIT(0), MAIL_STATIONERY_DEFAULT));
+            CharacterDatabase.CommitTransaction(trans);
+        }
+    }
+    else if (kind == "player.teleport")
+    {
+        Player* player = FindPlayer(GuidField(a, "player"));
+        if (!player)
+            error = "target_unavailable";
+        else if (!player->TeleportTo(static_cast<std::uint32_t>(NumberField(a, "map", 0.0)),
+                                     static_cast<float>(NumberField(a, "x", 0.0)), static_cast<float>(NumberField(a, "y", 0.0)),
+                                     static_cast<float>(NumberField(a, "z", 0.0)), static_cast<float>(NumberField(a, "o", 0.0))))
+            error = "teleport_failed";
+    }
+    else if (kind == "world.spawn_object")
+    {
+        Player* player = FindPlayer(GuidField(a, "near_player"));
+        Map* map = player ? player->GetMap() : nullptr;
+        float const o = static_cast<float>(NumberField(a, "o", 0.0));
+        Position const pos(static_cast<float>(NumberField(a, "x", 0.0)), static_cast<float>(NumberField(a, "y", 0.0)),
+                           static_cast<float>(NumberField(a, "z", 0.0)), o);
+        GameObject* go = (map && map->GetId() == static_cast<std::uint32_t>(NumberField(a, "map", -1.0)))
+            ? GameObject::CreateGameObject(static_cast<std::uint32_t>(NumberField(a, "entry", 0.0)), map, pos,
+                                           QuaternionData::fromEulerAnglesZYX(o, 0.0f, 0.0f), 255, GO_STATE_READY)
+            : nullptr;
+        if (!go || !map->AddToMap(go))
+        {
+            delete go;
+            error = "spawn_failed";
+        }
+        else
+        {
+            std::uint64_t const handle = go->GetGUID().GetCounter();
+            spawnedObjects_[handle] = SpawnedObject{ map->GetId(), map->GetInstanceId(), go->GetGUID() };
+            resultData = R"({"guid":)" + std::to_string(handle) + "}";
+        }
+    }
+    else if (kind == "world.despawn_object")
+    {
+        auto it = spawnedObjects_.find(GuidField(a, "guid"));
+        Map* map = it != spawnedObjects_.end() ? sMapMgr->FindMap(it->second.map_id, it->second.instance_id) : nullptr;
+        GameObject* go = map ? map->GetGameObject(it->second.guid) : nullptr;
+        if (it != spawnedObjects_.end())
+            spawnedObjects_.erase(it);
+        if (!go)
+            error = "target_unavailable";
+        else
+            go->Delete();
+    }
+    else
+        error = "unsupported_action";
+
+    if (ack && !id.empty())
+        Report(id, error == nullptr, error, resultData);
+}
+
+// ---------- world snapshot (world thread) ------------------------------------
+
+void Adapter::Snapshot()
+{
+    std::vector<Player*> humans;
+    std::vector<Player*> bots;
+    {
+        std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+        for (auto const& [guid, p] : ObjectAccessor::GetPlayers())
+        {
+            (void)guid;
+            if (!p || !p->IsInWorld() || !p->GetSession())
+                continue;
+            if (IsBot(p))
+            {
+                if (bots.size() < kMaxSnapshotBots)
+                    bots.push_back(p);
+            }
+            else
+                humans.push_back(p);
+        }
+    }
+    if (humans.empty() && bots.empty())
+        return;
+
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("world.snapshot");
+
+    w.Key("humans");
+    w.StartArray();
+    for (Player* p : humans)
+    {
+        w.StartObject();
+        WritePlayerFields(w, p);
+        w.EndObject();
+    }
+    w.EndArray();
+
+    w.Key("bots");
+    w.StartArray();
+    for (Player* p : bots)
+    {
+        Group const* grp = p->GetGroup();
+        Map const* map = p->GetMap();
+        w.StartObject();
+        WritePlayerFields(w, p);
+        w.Key("hp_pct");      w.Double(Finite(p->GetHealthPct()));
+        w.Key("mana_pct");    w.Double(Finite(p->GetPowerPct(POWER_MANA)));
+        w.Key("in_combat");   w.Bool(p->IsInCombat());
+        w.Key("in_group");    w.Bool(grp != nullptr);
+        w.Key("in_lfg");      w.Bool(grp && grp->isLFGGroup());
+        w.Key("in_instance"); w.Bool(map && (map->IsDungeon() || map->IsRaid() || map->IsBattlegroundOrArena()));
+        w.Key("moving");      w.Bool(p->isMoving());
+        w.EndObject();
+    }
+    w.EndArray();
+
+    w.Key("creatures");
+    w.StartArray();
+    if (!soulCreatures_.empty())
+    {
+        std::unordered_set<std::uint64_t> seen;
+        for (Player* p : humans)
+        {
+            std::list<Creature*> nearby;
+            Trinity::AllWorldObjectsInRange check(p, kSoulCreatureRange);
+            Trinity::CreatureListSearcher<Trinity::AllWorldObjectsInRange> searcher(p, nearby, check);
+            Cell::VisitGridObjects(p, searcher, kSoulCreatureRange);
+            for (Creature* c : nearby)
+            {
+                std::uint64_t const spawn = c->GetSpawnId();
+                if (!spawn || !soulCreatures_.count(spawn) || !seen.insert(spawn).second)
+                    continue;
+                IndexCreature(c);
+                Position const& home = c->GetHomePosition();
+                w.StartObject();
+                WriteCreatureFields(w, c);
+                if (CreatureTemplate const* tmpl = c->GetCreatureTemplate())
+                    Str(w, "subname", tmpl->SubName);
+                w.Key("home_x"); w.Double(Finite(home.GetPositionX()));
+                w.Key("home_y"); w.Double(Finite(home.GetPositionY()));
+                w.Key("home_z"); w.Double(Finite(home.GetPositionZ()));
+                w.EndObject();
+            }
+        }
+    }
+    w.EndArray();
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+// ---------- engine events (map threads) --------------------------------------
+
+void Adapter::OnLogin(Player* player, bool firstLogin)
+{
+    if (!Enabled() || !player)
+        return;
+    for (char const* kind : { "player.login", firstLogin && !IsBot(player) ? "player.first_login" : nullptr })
+    {
+        if (!kind)
+            continue;
+        rapidjson::StringBuffer buf;
+        Writer w(buf);
+        w.StartObject();
+        w.Key("kind"); w.String(kind);
+        WritePlayer(w, "player", player);
+        w.EndObject();
+        Emit(Finish(buf));
+    }
+}
+
+void Adapter::OnLogout(Player* player)
+{
+    if (!Enabled() || !player)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.logout");
+    WritePlayer(w, "player", player);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnLevelChanged(Player* player, std::uint8_t oldLevel)
+{
+    if (!Enabled() || !player)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.level");
+    WritePlayer(w, "player", player);
+    w.Key("old_level"); w.Uint(oldLevel);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnCreatureKill(Player* killer, Creature* killed)
+{
+    if (!Enabled() || !killer || !killed)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.kill_creature");
+    WritePlayer(w, "player", killer);
+    w.Key("creature");
+    w.StartObject();
+    WriteCreatureFields(w, killed);
+    w.EndObject();
+    w.Key("rank"); w.Uint(killed->isWorldBoss() ? 3 : killed->IsElite() ? 1 : 0);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnPlayerKilledByCreature(Creature* killer, Player* killed)
+{
+    if (!Enabled() || !killed)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.killed_by_creature");
+    WritePlayer(w, "player", killed);
+    if (killer)
+    {
+        w.Key("creature");
+        w.StartObject();
+        WriteCreatureFields(w, killer);
+        w.EndObject();
+    }
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnPvpKill(Player* killer, Player* killed)
+{
+    if (!Enabled() || !killer || !killed)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.killed_by_player");
+    WritePlayer(w, "player", killed);
+    WritePlayer(w, "killer", killer);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnQuestStatusChange(Player* player, std::uint32_t questId)
+{
+    if (!Enabled() || !player || IsBot(player))
+        return;
+    QuestStatus const status = player->GetQuestStatus(questId);
+    char const* kind = status == QUEST_STATUS_COMPLETE ? "player.quest_complete"
+                     : status == QUEST_STATUS_INCOMPLETE ? "player.quest_accept"
+                     : nullptr;
+    if (!kind)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String(kind);
+    WritePlayer(w, "player", player);
+    w.Key("quest_id"); w.Uint(questId);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnChat(Player* player, char const* channel, std::string const& text, Player* target)
+{
+    if (!Enabled() || !player || IsBot(player) || text.empty())
+        return;
+    std::string const trimmed = text.substr(0, 500);
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.chat");
+    WritePlayer(w, "player", player);
+    w.Key("channel"); w.String(channel);
+    Str(w, "text", trimmed);
+    if (target)
+    {
+        WritePlayer(w, "target", target);
+        if (IsBot(target))
+        {
+            GroupContextSnapshot const g = Bridge::SnapshotGroupContext(player, target);
+            w.Key("group_context");
+            w.StartObject();
+            w.Key("grouped");            w.Bool(g.grouped);
+            w.Key("bot_in_other_group"); w.Bool(g.bot_in_other_group);
+            w.Key("sender_is_leader");   w.Bool(g.sender_is_leader);
+            w.Key("allow_all_proven");   w.Bool(g.allow_all_proven);
+            w.Key("in_lfg");             w.Bool(g.in_lfg);
+            w.Key("in_dungeon");         w.Bool(g.in_dungeon);
+            w.Key("member_count");       w.Uint(g.member_count);
+            w.EndObject();
+        }
+    }
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* group)
+{
+    if (!Enabled() || !player || IsBot(player) || text.empty())
+        return;
+    std::string const trimmed = text.substr(0, 500);
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.chat");
+    WritePlayer(w, "player", player);
+    w.Key("channel"); w.String("party");
+    Str(w, "text", trimmed);
+    w.Key("members");
+    w.StartArray();
+    if (group)
+        for (GroupReference const& ref : group->GetMembers())
+            if (Player const* member = ref.GetSource())
+                w.Uint64(member->GetGUID().GetCounter());
+    w.EndArray();
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnShopCommand(Player* player, std::string const& text)
+{
+    if (!Enabled() || !player)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.command");
+    WritePlayer(w, "player", player);
+    std::string const trimmed = text.substr(0, 500);
+    Str(w, "text", trimmed);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char const* outcome,
+                             std::string const& completion, std::string const& command,
+                             std::string const& correlationId, std::uint32_t memberCount,
+                             bool inLfg, bool inDungeon)
+{
+    if (!Enabled() || correlationId.empty() || !botGuidLow)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("group.outcome");
+    w.Key("bot");
+    w.StartObject();
+    if (bot)
+        WritePlayerFields(w, bot);
+    else
+    {
+        w.Key("guid"); w.Uint64(botGuidLow);
+        w.Key("name"); w.String("unknown");
+        w.Key("is_bot"); w.Bool(true);
+    }
+    w.EndObject();
+    Str(w, "correlation_id", correlationId);
+    w.Key("outcome");      w.String(outcome);
+    Str(w, "completion", completion);
+    w.Key("command");
+    if (command.empty())
+        w.Null();
+    else
+        w.String(command.c_str(), static_cast<rapidjson::SizeType>(command.size()));
+    w.Key("member_count"); w.Uint(memberCount);
+    w.Key("in_lfg");       w.Bool(inLfg);
+    w.Key("in_dungeon");   w.Bool(inDungeon);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+} // namespace AiSoul

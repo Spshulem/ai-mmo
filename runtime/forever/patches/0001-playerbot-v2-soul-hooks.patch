@@ -1,0 +1,182 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotChatReactor.cpp b/src/modules/PlayerbotV2/Bot/BotChatReactor.cpp
+index c074581..234498e 100644
+--- a/src/modules/PlayerbotV2/Bot/BotChatReactor.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotChatReactor.cpp
+@@ -42,6 +42,7 @@
+ #include "ObjectGuid.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cctype>
+ #include <cstring>
+ #include <deque>
+@@ -56,6 +57,8 @@ namespace Playerbot {
+ 
+ namespace {
+ 
++std::atomic<BotChatReactor::ExternalChatSuppressFn> g_external_chat_suppress_fn{nullptr};
++
+ // SC-P3b: the reaction-timestamp maps below are keyed by bot/area/guild ids
+ // and only ever grow — a key is inserted the first time that bot/area/guild
+ // reacts and is never removed. Over a long uptime with churn (bots cycling
+@@ -666,6 +669,17 @@ uint32 ComputeReplyDeferMs(uint32 now_ms, BotPersonality const& p,
+ 
+ } // namespace
+ 
++void BotChatReactor::SetExternalChatSuppressFn(ExternalChatSuppressFn fn)
++{
++    g_external_chat_suppress_fn.store(fn, std::memory_order_release);
++}
++
++bool BotChatReactor::IsExternalChatSuppressed(std::uint64_t botGuidLow)
++{
++    ExternalChatSuppressFn const fn = g_external_chat_suppress_fn.load(std::memory_order_acquire);
++    return fn && fn(botGuidLow);
++}
++
+ void BotChatReactor::React(Player* sender, Group* group, std::string const& msg)
+ {
+     if (!sender || !group || msg.empty()) return;
+@@ -704,6 +718,7 @@ void BotChatReactor::React(Player* sender, Group* group, std::string const& msg)
+         // ghost will rejoin chatter once rezzed and snapshot ticks Idle.
+         if (!member->IsAlive()) continue;
+         const BotId mid = member->GetGUID().GetCounter();
++        if (IsExternalChatSuppressed(mid)) continue;
+         if (!reg.has(mid)) continue;
+ 
+         BotAI* ai = reg.ai(mid);
+@@ -927,6 +942,7 @@ void BotChatReactor::ReactPartyModel(Player* sender, Group* group, std::string c
+         if (!member->GetSession() || !member->GetSession()->IsBot()) continue;
+         if (!member->IsAlive()) continue;
+         const BotId mid = member->GetGUID().GetCounter();
++        if (IsExternalChatSuppressed(mid)) continue;
+         if (!reg.has(mid)) continue;
+         BotAI* ai = reg.ai(mid);
+         if (!ai) continue;
+@@ -1077,6 +1093,7 @@ void BotChatReactor::ReactWhisper(Player* sender, Player* bot, std::string const
+     if (sender->GetSession() && sender->GetSession()->IsBot()) return;
+     if (msg.front() == ';' || msg.front() == '.' || msg.front() == '/') return;
+     const BotId mid = bot->GetGUID().GetCounter();
++    if (IsExternalChatSuppressed(mid)) return;
+     BotRegistry& reg = Services::Registry();
+     if (!reg.has(mid)) return;
+     BotAI* ai = reg.ai(mid);
+@@ -1315,6 +1332,7 @@ void BotChatReactor::ReactGuild(Player* sender, uint64 guild_id, std::string con
+         if (!mp->GetSession() || !mp->GetSession()->IsBot()) continue;
+         if (!mp->IsAlive()) continue;
+         const BotId mid = mguid.GetCounter();
++        if (IsExternalChatSuppressed(mid)) continue;
+         if (!reg.has(mid)) continue;
+         BotAI* ai = reg.ai(mid);
+         if (!ai) continue;
+@@ -1392,6 +1410,7 @@ bool ReactSayModel(Player* sender, std::string const& msg, std::string const& no
+         if (!p || p == sender || !p->IsAlive() || !p->GetSession() || !p->GetSession()->IsBot()) return nullptr;
+         if (!p->IsInMap(sender) || !p->IsWithinDist(sender, range)) return nullptr;
+         BotId const id = p->GetGUID().GetCounter();
++        if (BotChatReactor::IsExternalChatSuppressed(id)) return nullptr;
+         return reg.has(id) ? reg.ai(id) : nullptr;
+     };
+ 
+@@ -1520,6 +1539,7 @@ void ReactSpoken(Player* sender, std::string const& msg, bool is_yell,
+         if (!member->GetSession() || !member->GetSession()->IsBot()) continue;
+         if (!member->IsAlive()) continue;
+         const BotId mid = member->GetGUID().GetCounter();
++        if (BotChatReactor::IsExternalChatSuppressed(mid)) continue;
+         if (!reg.has(mid)) continue;
+         BotAI* ai = reg.ai(mid);
+         if (!ai) continue;
+@@ -2092,6 +2112,7 @@ void BotChatReactor::ReactGuildJoin(uint64 guild_id, ObjectGuid joiner_guid,
+         if (!mp || !mp->GetSession() || !mp->GetSession()->IsBot()) continue;
+         if (!mp->IsAlive()) continue;
+         const BotId mid = mguid.GetCounter();
++        if (IsExternalChatSuppressed(mid)) continue;
+         if (!reg.has(mid)) continue;
+         BotAI* ai = reg.ai(mid);
+         if (!ai || ai->personality().verbosity == Verbosity::Silent) continue;
+diff --git a/src/modules/PlayerbotV2/Bot/BotChatReactor.h b/src/modules/PlayerbotV2/Bot/BotChatReactor.h
+index 25a176a..fd91359 100644
+--- a/src/modules/PlayerbotV2/Bot/BotChatReactor.h
++++ b/src/modules/PlayerbotV2/Bot/BotChatReactor.h
+@@ -27,11 +27,17 @@
+ class Player;
+ class Group;
+ 
++#define PLAYERBOT_V2_SOUL_HOOKS 1
++
+ namespace Playerbot {
+ 
+ class BotChatReactor
+ {
+ public:
++    using ExternalChatSuppressFn = bool (*)(std::uint64_t botGuidLow);
++    static void SetExternalChatSuppressFn(ExternalChatSuppressFn fn);
++    static bool IsExternalChatSuppressed(std::uint64_t botGuidLow);
++
+     // Entry point. Called from PlayerbotV2::Module::OnPartyChat for every
+     // party/raid/instance-chat line (after the ;-prefix command path).
+     // No-op when sender is null / a bot / message is empty.
+diff --git a/src/modules/PlayerbotV2/Bot/ChannelChat.cpp b/src/modules/PlayerbotV2/Bot/ChannelChat.cpp
+index 856efb0..3b6f3a1 100644
+--- a/src/modules/PlayerbotV2/Bot/ChannelChat.cpp
++++ b/src/modules/PlayerbotV2/Bot/ChannelChat.cpp
+@@ -126,6 +126,8 @@ std::vector<Cand> Readers(Player* sender, Reach reach)
+             continue;
+         if (reach == Reach::City && !InCity(p))
+             continue;
++        if (BotChatReactor::IsExternalChatSuppressed(id))
++            continue;
+         BotAI* ai = Services::Registry().ai(id);
+         if (!ai || ai->personality().verbosity == Verbosity::Silent)
+             continue;
+diff --git a/src/modules/PlayerbotV2/CMakeLists.txt b/src/modules/PlayerbotV2/CMakeLists.txt
+index 0fcfb72..2fe4a4b 100644
+--- a/src/modules/PlayerbotV2/CMakeLists.txt
++++ b/src/modules/PlayerbotV2/CMakeLists.txt
+@@ -45,6 +45,7 @@ function(playerbot_v2_configure_sublib target_name)
+   target_compile_definitions(${target_name}
+     PUBLIC
+       TRINITY_PLAYERBOT_V2=1
++      PLAYERBOT_V2_SOUL_HOOKS=1
+   )
+   set_target_properties(${target_name}
+     PROPERTIES
+@@ -204,6 +205,11 @@ playerbot_v2_configure_sublib(playerbot-v2-core)
+ # entry point (it depends on every other sub-lib's symbols).
+ # ---------------------------------------------------------------------------
+ add_library(playerbot-v2 INTERFACE)
++target_compile_definitions(playerbot-v2
++  INTERFACE
++    TRINITY_PLAYERBOT_V2=1
++    PLAYERBOT_V2_SOUL_HOOKS=1
++)
+ 
+ # The sub-libs have circular references between subsystems (Bot <-> Combat,
+ # Bot <-> Session, core <-> everything). MSVC's link.exe rescans archives
+diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+index b83d5f3..4dc1f77 100644
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -3298,6 +3298,23 @@ void Module::OnPlayerLogin(Player* p)
+     BotPersonality personality = Services::Config().random_personality()
+         ? RandomPersonality(SeedForBot(id))
+         : DefaultPersonality();
++    if (QueryResult const persRow = CharacterDatabase.PQuery(
++            "SELECT skill_tier, verbosity, aggression, risk_tolerance, politeness, loyalty, "
++            "activity_pref, response_delay_ms, response_jitter_ms, mistake_rate "
++            "FROM playerbot_v2_personality WHERE character_guid_low={}", id))
++    {
++        Field const* const pf = persRow->Fetch();
++        personality.skill_tier         = static_cast<SkillTier>(std::min<uint8>(pf[0].GetUInt8(), 3));
++        personality.verbosity          = static_cast<Verbosity>(std::min<uint8>(pf[1].GetUInt8(), 4));
++        personality.aggression         = static_cast<Aggression>(std::min<uint8>(pf[2].GetUInt8(), 3));
++        personality.risk_tolerance     = static_cast<RiskTolerance>(std::min<uint8>(pf[3].GetUInt8(), 3));
++        personality.politeness         = static_cast<Politeness>(std::min<uint8>(pf[4].GetUInt8(), 2));
++        personality.loyalty            = static_cast<Loyalty>(std::min<uint8>(pf[5].GetUInt8(), 2));
++        personality.activity_pref      = pf[6].GetUInt8() & ActivityPref::All;
++        personality.response_delay_ms  = pf[7].GetUInt16();
++        personality.response_jitter_ms = pf[8].GetUInt16();
++        personality.mistake_rate       = std::min<uint8>(pf[9].GetUInt8(), 100);
++    }
+     Services::Registry().register_bot(id, personality, BotRng{SeedForBot(id)});
+     Services::Scheduler().register_bot(id, ActivityTier::Idle);
+     // Re-apply persisted squad state (formation type/slot, follow

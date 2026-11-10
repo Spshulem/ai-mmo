@@ -1,5 +1,6 @@
 # Upstream AzerothCore clone — treated as third-party until/unless we fork.
 /azerothcore/
+/forever-runtime/
 
 # Extracted client data — NEVER commit. Belongs to whoever owns the client.
 /client-data/

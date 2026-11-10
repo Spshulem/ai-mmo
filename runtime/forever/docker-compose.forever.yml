@@ -1,0 +1,157 @@
+# Isolated WoW Forever + PlayerbotV2 + AI MMO Soul stack.
+# Uses non-colliding loopback ports so it can coexist alongside the primary
+# AzerothCore stack (3307 / 8787 / 3725 / 8086).
+name: aimmoforever
+
+x-forever-db-env: &forever-db-env
+  TZ: ${TZ:-UTC}
+  DB_HOST: forever-mysql
+  DB_PORT: "3306"
+  DB_USER: ${FOREVER_DB_USER:-trinity}
+  DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+
+services:
+  forever-mysql:
+    container_name: ai-mmo-forever-mysql
+    image: mysql:8.0
+    restart: unless-stopped
+    networks:
+      - forever-net
+    environment:
+      TZ: ${TZ:-UTC}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      DB_USER: ${FOREVER_DB_USER:-trinity}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+    command:
+      - --max-allowed-packet=1G
+      - --skip-log-bin
+      - --innodb-buffer-pool-size=${FOREVER_MYSQL_BUFFER_POOL:-512M}
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - 127.0.0.1:${FOREVER_DB_PORT:-3308}:3306
+    volumes:
+      - forever-mysql-data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  ai-mmo-forever-sidecar:
+    container_name: ai-mmo-forever-sidecar
+    build:
+      context: ../../sidecar
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - forever-net
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      AI_MMO_CORE_DIALECT: "forever"
+      AI_MMO_WORLD_DB: "world"
+      AI_MMO_CHARACTERS_DB: "characters"
+      AI_MMO_AUTH_DB: "auth"
+      AI_MMO_PLAYERBOTS_DB: "playerbot"
+      MYSQL_HOST: forever-mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_DATABASE: ai_mmo
+      SIDECAR_PORT: "8788"
+      SIDECAR_URL: "http://ai-mmo-forever-sidecar:8788"
+      SIDECAR_INTERNAL_TOKEN: ${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}
+      # The unified soul adapter reads these feature switches in the sidecar.
+      AI_MMO_PLAYERBOT_DINGS: ${AI_MMO_PLAYERBOT_DINGS:-0}
+      AI_MMO_PLAYERBOT_PUBLIC_CHAT: ${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}
+      AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: ${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}
+      AI_MMO_ECONOMY_ENABLED: ${ECONOMY_ENABLED:-0}
+    ports:
+      - 127.0.0.1:${FOREVER_SIDECAR_PORT:-8788}:8788
+    volumes:
+      - ../../runtime-data:/runtime-data
+    depends_on:
+      forever-mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:8788/healthz');process.exit(r.ok?0:1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  forever-worldserver:
+    container_name: ai-mmo-forever-worldserver
+    build:
+      context: ${FOREVER_SOURCE_DIR:-../../forever-runtime/wow-forever-source/wow-forever-source-0.1.28.2}
+      dockerfile: ${FOREVER_DOCKERFILE_PATH:-Dockerfile.ai-mmo-forever}
+      args:
+        BUILD_JOBS: ${FOREVER_BUILD_JOBS:-4}
+        TOOLS: ${FOREVER_BUILD_TOOLS:-0}
+    image: ai-mmo-forever-trinitycore:local
+    command: ["worldserver"]
+    restart: unless-stopped
+    networks:
+      - forever-net
+    depends_on:
+      forever-mysql:
+        condition: service_healthy
+      ai-mmo-forever-sidecar:
+        condition: service_healthy
+    environment:
+      <<: *forever-db-env
+      PUBLIC_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_LOCAL_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      MMAP_PATHFINDING: ${FOREVER_MMAP_PATHFINDING:-0}
+      CLIENT_BUILD: ${FOREVER_CLIENT_BUILD:-70707}
+      AI_MMO_SIDECAR_URL: "http://ai-mmo-forever-sidecar:8788"
+      AI_MMO_SIDECAR_TOKEN: ${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}
+      AI_MMO_PLAYERBOT_PUBLIC_CHAT: ${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}
+      AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: ${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}
+      AI_MMO_PLAYERBOT_DINGS: ${AI_MMO_PLAYERBOT_DINGS:-0}
+    stdin_open: true
+    tty: true
+    stop_grace_period: 2m
+    ports:
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${FOREVER_WORLD_PORT:-8085}:8085
+    volumes:
+      - ${FOREVER_DATA_DIR:-../../forever-runtime/data}:/opt/trinitycore/data:ro
+      - forever-logs:/opt/trinitycore/logs
+
+  forever-bnetserver:
+    container_name: ai-mmo-forever-bnetserver
+    image: ai-mmo-forever-trinitycore:local
+    pull_policy: never
+    command: ["bnetserver"]
+    restart: unless-stopped
+    networks:
+      - forever-net
+    depends_on:
+      forever-mysql:
+        condition: service_healthy
+      forever-worldserver:
+        condition: service_started
+    environment:
+      <<: *forever-db-env
+      PUBLIC_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_LOCAL_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_NAME: ${FOREVER_REALM_NAME:-Forever Soul}
+    extra_hosts:
+      - "trinity.actual.battle.net:${AIMMO_BIND_IP:-127.0.0.1}"
+    ports:
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${FOREVER_BNET_PORT:-1119}:1119
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${FOREVER_BNET_REST_PORT:-8081}:8081
+    volumes:
+      - ${FOREVER_CERTS_DIR:-../../forever-runtime/certs}:/opt/trinitycore/certs:ro
+      - forever-logs:/opt/trinitycore/logs
+
+networks:
+  forever-net:
+
+volumes:
+  forever-mysql-data:
+  forever-logs:

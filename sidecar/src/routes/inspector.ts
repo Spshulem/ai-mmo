@@ -16,6 +16,7 @@ import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.t
 import {inspectAuthority} from '../soul-runtime/authority-inspector.ts';
 import {inspectContinuousLife} from '../soul-runtime/continuous-life-inspector.ts';
 import {inspectJudgments,inspectJudgmentOutcomes} from '../soul-runtime/judgment.ts';
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 function commitmentPurpose(row: RowDataPacket) {
   const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
@@ -281,6 +282,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
   route.get("/api/snapshot", zValidator("query", SnapshotQuery), async (c) => {
     const { hours, limit } = c.req.valid("query");
     const db = getDb();
+    const { schemas } = resolveCoreDialect();
     const [counts] = await db.execute<CountRow[]>(
       `SELECT event_type, COUNT(*) count FROM soul_activity_event
        WHERE occurred_at >= TIMESTAMPADD(HOUR, ?, NOW()) GROUP BY event_type ORDER BY event_type`, [-hours]);
@@ -295,7 +297,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
               SUM(CASE WHEN spp.profile_mode='character_rp' THEN 1 ELSE 0 END) character_rp_count
        FROM soul s
        LEFT JOIN soul_playerbot map ON map.soul_id=s.id
-       LEFT JOIN acore_characters.characters ch ON ch.guid=map.character_guid
+       LEFT JOIN ${schemas.characters}.characters ch ON ch.guid=map.character_guid
        LEFT JOIN soul_population_state pop ON pop.soul_id=s.id
        LEFT JOIN soul_player_profile spp ON spp.soul_id=s.id`);
     const [souls] = await db.execute<SoulRow[]>(
@@ -308,7 +310,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
        FROM soul s
        LEFT JOIN soul_program spg ON spg.soul_id = s.id
        LEFT JOIN soul_playerbot map ON map.soul_id = s.id
-       LEFT JOIN acore_characters.characters ch ON ch.guid = map.character_guid
+       LEFT JOIN ${schemas.characters}.characters ch ON ch.guid = map.character_guid
        LEFT JOIN soul_player_profile spp ON spp.soul_id = s.id
        LEFT JOIN soul_population_state pop ON pop.soul_id = s.id
        LEFT JOIN (

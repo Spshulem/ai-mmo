@@ -19,6 +19,7 @@
     "compile:playerbots": "bun run scripts/compile-playerbot-programs.ts",
     "population:seed": "bun run scripts/seed-living-population.ts",
     "population:scale": "bun run scripts/scale-living-population.ts",
+    "population:bind-forever": "bun run scripts/bind-forever-bots.ts",
     "population:soak": "bun run scripts/population-soak.ts"
   },
   "dependencies": {

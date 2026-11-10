@@ -26,6 +26,40 @@ import { recordSoulActivity } from "./activity.ts";
 import { modelUsageDetail } from "./model-usage.ts";
 import { PLAYER_CHAT_STYLE } from "./player-chat-style.ts";
 import type { ModelBudgetClass } from "./model-budget.ts";
+import {
+  resolveCoreDialect,
+  type CoreDatabaseSchemas,
+} from "./core-dialect.ts";
+
+// Dialect-aware nearby-relationship query. The live conversation path no
+// longer writes overheard memories (directed conversations belong only to their
+// participants; native witnesses go through /soul/observe); this builder is kept
+// as the schema-qualified reference for both cores.
+export function buildEavesdropSql(
+  schemas: CoreDatabaseSchemas = resolveCoreDialect().schemas,
+): string {
+  return `SELECT DISTINCT s2.id AS eavesdropper_id, s2.name AS eavesdropper_name
+       FROM ${schemas.aiMmo}.soul self
+         LEFT JOIN ${schemas.world}.creature self_cr            ON self_cr.guid = self.creature_guid
+         LEFT JOIN ${schemas.aiMmo}.soul_playerbot self_sp           ON self_sp.soul_id = self.id
+         LEFT JOIN ${schemas.characters}.characters self_ch     ON self_ch.guid = self_sp.character_guid
+       JOIN ${schemas.aiMmo}.soul_relationship r
+         ON (r.src_soul_id = self.id OR r.dst_soul_id = self.id)
+       JOIN ${schemas.aiMmo}.soul s2
+         ON s2.id = (CASE WHEN r.src_soul_id = self.id THEN r.dst_soul_id ELSE r.src_soul_id END)
+         AND s2.id <> self.id
+         LEFT JOIN ${schemas.world}.creature s2_cr             ON s2_cr.guid = s2.creature_guid
+         LEFT JOIN ${schemas.aiMmo}.soul_playerbot s2_sp            ON s2_sp.soul_id = s2.id
+         LEFT JOIN ${schemas.characters}.characters s2_ch      ON s2_ch.guid = s2_sp.character_guid
+       WHERE self.id = ?
+         AND COALESCE(IF(self_ch.online = 1, self_ch.map, NULL), self_cr.map) =
+             COALESCE(IF(s2_ch.online = 1, s2_ch.map, NULL), s2_cr.map)
+         AND ABS(COALESCE(IF(self_ch.online = 1, self_ch.position_x, NULL), self_cr.position_x) -
+                 COALESCE(IF(s2_ch.online = 1, s2_ch.position_x, NULL), s2_cr.position_x)) < 60
+         AND ABS(COALESCE(IF(self_ch.online = 1, self_ch.position_y, NULL), self_cr.position_y) -
+                 COALESCE(IF(s2_ch.online = 1, s2_ch.position_y, NULL), s2_cr.position_y)) < 60
+       LIMIT 5`;
+}
 
 export interface ConversationSoul {
   id: number;
