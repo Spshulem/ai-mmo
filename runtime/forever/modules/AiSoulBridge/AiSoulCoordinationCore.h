@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -345,6 +346,53 @@ public:
 };
 inline Ledger ledger;
 inline std::mutex mutex;
+}
+
+// action_complete() of lua/scripts/06_playerbot_coordination.lua: the observed
+// native change that settles one issued callout. Movement is not destination
+// completion: native roaming can happen while a command is queued or rejected.
+namespace CoordinationCompletion
+{
+struct State
+{
+    float x = 0, y = 0, z = 0;
+    std::uint32_t map = 0, instance = 0;
+    bool combat = false, moving = false;
+    std::uint64_t target = 0;  // selection low guid, 0 = none
+    std::optional<float> leader_distance;
+};
+
+constexpr std::uint32_t kArathiBasin = 529;
+
+inline bool Moved(State const& a, State const& b)
+{
+    if (a.map != b.map || a.instance != b.instance)
+        return true;
+    float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    return dx * dx + dy * dy + dz * dz >= 4;
+}
+
+inline bool ActionComplete(std::string const& kind, std::string const& command, State const& before, State const& after)
+{
+    float x = 0, y = 0, z = 0;
+    if (kind == "battleground_tactics" && command.rfind("go ", 0) == 0)
+    {
+        if (std::sscanf(command.c_str() + 3, "%f;%f;%f", &x, &y, &z) != 3 || before.map != kArathiBasin || after.map != kArathiBasin)
+            return false;
+        auto squared = [&](State const& p) { return (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) + (p.z - z) * (p.z - z); };
+        // A dispatch or incidental movement is not a fulfilled destination.
+        // Observe arrival only from outside the native destination tolerance.
+        return squared(before) > 100 && squared(after) <= 100;
+    }
+    if (kind == "hold_position")
+        return before.moving && !after.moving && !Moved(before, after);
+    if (kind == "follow_leader")
+        return after.leader_distance && before.leader_distance &&
+            (*after.leader_distance <= 10 || *after.leader_distance <= *before.leader_distance - 2);
+    if (kind == "attack_leader_target" || kind == "pull_leader_target" || kind == "attack_enemy_flag_carrier")
+        return (!before.combat && after.combat) || (after.target && after.target != before.target);
+    return Moved(before, after) || (!before.combat && after.combat) || (after.target && after.target != before.target);
+}
 }
 
 } // namespace AiSoul

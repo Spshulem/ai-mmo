@@ -3,6 +3,8 @@
 
 #include "AiSoulAdapter.h"
 #include "AiSoulBridge.h"
+#include "AiSoulCoordination.h"
+#include "AiSoulWorldTick.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Player.h"
@@ -25,6 +27,8 @@ public:
 
     void OnBeforeMapsUpdate(uint32 diff) override
     {
+        // TrinityCore keeps only the last world diff; 3.3.5 load gates read a table.
+        AiSoul::WorldTicks().UpdateWithDiff(diff);
         AiSoul::Bridge::Instance().OnWorldUpdate(diff);
     }
 
@@ -61,9 +65,9 @@ public:
         AiSoul::Adapter::Instance().OnChat(player, "whisper", msg, receiver);
     }
 
-    void OnChatSent(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string const& msg, Group* group) override
+    void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg, Group* group) override
     {
-        AiSoul::Adapter::Instance().OnPartyChat(player, msg, group);
+        AiSoul::Adapter::Instance().OnPartyChat(player, msg, group, type);
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override

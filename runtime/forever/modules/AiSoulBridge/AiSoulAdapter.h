@@ -24,6 +24,8 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -53,6 +55,24 @@ public:
 
     // Protocol v2 registries (world thread). Register readers/lease adapters here.
     SoulProtocol& Protocol() { return protocol_; }
+
+    // Family extensions (world thread): v2 actions outside the v1 executor, and
+    // periodic engine reflexes (pollers, samplers) run from OnWorldUpdate.
+    struct ActionOutcome
+    {
+        std::string error;      // "" = ok
+        std::string data_json;  // action.result data object ("" = none)
+    };
+    using ActionHandler = std::function<ActionOutcome(std::string const& actionJson)>;
+    void RegisterAction(std::string kind, ActionHandler handler);
+    void RegisterTick(std::function<void(std::uint64_t epochMs)> tick);
+    // Queue one event JSON object (any thread).
+    void EmitEvent(std::string eventJson) { Emit(std::move(eventJson)); }
+    // In adapter.config.cohort_guids (any thread).
+    bool InCohort(std::uint64_t guidLow) const;
+    std::vector<std::uint64_t> CohortGuids() const;
+    // A v2 PlayerRef object for `p` (map thread of `p`).
+    static std::string PlayerRefJson(Player const* p);
     std::string const& BootId() const { return bootId_; }
     // Per-character login epoch in this boot (any thread).
     std::uint32_t GenerationOf(std::uint64_t guidLow);
@@ -70,7 +90,8 @@ public:
     void OnPvpKill(Player* killer, Player* killed);
     void OnQuestStatusChange(Player* player, std::uint32_t questId);
     void OnChat(Player* player, char const* channel, std::string const& text, Player* target);
-    void OnPartyChat(Player* player, std::string const& text, Group const* group);
+    // Party, raid, raid-warning and battleground (instance) chat; `chatType` is the ChatMsg.
+    void OnPartyChat(Player* player, std::string const& text, Group const* group, std::uint32_t chatType);
     // ".shop ..." / ".econ ..." from the command script (world thread).
     void OnShopCommand(Player* player, std::string const& text);
 
@@ -177,6 +198,8 @@ private:
 
     // World-thread-only state
     SoulProtocol                      protocol_;
+    std::map<std::string, ActionHandler> actions_;
+    std::vector<std::function<void(std::uint64_t)>> ticks_;
     std::vector<DelayedAction>        delayed_;
     std::unordered_map<std::uint64_t, SpawnedObject> spawnedObjects_;
     bool          configured_      = false;

@@ -2,6 +2,9 @@
 
 #include "AiSoulAdapter.h"
 #include "AiSoulBridge.h"
+#include "AiSoulCoordination.h"
+#include "AiSoulNativeTime.h"
+#include "AiSoulSnapshots.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
@@ -82,6 +85,7 @@ constexpr std::uint64_t kHelloRefreshMs      = 5ULL * 60ULL * 1000ULL;
 constexpr char const* kFeatures[] = {
     "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
     "bot_chat", "group", "social", "public_chat", "population", "program", "economy",
+    "coordination", "native_time", "activity_audit",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -340,6 +344,43 @@ void Adapter::RegisterBuiltins()
     protocol_.Configure(bootId_, std::move(hooks));
     protocol_.RegisterReader("body", &ReadBody);
     protocol_.RegisterLeaseAdapter("wait", WaitLease::Spec());
+    Coordination::Register(*this);
+    NativeTime::Register(*this);
+    Snapshots::Register(*this);
+}
+
+void Adapter::RegisterAction(std::string kind, ActionHandler handler)
+{
+    actions_[std::move(kind)] = std::move(handler);
+}
+
+void Adapter::RegisterTick(std::function<void(std::uint64_t)> tick)
+{
+    ticks_.push_back(std::move(tick));
+}
+
+bool Adapter::InCohort(std::uint64_t guidLow) const
+{
+    std::lock_guard<std::mutex> lk(identityMtx_);
+    return cohort_.count(guidLow) != 0;
+}
+
+std::vector<std::uint64_t> Adapter::CohortGuids() const
+{
+    std::lock_guard<std::mutex> lk(identityMtx_);
+    std::vector<std::uint64_t> guids(cohort_.begin(), cohort_.end());
+    std::sort(guids.begin(), guids.end());
+    return guids;
+}
+
+std::string Adapter::PlayerRefJson(Player const* p)
+{
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    WritePlayerFields(w, p);
+    w.EndObject();
+    return Finish(buf);
 }
 
 void Adapter::Shutdown()
@@ -505,6 +546,8 @@ void Adapter::OnWorldUpdate(std::uint64_t nowMs)
         CohortSessions();
         nextSessionMs_ = nowMs + kSessionMs;
     }
+    for (auto const& tick : ticks_)
+        tick(EpochMs());
     if (protocol_.Active() > 0 && nowMs >= nextLeaseTickMs_)
     {
         protocol_.Tick(EpochMs());
@@ -943,6 +986,23 @@ void Adapter::Execute(std::string const& actionJson)
         if (!r.ok)
             error = v2Error.c_str();
     }
+    else if (auto handler = actions_.find(kind); handler != actions_.end())
+    {
+        ActionOutcome r;
+        try
+        {
+            r = handler->second(actionJson);
+        }
+        catch (std::exception const& e)
+        {
+            TC_LOG_ERROR("server.worldserver", "[ai-soul-adapter] {} failed: {}", kind, e.what());
+            r.error = "engine_error";
+        }
+        v2Error = r.error;
+        resultData = r.data_json;
+        if (!v2Error.empty())
+            error = v2Error.c_str();
+    }
     else
         error = "unsupported_action";
 
@@ -1007,6 +1067,11 @@ void Adapter::Snapshot()
         w.Key("in_lfg");      w.Bool(grp && grp->isLFGGroup());
         w.Key("in_instance"); w.Bool(map && (map->IsDungeon() || map->IsRaid() || map->IsBattlegroundOrArena()));
         w.Key("moving");      w.Bool(p->isMoving());
+        // Native activity facts (06_native_activity_audit.lua on 3.3.5).
+        w.Key("alive");       w.Bool(p->IsAlive());
+        w.Key("bg_queued");   w.Bool(p->InBattlegroundQueue());
+        w.Key("bg_instance"); w.Uint(p->GetBattlegroundId());
+        w.Key("bg_type");     w.Uint(static_cast<std::uint32_t>(p->GetBattlegroundTypeId()));
         w.EndObject();
     }
     w.EndArray();
@@ -1313,9 +1378,12 @@ void Adapter::OnChat(Player* player, char const* channel, std::string const& tex
     Emit(Finish(buf));
 }
 
-void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* group)
+void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* group, std::uint32_t chatType)
 {
-    if (!Enabled() || !player || IsBot(player) || text.empty())
+    // Bots reach here only through PlayerbotV2's own group chat (patch 0004),
+    // as mod-playerbots bot lines reach 3.3.5's group-chat hook.
+    char const* const channel = Coordination::GroupChannel(chatType);
+    if (!Enabled() || !player || !channel || text.empty())
         return;
     std::string const trimmed = text.substr(0, 500);
     rapidjson::StringBuffer buf;
@@ -1323,7 +1391,7 @@ void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* 
     w.StartObject();
     w.Key("kind"); w.String("player.chat");
     WritePlayer(w, "player", player);
-    w.Key("channel"); w.String("party");
+    w.Key("channel"); w.String(channel);
     Str(w, "text", trimmed);
     WriteChatContext(w, player);
     w.Key("members");
@@ -1333,6 +1401,15 @@ void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* 
             if (Player const* member = ref.GetSource())
                 w.Uint64(member->GetGUID().GetCounter());
     w.EndArray();
+    Coordination::GroupChatFacts const facts = Coordination::ObserveGroupChat(player, group, chatType);
+    w.Key("audience");
+    w.StartArray();
+    for (std::uint64_t guid : facts.audience)
+        w.Uint64(guid);
+    w.EndArray();
+    if (!facts.scope.empty())
+        Str(w, "scope", facts.scope);
+    RawObject(w, "chat_observation", facts.observation_json);
     w.EndObject();
     Emit(Finish(buf));
 }
