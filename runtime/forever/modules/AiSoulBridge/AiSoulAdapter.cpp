@@ -2,6 +2,7 @@
 
 #include "AiSoulAdapter.h"
 #include "AiSoulBridge.h"
+#include "AiSoulChat.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
@@ -81,7 +82,7 @@ constexpr std::uint64_t kHelloRefreshMs      = 5ULL * 60ULL * 1000ULL;
 // Features reported in adapter.hello; the sidecar decides all of them.
 constexpr char const* kFeatures[] = {
     "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
-    "bot_chat", "group", "social", "public_chat", "population", "program", "economy",
+    "bot_chat", "group", "social", "public_chat", "population", "program", "economy", "social_callout",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -146,6 +147,8 @@ void WritePlayerFields(Writer& w, Player const* p)
     w.Key("is_bot"); w.Bool(IsBot(p));
     w.Key("generation"); w.Uint(Adapter::Instance().GenerationOf(p->GetGUID().GetCounter()));
     w.Key("team");   w.Uint(TeamOf(p));
+    w.Key("instance"); w.Uint(p->GetInstanceId());
+    w.Key("phase");  w.Uint(PhaseOf(p));
 }
 
 void WritePlayer(Writer& w, char const* key, Player const* p)
@@ -633,7 +636,15 @@ void Adapter::Execute(std::string const& actionJson)
     char const* error = nullptr;
     std::string resultData;
     std::string v2Error;  // owns `error` for v2 actions
-    if (kind == "adapter.config")
+    if (Chat::Handles(kind))
+    {
+        Chat::ActionResult r = Chat::Execute(kind, actionJson);
+        v2Error = std::move(r.error);
+        resultData = std::move(r.data);
+        if (!v2Error.empty())
+            error = v2Error.c_str();
+    }
+    else if (kind == "adapter.config")
     {
         std::size_t soulCount = 0;
         {
@@ -734,31 +745,6 @@ void Adapter::Execute(std::string const& actionJson)
         else
             ChatHandler(player->GetSession()).SendSysMessage(text);
     }
-    else if (kind == "bot.say")
-    {
-        Player* bot = FindPlayer(GuidField(a, "bot"));
-        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
-        if (!bot || text.empty())
-            error = "target_unavailable";
-        else
-        {
-#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
-            Playerbot::API(bot).say(text);
-#else
-            bot->Say(text, LANG_UNIVERSAL);
-#endif
-        }
-    }
-    else if (kind == "bot.whisper")
-    {
-        Player* bot = FindPlayer(GuidField(a, "bot"));
-        Player* to  = FindPlayer(GuidField(a, "to"));
-        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
-        if (!bot || !to || text.empty())
-            error = "target_unavailable";
-        else
-            Bridge::DeliverWhisperNonReentrant(bot, to, text);
-    }
     else if (kind == "bot.party")
     {
         Player* bot = FindPlayer(GuidField(a, "bot"));
@@ -772,28 +758,6 @@ void Adapter::Execute(std::string const& actionJson)
             packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, nullptr, text);
             group->BroadcastPacket(packet.Write(), false);
         }
-    }
-    else if (kind == "bot.channel")
-    {
-        Player* bot = FindPlayer(GuidField(a, "bot"));
-        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
-        if (!bot || text.empty())
-            error = "target_unavailable";
-        else if (!Bridge::DeliverPublicChannelLine(bot, StringField(a, "channel"), text))
-            error = "channel_unavailable";
-    }
-    else if (kind == "bot.group")
-    {
-        Player* bot    = FindPlayer(GuidField(a, "bot"));
-        Player* sender = FindPlayer(GuidField(a, "sender"));
-        if (!bot || !sender)
-            error = "target_unavailable";
-        else
-            Bridge::Instance().DispatchGroupAction(bot, sender, StringField(a, "chat_command"), StringField(a, "completion"),
-                                                   StringField(a, "correlation_id"),
-                                                   static_cast<std::uint32_t>(NumberField(a, "timeout_ms", 5000.0)),
-                                                   a.HasMember("follow_after_group") && a["follow_after_group"].IsBool() &&
-                                                       a["follow_after_group"].GetBool());
     }
     else if (kind == "bot.strategy")
     {
@@ -988,6 +952,7 @@ void Adapter::Snapshot()
     {
         w.StartObject();
         WritePlayerFields(w, p);
+        w.Key("in_group"); w.Bool(p->GetGroup() != nullptr);
         w.EndObject();
     }
     w.EndArray();
@@ -1291,6 +1256,7 @@ void Adapter::OnChat(Player* player, char const* channel, std::string const& tex
     w.Key("channel"); w.String(channel);
     Str(w, "text", trimmed);
     WriteChatContext(w, player);
+    Str(w, "scope", Chat::ScopeOf(player).Str());
     if (target)
     {
         WritePlayer(w, "target", target);
@@ -1354,8 +1320,8 @@ void Adapter::OnShopCommand(Player* player, std::string const& text)
 
 void Adapter::OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char const* outcome,
                              std::string const& completion, std::string const& command,
-                             std::string const& correlationId, std::uint32_t memberCount,
-                             bool inLfg, bool inDungeon)
+                             std::string const& correlationId, std::string const& decisionId,
+                             std::uint32_t memberCount, bool inLfg, bool inDungeon)
 {
     if (!Enabled() || correlationId.empty() || !botGuidLow)
         return;
@@ -1385,6 +1351,57 @@ void Adapter::OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char c
     w.Key("member_count"); w.Uint(memberCount);
     w.Key("in_lfg");       w.Bool(inLfg);
     w.Key("in_dungeon");   w.Bool(inDungeon);
+    if (!decisionId.empty())
+        Str(w, "decision_id", decisionId);
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnGeneralChat(Player* player, std::string const& text)
+{
+    if (!Enabled() || !player || IsBot(player) || text.empty())
+        return;
+    std::string const trimmed = text.substr(0, 500);
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.chat");
+    WritePlayer(w, "player", player);
+    w.Key("channel"); w.String("general");
+    Str(w, "text", trimmed);
+    WriteChatContext(w, player);
+    Str(w, "scope", Chat::ScopeOf(player).Str());
+    w.Key("audience");
+    w.StartArray();
+    for (std::uint64_t guid : Chat::GeneralAudience(player))
+        w.Uint64(guid);
+    w.EndArray();
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnDuel(char const* phase, Player* challenger, Player* target, char const* endType)
+{
+    if (!Enabled() || !challenger || !target)
+        return;
+    // Every bot-vs-bot ambient duel would flood the outbox; the sidecar needs the duels a human, an
+    // adapter cohort body or a chat cohort body takes part in.
+    bool const relevant = !IsBot(challenger) || !IsBot(target) || Witnessed(challenger) || Witnessed(target) ||
+                          Chat::InChatCohort(challenger->GetGUID().GetCounter()) ||
+                          Chat::InChatCohort(target->GetGUID().GetCounter());
+    if (!relevant)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("duel.event");
+    w.Key("phase"); w.String(phase);
+    WritePlayer(w, "challenger", challenger);
+    WritePlayer(w, "target", target);
+    if (endType)
+    {
+        w.Key("end_type"); w.String(endType);
+    }
     w.EndObject();
     Emit(Finish(buf));
 }

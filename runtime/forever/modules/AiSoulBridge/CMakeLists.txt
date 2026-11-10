@@ -13,6 +13,7 @@ add_library(ai-soul-bridge STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulHttpClient.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulAdapter.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulBridge.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulChat.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulBridgeScripts.cpp
 )
 

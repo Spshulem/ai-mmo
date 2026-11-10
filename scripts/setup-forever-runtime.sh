@@ -14,6 +14,7 @@ PATCH_DIR="$PROJECT_ROOT/runtime/forever/patches"
 PATCH_FILES=(
   "$PATCH_DIR/0001-playerbot-v2-soul-hooks.patch"
   "$PATCH_DIR/0002-playerbot-v2-bot-instance-serial.patch"
+  "$PATCH_DIR/0003-playerbot-v2-soul-command-gate.patch"
 )
 MODULE_SRC_DIR="$PROJECT_ROOT/runtime/forever/modules/AiSoulBridge"
 DOCKERFILE_SRC="$PROJECT_ROOT/runtime/forever/Dockerfile"
@@ -57,6 +58,12 @@ PATCHED_FILES=(
   "src/modules/PlayerbotV2/Bot/BotChatReactor.cpp"
   "src/modules/PlayerbotV2/Bot/BotRegistry.cpp"
   "src/modules/PlayerbotV2/Bot/ChannelChat.cpp"
+  "src/modules/PlayerbotV2/Bot/BotCommandParser.h"
+  "src/modules/PlayerbotV2/Bot/BotCommandParser.cpp"
+  "src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp"
+  "src/modules/PlayerbotV2/Session/AddonControl.cpp"
+  "src/server/game/Chat/Channels/Channel.h"
+  "src/server/game/Chat/Channels/Channel.cpp"
 )
 
 MODULE_FILES=(
@@ -67,6 +74,9 @@ MODULE_FILES=(
   "AiSoulAdapter.h"
   "AiSoulAdapter.cpp"
   "AiSoulLeases.h"
+  "AiSoulChatCore.h"
+  "AiSoulChat.h"
+  "AiSoulChat.cpp"
   "AiSoulBridge.h"
   "AiSoulBridge.cpp"
   "AiSoulBridgeScripts.cpp"

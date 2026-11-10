@@ -2,11 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type mysql from "mysql2/promise";
 import { Hono } from "hono";
 import { setPoolForTests } from "../db.ts";
-import { classifyWhisperIntent } from "./controllers/bot-chat.ts";
 import { createAdapterRuntime } from "./controllers/index.ts";
 import { signalsFor } from "./controllers/population.ts";
 import { clampPersonality, commandAcknowledged, idleStalled, splitStrategyCommands } from "./controllers/program.ts";
-import { pickScenario } from "./controllers/social.ts";
 import { featureRoutes } from "./feature-routes.ts";
 import type { AdapterRuntime } from "./runtime.ts";
 
@@ -55,10 +53,6 @@ function clock(start = 1_000_000) {
 const human = { guid: 7, name: "Blah", level: 20, class: 1, map: 0, x: 100, y: 100, z: 50 };
 const kaelen = { guid: 900, name: "Kaelen", level: 21, class: 8, race: 1, map: 0, zone: 12, x: 105, y: 100, z: 50, o: 0, is_bot: true };
 const stranger = { ...kaelen, guid: 950, name: "Randobot" };
-const groupContext = {
-  grouped: false, bot_in_other_group: false, sender_is_leader: false, allow_all_proven: false,
-  in_lfg: false, in_dungeon: false, member_count: 0,
-};
 
 async function snapshot(runtime: AdapterRuntime, bots: object[] = [kaelen], humans: object[] = [human]) {
   const res = await runtime.dispatch("acore", [{ kind: "world.snapshot", humans, bots, creatures: [] }]);
@@ -69,118 +63,8 @@ function drained(runtime: AdapterRuntime) {
   return runtime.drain("acore", 64).map((q) => q.action);
 }
 
-describe("bot chat", () => {
-  test("whisper to a mapped bot replies in character and forwards the party command", async () => {
-    const calls: Calls = [];
-    const correlation = "11111111-1111-4111-8111-111111111111";
-    playerbotStub(calls, () => ({
-      say: "Sending an invite.",
-      correlation_id: correlation,
-      group_action: { chat_command: "invite", completion: "grouped", acknowledgement: "Inviting.", timeout_ms: 5000, fanout_limit: 1, follow_after_group: false },
-    }));
-    const runtime = createAdapterRuntime();
-    await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "whisper", text: "inv me please", target: kaelen, group_context: groupContext }]);
-    await runtime.settle();
-    const chat = calls.find((c) => c.path === "/chat")!;
-    expect(chat.body).toMatchObject({
-      soul_id: 40, character_guid: 900, player_guid: 7, original_msg: "inv me please", channel: "whisper", group_context: groupContext,
-    });
-    expect(String(chat.body.hint)).toContain("player wants to group");
-    expect(drained(runtime)).toEqual([
-      { kind: "bot.whisper", bot: 900, to: 7, text: "Sending an invite." },
-      {
-        kind: "bot.group", bot: 900, sender: 7, chat_command: "invite", completion: "grouped", acknowledgement: "Inviting.",
-        correlation_id: correlation, timeout_ms: 5000, fanout_limit: 1, follow_after_group: false,
-      },
-    ]);
-  });
-
-  test("unmapped bots, bot senders, and command-like whispers get nothing", async () => {
-    const calls: Calls = [];
-    playerbotStub(calls);
-    const runtime = createAdapterRuntime();
-    await runtime.dispatch("acore", [
-      { kind: "player.chat", player: human, channel: "whisper", text: "hello", target: stranger },
-      { kind: "player.chat", player: { ...kaelen, guid: 901 }, channel: "whisper", text: "hello", target: kaelen },
-      { kind: "player.chat", player: human, channel: "whisper", text: ".bot help", target: kaelen },
-    ]);
-    await runtime.settle();
-    expect(calls.filter((c) => c.path === "/chat")).toHaveLength(0);
-    expect(drained(runtime)).toEqual([]);
-  });
-
-  test("replies to one pair stay in order", async () => {
-    const calls: Calls = [];
-    const order: string[] = [];
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
-    playerbotStub(calls, (b) => {
-      order.push(String(b.original_msg));
-      return { say: `re: ${b.original_msg}` };
-    });
-    const slowFirst = featureRoutes.playerbot;
-    const wrapped = new Hono();
-    wrapped.post("/*", async (c) => {
-      const body = await c.req.json();
-      if (c.req.path === "/chat" && body.original_msg === "first") await gate;
-      return slowFirst.request(c.req.path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    });
-    featureRoutes.playerbot = wrapped;
-    const runtime = createAdapterRuntime();
-    await runtime.dispatch("acore", [
-      { kind: "player.chat", player: human, channel: "whisper", text: "first", target: kaelen },
-      { kind: "player.chat", player: human, channel: "whisper", text: "second", target: kaelen },
-    ]);
-    setTimeout(release, 20);
-    await runtime.settle();
-    expect(order).toEqual(["first", "second"]);
-    expect(drained(runtime).map((a) => (a as { text: string }).text)).toEqual(["re: first", "re: second"]);
-  });
-
-  test("/say naming a nearby mapped bot gets a bot.say reply", async () => {
-    const calls: Calls = [];
-    playerbotStub(calls, () => ({ say: "You called?" }));
-    const runtime = createAdapterRuntime();
-    await snapshot(runtime, [stranger, { ...kaelen, x: 120 }]);
-    await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "say", text: "hey kaelen, got a sec" }]);
-    await runtime.settle();
-    expect(drained(runtime)).toEqual([{ kind: "bot.say", bot: 900, text: "You called?" }]);
-  });
-
-  test("a party question is answered by the first mapped bot in the group", async () => {
-    const calls: Calls = [];
-    playerbotStub(calls, () => ({ say: "Left at the fork." }));
-    const runtime = createAdapterRuntime();
-    await snapshot(runtime, [stranger, kaelen]);
-    await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "party", text: "which way?", members: [7, 950, 900] }]);
-    await runtime.dispatch("acore", [{ kind: "player.chat", player: human, channel: "party", text: "no question", members: [900] }]);
-    await runtime.settle();
-    expect(drained(runtime)).toEqual([{ kind: "bot.party", bot: 900, text: "Left at the fork." }]);
-  });
-
-  test("a held-back bot /say is rewritten near a human, else released unchanged", async () => {
-    const calls: Calls = [];
-    playerbotStub(calls, () => ({ say: "Lovely weather for murlocs." }));
-    const runtime = createAdapterRuntime();
-    await snapshot(runtime);
-    await runtime.dispatch("acore", [{ kind: "bot.chat_out", bot: kaelen, channel: "say", text: "hello" }]);
-    await runtime.settle();
-    expect(drained(runtime)).toEqual([{ kind: "bot.say", bot: 900, text: "Lovely weather for murlocs." }]);
-    expect(calls.find((c) => c.path === "/chat")!.body).toMatchObject({ proactive: true, hint: "You were about to say aloud: hello" });
-
-    const far = await runtime.dispatch("acore", [{ kind: "bot.chat_out", bot: { ...kaelen, x: 900 }, channel: "say", text: "hi" }]);
-    expect(far.actions.map((a) => a.action)).toEqual([{ kind: "bot.say", bot: 900, text: "hi" }]);
-  });
-
-  test("whisper intent classifier matches the Lua table", () => {
-    expect(classifyWhisperIntent("can you carry me")).toBe("boost_request");
-    expect(classifyWhisperIntent("need a rez")).toBe("heal_request");
-    expect(classifyWhisperIntent("port to IF?")).toBe("port_request");
-    expect(classifyWhisperIntent("WTS ore")).toBe("trade_inquiry");
-    expect(classifyWhisperIntent("where is the inn?")).toBe("question");
-    expect(classifyWhisperIntent("hi")).toBe("smalltalk");
-  });
-
+// Bot chat itself is covered in bot-chat.test.ts, soul-authority.test.ts and soul-duel.test.ts.
+describe("group outcomes", () => {
   test("group outcomes are recorded", async () => {
     const calls: Calls = [];
     playerbotStub(calls);
@@ -196,53 +80,7 @@ describe("bot chat", () => {
   });
 });
 
-describe("social, public chat, population", () => {
-  test("social scenarios follow the bot's state", () => {
-    const bot = { ...kaelen, hp_pct: 100, mana_pct: 100, in_combat: false, in_group: false, in_lfg: false, in_instance: false, moving: false, role: "unknown" as const };
-    expect(pickScenario({ ...bot, hp_pct: 10 }, human as never, 0)).toBe("ask_heal");
-    expect(pickScenario({ ...bot, level: 70 }, { ...human, level: 10 } as never, 0.0)).toBe("offer_port");
-    expect(pickScenario(bot, human as never, 0.99)).toBe("lfg_dungeon");
-  });
-
-  test("the social tick whispers one nearby human from one mapped bot", async () => {
-    const calls: Calls = [];
-    playerbotStub(calls, () => ({ say: "Need a hand?" }));
-    const c = clock();
-    const runtime = createAdapterRuntime({ clock: c.now, random: () => 0 });
-    await snapshot(runtime, [stranger, kaelen]);
-    c.advance(12_000);
-    await snapshot(runtime, [stranger, kaelen]);
-    await runtime.settle();
-    expect(drained(runtime)).toEqual([{ kind: "bot.whisper", bot: 900, to: 7, text: "Need a hand?" }]);
-    expect(calls.find((x) => x.path === "/chat")!.body).toMatchObject({ proactive: true, channel: "whisper" });
-  });
-
-  test("public chat is off by default; on, delivery is confirmed only after the engine acks", async () => {
-    const calls: Calls = [];
-    const delivery = "22222222-2222-4222-8222-222222222222";
-    playerbotStub(calls, () => ({ say: "LFG Deadmines", delivery_id: delivery }));
-    const c = clock();
-    const runtime = createAdapterRuntime({ clock: c.now, random: () => 0 });
-    await snapshot(runtime);
-    c.advance(60_000);
-    await snapshot(runtime);
-    await runtime.settle();
-    expect(calls.filter((x) => x.path === "/chat" && x.body.channel !== "whisper")).toHaveLength(0);
-
-    process.env.AI_MMO_PLAYERBOT_PUBLIC_CHAT = "1";
-    const on = createAdapterRuntime({ clock: c.now, random: () => 0 });
-    await snapshot(on);
-    c.advance(12_000);
-    await snapshot(on);
-    await on.settle();
-    const action = on.drain("acore", 10).find((q) => q.action.kind === "bot.channel");
-    expect(action!.action).toEqual({ kind: "bot.channel", bot: 900, channel: "general", text: "LFG Deadmines", delivery_id: delivery });
-    expect(action!.ack).toBe(true);
-    expect(calls.some((x) => x.path === "/chat-delivery")).toBe(false);
-    await on.dispatch("acore", [{ kind: "action.result", action_id: action!.id, ok: true }]);
-    expect(calls.find((x) => x.path === "/chat-delivery")!.body).toEqual({ delivery_id: delivery });
-  });
-
+describe("population", () => {
   test("population reports mapped bots once per change, and logout as offline", async () => {
     const calls: Calls = [];
     playerbotStub(calls);

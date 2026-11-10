@@ -2,6 +2,7 @@
 
 #include "AiSoulBridge.h"
 #include "AiSoulAdapter.h"
+#include "AiSoulChat.h"
 
 #include "Channel.h"
 #include "ChannelMgr.h"
@@ -14,10 +15,9 @@
 #include "GroupMgr.h"
 #include "Log.h"
 #include "Map.h"
-#include "MotionMaster.h"
-#include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "SocialMgr.h"
 #include "WorldSession.h"
 
 #ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
@@ -133,6 +133,7 @@ void Bridge::Init()
     workerThread_ = std::thread(&Bridge::WorkerLoop, this);
     initialized_.store(true, std::memory_order_release);
     Adapter::Instance().Init(cfg_.endpoint);
+    Chat::Init(Adapter::Instance().Protocol());
 
 #ifdef PLAYERBOT_V2_SOUL_HOOKS
     Playerbot::BotChatReactor::SetExternalChatSuppressFn(&SuppressCannedChatForSoulBot);
@@ -146,6 +147,7 @@ void Bridge::Shutdown()
 {
     if (!initialized_.exchange(false, std::memory_order_acq_rel))
         return;
+    Chat::Shutdown();
     Adapter::Instance().Shutdown();
 
 #ifdef PLAYERBOT_V2_SOUL_HOOKS
@@ -222,12 +224,18 @@ GroupContextSnapshot Bridge::SnapshotGroupContext(Player const* sender, Player c
     if (!sender || !bot)
         return ctx;
 
-    Group const* botGroup = bot->GetGroup();
+    // playerbot_group.lua snapshot: the shared group when grouped, else the bot's, else the sender's.
+    Group const* botGroup    = bot->GetGroup();
+    Group const* senderGroup = sender->GetGroup();
     ctx.grouped            = botGroup && botGroup->IsMember(sender->GetGUID());
     ctx.bot_in_other_group = botGroup && !ctx.grouped;
+    Group const* active    = botGroup ? botGroup : senderGroup;
     ctx.sender_is_leader   = ctx.grouped && botGroup->IsLeader(sender->GetGUID());
-    ctx.member_count       = botGroup ? botGroup->GetMembersCount() : 0;
-    ctx.in_lfg             = botGroup ? botGroup->isLFGGroup() : false;
+    if (active)
+        for (GroupReference const& ref : active->GetMembers())  // the members online (ALE Group:GetMembers)
+            if (ref.GetSource())
+                ++ctx.member_count;
+    ctx.in_lfg             = active ? active->isLFGGroup() : false;
     if (Map const* m = bot->GetMap())
         ctx.in_dungeon = m->IsDungeon() || m->IsRaid();
 
@@ -300,7 +308,7 @@ void Bridge::OnWorldUpdate(std::uint32_t /*diffMs*/)
 
     std::uint64_t const now = NowMs();
     Adapter::Instance().OnWorldUpdate(now);
-    TickPendingGroupOutcomes(now);
+    TickPendingGroupOutcomes();
 }
 
 void Bridge::HandleLookupCompleted(CompletedJob const& done)
@@ -321,12 +329,15 @@ void Bridge::HandleLookupCompleted(CompletedJob const& done)
     entry.expires_at_ms = NowMs() + (soulId > 0 ? kMappedCacheTtlMs : kUnmappedCacheTtlMs);
 }
 
-void Bridge::DeliverWhisperNonReentrant(Player* bot, Player* target, std::string const& text)
+bool Bridge::DeliverWhisperNonReentrant(Player* bot, Player* target, std::string const& text)
 {
     if (!bot || !target || text.empty())
-        return;
+        return false;
     if (!target->IsInWorld() || !target->GetSession() || !target->isAcceptWhispers())
-        return;
+        return false;
+    PlayerSocial* social = target->GetSocial();
+    if (social && social->HasIgnore(bot->GetGUID(), bot->GetSession() ? bot->GetSession()->GetAccountGUID() : ObjectGuid::Empty))
+        return false;
 
     // Send WorldPackets::Chat::Chat directly (mirroring Player::Whisper in
     // Player.cpp:23449) without firing sScriptMgr->OnPlayerChat, preventing
@@ -336,223 +347,267 @@ void Bridge::DeliverWhisperNonReentrant(Player* bot, Player* target, std::string
     packet.SenderName = bot->GetName();
     packet.TargetName = bot->GetName();
     target->SendDirectMessage(packet.Write());
+    return true;
 }
 
-void Bridge::DispatchGroupAction(Player* bot,
-                                 Player* sender,
-                                 std::string const& command,
-                                 std::string const& completion,
-                                 std::string const& correlationId,
-                                 std::uint32_t timeoutMs,
-                                 bool followAfterGroup)
+namespace
 {
-    if (!bot || !sender)
-        return;
 
-    if (command.empty())
-    {
-        char const* outcome = (completion == "status") ? "completed" : "rejected";
-        PostGroupEvent(bot->GetGUID().GetCounter(), outcome, completion, "", bot, correlationId);
-        return;
-    }
+bool KnownGroupCommand(std::string const& command)
+{
+    return command == "invite" || command == "accept" || command == "lfg_fill" || command == "follow" ||
+           command == "leave" || command == "setrole tank" || command == "setrole healer" || command == "setrole dps" ||
+           command == "setrole clear";
+}
 
+std::optional<double> SenderDistance(Player const* sender, Player const* bot)
+{
+    if (!sender || !bot || !sender->IsInMap(bot))
+        return std::nullopt;
+    return static_cast<double>(sender->GetDistance(bot));
+}
+
+} // namespace
+
+bool Bridge::RunGroupCommand(Player* bot, Player* sender, std::string const& command)
+{
 #ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
     Playerbot::API api(bot);
-    bool acceptedForExecution = false;
-
     if (command == "invite")
-    {
-        acceptedForExecution = (api.invite_to_group(sender->GetGUID()) == Playerbot::Result::Ok);
-    }
-    else if (command == "accept")
+        return api.invite_to_group(sender->GetGUID()) == Playerbot::Result::Ok;
+    if (command == "accept")
     {
         if (bot->GetGroupInvite())
+            return api.accept_group_invite() == Playerbot::Result::Ok;
+        if (Group* senderGrp = sender->GetGroup())
         {
-            acceptedForExecution = (api.accept_group_invite() == Playerbot::Result::Ok);
+            if (!senderGrp->IsLeader(sender->GetGUID()) || senderGrp->IsFull() || bot->GetGroup())
+                return false;
+            bool const added = senderGrp->AddMember(bot);
+            if (added)
+                senderGrp->BroadcastGroupUpdate();
+            return added;
         }
-        else if (Group* senderGrp = sender->GetGroup())
+        if (bot->GetGroup())
+            return false;
+        Group* newGroup = new Group();
+        if (!newGroup->Create(sender))
         {
-            if (senderGrp->IsLeader(sender->GetGUID()) && !senderGrp->IsFull() && !bot->GetGroup())
-            {
-                acceptedForExecution = senderGrp->AddMember(bot);
-                if (acceptedForExecution)
-                    senderGrp->BroadcastGroupUpdate();
-            }
+            delete newGroup;
+            return false;
         }
-        else if (!bot->GetGroup())
-        {
-            Group* newGroup = new Group();
-            if (newGroup->Create(sender))
-            {
-                sGroupMgr->AddGroup(newGroup);
-                acceptedForExecution = newGroup->AddMember(bot);
-                if (acceptedForExecution)
-                    newGroup->BroadcastGroupUpdate();
-            }
-            else
-            {
-                delete newGroup;
-            }
-        }
+        sGroupMgr->AddGroup(newGroup);
+        bool const added = newGroup->AddMember(bot);
+        if (added)
+            newGroup->BroadcastGroupUpdate();
+        return added;
     }
-    else if (command == "lfg_fill")
+    if (command == "lfg_fill")
     {
         std::string report;
-        acceptedForExecution = Playerbot::V2::LfgFillNow(sender, Playerbot::Role::Unknown, report);
+        return Playerbot::V2::LfgFillNow(sender, Playerbot::Role::Unknown, report);
     }
-    else if (command == "follow")
+    if (command == "follow")
     {
-        acceptedForExecution = (api.follow(sender->GetGUID(), 3.0f, 0.0f) == Playerbot::Result::Ok);
-        if (acceptedForExecution && Playerbot::Services::Initialized())
-        {
+        if (api.follow(sender->GetGUID(), 3.0f, 0.0f) != Playerbot::Result::Ok)
+            return false;
+        if (Playerbot::Services::Initialized())
             if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(bot->GetGUID().GetCounter()))
                 ai->set_owner_follow_order(true);
-        }
+        return true;
     }
-    else if (command == "leave")
-    {
-        acceptedForExecution = (api.leave_group() == Playerbot::Result::Ok);
-    }
-    else if (command.rfind("setrole ", 0) == 0)
+    if (command == "leave")
+        return api.leave_group() == Playerbot::Result::Ok;
+    if (command.rfind("setrole ", 0) == 0)
     {
         std::string const roleStr = command.substr(8);
         Playerbot::Role role = Playerbot::Role::Unknown;
         if (roleStr == "tank")        role = Playerbot::Role::Tank;
         else if (roleStr == "healer") role = Playerbot::Role::Healer;
         else if (roleStr == "dps")    role = Playerbot::Role::Dps;
-
-        if (Playerbot::Services::Initialized())
-        {
-            if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(bot->GetGUID().GetCounter()))
-            {
-                ai->set_role_override(role);
-                std::uint32_t spec = 0;
-                if (role == Playerbot::Role::Tank)
-                    spec = Playerbot::TankSpecForClass(bot->GetClass());
-                else if (role == Playerbot::Role::Healer)
-                    spec = Playerbot::HealerSpecForClass(bot->GetClass());
-                else if (role == Playerbot::Role::Dps)
-                    spec = Playerbot::DpsSpecForClass(bot->GetClass());
-                Playerbot::Classic::SetSpecOverride(bot, spec);
-                acceptedForExecution = true;
-            }
-        }
-        PostGroupEvent(bot->GetGUID().GetCounter(),
-                       acceptedForExecution ? "completed" : "rejected",
-                       completion, command, bot, correlationId);
-        return;
+        if (!Playerbot::Services::Initialized())
+            return false;
+        Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(bot->GetGUID().GetCounter());
+        if (!ai)
+            return false;
+        ai->set_role_override(role);
+        std::uint32_t spec = 0;
+        if (role == Playerbot::Role::Tank)
+            spec = Playerbot::TankSpecForClass(bot->GetClass());
+        else if (role == Playerbot::Role::Healer)
+            spec = Playerbot::HealerSpecForClass(bot->GetClass());
+        else if (role == Playerbot::Role::Dps)
+            spec = Playerbot::DpsSpecForClass(bot->GetClass());
+        Playerbot::Classic::SetSpecOverride(bot, spec);
+        return true;
     }
-
-    if (!acceptedForExecution)
-    {
-        PostGroupEvent(bot->GetGUID().GetCounter(), "rejected", completion, command, bot, correlationId);
-        return;
-    }
-
-    std::uint64_t const now = NowMs();
-    PendingGroupOutcome pending;
-    pending.bot_guid_low       = bot->GetGUID().GetCounter();
-    pending.player_guid_low    = sender->GetGUID().GetCounter();
-    pending.command            = command;
-    pending.completion         = completion;
-    pending.correlation_id     = correlationId;
-    pending.follow_after_group = followAfterGroup;
-    pending.started_at_ms      = now;
-    pending.deadline_at_ms     = now + std::clamp<std::uint32_t>(timeoutMs, 500u, 5000u);
-    pendingGroupOutcomes_.push_back(std::move(pending));
+    return false;
 #else
-    (void)timeoutMs;
-    (void)followAfterGroup;
-    PostGroupEvent(bot->GetGUID().GetCounter(), "rejected", completion, command, bot, correlationId);
+    (void)bot;
+    (void)sender;
+    (void)command;
+    return false;
 #endif
 }
 
-void Bridge::PostGroupEvent(std::uint64_t botGuidLow,
-                            char const* outcome,
-                            std::string const& completion,
-                            std::string const& command,
-                            Player const* bot,
-                            std::string const& correlationId)
+bool Bridge::IssueFollowWithoutPermit(Player* bot, Player* sender)
+{
+    // send_command(sender, bot, "follow") carries no soul decision id: an enrolled bot refuses it
+    // (soul_native_permit_rejected), any other mapped soul bot follows.
+    if (Chat::Enrolled(bot->GetGUID().GetCounter()) || !IsSoulBot(bot->GetGUID().GetCounter()))
+        return false;
+    return RunGroupCommand(bot, sender, "follow");
+}
+
+GroupActionStatus Bridge::DispatchGroupAction(GroupActionRequest const& req)
+{
+    Player* bot    = req.bot;
+    Player* sender = req.sender;
+    if (!bot || !sender || !bot->IsInWorld() || !sender->IsInWorld())
+        return { "rejected", "target_unavailable" };
+
+    std::uint64_t const botGuid    = bot->GetGUID().GetCounter();
+    std::uint64_t const senderGuid = sender->GetGUID().GetCounter();
+    auto record = [&](char const* outcome) {
+        PostGroupEvent(botGuid, bot, outcome, req.completion, req.command, req.correlation_id, req.decision_id,
+                       SnapshotGroupContext(sender, bot));
+    };
+
+    // Only a real player may direct a verified mapped soul bot.
+    if (IsBotPlayer(sender) || !IsSoulBot(botGuid))
+    {
+        if (!IsSoulBot(botGuid))
+            QueueLookupIfNeeded(botGuid);
+        record("rejected");
+        return { "rejected", "unverified_bot" };
+    }
+    if (!req.command.empty() && !KnownGroupCommand(req.command))
+    {
+        record("rejected");
+        return { "rejected", "command_not_allowed" };
+    }
+    if (req.command.empty())
+    {
+        GroupContextSnapshot const ctx = SnapshotGroupContext(sender, bot);
+        PostGroupEvent(botGuid, bot, ChatCore::GuidanceOutcome(req.completion, ctx.grouped), req.completion, req.command,
+                       req.correlation_id, req.decision_id, ctx);
+        return { "guidance", {} };
+    }
+    for (ChatCore::PendingGroup const& p : pendingGroupOutcomes_)
+        if (p.sender == senderGuid && p.bot == botGuid)
+        {
+            record("rejected");
+            return { "busy", "pending" };
+        }
+
+    bool ran = false;
+    char const* refusal = "native_command_refused";
+    if (Chat::Enrolled(botGuid))
+    {
+        // IssueSoulGroupCommand: a fresh decision, another live, alive, same-team player, neither in
+        // combat, the approved chat_authority snapshot unchanged; HandleSoulChatCommand's security
+        // (follow needs ALLOW_ALL, invite/accept/leave are unsecured).
+        GroupContextSnapshot const ctx = SnapshotGroupContext(sender, bot);
+        bool const nativeOk = sender != bot && sender->IsAlive() && bot->IsAlive() &&
+                              sender->GetTeamId() == bot->GetTeamId() && !sender->IsInCombat() && !bot->IsInCombat() &&
+                              (!req.snapshot || *req.snapshot == Chat::AuthoritySnapshot(sender, bot));
+        bool const securityOk = req.command != "follow" || ctx.allow_all_proven;
+        bool commandRan = false;
+        std::shared_ptr<ChatCore::Ledger> const ledger = Chat::LedgerOf(bot);
+        bool const permitted = ledger && ChatCore::RunPermitted(*ledger, req.decision_id, static_cast<std::uint32_t>(senderGuid),
+            req.command, Chat::LedgerGeneration(sender), nativeOk, securityOk,
+            [&] { commandRan = true; return RunGroupCommand(bot, sender, req.command); });
+        ran = permitted;
+        if (!commandRan)
+            refusal = "soul_native_permit_rejected";
+        TC_LOG_INFO("server.worldserver", "[ai-soul-bridge] soul group command bot={} sender={} command='{}' decision={} -> {}",
+                    botGuid, senderGuid, req.command, req.decision_id, permitted ? "dispatched" : refusal);
+    }
+    else
+        ran = RunGroupCommand(bot, sender, req.command);
+
+    if (!ran)
+    {
+        record("rejected");
+        DeliverWhisperNonReentrant(bot, sender, ChatCore::RejectedLine());
+        return { "failed", refusal };
+    }
+    if (req.command.rfind("setrole ", 0) == 0)
+    {
+        // A role override takes effect at once; there is no group state to wait for.
+        record("completed");
+        return { "dispatched", {} };
+    }
+
+    ChatCore::PendingGroup pending = ChatCore::BeginPoll(senderGuid, botGuid, req.command, req.completion, req.timeout_ms,
+                                                         SenderDistance(sender, bot), ChatCore::SteadyNowMs());
+    pending.correlation_id = req.correlation_id;
+    pending.decision_id    = req.decision_id;
+    pendingGroupOutcomes_.push_back(std::move(pending));
+    return { "dispatched", {} };
+}
+
+void Bridge::PostGroupEvent(std::uint64_t botGuidLow, Player const* bot, char const* outcome, std::string const& completion,
+                            std::string const& command, std::string const& correlationId, std::string const& decisionId,
+                            GroupContextSnapshot const& observed)
 {
     if (correlationId.empty())
         return;
-
-    Group const* grp      = bot ? bot->GetGroup() : nullptr;
-    std::uint32_t members = grp ? grp->GetMembersCount() : 0;
-    bool const inLfg      = grp ? grp->isLFGGroup() : false;
-    bool inDungeon        = false;
-    if (bot)
-        if (Map const* m = bot->GetMap())
-            inDungeon = m->IsDungeon() || m->IsRaid();
-
-    Adapter::Instance().OnGroupOutcome(botGuidLow, bot, outcome, completion, command, correlationId, members, inLfg, inDungeon);
+    Adapter::Instance().OnGroupOutcome(botGuidLow, bot, outcome, completion, command, correlationId, decisionId,
+                                       observed.member_count, observed.in_lfg, observed.in_dungeon);
 }
 
-void Bridge::TickPendingGroupOutcomes(std::uint64_t nowMs)
+// begin_poll: every 250 ms until the observed completion or the last poll (clamp(timeout, 500, 5000)).
+void Bridge::TickPendingGroupOutcomes()
 {
     if (pendingGroupOutcomes_.empty())
         return;
 
+    std::uint64_t const now = ChatCore::SteadyNowMs();
     for (auto it = pendingGroupOutcomes_.begin(); it != pendingGroupOutcomes_.end();)
     {
-        Player* bot    = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(it->bot_guid_low));
-        Player* sender = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(it->player_guid_low));
-
-        bool satisfied = false;
-        if (bot && sender)
+        if (now < it->next_poll_ms)
         {
-            Group const* grp   = bot->GetGroup();
-            bool const grouped = grp && grp->IsMember(sender->GetGUID());
-
-            if (it->completion == "grouped")
-            {
-                satisfied = grouped;
-            }
-            else if (it->completion == "ungrouped")
-            {
-                satisfied = (grp == nullptr);
-            }
-            else if (it->completion == "party_filled")
-            {
-                Group const* sGrp = sender->GetGroup();
-                satisfied = sGrp && sGrp->GetMembersCount() >= 2;
-            }
-            else if (it->completion == "following")
-            {
-                MovementGenerator const* mg = bot->GetMotionMaster()->GetCurrentMovementGenerator();
-                satisfied = grouped && mg && mg->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE;
-            }
-            else if (it->completion == "follow_after_group")
-            {
-#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
-                if (grouped && !it->follow_issued && grp->IsLeader(sender->GetGUID()))
-                {
-                    if (Playerbot::API(bot).follow(sender->GetGUID(), 3.0f, 0.0f) == Playerbot::Result::Ok)
-                    {
-                        if (Playerbot::Services::Initialized())
-                            if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(it->bot_guid_low))
-                                ai->set_owner_follow_order(true);
-                        it->follow_issued = true;
-                    }
-                }
-#endif
-                MovementGenerator const* mg = bot->GetMotionMaster()->GetCurrentMovementGenerator();
-                satisfied = grouped && it->follow_issued && mg && mg->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE;
-            }
+            ++it;
+            continue;
+        }
+        Player* bot    = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(it->bot));
+        Player* sender = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(it->sender));
+        if (!bot || !sender || !bot->IsInWorld() || !sender->IsInWorld())
+        {
+            // The poll lives with both bodies (3.3.5: the bot's timer, re-resolving the sender); no outcome.
+            it = pendingGroupOutcomes_.erase(it);
+            continue;
         }
 
-        if (satisfied)
+        GroupContextSnapshot ctx = SnapshotGroupContext(sender, bot);
+        ChatCore::GroupFacts facts{ ctx.grouped, ctx.bot_in_other_group, ctx.sender_is_leader, ctx.allow_all_proven,
+                                    ctx.in_lfg, ctx.in_dungeon, ctx.member_count };
+        ChatCore::CompletionTick const tick = ChatCore::ObserveCompletion(*it, facts, SenderDistance(sender, bot));
+        if (tick.issue_follow)
         {
-            PostGroupEvent(it->bot_guid_low, "completed", it->completion, it->command, bot, it->correlation_id);
+            bool const ok = IssueFollowWithoutPermit(bot, sender);
+            ChatCore::FollowIssued(*it, ok, SenderDistance(sender, bot));
+        }
+
+        if (tick.complete)
+        {
+            PostGroupEvent(it->bot, bot, "completed", it->completion, it->command, it->correlation_id, it->decision_id, ctx);
+            DeliverWhisperNonReentrant(bot, sender, ChatCore::CompleteLine(ctx.member_count, ctx.in_lfg, ctx.in_dungeon));
+            TC_LOG_INFO("server.worldserver", "[ai-soul-bridge] group command bot={} command='{}' status=complete", it->bot, it->command);
             it = pendingGroupOutcomes_.erase(it);
         }
-        else if (nowMs >= it->deadline_at_ms)
+        else if (it->polls_left <= 1)
         {
-            PostGroupEvent(it->bot_guid_low, "timeout", it->completion, it->command, bot, it->correlation_id);
+            PostGroupEvent(it->bot, bot, "timeout", it->completion, it->command, it->correlation_id, it->decision_id, ctx);
+            DeliverWhisperNonReentrant(bot, sender, ChatCore::TimeoutLine(ctx.member_count, ctx.in_lfg, ctx.in_dungeon));
+            TC_LOG_INFO("server.worldserver", "[ai-soul-bridge] group command bot={} command='{}' status=timeout", it->bot, it->command);
             it = pendingGroupOutcomes_.erase(it);
         }
         else
         {
+            --it->polls_left;
+            it->next_poll_ms += ChatCore::kPollMs;
             ++it;
         }
     }

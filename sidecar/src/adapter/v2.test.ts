@@ -125,13 +125,13 @@ describe("protocol v2 schemas", () => {
       { kind: "soul.lease.start", lease_id: LEASE, adapter: "wait", fence: fence(), params: { ms: 10 } },
       { kind: "soul.lease.step", lease_id: LEASE, step: "extend", expires_at_ms: 5 },
       { kind: "soul.lease.cancel", lease_id: LEASE, reason: "x" },
-      { kind: "bot.directed_chat", bot: 900, to: 7, channel: "say", text: "hi", decision_id: "d", fence: {} },
+      { kind: "bot.directed_chat", bot: 900, to: 7, channel: "say", text: "hi", decision_id: LEASE, fence: { snapshot: "s", observed_at_ms: 1 } },
       { kind: "bot.group_chat", bot: 900, channel: "party", text: "hi" },
       { kind: "bot.coordinate", bot: 900, speaker: 7, command: "follow" },
       { kind: "group.set_leader", group_of: 900, leader: 7 },
       { kind: "group.invite", leader: 7, member: 900 },
       { kind: "group.remove", player: 900 },
-      { kind: "bot.duel_challenge", bot: 900, target: 901, decision_id: "d" },
+      { kind: "bot.duel_challenge", bot: 900, target: 901, decision_id: LEASE },
     ];
     for (const a of actions) expect(ActionBodySchema.safeParse(a).success).toBe(true);
     expect(ActionBodySchema.parse({ kind: "adapter.config", soul_creature_guids: [], poll_ms: 500, snapshot_ms: 5000 }))

@@ -6,7 +6,7 @@ import type { BotState, CreatureRef, PlayerRef } from "./protocol.ts";
 
 export interface WorldView {
   at: number;
-  humans: PlayerRef[];
+  humans: Array<PlayerRef & { in_group?: boolean }>;
   bots: BotState[];
   creatures: CreatureRef[];
 }

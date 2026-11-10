@@ -265,6 +265,9 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
       confDefaultText,
       bridgeCpp,
       adapterCpp,
+      chatCpp,
+      publicChatTs,
+      chatObserveTs,
       scriptsCpp,
       httpCpp,
       patchText,
@@ -276,6 +279,9 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/conf/zz-ai-soul-bridge.conf", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulBridge.cpp", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulAdapter.cpp", repoRoot)).text(),
+      Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulChat.cpp", repoRoot)).text(),
+      Bun.file(new URL("sidecar/src/adapter/controllers/public-chat.ts", repoRoot)).text(),
+      Bun.file(new URL("sidecar/src/adapter/chat-observe.ts", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulBridgeScripts.cpp", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulHttpClient.cpp", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/patches/0001-playerbot-v2-soul-hooks.patch", repoRoot)).text(),
@@ -299,8 +305,29 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
 
     // Public channel lines are acked to the sidecar, which confirms delivery only
     // when the engine reports success.
-    expect(adapterCpp).toContain('else if (!Bridge::DeliverPublicChannelLine(bot, StringField(a, "channel"), text))');
-    expect(adapterCpp).toContain('error = "channel_unavailable"');
+    // The adapter hands bot.channel to AiSoulChat and reports its error/data as the action.result.
+    expect(adapterCpp).toContain("if (Chat::Handles(kind))");
+    expect(adapterCpp).toContain("Chat::ActionResult r = Chat::Execute(kind, actionJson);");
+    expect(adapterCpp).toContain("error = v2Error.c_str();");
+    expect(adapterCpp).toContain("Report(id, error == nullptr, error, resultData);");
+    expect(chatCpp).toContain('kind == "bot.channel"');
+    expect(chatCpp).toContain("return ChannelLine(a);");
+    // General: only a joined channel the bot may speak in (mute, moderation, CanSpeak); every
+    // other outcome is an error result, never a silent success.
+    expect(chatCpp).toContain('return Fail("channel_unavailable");');
+    expect(chatCpp).toContain('return Fail("cannot_say");');
+    expect(chatCpp).toContain("general->Say(bot->GetGUID(), text, LANG_UNIVERSAL);");
+    expect(chatCpp).toContain('return Bridge::DeliverPublicChannelLine(bot, channel, text) ? ActionResult{} : Fail("channel_unavailable");');
+    // The sidecar emits bot.channel acked and confirms /chat-delivery only on an ok result.
+    expect(chatObserveTs).toContain("onResult(result) {");
+    expect(publicChatTs).toContain('const sent = await acked(ctx, { kind: "bot.channel"');
+    const okGate = publicChatTs.indexOf("if (sent?.ok !== true) {");
+    const confirm = publicChatTs.indexOf('"/chat-delivery", { delivery_id: deliveryId }');
+    expect(okGate).toBeGreaterThan(0);
+    expect(confirm).toBeGreaterThan(okGate);
+    expect(publicChatTs.slice(okGate, confirm)).toContain("cancel(ctx, deliveryId);");
+    expect(publicChatTs.slice(okGate, confirm)).toContain("return;");
+    expect(publicChatTs.match(/"\/chat-delivery"/g)?.length).toBe(1);
 
     // The bridge keeps no legacy sidecar routes: only the soul-bot lookup.
     expect(bridgeCpp).toContain('"/playerbot/lookup"');
