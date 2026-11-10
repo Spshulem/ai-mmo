@@ -190,6 +190,119 @@ function AI_MMO.json_get_string(json, key)
     return v
 end
 
+-- Small recursive-descent JSON decoder for the unified adapter, whose actions
+-- arrive as arrays of nested objects. Returns value, or nil plus an error.
+-- JSON null decodes to nil. \u escapes outside ASCII become "?", because
+-- client_text() would replace them anyway.
+local function decode_error(pos, what)
+    error({ json_error = string.format("%s at %d", what, pos) }, 0)
+end
+
+local decode_value
+
+local function skip_ws(s, pos)
+    return s:find("[^ \t\r\n]", pos) or (#s + 1)
+end
+
+local ESCAPES = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+
+local function decode_string(s, pos)
+    local parts = {}
+    local i = pos + 1
+    while true do
+        local j = s:find('["\\]', i)
+        if not j then decode_error(pos, "unterminated string") end
+        parts[#parts + 1] = s:sub(i, j - 1)
+        if s:sub(j, j) == '"' then return table.concat(parts), j + 1 end
+        local esc = s:sub(j + 1, j + 1)
+        if esc == "u" then
+            local hex = s:sub(j + 2, j + 5)
+            if not hex:match("^%x%x%x%x$") then decode_error(j, "bad unicode escape") end
+            local code = tonumber(hex, 16)
+            parts[#parts + 1] = code < 128 and string.char(code) or "?"
+            i = j + 6
+        elseif ESCAPES[esc] then
+            parts[#parts + 1] = ESCAPES[esc]
+            i = j + 2
+        else
+            decode_error(j, "bad escape")
+        end
+    end
+end
+
+local function decode_array(s, pos)
+    local out, n = {}, 0
+    pos = skip_ws(s, pos + 1)
+    if s:sub(pos, pos) == "]" then return out, pos + 1 end
+    while true do
+        local value
+        value, pos = decode_value(s, pos)
+        n = n + 1
+        out[n] = value
+        pos = skip_ws(s, pos)
+        local c = s:sub(pos, pos)
+        if c == "]" then return out, pos + 1 end
+        if c ~= "," then decode_error(pos, "expected , or ]") end
+        pos = skip_ws(s, pos + 1)
+    end
+end
+
+local function decode_object(s, pos)
+    local out = {}
+    pos = skip_ws(s, pos + 1)
+    if s:sub(pos, pos) == "}" then return out, pos + 1 end
+    while true do
+        if s:sub(pos, pos) ~= '"' then decode_error(pos, "expected key") end
+        local key
+        key, pos = decode_string(s, pos)
+        pos = skip_ws(s, pos)
+        if s:sub(pos, pos) ~= ":" then decode_error(pos, "expected :") end
+        local value
+        value, pos = decode_value(s, skip_ws(s, pos + 1))
+        out[key] = value
+        pos = skip_ws(s, pos)
+        local c = s:sub(pos, pos)
+        if c == "}" then return out, pos + 1 end
+        if c ~= "," then decode_error(pos, "expected , or }") end
+        pos = skip_ws(s, pos + 1)
+    end
+end
+
+decode_value = function(s, pos)
+    pos = skip_ws(s, pos)
+    local c = s:sub(pos, pos)
+    if c == "{" then return decode_object(s, pos) end
+    if c == "[" then return decode_array(s, pos) end
+    if c == '"' then return decode_string(s, pos) end
+    if s:sub(pos, pos + 3) == "true" then return true, pos + 4 end
+    if s:sub(pos, pos + 4) == "false" then return false, pos + 5 end
+    if s:sub(pos, pos + 3) == "null" then return nil, pos + 4 end
+    local num = s:match("^-?%d+%.?%d*[eE]?[-+]?%d*", pos)
+    if num and num ~= "" and num ~= "-" then return tonumber(num), pos + #num end
+    decode_error(pos, "unexpected character")
+end
+
+function AI_MMO.json_decode(text)
+    if type(text) ~= "string" or text == "" then return nil, "empty" end
+    local ok, value, pos = pcall(decode_value, text, 1)
+    if not ok then
+        return nil, type(value) == "table" and value.json_error or tostring(value)
+    end
+    if skip_ws(text, pos) <= #text then return nil, "trailing data at " .. pos end
+    return value
+end
+
+-- Unified soul adapter (docs/UNIFIED_SOUL_ADAPTER.md). Each legacy script
+-- returns early once the adapter owns its feature, so a feature is never run
+-- twice. AI_MMO_ADAPTER_V1=1 turns the adapter on; the owned set grows phase by
+-- phase until the legacy scripts are deleted.
+AI_MMO.ADAPTER_V1 = (os.getenv("AI_MMO_ADAPTER_V1") or "0") == "1"
+AI_MMO.ADAPTER_FEATURES = { presence = true, world_events = true, observe = true }
+
+function AI_MMO.adapter_owns(feature)
+    return AI_MMO.ADAPTER_V1 and AI_MMO.ADAPTER_FEATURES[feature] == true
+end
+
 -- Synchronous POST via curl. Returns the response body as a string, or nil.
 -- BLOCKS THE TICK. It remains for low-frequency compatibility only; registered
 -- conversation/group callbacks and both RTS implementations must not call it.

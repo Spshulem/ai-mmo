@@ -6,6 +6,9 @@
   outbound LLM cron jobs entirely.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("presence") then return end
+
 -- Eluna PLAYER_EVENT_ON_LOGIN = 3
 RegisterPlayerEvent(3, function(_event, player)
     if not player or AI_MMO.is_playerbot_session(player) then return end

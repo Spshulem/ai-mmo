@@ -99,7 +99,7 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("player.killed_by_creature"),
     player: PlayerRefSchema,
-    creature: CreatureRefSchema,
+    creature: CreatureRefSchema.optional(),
   }),
   z.object({
     kind: z.literal("player.killed_by_player"),

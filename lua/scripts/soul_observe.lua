@@ -10,6 +10,9 @@
   for MVP, the freshest event in the cooldown window wins.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("observe") then return end
+
 local AI_MMO_GUID_MIN = 5400000
 local AI_MMO_ENTRY_MIN = 80000
 local AI_MMO_ENTRY_MAX = 99999

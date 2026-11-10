@@ -11,6 +11,9 @@
   any other plumbing.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("world_events") then return end
+
 local function PostEvent(kind, description, player)
     local body = {
         kind = kind,
