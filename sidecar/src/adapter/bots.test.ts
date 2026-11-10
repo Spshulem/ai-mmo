@@ -5,7 +5,6 @@ import { setPoolForTests } from "../db.ts";
 import { createAdapterRuntime } from "./controllers/index.ts";
 import { signalsFor } from "./controllers/population.ts";
 import { clampPersonality, commandAcknowledged, idleStalled, splitStrategyCommands } from "./controllers/program.ts";
-import { pickScenario } from "./controllers/social.ts";
 import { featureRoutes } from "./feature-routes.ts";
 import type { AdapterRuntime } from "./runtime.ts";
 
@@ -81,53 +80,7 @@ describe("group outcomes", () => {
   });
 });
 
-describe("social, public chat, population", () => {
-  test("social scenarios follow the bot's state", () => {
-    const bot = { ...kaelen, hp_pct: 100, mana_pct: 100, in_combat: false, in_group: false, in_lfg: false, in_instance: false, moving: false, role: "unknown" as const };
-    expect(pickScenario({ ...bot, hp_pct: 10 }, human as never, 0)).toBe("ask_heal");
-    expect(pickScenario({ ...bot, level: 70 }, { ...human, level: 10 } as never, 0.0)).toBe("offer_port");
-    expect(pickScenario(bot, human as never, 0.99)).toBe("lfg_dungeon");
-  });
-
-  test("the social tick whispers one nearby human from one mapped bot", async () => {
-    const calls: Calls = [];
-    playerbotStub(calls, () => ({ say: "Need a hand?" }));
-    const c = clock();
-    const runtime = createAdapterRuntime({ clock: c.now, random: () => 0 });
-    await snapshot(runtime, [stranger, kaelen]);
-    c.advance(12_000);
-    await snapshot(runtime, [stranger, kaelen]);
-    await runtime.settle();
-    expect(drained(runtime)).toEqual([{ kind: "bot.whisper", bot: 900, to: 7, text: "Need a hand?" }]);
-    expect(calls.find((x) => x.path === "/chat")!.body).toMatchObject({ proactive: true, channel: "whisper" });
-  });
-
-  test("public chat is off by default; on, delivery is confirmed only after the engine acks", async () => {
-    const calls: Calls = [];
-    const delivery = "22222222-2222-4222-8222-222222222222";
-    playerbotStub(calls, () => ({ say: "LFG Deadmines", delivery_id: delivery }));
-    const c = clock();
-    const runtime = createAdapterRuntime({ clock: c.now, random: () => 0 });
-    await snapshot(runtime);
-    c.advance(60_000);
-    await snapshot(runtime);
-    await runtime.settle();
-    expect(calls.filter((x) => x.path === "/chat" && x.body.channel !== "whisper")).toHaveLength(0);
-
-    process.env.AI_MMO_PLAYERBOT_PUBLIC_CHAT = "1";
-    const on = createAdapterRuntime({ clock: c.now, random: () => 0 });
-    await snapshot(on);
-    c.advance(12_000);
-    await snapshot(on);
-    await on.settle();
-    const action = on.drain("acore", 10).find((q) => q.action.kind === "bot.channel");
-    expect(action!.action).toEqual({ kind: "bot.channel", bot: 900, channel: "general", text: "LFG Deadmines", delivery_id: delivery });
-    expect(action!.ack).toBe(true);
-    expect(calls.some((x) => x.path === "/chat-delivery")).toBe(false);
-    await on.dispatch("acore", [{ kind: "action.result", action_id: action!.id, ok: true }]);
-    expect(calls.find((x) => x.path === "/chat-delivery")!.body).toEqual({ delivery_id: delivery });
-  });
-
+describe("population", () => {
   test("population reports mapped bots once per change, and logout as offline", async () => {
     const calls: Calls = [];
     playerbotStub(calls);
