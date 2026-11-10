@@ -4,6 +4,17 @@ Goal: everything the 3.3.5 realm does runs on WoW Forever with the same player
 experience. Source of truth: the live 3.3.5 line (`codex/bg-idle-installer-context`
 @ `1fef7549`, plus `feat/unified-soul-adapter-live`).
 
+## Decisions (2026-11-10)
+
+- Dungeon runs on Forever reach the instance through PlayerbotV2's `.bot dungeon` finder;
+  soul consent, preparation, encounter, and loot authority stay as on 3.3.5.
+- Every operator trial is ported, not only the continuous versions.
+- The live 3.3.5 line is the single codebase for both realms; the separate Forever branch
+  is merged into it and retired.
+- PlayerbotV2 and TrinityCore are patched where needed, as patch files applied at build time.
+- Decisions are shared sidecar code (`soul-runtime/`, `living-world/`) on both realms. 3.3.5
+  keeps its Lua orchestration until each family is proven on Forever's controllers.
+
 ## What has to move
 
 | Layer on 3.3.5 | Size | Forever has | Plan |
@@ -76,7 +87,7 @@ witness, exact-spell cancel token (~150 lines). PvP completion also needs
 
 | 3.3.5 | Classic equivalent (same experience) |
 |---|---|
-| Dungeon Finder queue, proposals, LFG teleport | Souls agree, form the five-person group, travel and enter through the instance portal |
+| Dungeon Finder queue, proposals, LFG teleport | Souls agree; PlayerbotV2's `.bot dungeon` finder forms the group and brings it to the instance |
 | Death Knight tank seeding | Classic tank classes (Warrior, Druid, Paladin) |
 | Draenei survivor rescue quest | none in Classic; dropped |
 | Flying rendezvous legs | ground travel only |
