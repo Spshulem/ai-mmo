@@ -13,6 +13,9 @@
   iterating.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("npc_chat") then return end
+
 -- Soul-spawned creatures use guid >= AI_MMO_GUID_MIN AND have a custom
 -- creature_template entry in [AI_MMO_ENTRY_MIN, AI_MMO_ENTRY_MAX]. Both
 -- are checked so we don't accidentally hit live AC content.

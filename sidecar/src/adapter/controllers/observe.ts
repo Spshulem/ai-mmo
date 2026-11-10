@@ -2,7 +2,7 @@
 // calls: one memory write per nearby soul plus an emote per nearby soul creature.
 // Only humans are observed; the bot population would flood soul memory.
 
-import { soulObserveRoute } from "../../routes/soul-observe.ts";
+import { featureRoutes } from "../feature-routes.ts";
 import type { AdapterEvent, CreatureRef } from "../protocol.ts";
 import { callRoute, type AdapterContext, type Controller } from "../runtime.ts";
 import { within, worldView } from "../world-state.ts";
@@ -92,7 +92,7 @@ export const observeController: Controller<(typeof OBSERVED_KINDS)[number]> = {
         ctx.emit({ kind: "unit.emote", unit: { type: "creature", guid: soul.guid }, emote_id: obs.emote });
       }
     }
-    await callRoute(soulObserveRoute, "/", {
+    await callRoute(featureRoutes.soulObserve, "/", {
       player_guid: player.guid,
       player_name: player.name,
       map: player.map,

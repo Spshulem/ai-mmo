@@ -17,7 +17,7 @@ local helloReq = Stub.http[1]
 check(helloReq.headers.Authorization == "Bearer test-token", "bearer auth")
 local helloBody = AI_MMO.json_decode(helloReq.body)
 check(helloBody.core == "acore" and helloBody.events[1].kind == "adapter.hello", "hello body")
-check(table.concat(helloBody.events[1].features, ",") == "observe,presence,world_events", "features")
+check(table.concat(helloBody.events[1].features, ",") == "chatter,decide,jobs,npc_chat,observe,presence,trade,world_events", "features")
 
 -- 2. config arrives in the events response; poll + snapshot timers start.
 local human = Stub.player({ guid = 7, name = "Blah", level = 20, x = 100, y = 100, z = 50 })
@@ -81,5 +81,13 @@ Stub.fire(13, human, 19)
 local found
 for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "player.level" then found = ev end end
 check(found and found.old_level == 19 and found.player.guid == 7, "level event")
+
+-- 6. a human /say becomes a player.chat event; bots are ignored.
+local bot = Stub.player({ guid = 900, name = "Kaelen", bot = true })
+Stub.fire(18, human, "hello there", 1, 0)
+Stub.fire(18, bot, "bot line", 1, 0)
+local says = {}
+for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "player.chat" then says[#says + 1] = ev end end
+check(#says == 1 and says[1].channel == "say" and says[1].text == "hello there", "say event from humans only")
 
 print("soul adapter lua harness: ok")

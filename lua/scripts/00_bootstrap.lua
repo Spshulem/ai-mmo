@@ -297,7 +297,10 @@ end
 -- twice. AI_MMO_ADAPTER_V1=1 turns the adapter on; the owned set grows phase by
 -- phase until the legacy scripts are deleted.
 AI_MMO.ADAPTER_V1 = (os.getenv("AI_MMO_ADAPTER_V1") or "0") == "1"
-AI_MMO.ADAPTER_FEATURES = { presence = true, world_events = true, observe = true }
+AI_MMO.ADAPTER_FEATURES = {
+    presence = true, world_events = true, observe = true,
+    npc_chat = true, trade = true, chatter = true, decide = true, jobs = true,
+}
 
 function AI_MMO.adapter_owns(feature)
     return AI_MMO.ADAPTER_V1 and AI_MMO.ADAPTER_FEATURES[feature] == true

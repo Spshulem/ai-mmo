@@ -24,6 +24,8 @@ export interface AdapterContext {
   /** Per-core, per-controller scratch state that lives for the process. */
   state<T>(key: string, init: () => T): T;
   now(): number;
+  /** Uniform [0, 1). Injectable so controller tests are deterministic. */
+  random(): number;
 }
 
 export interface Controller<K extends AdapterEventKind = AdapterEventKind> {
@@ -44,7 +46,10 @@ export class AdapterRuntime {
   private readonly coreState = new Map<string, unknown>();
   private readonly inflight = new Set<Promise<void>>();
 
-  constructor(private readonly clock: () => number = Date.now) {
+  constructor(
+    private readonly clock: () => number = Date.now,
+    private readonly rng: () => number = Math.random,
+  ) {
     this.queue = new ActionQueue(clock);
   }
 
@@ -123,6 +128,7 @@ export class AdapterRuntime {
         return runtime.coreState.get(k) as T;
       },
       now: runtime.clock,
+      random: runtime.rng,
     };
   }
 }

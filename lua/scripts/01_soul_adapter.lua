@@ -418,6 +418,12 @@ RegisterPlayerEvent(EV.CAN_GROUP_INVITE, function(_, p, memberName)
     end
 end)
 
+RegisterPlayerEvent(EV.CHAT, function(_, p, msg)
+    if human(p) and type(msg) == "string" and msg ~= "" then
+        A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "say", text = msg:sub(1, 500) })
+    end
+end)
+
 RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg)
     if human(p) and type(msg) == "string" and msg ~= "" then
         A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "party", text = msg:sub(1, 500) })

@@ -1,7 +1,7 @@
 // Notable world events souls can gossip about: elite-or-better kills and every
 // tenth level. Bots count: the living population is meant to read as players.
 
-import { worldEventRoute } from "../../routes/world-event.ts";
+import { featureRoutes } from "../feature-routes.ts";
 import { callRoute, type Controller } from "../runtime.ts";
 
 export function milestoneLevel(level: number): boolean {
@@ -28,6 +28,6 @@ export const worldEventsController: Controller<"player.kill_creature" | "player.
         actor_player_name: event.player.name,
       };
     }
-    if (body) await callRoute(worldEventRoute, "/", body);
+    if (body) await callRoute(featureRoutes.worldEvent, "/", body);
   },
 };
