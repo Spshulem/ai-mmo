@@ -3,6 +3,8 @@ import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { EarnedAuctionIntent, reconcileOwnedAuction, type AuctionSnapshot } from "../owned-auction-receipt.ts";
 import { SoulLifeEventSchema } from "./continuous-life.ts";
 import { AuctionListingOriginSchema } from './auction-listing.ts';
+import { resolveCoreDialect, type CoreDialectConfig } from "../core-dialect.ts";
+import { AUCTION_MAIL, auctionByItemSql, auctionMailSubject, normalizeAuctionRows } from "./auction-dialect.ts";
 
 // The authenticated native producer supplies its durable pre-dispatch journal,
 // not a listing/sale claim. All economic outcome data is read from native DB.
@@ -43,18 +45,20 @@ export function auctionJournalMatches(j: AuctionJournal, row: Record<string, any
 }
 
 export async function readAuctionSnapshot(db: Pick<PoolConnection, "execute">,
-  j: AuctionJournal, prior?: { auction: number }): Promise<AuctionSnapshot> {
+  j: AuctionJournal, prior?: { auction: number }, d: CoreDialectConfig = resolveCoreDialect()): Promise<AuctionSnapshot> {
+  const c = d.schemas.characters;
   const query = async (sql: string, args: (string | number)[] = []) => (await db.execute<RowDataPacket[]>(sql, args))[0];
   const clock = await query("SELECT UNIX_TIMESTAMP(NOW()) now_seconds, CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms");
-  const auctions = await query("SELECT id,itemguid,itemowner,startbid,buyoutprice,deposit FROM acore_characters.auctionhouse WHERE itemguid=? LIMIT 2", [j.item]);
-  const items = await query("SELECT guid,owner_guid,itemEntry,count FROM acore_characters.item_instance WHERE guid=?", [j.item]);
-  const inventory = await query("SELECT guid FROM acore_characters.character_inventory WHERE item=? LIMIT 2", [j.item]);
-  const wallet = await query("SELECT money FROM acore_characters.characters WHERE guid=?", [j.owner]);
+  const auctions = normalizeAuctionRows(d, await query(auctionByItemSql(d), [j.item]));
+  const items = await query(`SELECT guid,owner_guid,itemEntry,count FROM ${c}.item_instance WHERE guid=?`, [j.item]);
+  const inventory = await query(`SELECT guid FROM ${c}.character_inventory WHERE item=? LIMIT 2`, [j.item]);
+  const wallet = await query(`SELECT money FROM ${c}.characters WHERE guid=?`, [j.owner]);
   // No broad mail read, public text or mail bodies leave the reconciliation.
-  const subjects = prior ? [1, 2, 3].map(response => `${j.entry}:0:${response}:${prior.auction}:${j.count}`) : [];
+  const subjects = prior ? [AUCTION_MAIL.won, AUCTION_MAIL.sold, AUCTION_MAIL.expired]
+    .map(type => auctionMailSubject(d, { entry: j.entry, type, auction: prior.auction, count: j.count })) : [];
   const mails = subjects.length ? await query(`SELECT id,messageType,receiver,subject,body,money,deliver_time
-    FROM acore_characters.mail WHERE messageType=2 AND subject IN (?,?,?) LIMIT 8`, subjects) : [];
-  const attachments = await query("SELECT mail_id,receiver,item_guid FROM acore_characters.mail_items WHERE item_guid=? LIMIT 2", [j.item]);
+    FROM ${c}.mail WHERE messageType=2 AND subject IN (?,?,?) LIMIT 8`, subjects) : [];
+  const attachments = await query(`SELECT mail_id,receiver,item_guid FROM ${c}.mail_items WHERE item_guid=? LIMIT 2`, [j.item]);
   return { now: Number(clock[0]?.now_seconds), auctions: auctions as any, item: (items[0] ?? null) as any,
     inventoryOwners: inventory.map(r => Number(r.guid)), mails: mails as any, attachments: attachments as any,
     sellerWalletCopper: wallet.length === 1 ? Number(wallet[0].money) : null,
