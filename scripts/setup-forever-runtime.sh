@@ -14,6 +14,7 @@ PATCH_DIR="$PROJECT_ROOT/runtime/forever/patches"
 PATCH_FILES=(
   "$PATCH_DIR/0001-playerbot-v2-soul-hooks.patch"
   "$PATCH_DIR/0002-playerbot-v2-bot-instance-serial.patch"
+  "$PATCH_DIR/0004-playerbot-v2-soul-coordination-time.patch"
 )
 MODULE_SRC_DIR="$PROJECT_ROOT/runtime/forever/modules/AiSoulBridge"
 DOCKERFILE_SRC="$PROJECT_ROOT/runtime/forever/Dockerfile"
@@ -57,6 +58,12 @@ PATCHED_FILES=(
   "src/modules/PlayerbotV2/Bot/BotChatReactor.cpp"
   "src/modules/PlayerbotV2/Bot/BotRegistry.cpp"
   "src/modules/PlayerbotV2/Bot/ChannelChat.cpp"
+  "src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp"
+  "src/modules/PlayerbotV2/Bot/Battleground/BgTeamCoordinator.h"
+  "src/server/game/Entities/Unit/Unit.h"
+  "src/server/game/Entities/Unit/Unit.cpp"
+  "src/server/game/Spells/Spell.h"
+  "src/server/game/Spells/Spell.cpp"
 )
 
 MODULE_FILES=(
@@ -67,6 +74,15 @@ MODULE_FILES=(
   "AiSoulAdapter.h"
   "AiSoulAdapter.cpp"
   "AiSoulLeases.h"
+  "AiSoulCoordinationCore.h"
+  "AiSoulCoordination.h"
+  "AiSoulCoordination.cpp"
+  "AiSoulNativeTimeCore.h"
+  "AiSoulNativeTime.h"
+  "AiSoulNativeTime.cpp"
+  "AiSoulSnapshots.h"
+  "AiSoulSnapshots.cpp"
+  "AiSoulWorldTick.h"
   "AiSoulBridge.h"
   "AiSoulBridge.cpp"
   "AiSoulBridgeScripts.cpp"

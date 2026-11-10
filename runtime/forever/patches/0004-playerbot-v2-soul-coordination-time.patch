@@ -1,0 +1,232 @@
+diff --git a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+index c180f8d..9394f65 100644
+--- a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
++++ b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+@@ -4049,6 +4049,14 @@ Result API::cast_vehicle_spell_at(uint32 spell_id, float x, float y, float z)
+     }
+ }
+ 
++// AI MMO soul bridge: a bot's own party/raid line, seen like a player's group
++// chat hook (mod-playerbots bots chat through their session on 3.3.5).
++std::atomic<void (*)(Player*, Group*, uint32, std::string const&)> g_ai_mmo_group_chat{nullptr};
++void AiMmoSetGroupChatObserver(void (*observer)(Player* bot, Group* group, uint32 chat_type, std::string const& text))
++{
++    g_ai_mmo_group_chat.store(observer, std::memory_order_release);
++}
++
+ Result API::party_chat(std::string const& text)
+ {
+     if (!p_ || text.empty()) return Result::Other;
+@@ -4065,6 +4073,8 @@ Result API::party_chat(std::string const& text)
+     WorldPackets::Chat::Chat packet;
+     packet.Initialize(type, LANG_UNIVERSAL, p_, nullptr, text);
+     group->BroadcastPacket(packet.Write(), false, group->GetMemberGroup(p_->GetGUID()));
++    if (auto const observer = g_ai_mmo_group_chat.load(std::memory_order_acquire))
++        observer(p_, group, uint32(type), text);
+     return Result::Ok;
+ }
+ 
+@@ -4556,6 +4566,8 @@ Result API::raid_chat(std::string const& text)
+     WorldPackets::Chat::Chat packet;
+     packet.Initialize(type, LANG_UNIVERSAL, p_, nullptr, text);
+     group->BroadcastPacket(packet.Write(), false);
++    if (auto const observer = g_ai_mmo_group_chat.load(std::memory_order_acquire))
++        observer(p_, group, uint32(type), text);
+     return Result::Ok;
+ }
+ 
+diff --git a/src/modules/PlayerbotV2/Bot/Battleground/BgTeamCoordinator.h b/src/modules/PlayerbotV2/Bot/Battleground/BgTeamCoordinator.h
+index c2851cd..0cfa94a 100644
+--- a/src/modules/PlayerbotV2/Bot/Battleground/BgTeamCoordinator.h
++++ b/src/modules/PlayerbotV2/Bot/Battleground/BgTeamCoordinator.h
+@@ -71,10 +71,18 @@ public:
+     // current plan covers the bot (consumer falls back to legacy logic).
+     BgOrder const* OrderFor(uint64 bot_guid_low) const
+     {
++        // AI MMO soul bridge: a soul's consented callout outranks the team plan
++        // for its bot while it lasts. Same world-thread-writer contract as orders_.
++        if (auto soul = soul_orders_.find(bot_guid_low); soul != soul_orders_.end())
++            return &soul->second;
+         auto it = orders_.find(bot_guid_low);
+         return it == orders_.end() ? nullptr : &it->second;
+     }
+ 
++    // AI MMO soul bridge (world thread, outside the snapshot-build phase).
++    void SetSoulOrder(uint64 bot_guid_low, BgOrder const& order) { soul_orders_[bot_guid_low] = order; }
++    void ClearSoulOrder(uint64 bot_guid_low) { soul_orders_.erase(bot_guid_low); }
++
+     // Human-readable plan dump for `.playerbot bgcoord`.
+     std::string DebugDump() const;
+ 
+@@ -186,6 +194,7 @@ private:
+     // the sticky-discount can compare against the previous assignment.
+     std::unordered_map<uint64, BgOrder> orders_;
+     std::unordered_map<uint64, BgOrder> next_orders_;
++    std::unordered_map<uint64, BgOrder> soul_orders_;
+     // Per-(instance,team) plan signature for change-only logging.
+     std::unordered_map<uint64, uint64>  plan_sig_;
+     // Per-(instance,team) STICKY endgame commitment. Once a team commits to the
+diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+index 4dc1f77..48ca001 100644
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -138,6 +138,7 @@
+ #include <algorithm>
+ #include <cstring>
+ #include <array>
++#include <atomic>
+ #include <cctype>
+ #include <string_view>
+ #include "Bot/DeathCause.h"
+@@ -151,6 +152,12 @@ namespace Playerbot {
+ // BotSnapshot::reset_for_reuse() leaves any container/field non-default —
+ // guards the recycle pool (SNAPSHOT_PERF_BACKLOG Tier 3.1) against drift.
+ bool VerifyResetClearsAll();
++
++// AI MMO soul bridge: a per-bot tick, called on the world thread for each bot
++// whose snapshot was just built (its own update, the analogue of
++// mod-playerbots' PlayerbotAI::UpdateAI). Native time samples it.
++std::atomic<void (*)(Player*)> g_ai_mmo_bot_tick{nullptr};
++void AiMmoSetBotTickHook(void (*hook)(Player* bot)) { g_ai_mmo_bot_tick.store(hook, std::memory_order_release); }
+ }
+ 
+ namespace Playerbot::V2 {
+@@ -2326,6 +2333,8 @@ void Module::OnWorldUpdate(std::chrono::milliseconds diff)
+                 continue;   // Build returned {} (null/!IsInWorld) — nothing to publish.
+ 
+             ++snaps_built_this_tick;
++            if (auto const soul_tick = ::Playerbot::g_ai_mmo_bot_tick.load(std::memory_order_acquire); soul_tick && p && p->IsInWorld())
++                soul_tick(p);
+             if (p && bs.build_us > perf_slowest_build_us_)
+             {
+                 perf_slowest_build_us_  = bs.build_us;
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+index 0b1f4fc..2c6d59e 100644
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -852,6 +852,24 @@ bool Unit::HasBreakableByDamageCrowdControlAura(Unit const* excludeCasterChannel
+ TC_GAME_API std::atomic<uint64> g_classicRageHitDamage(0);
+ TC_GAME_API std::atomic<uint64> g_classicRageHitGained(0);
+ 
++namespace
++{
++std::atomic<AiSoulDamageObserver*> g_aiSoulDamageObserver{nullptr};
++thread_local Spell const* t_aiSoulDamageSpell = nullptr;
++}
++
++void SetAiSoulDamageObserver(AiSoulDamageObserver* observer)
++{
++    g_aiSoulDamageObserver.store(observer, std::memory_order_release);
++}
++
++Spell const* SwapAiSoulDamageSpell(Spell const* spell)
++{
++    Spell const* const previous = t_aiSoulDamageSpell;
++    t_aiSoulDamageSpell = spell;
++    return previous;
++}
++
+ /*static*/ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage, DamageEffectType damagetype, SpellSchoolMask damageSchoolMask, SpellInfo const* spellProto, bool durabilityLoss)
+ {
+     uint32 damageDone = damage;
+@@ -1026,6 +1044,10 @@ TC_GAME_API std::atomic<uint64> g_classicRageHitGained(0);
+             victim->ToCreature()->LowerPlayerDamageReq(health < damageTaken ?  health : damageTaken);
+     }
+ 
++    AiSoulDamageObserver* const aiSoulObserver = g_aiSoulDamageObserver.load(std::memory_order_acquire);
++    uint64 const aiSoulHit = aiSoulObserver
++        ? aiSoulObserver->Before(attacker, victim, damagetype, cleanDamage, spellProto, t_aiSoulDamageSpell) : 0;
++
+     bool killed = false;
+     bool skipSettingDeathState = false;
+ 
+@@ -1107,13 +1129,19 @@ TC_GAME_API std::atomic<uint64> g_classicRageHitGained(0);
+         durabilityLoss = false;
+ 
+     if (killed)
++    {
+         Unit::Kill(attacker, victim, durabilityLoss, skipSettingDeathState);
++        if (aiSoulHit)
++            aiSoulObserver->After(aiSoulHit, attacker, victim); // lethal native impact
++    }
+     else
+     {
+         if (victim->GetTypeId() == TYPEID_PLAYER)
+             victim->ToPlayer()->UpdateCriteria(CriteriaType::TotalDamageTaken, damageTaken);
+ 
+         victim->ModifyHealth(-(int32)damageTaken);
++        if (aiSoulHit)
++            aiSoulObserver->After(aiSoulHit, attacker, victim); // nonlethal native impact
+ 
+         if (damagetype == DIRECT_DAMAGE || damagetype == SPELL_DIRECT_DAMAGE)
+             victim->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::NonPeriodicDamage, spellProto);
+diff --git a/src/server/game/Entities/Unit/Unit.h b/src/server/game/Entities/Unit/Unit.h
+index f07d125..d999ce1 100644
+--- a/src/server/game/Entities/Unit/Unit.h
++++ b/src/server/game/Entities/Unit/Unit.h
+@@ -435,6 +435,21 @@ struct CleanDamage
+ struct CalcDamageInfo;
+ struct SpellNonMeleeDamage;
+ 
++// AI MMO soul bridge (runtime/forever/patches/0004): observes the health one hit
++// actually took. Before runs once the damage is final, before the victim's
++// health changes; a non-zero result is passed to After once health changed
++// (or the victim was killed). `spell` is the Spell whose direct damage this is.
++class TC_GAME_API AiSoulDamageObserver
++{
++public:
++    virtual ~AiSoulDamageObserver() = default;
++    virtual uint64 Before(Unit* attacker, Unit* victim, DamageEffectType damageType, CleanDamage const* cleanDamage,
++                          SpellInfo const* spellInfo, Spell const* spell) = 0;
++    virtual void After(uint64 hit, Unit* attacker, Unit* victim) = 0;
++};
++TC_GAME_API void SetAiSoulDamageObserver(AiSoulDamageObserver* observer);
++TC_GAME_API Spell const* SwapAiSoulDamageSpell(Spell const* spell);
++
+ class TC_GAME_API DamageInfo
+ {
+     private:
+diff --git a/src/server/game/Spells/Spell.cpp b/src/server/game/Spells/Spell.cpp
+index 647d220..0709543 100644
+--- a/src/server/game/Spells/Spell.cpp
++++ b/src/server/game/Spells/Spell.cpp
+@@ -2970,7 +2970,9 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
+ 
+                 sScriptMgr->OnHitOutcome(caster, spell->unitTarget, spell->m_spellInfo->Id,
+                     IsCrit ? HIT_OUTCOME_CRIT : MissCondition == SPELL_MISS_BLOCK ? HIT_OUTCOME_BLOCK : HIT_OUTCOME_HIT, damageInfo.damage);
++                Spell const* const aiSoulPreviousSpell = SwapAiSoulDamageSpell(spell);
+                 caster->DealSpellDamage(&damageInfo, true);
++                SwapAiSoulDamageSpell(aiSoulPreviousSpell);
+ 
+                 // Send log damage message to client
+                 caster->SendSpellNonMeleeDamageLog(&damageInfo);
+diff --git a/src/server/game/Spells/Spell.h b/src/server/game/Spells/Spell.h
+index 175d3a9..b570a75 100644
+--- a/src/server/game/Spells/Spell.h
++++ b/src/server/game/Spells/Spell.h
+@@ -30,6 +30,7 @@
+ #include "SpellDefines.h"
+ #include "Types.h"
+ #include "UniqueTrackablePtr.h"
++#include <chrono>
+ #include <memory>
+ #include <typeinfo>
+ 
+@@ -607,6 +608,8 @@ class TC_GAME_API Spell
+         uint32 m_castItemEntry;
+         int32 m_castItemLevel;
+         ObjectGuid m_castId;
++        uint64 const m_aiSoulCreatedSteadyMs = uint64(std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count());
+         ObjectGuid m_originalCastId;
+         bool m_fromClient;
+         uint32 m_castFlagsEx;
+@@ -688,6 +691,8 @@ class TC_GAME_API Spell
+         bool IsInterruptable() const { return !m_executedCurrently; }
+         void SetExecutedCurrently(bool yes) {m_executedCurrently = yes;}
+         uint64 GetDelayStart() const { return m_delayStart; }
++        // AI MMO soul bridge: steady-clock ms when this Spell object was created.
++        uint64 AiSoulCreatedSteadyMs() const { return m_aiSoulCreatedSteadyMs; }
+         void SetDelayStart(uint64 m_time) { m_delayStart = m_time; }
+         uint64 GetDelayMoment() const { return m_delayMoment; }
+         uint64 CalculateDelayMomentForDst(float launchDelay) const;
