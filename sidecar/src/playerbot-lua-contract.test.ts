@@ -26,11 +26,14 @@ describe("3.3.5 Lua adapter production contracts", () => {
     ]);
   });
 
-  test("the adapter talks to the sidecar only through ALE HttpRequest", async () => {
+  test("the adapter talks to the sidecar only through ALE HttpRequest, with its own bounded transport", async () => {
     const adapter = await read("01_soul_adapter.lua");
-    expect(adapter).toContain('AI_MMO.sidecar_post_async("/adapter/v1/events"');
-    expect(adapter).toContain('AI_MMO.sidecar_post_async("/adapter/v1/poll"');
+    expect(adapter).toContain('pcall(HttpRequest, "POST", AI_MMO.SIDECAR_URL .. path');
+    expect(adapter).toContain('{ Authorization = "Bearer " .. AI_MMO.SIDECAR_TOKEN }');
+    expect(adapter).toContain('post("/adapter/v1/events"');
+    expect(adapter).toContain('post("/adapter/v1/poll"');
     expect(adapter).not.toContain("AI_MMO.sidecar_post(");
+    expect(adapter).not.toContain("io.popen");
   });
 
   test("uses an acknowledged native whisper boundary and ASCII-safe client text", async () => {
