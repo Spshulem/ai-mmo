@@ -113,3 +113,53 @@ events gain `witnesses {captured_at_ms, instance, phase, character_guids[], crea
 Native readers and snapshot hashing, fence checks, per-boot lease tombstones, motors,
 completion pollers, synthetic-say dedup, witnesses, durable consume-before-dispatch
 markers.
+
+## Implementation notes (generic foundation)
+
+| piece | 3.3.5 (Lua) | Forever (C++) | sidecar |
+|---|---|---|---|
+| identity, sessions, witnesses | `lua/scripts/01_soul_adapter.lua` | `AiSoulAdapter.cpp` | `src/adapter/protocol.ts` |
+| readers, leases | `lua/scripts/01_soul_adapter_v2.lua` | `AiSoulLeases.h` (engine-free) + `AiSoulAdapter.cpp` | `src/adapter/v2.ts` (`observe`, `lease`, `fenceFor`) |
+
+- `boot_id`: one per Lua state on 3.3.5 (a script reload is a new boot), one per
+  worldserver on Forever. A new `boot_id` drops sidecar lease handles of the old one.
+- `native_generation`: Forever uses the PlayerbotV2 BotAI instance serial added by
+  `runtime/forever/patches/0002-playerbot-v2-bot-instance-serial.patch` (PlayerbotV2
+  has no per-instance id); 3.3.5 counts bot logins (ALE cannot see PlayerbotAI).
+  Humans report 0. Forever sends the login `actor.session` one world tick after login
+  so the BotAI is registered.
+- `adapter.config.cohort_guids` (default empty; sidecar env
+  `AI_MMO_ADAPTER_COHORT_GUIDS`) selects the 5 s session heartbeat.
+- `witnesses` are attached for humans and cohort bodies only; soul creatures are the
+  `adapter.config` spawn ids. Phase is the 3.3.5 phase mask / Forever's lowest phase id.
+- `coordination.witness.kind` and `soul.observation.kind` are sent as `witness_kind` and
+  `observation_kind` (`kind` is the event tag).
+- `body` reader snapshot: `body|map=M|instance=I|phase=P|alive=0/1|level=L`.
+- Extra errors: `unknown_reader`, `reader_error`, `unknown_adapter`, `unknown_lease`,
+  `lease_terminal`, `unknown_step`, `lease_capacity`, `engine_error`. Every start attempt
+  tombstones its id (also rejected ones); a cancel for an unknown id tombstones it too.
+  `native_denied` is followed by a `denied` terminal. The engine revokes a lease whose
+  body left the world or changed generation, and expires it at `expires_at_ms + grace`
+  (5 s default), calling the adapter's native cancel; adapter exceptions end it `failed`.
+- Test-only lease adapter `wait`: `params.ms`, step `extend {ms}` in phase `waiting`.
+
+Registering a family's pieces:
+
+```lua
+AI_MMO.adapter.register_reader("quest_snapshot", function(player, params, call) return { snapshot = "..." } end)
+AI_MMO.adapter.register_lease_adapter("quest_activity", { reader = "quest_snapshot", grace_ms = 5000,
+    admit = function(lease, params) return { admitted = true, native_reason = "ok", phase = "admitted" } end,
+    steps = { dispatch = { phases = { "admitted" }, run = function(lease, params) return { ok = true, phase = "running" } end } },
+    poll = function(lease, now_ms) return nil or { phase = "completed", terminal = true, receipt = {} } end,
+    cancel = function(lease, reason) end })
+```
+
+```cpp
+auto& p = AiSoul::Adapter::Instance().Protocol();
+p.RegisterReader("quest_snapshot", [](AiSoul::ReaderCall const& c) { AiSoul::ReaderResult r; /* r.json, r.snapshot */ return r; });
+AiSoul::LeaseAdapterSpec spec;           // class QuestLease : public AiSoul::NativeLease { Admit, Step, Poll, Cancel }
+spec.reader = "quest_snapshot";
+spec.steps = { { "dispatch", { "admitted" } } };
+spec.make = [] { return std::make_unique<QuestLease>(); };
+p.RegisterLeaseAdapter("quest_activity", std::move(spec));
+```
