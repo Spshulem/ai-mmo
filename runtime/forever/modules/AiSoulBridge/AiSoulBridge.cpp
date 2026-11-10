@@ -479,6 +479,8 @@ void Bridge::OnPlayerLogout(Player* player)
 
     std::uint64_t const botGuidLow = player->GetGUID().GetCounter();
     acknowledgedAdmissionFp_.erase(botGuidLow);
+    if (Adapter::Instance().Owns("population"))
+        return;
 
     std::uint32_t soulId = 0;
     {
@@ -515,7 +517,7 @@ void Bridge::OnPlayerLogout(Player* player)
 
 void Bridge::OnWhisperSent(Player* sender, Player* receiver, std::string const& msg)
 {
-    if (!initialized_.load(std::memory_order_acquire))
+    if (!initialized_.load(std::memory_order_acquire) || Adapter::Instance().Owns("bot_chat"))
         return;
     if (!IsHumanPlayer(sender) || !IsBotPlayer(receiver) || IsCommandLikeMessage(msg))
         return;
@@ -566,7 +568,7 @@ void Bridge::OnWhisperSent(Player* sender, Player* receiver, std::string const& 
 
 void Bridge::OnSaySent(Player* sender, std::string const& msg)
 {
-    if (!initialized_.load(std::memory_order_acquire))
+    if (!initialized_.load(std::memory_order_acquire) || Adapter::Instance().Owns("bot_chat"))
         return;
     if (!IsHumanPlayer(sender) || IsCommandLikeMessage(msg))
         return;
@@ -708,6 +710,8 @@ void Bridge::OnPlayerKilledByCreature(Creature* killer, Player* killed)
         }
         if (soulId > 0)
         {
+            if (Adapter::Instance().Owns("program"))
+                return;
             std::uint8_t& deaths = botDeathCounts_[botGuidLow];
             if (++deaths >= 3)
             {
@@ -743,10 +747,10 @@ void Bridge::OnLevelChanged(Player* player, std::uint8_t oldLevel)
     if (soulId == 0)
         return;
 
-    if (player->GetLevel() % 5 == 0)
+    if (player->GetLevel() % 5 == 0 && !Adapter::Instance().Owns("program"))
         RequestProgramCompile(botGuidLow, soulId, player->GetLevel(), "leveled_5");
 
-    if (cfg_.announce_dings && cfg_.public_chat_enable)
+    if (cfg_.announce_dings && cfg_.public_chat_enable && !Adapter::Instance().Owns("public_chat"))
     {
         rapidjson::StringBuffer buf;
         rapidjson::Writer<rapidjson::StringBuffer> w(buf);
@@ -884,7 +888,8 @@ void Bridge::HandleLookupCompleted(CompletedJob const& done)
     if (soulId > 0)
     {
         if (shouldSyncProgram)
-            RequestProgramCurrent(botGuidLow, soulId, done.job.bot_level);
+            if (!Adapter::Instance().Owns("program"))
+                RequestProgramCurrent(botGuidLow, soulId, done.job.bot_level);
         if (hasDeferredChat)
             EnqueueDirectedChatJob(deferredChat, soulId);
     }
@@ -1293,6 +1298,12 @@ void Bridge::PostGroupEvent(std::uint64_t botGuidLow,
         if (Map const* m = bot->GetMap())
             inDungeon = m->IsDungeon() || m->IsRaid();
 
+    if (Adapter::Instance().Owns("group"))
+    {
+        Adapter::Instance().OnGroupOutcome(botGuidLow, bot, outcome, completion, command, correlationId, members, inLfg, inDungeon);
+        return;
+    }
+
     rapidjson::StringBuffer buf;
     rapidjson::Writer<rapidjson::StringBuffer> w(buf);
     w.StartObject();
@@ -1503,7 +1514,7 @@ void Bridge::HandleAdmissionCompleted(CompletedJob const& done)
 
 void Bridge::TickPopulationAdmissions(std::uint64_t nowMs)
 {
-    if (nowMs < nextAdmissionTickMs_)
+    if (Adapter::Instance().Owns("population") || nowMs < nextAdmissionTickMs_)
         return;
     nextAdmissionTickMs_ = nowMs + static_cast<std::uint64_t>(cfg_.admission_tick_sec) * 1000ULL;
 
@@ -1607,7 +1618,7 @@ void Bridge::TickPopulationAdmissions(std::uint64_t nowMs)
 
 void Bridge::TickPopulationReconcile(std::uint64_t nowMs)
 {
-    if (nowMs < nextReconcileTickMs_)
+    if (Adapter::Instance().Owns("population") || nowMs < nextReconcileTickMs_)
         return;
     nextReconcileTickMs_ = nowMs + static_cast<std::uint64_t>(cfg_.reconcile_interval_sec) * 1000ULL;
 
@@ -1620,7 +1631,7 @@ void Bridge::TickPopulationReconcile(std::uint64_t nowMs)
 
 void Bridge::TickPublicChat(std::uint64_t nowMs)
 {
-    if (!cfg_.public_chat_enable || nowMs < nextPublicChatTickMs_)
+    if (Adapter::Instance().Owns("public_chat") || !cfg_.public_chat_enable || nowMs < nextPublicChatTickMs_)
         return;
     nextPublicChatTickMs_ = nowMs + static_cast<std::uint64_t>(cfg_.public_chat_tick_sec) * 1000ULL;
 

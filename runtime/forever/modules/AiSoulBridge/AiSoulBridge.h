@@ -94,6 +94,18 @@ public:
     // Thread-safe query used by PlayerbotV2 chat suppression hook (map/world thread)
     bool IsSoulBot(std::uint64_t botGuidLow) const;
 
+    // Engine effectors shared with the unified adapter (world thread).
+    static GroupContextSnapshot SnapshotGroupContext(Player const* sender, Player const* bot);
+    static void DeliverWhisperNonReentrant(Player* bot, Player* target, std::string const& text);
+    static bool DeliverPublicChannelLine(Player* bot, std::string const& channelName, std::string const& text);
+    void DispatchGroupAction(Player* bot,
+                             Player* sender,
+                             std::string const& command,
+                             std::string const& completion,
+                             std::string const& correlationId,
+                             std::uint32_t timeoutMs,
+                             bool followAfterGroup);
+
     // PlayerScript hooks (map threads or world thread depending on hook)
     void OnPlayerLogin(Player* player);
     void OnPlayerLogout(Player* player);
@@ -185,7 +197,6 @@ private:
 
     // Map/world-safe helpers
     static bool IsCommandLikeMessage(std::string const& msg);
-    static GroupContextSnapshot SnapshotGroupContext(Player const* sender, Player const* bot);
     void QueueLookupIfNeeded(std::uint64_t botGuidLow, std::uint8_t botLevel, std::uint32_t zoneId);
     void EnqueueDirectedChatJob(DirectedChatSnapshot const& snap, std::uint32_t soulId);
     void ReleaseDirectedPair(std::uint64_t playerGuidLow, std::uint64_t botGuidLow);
@@ -203,15 +214,6 @@ private:
     // World-thread game effectors
     void RequestProgramCurrent(std::uint64_t botGuidLow, std::uint32_t soulId, std::uint8_t level);
     void RequestProgramCompile(std::uint64_t botGuidLow, std::uint32_t soulId, std::uint8_t level, char const* trigger);
-    static void DeliverWhisperNonReentrant(Player* bot, Player* target, std::string const& text);
-    static bool DeliverPublicChannelLine(Player* bot, std::string const& channelName, std::string const& text);
-    void DispatchGroupAction(Player* bot,
-                             Player* sender,
-                             std::string const& command,
-                             std::string const& completion,
-                             std::string const& correlationId,
-                             std::uint32_t timeoutMs,
-                             bool followAfterGroup);
     void PostGroupEvent(std::uint64_t botGuidLow,
                         char const* outcome,
                         std::string const& completion,

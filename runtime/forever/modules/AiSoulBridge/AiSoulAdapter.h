@@ -28,6 +28,7 @@
 #include <vector>
 
 class Creature;
+class Group;
 class Player;
 class Unit;
 
@@ -57,6 +58,13 @@ public:
     void OnPvpKill(Player* killer, Player* killed);
     void OnQuestStatusChange(Player* player, std::uint32_t questId);
     void OnChat(Player* player, char const* channel, std::string const& text, Player* target);
+    void OnPartyChat(Player* player, std::string const& text, Group const* group);
+
+    // Observed party-command outcome from Bridge::TickPendingGroupOutcomes (world thread).
+    void OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char const* outcome,
+                        std::string const& completion, std::string const& command,
+                        std::string const& correlationId, std::uint32_t memberCount,
+                        bool inLfg, bool inDungeon);
 
 private:
     Adapter() = default;

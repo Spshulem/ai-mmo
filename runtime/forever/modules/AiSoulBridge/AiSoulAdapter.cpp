@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "AiSoulAdapter.h"
+#include "AiSoulBridge.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
+#include "ChatPackets.h"
 #include "Config.h"
 #include "Creature.h"
 #include "CreatureData.h"
@@ -22,6 +24,13 @@
 #include "SharedDefines.h"
 #include "UnitDefines.h"
 #include "WorldSession.h"
+
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+#include "Api/PlayerbotAPI.h"
+#include "Bot/BotAI.h"
+#include "Bot/BotRegistry.h"
+#include "Services.h"
+#endif
 
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
@@ -53,6 +62,7 @@ constexpr std::uint64_t kHelloRefreshMs      = 5ULL * 60ULL * 1000ULL;
 // Features this adapter owns; the legacy Bridge path for each returns early.
 constexpr char const* kOwnedFeatures[] = {
     "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
+    "bot_chat", "group", "social", "public_chat", "population", "program",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -528,6 +538,80 @@ void Adapter::Execute(std::string const& actionJson)
         else
             ChatHandler(player->GetSession()).SendSysMessage(text);
     }
+    else if (kind == "bot.say")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!bot || text.empty())
+            error = "target_unavailable";
+        else
+        {
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+            Playerbot::API(bot).say(text);
+#else
+            bot->Say(text, LANG_UNIVERSAL);
+#endif
+        }
+    }
+    else if (kind == "bot.whisper")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        Player* to  = FindPlayer(GuidField(a, "to"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!bot || !to || text.empty())
+            error = "target_unavailable";
+        else
+            Bridge::DeliverWhisperNonReentrant(bot, to, text);
+    }
+    else if (kind == "bot.party")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        Group* group = bot ? bot->GetGroup() : nullptr;
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!group || text.empty())
+            error = "target_unavailable";
+        else
+        {
+            WorldPackets::Chat::Chat packet;
+            packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, nullptr, text);
+            group->BroadcastPacket(packet.Write(), false);
+        }
+    }
+    else if (kind == "bot.channel")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        std::string const text = SanitizeWoWChatLine(StringField(a, "text"));
+        if (!bot || text.empty())
+            error = "target_unavailable";
+        else if (!Bridge::DeliverPublicChannelLine(bot, StringField(a, "channel"), text))
+            error = "channel_unavailable";
+    }
+    else if (kind == "bot.group")
+    {
+        Player* bot    = FindPlayer(GuidField(a, "bot"));
+        Player* sender = FindPlayer(GuidField(a, "sender"));
+        if (!bot || !sender)
+            error = "target_unavailable";
+        else
+            Bridge::Instance().DispatchGroupAction(bot, sender, StringField(a, "chat_command"), StringField(a, "completion"),
+                                                   StringField(a, "correlation_id"),
+                                                   static_cast<std::uint32_t>(NumberField(a, "timeout_ms", 5000.0)),
+                                                   a.HasMember("follow_after_group") && a["follow_after_group"].IsBool() &&
+                                                       a["follow_after_group"].GetBool());
+    }
+    else if (kind == "bot.strategy")
+    {
+        Player* bot = FindPlayer(GuidField(a, "bot"));
+        if (!bot)
+            error = "target_unavailable";
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+        else if (StringField(a, "stance_order") == "passive" && Playerbot::Services::Initialized())
+        {
+            if (Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(bot->GetGUID().GetCounter()))
+                ai->close_owner_order_window();
+        }
+#endif
+    }
     else
         error = "unsupported_action";
 
@@ -695,7 +779,7 @@ void Adapter::OnCreatureKill(Player* killer, Creature* killed)
 
 void Adapter::OnPlayerKilledByCreature(Creature* killer, Player* killed)
 {
-    if (!Enabled() || !killed || IsBot(killed))
+    if (!Enabled() || !killed)
         return;
     rapidjson::StringBuffer buf;
     Writer w(buf);
@@ -715,7 +799,7 @@ void Adapter::OnPlayerKilledByCreature(Creature* killer, Player* killed)
 
 void Adapter::OnPvpKill(Player* killer, Player* killed)
 {
-    if (!Enabled() || !killer || !killed || IsBot(killed))
+    if (!Enabled() || !killer || !killed)
         return;
     rapidjson::StringBuffer buf;
     Writer w(buf);
@@ -760,7 +844,83 @@ void Adapter::OnChat(Player* player, char const* channel, std::string const& tex
     w.Key("channel"); w.String(channel);
     Str(w, "text", trimmed);
     if (target)
+    {
         WritePlayer(w, "target", target);
+        if (IsBot(target))
+        {
+            GroupContextSnapshot const g = Bridge::SnapshotGroupContext(player, target);
+            w.Key("group_context");
+            w.StartObject();
+            w.Key("grouped");            w.Bool(g.grouped);
+            w.Key("bot_in_other_group"); w.Bool(g.bot_in_other_group);
+            w.Key("sender_is_leader");   w.Bool(g.sender_is_leader);
+            w.Key("allow_all_proven");   w.Bool(g.allow_all_proven);
+            w.Key("in_lfg");             w.Bool(g.in_lfg);
+            w.Key("in_dungeon");         w.Bool(g.in_dungeon);
+            w.Key("member_count");       w.Uint(g.member_count);
+            w.EndObject();
+        }
+    }
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* group)
+{
+    if (!Enabled() || !player || IsBot(player) || text.empty())
+        return;
+    std::string const trimmed = text.substr(0, 500);
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("player.chat");
+    WritePlayer(w, "player", player);
+    w.Key("channel"); w.String("party");
+    Str(w, "text", trimmed);
+    w.Key("members");
+    w.StartArray();
+    if (group)
+        for (GroupReference const& ref : group->GetMembers())
+            if (Player const* member = ref.GetSource())
+                w.Uint64(member->GetGUID().GetCounter());
+    w.EndArray();
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char const* outcome,
+                             std::string const& completion, std::string const& command,
+                             std::string const& correlationId, std::uint32_t memberCount,
+                             bool inLfg, bool inDungeon)
+{
+    if (!Enabled() || correlationId.empty() || !botGuidLow)
+        return;
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("group.outcome");
+    w.Key("bot");
+    w.StartObject();
+    if (bot)
+        WritePlayerFields(w, bot);
+    else
+    {
+        w.Key("guid"); w.Uint64(botGuidLow);
+        w.Key("name"); w.String("unknown");
+        w.Key("is_bot"); w.Bool(true);
+    }
+    w.EndObject();
+    Str(w, "correlation_id", correlationId);
+    w.Key("outcome");      w.String(outcome);
+    Str(w, "completion", completion);
+    w.Key("command");
+    if (command.empty())
+        w.Null();
+    else
+        w.String(command.c_str(), static_cast<rapidjson::SizeType>(command.size()));
+    w.Key("member_count"); w.Uint(memberCount);
+    w.Key("in_lfg");       w.Bool(inLfg);
+    w.Key("in_dungeon");   w.Bool(inDungeon);
     w.EndObject();
     Emit(Finish(buf));
 }

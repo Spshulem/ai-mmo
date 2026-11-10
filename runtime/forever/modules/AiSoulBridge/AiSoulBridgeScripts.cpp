@@ -63,9 +63,9 @@ public:
         AiSoul::Adapter::Instance().OnChat(player, "whisper", msg, receiver);
     }
 
-    void OnChatSent(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string const& msg, Group* /*group*/) override
+    void OnChatSent(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string const& msg, Group* group) override
     {
-        AiSoul::Adapter::Instance().OnChat(player, "party", msg, nullptr);
+        AiSoul::Adapter::Instance().OnPartyChat(player, msg, group);
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
