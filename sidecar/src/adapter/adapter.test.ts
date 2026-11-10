@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type mysql from "mysql2/promise";
 import { setPoolForTests } from "../db.ts";
 import { onlinePlayers } from "../routes/world-presence.ts";
+import { Hono } from "hono";
 import { createAdapterRuntime } from "./controllers/index.ts";
+import { featureRoutes } from "./feature-routes.ts";
 import { createAdapterRoute } from "./route.ts";
 import { AdapterRuntime } from "./runtime.ts";
 
@@ -27,7 +29,11 @@ function installMockPool(responder: (sql: string, params: unknown[]) => unknown 
   return queries;
 }
 
-afterEach(() => setPoolForTests(null));
+const originalRoutes = { ...featureRoutes };
+afterEach(() => {
+  setPoolForTests(null);
+  Object.assign(featureRoutes, originalRoutes);
+});
 
 const human = { guid: 7, name: "Blah", level: 20, map: 0, zone: 12, x: 100, y: 100, z: 50 };
 const bot = { ...human, guid: 900, name: "Kaelen", is_bot: true };
@@ -85,8 +91,14 @@ describe("adapter runtime", () => {
     ]);
   });
 
-  test("observe emotes nearby soul creatures, writes memory, and throttles per kind", async () => {
-    const queries = installMockPool((sql) => (sql.includes("SELECT DISTINCT s.id") ? [{ id: 3 }] : []));
+  test("observe emotes nearby soul creatures, records the observation, and throttles per kind", async () => {
+    const observed: unknown[] = [];
+    const observeRoute = new Hono();
+    observeRoute.post("/", async (c) => {
+      observed.push(await c.req.json());
+      return c.json({ observers_notified: 1 });
+    });
+    featureRoutes.soulObserve = observeRoute;
     const c = clock();
     const runtime = createAdapterRuntime({ clock: c.now });
     await runtime.dispatch("acore", [{
@@ -105,9 +117,10 @@ describe("adapter runtime", () => {
     expect(first.actions.map((a) => a.action)).toEqual([
       { kind: "unit.emote", unit: { type: "creature", guid: 5400001 }, emote_id: 11 },
     ]);
-    const memory = queries.filter((q) => q.sql.includes("INSERT INTO memory"));
-    expect(memory).toHaveLength(1);
-    expect(memory[0]!.params).toEqual([7, 3, "(observed:combat) Blah killed Kobold (level 5) in combat nearby"]);
+    expect(observed).toEqual([{
+      player_guid: 7, player_name: "Blah", map: 0, x: 100, y: 100,
+      event_kind: "combat", observation: "killed Kobold (level 5) in combat nearby",
+    }]);
 
     const repeat = await runtime.dispatch("acore", [
       { kind: "player.kill_creature", player: human, creature: { guid: 78, name: "Kobold" } },
@@ -122,10 +135,17 @@ describe("adapter runtime", () => {
   });
 
   test("bots are not observed", async () => {
-    const queries = installMockPool();
+    let calls = 0;
+    const observeRoute = new Hono();
+    observeRoute.post("/", (c) => {
+      calls += 1;
+      return c.json({ observers_notified: 0 });
+    });
+    featureRoutes.soulObserve = observeRoute;
+    installMockPool();
     const runtime = createAdapterRuntime();
     await runtime.dispatch("acore", [{ kind: "player.level", player: { ...bot, level: 12 }, old_level: 11 }]);
-    expect(queries.some((q) => q.sql.includes("INSERT INTO memory"))).toBe(false);
+    expect(calls).toBe(0);
   });
 });
 
