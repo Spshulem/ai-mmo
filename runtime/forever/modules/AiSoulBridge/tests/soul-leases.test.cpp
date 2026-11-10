@@ -210,6 +210,31 @@ int main()
         assert(Terminals(w, "p-boom") == 1 && p.Active() == 0);
     }
 
+    // a far teleport of the same login (hearth, instance exit): the lease waits instead of being revoked
+    {
+        Probe::boom = false;
+        Probe::cancels = 0;
+        w.bodies[900] = BodyState{ nullptr, 3, 41 };
+        auto s = start("p-transit", "probe", "{}");
+        s.generation = 3;
+        assert(p.Start(s, now).ok);
+        w.bodies[900].in_transit = true;
+        p.Tick(now + 10);
+        assert(Terminals(w, "p-transit") == 0 && Probe::cancels == 0);
+        assert(p.Step("p-transit", "dispatch", "{}", now + 9000, now + 20).error == "actor_in_transit");
+        assert(p.Observe(900, 3, { "body" }, "{}", now).error == "actor_unavailable");
+        auto other = start("p-transit-2", "probe", "{}");
+        other.generation = 3;
+        assert(p.Start(other, now).error == "actor_unavailable");
+        w.bodies[900].in_transit = false;
+        p.Tick(now + 30);
+        assert(Terminals(w, "p-transit") == 0 && p.Active() == 1);
+        w.bodies[900].in_transit = true;
+        p.Tick(now + 10'000 + 5000);   // still in transit at expiry + grace: expired, cancelled once
+        assert(Terminals(w, "p-transit") == 1 && Probe::cancels == 1);
+        w.bodies[900].in_transit = false;
+    }
+
     std::cout << "soul leases: ok\n";
     return 0;
 }
