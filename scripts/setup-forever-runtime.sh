@@ -10,7 +10,11 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOCK_FILE="$PROJECT_ROOT/runtime/forever/forever.lock"
-PATCH_FILE="$PROJECT_ROOT/runtime/forever/patches/0001-playerbot-v2-soul-hooks.patch"
+PATCH_DIR="$PROJECT_ROOT/runtime/forever/patches"
+PATCH_FILES=(
+  "$PATCH_DIR/0001-playerbot-v2-soul-hooks.patch"
+  "$PATCH_DIR/0002-playerbot-v2-bot-instance-serial.patch"
+)
 MODULE_SRC_DIR="$PROJECT_ROOT/runtime/forever/modules/AiSoulBridge"
 DOCKERFILE_SRC="$PROJECT_ROOT/runtime/forever/Dockerfile"
 ENTRYPOINT_SRC="$PROJECT_ROOT/runtime/forever/entrypoint.sh"
@@ -51,6 +55,7 @@ PATCHED_FILES=(
   "src/modules/PlayerbotV2/PlayerbotV2.cpp"
   "src/modules/PlayerbotV2/Bot/BotChatReactor.h"
   "src/modules/PlayerbotV2/Bot/BotChatReactor.cpp"
+  "src/modules/PlayerbotV2/Bot/BotRegistry.cpp"
   "src/modules/PlayerbotV2/Bot/ChannelChat.cpp"
 )
 
@@ -61,6 +66,7 @@ MODULE_FILES=(
   "AiSoulHttpClient.cpp"
   "AiSoulAdapter.h"
   "AiSoulAdapter.cpp"
+  "AiSoulLeases.h"
   "AiSoulBridge.h"
   "AiSoulBridge.cpp"
   "AiSoulBridgeScripts.cpp"
@@ -140,13 +146,16 @@ apply_stage() {
     normalize_lf_if_needed "$FOREVER_SOURCE_DIR/$rel"
   done
 
-  if git_apply_in_source --reverse --check "$PATCH_FILE" >/dev/null 2>&1; then
-    echo "[setup-forever] PlayerbotV2 Soul hooks patch already applied."
-  else
-    git_apply_in_source --check "$PATCH_FILE"
-    git_apply_in_source "$PATCH_FILE"
-    echo "[setup-forever] Applied 0001-playerbot-v2-soul-hooks.patch."
-  fi
+  local patch
+  for patch in "${PATCH_FILES[@]}"; do
+    if git_apply_in_source --reverse --check "$patch" >/dev/null 2>&1; then
+      echo "[setup-forever] $(basename "$patch") already applied."
+    else
+      git_apply_in_source --check "$patch"
+      git_apply_in_source "$patch"
+      echo "[setup-forever] Applied $(basename "$patch")."
+    fi
+  done
 
   local dst_mod="$FOREVER_SOURCE_DIR/src/modules/AiSoulBridge"
   mkdir -p "$dst_mod/conf"
@@ -168,10 +177,13 @@ check_stage() {
   check_ini_header "$MODULE_SRC_DIR/conf/ai_soul_bridge.conf.dist"
   check_ini_header "$MODULE_SRC_DIR/conf/zz-ai-soul-bridge.conf"
 
-  if ! git_apply_in_source --reverse --check "$PATCH_FILE" >/dev/null 2>&1; then
-    echo "ERROR: 0001-playerbot-v2-soul-hooks.patch is not applied in $FOREVER_SOURCE_DIR" >&2
-    exit 1
-  fi
+  local patch
+  for patch in "${PATCH_FILES[@]}"; do
+    if ! git_apply_in_source --reverse --check "$patch" >/dev/null 2>&1; then
+      echo "ERROR: $(basename "$patch") is not applied in $FOREVER_SOURCE_DIR" >&2
+      exit 1
+    fi
+  done
 
   local dst_mod="$FOREVER_SOURCE_DIR/src/modules/AiSoulBridge"
   for rel in "${MODULE_FILES[@]}"; do

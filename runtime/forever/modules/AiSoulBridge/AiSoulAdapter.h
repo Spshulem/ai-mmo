@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // AiSoulAdapter - WoW Forever side of the unified soul adapter protocol v1
-// (docs/UNIFIED_SOUL_ADAPTER.md). The 3.3.5 Lua adapter implements the same
-// contract, so soul decisions live once, in the sidecar.
+// (docs/UNIFIED_SOUL_ADAPTER.md) and v2 (docs/ADAPTER_PROTOCOL_V2.md). The 3.3.5
+// Lua adapter implements the same contract, so soul decisions live once, in the
+// sidecar. Families register v2 readers and lease adapters on Protocol()
+// (see AiSoulLeases.h) during startup.
 //
 // Threading:
 //   - Event hooks run on map threads. They serialize scalar snapshots to JSON
@@ -15,6 +17,7 @@
 #pragma once
 
 #include "AiSoulHttpClient.h"
+#include "AiSoulLeases.h"
 #include "Define.h"
 #include "ObjectGuid.h"
 
@@ -47,6 +50,16 @@ public:
     void Shutdown();
 
     bool Enabled() const { return enabled_.load(std::memory_order_acquire); }
+
+    // Protocol v2 registries (world thread). Register readers/lease adapters here.
+    SoulProtocol& Protocol() { return protocol_; }
+    std::string const& BootId() const { return bootId_; }
+    // Per-character login epoch in this boot (any thread).
+    std::uint32_t GenerationOf(std::uint64_t guidLow);
+    // PlayerbotV2 BotAI instance serial; 0 when no bot AI drives the body.
+    static std::uint64_t NativeGenerationOf(Player const* player);
+    static std::uint64_t EpochMs();
+    Player* FindPlayer(std::uint64_t guidLow) const;
 
     // Engine events (map threads)
     void OnLogin(Player* player, bool firstLogin);
@@ -120,8 +133,13 @@ private:
     void ApplyResponse(std::string const& body);
     void Execute(std::string const& actionJson);
     void Report(std::string const& actionId, bool ok, char const* error, std::string const& dataJson = {});
+    void RegisterBuiltins();
+    void EmitSession(Player* player, bool online);
+    void CohortSessions();
+    bool Witnessed(Player const* player) const;
+    // Witness object JSON for humans and cohort bodies, "" otherwise (map thread of `player`).
+    std::string WitnessesJson(Player* player) const;
 
-    Player*   FindPlayer(std::uint64_t guidLow) const;
     Creature* FindCreature(std::uint64_t spawnId) const;
     void      IndexCreature(Creature const* creature);
 
@@ -146,8 +164,19 @@ private:
     mutable std::mutex                                     creatureMtx_;
     std::unordered_map<std::uint64_t, CreatureLocation>    creatureIndex_;
 
-    // World-thread-only state
+    // Identity (map threads + world thread)
+    std::string                                     bootId_;
+    mutable std::mutex                              identityMtx_;
+    std::unordered_map<std::uint64_t, std::uint32_t> generations_;
+    std::unordered_set<std::uint64_t>               cohort_;
+    std::vector<std::uint64_t>                      pendingLoginSessions_;
+
+    // Soul creature registry: world thread writes on adapter.config, map threads read for witnesses.
+    mutable std::mutex                soulMtx_;
     std::unordered_set<std::uint64_t> soulCreatures_;
+
+    // World-thread-only state
+    SoulProtocol                      protocol_;
     std::vector<DelayedAction>        delayed_;
     std::unordered_map<std::uint64_t, SpawnedObject> spawnedObjects_;
     bool          configured_      = false;
@@ -159,6 +188,8 @@ private:
     std::uint64_t nextPollMs_      = 0;
     std::uint64_t nextSnapshotMs_  = 0;
     std::uint64_t nextHelloMs_     = 0;
+    std::uint64_t nextSessionMs_   = 0;
+    std::uint64_t nextLeaseTickMs_ = 0;
 };
 
 } // namespace AiSoul
