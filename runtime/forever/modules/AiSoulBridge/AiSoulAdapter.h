@@ -47,8 +47,6 @@ public:
     void Shutdown();
 
     bool Enabled() const { return enabled_.load(std::memory_order_acquire); }
-    // True when the adapter owns a feature, so the legacy Bridge path must step aside.
-    bool Owns(char const* feature) const;
 
     // Engine events (map threads)
     void OnLogin(Player* player, bool firstLogin);

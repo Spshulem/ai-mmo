@@ -264,6 +264,7 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
       confDistText,
       confDefaultText,
       bridgeCpp,
+      adapterCpp,
       scriptsCpp,
       httpCpp,
       patchText,
@@ -274,6 +275,7 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/conf/ai_soul_bridge.conf.dist", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/conf/zz-ai-soul-bridge.conf", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulBridge.cpp", repoRoot)).text(),
+      Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulAdapter.cpp", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulBridgeScripts.cpp", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/modules/AiSoulBridge/AiSoulHttpClient.cpp", repoRoot)).text(),
       Bun.file(new URL("runtime/forever/patches/0001-playerbot-v2-soul-hooks.patch", repoRoot)).text(),
@@ -286,7 +288,7 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
     expect(confDistText.trimStart()).toStartWith("[ai_soul_bridge]");
     expect(confDefaultText.trimStart()).toStartWith("[ai_soul_bridge]");
 
-    // Map-thread chat hooks only enqueue jobs; world-thread OnBeforeMapsUpdate drains them.
+    // Map-thread hooks only queue events; world-thread OnBeforeMapsUpdate drains them.
     expect(scriptsCpp).toContain("void OnBeforeMapsUpdate(uint32 diff) override");
     expect(scriptsCpp).toContain("Bridge::Instance().OnWorldUpdate(diff)");
 
@@ -295,11 +297,16 @@ describe("WoW Forever sidecar + AiSoulBridge contracts", () => {
     expect(bridgeCpp).toContain("target->SendDirectMessage(packet.Write());");
     expect(bridgeCpp).not.toContain("bot->Whisper(");
 
-    // Public channel chat must only confirm delivery AFTER DeliverPublicChannelLine succeeds.
-    const deliverIdx = bridgeCpp.indexOf("if (!DeliverPublicChannelLine(bot, done.job.channel, say))");
-    const confirmIdx = bridgeCpp.indexOf('"/playerbot/chat-delivery"');
-    expect(deliverIdx).toBeGreaterThan(-1);
-    expect(confirmIdx).toBeGreaterThan(deliverIdx);
+    // Public channel lines are acked to the sidecar, which confirms delivery only
+    // when the engine reports success.
+    expect(adapterCpp).toContain('else if (!Bridge::DeliverPublicChannelLine(bot, StringField(a, "channel"), text))');
+    expect(adapterCpp).toContain('error = "channel_unavailable"');
+
+    // The bridge keeps no legacy sidecar routes: only the soul-bot lookup.
+    expect(bridgeCpp).toContain('"/playerbot/lookup"');
+    for (const legacy of ["/playerbot/chat", "/soul/observe", "/soul/program", "/population/", "/world/players"]) {
+      expect(bridgeCpp).not.toContain(`"${legacy}`);
+    }
 
     // HTTP client strips WoW pipe escape codes and sets Bearer auth.
     expect(httpCpp).toContain("http::field::authorization");

@@ -47,22 +47,17 @@ public:
 
     void OnLogout(Player* player) override
     {
-        AiSoul::Bridge::Instance().OnPlayerLogout(player);
         AiSoul::Adapter::Instance().OnLogout(player);
     }
 
     void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg) override
     {
         if (type == CHAT_MSG_SAY)
-        {
-            AiSoul::Bridge::Instance().OnSaySent(player, msg);
             AiSoul::Adapter::Instance().OnChat(player, "say", msg, nullptr);
-        }
     }
 
     void OnChatSent(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string const& msg, Player* receiver) override
     {
-        AiSoul::Bridge::Instance().OnWhisperSent(player, receiver, msg);
         AiSoul::Adapter::Instance().OnChat(player, "whisper", msg, receiver);
     }
 
@@ -73,13 +68,11 @@ public:
 
     void OnCreatureKill(Player* killer, Creature* killed) override
     {
-        AiSoul::Bridge::Instance().OnCreatureKill(killer, killed);
         AiSoul::Adapter::Instance().OnCreatureKill(killer, killed);
     }
 
     void OnPlayerKilledByCreature(Creature* killer, Player* killed) override
     {
-        AiSoul::Bridge::Instance().OnPlayerKilledByCreature(killer, killed);
         AiSoul::Adapter::Instance().OnPlayerKilledByCreature(killer, killed);
     }
 
@@ -90,7 +83,6 @@ public:
 
     void OnLevelChanged(Player* player, uint8 oldLevel) override
     {
-        AiSoul::Bridge::Instance().OnLevelChanged(player, oldLevel);
         AiSoul::Adapter::Instance().OnLevelChanged(player, oldLevel);
     }
 
@@ -120,7 +112,7 @@ public:
     static bool HandleShop(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     {
         Player* player = handler->GetPlayer();
-        if (!player || !AiSoul::Adapter::Instance().Owns("economy"))
+        if (!player || !AiSoul::Adapter::Instance().Enabled())
             return false;
         AiSoul::Adapter::Instance().OnShopCommand(player, ".shop " + std::string(args));
         return true;

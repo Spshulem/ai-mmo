@@ -63,8 +63,8 @@ constexpr std::uint64_t kFlushMs             = 250;
 constexpr std::uint64_t kHelloRetryMs        = 5000;
 constexpr std::uint64_t kHelloRefreshMs      = 5ULL * 60ULL * 1000ULL;
 
-// Features this adapter owns; the legacy Bridge path for each returns early.
-constexpr char const* kOwnedFeatures[] = {
+// Features reported in adapter.hello; the sidecar decides all of them.
+constexpr char const* kFeatures[] = {
     "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
     "bot_chat", "group", "social", "public_chat", "population", "program", "economy",
 };
@@ -76,11 +76,6 @@ bool IsBot(Player const* p)
     return p && p->GetSession() && p->GetSession()->IsBot();
 }
 
-bool EnvFlag(char const* name)
-{
-    char const* v = std::getenv(name);
-    return v && (std::strcmp(v, "1") == 0 || std::strcmp(v, "true") == 0);
-}
 
 double Finite(float v)
 {
@@ -165,25 +160,11 @@ Adapter::~Adapter()
     Shutdown();
 }
 
-bool Adapter::Owns(char const* feature) const
-{
-    if (!Enabled() || !feature)
-        return false;
-    for (char const* owned : kOwnedFeatures)
-        if (std::strcmp(owned, feature) == 0)
-            return true;
-    return false;
-}
 
 void Adapter::Init(SidecarEndpoint const& endpoint)
 {
     if (Enabled())
         return;
-    if (!sConfigMgr->GetBoolDefault("AiSoulBridge.AdapterV1", false, true) && !EnvFlag("AI_MMO_ADAPTER_V1"))
-    {
-        TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] disabled (AiSoulBridge.AdapterV1=0)");
-        return;
-    }
 
     endpoint_ = endpoint;
     stopping_.store(false, std::memory_order_release);
@@ -254,7 +235,7 @@ void Adapter::Hello()
     w.Key("adapter_version"); w.Uint(kAdapterVersion);
     w.Key("features");
     w.StartArray();
-    for (char const* feature : kOwnedFeatures)
+    for (char const* feature : kFeatures)
         w.String(feature);
     w.EndArray();
     w.EndObject();

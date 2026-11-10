@@ -60,7 +60,6 @@ services:
       AC_ALE_SCRIPT_PATH: "/azerothcore/env/dist/lua_scripts"
       AI_MMO_SIDECAR_URL: "http://ai-mmo-sidecar:8787"
       AI_MMO_SIDECAR_TOKEN: "${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}"
-      AI_MMO_ADAPTER_V1: "${AI_MMO_ADAPTER_V1:-0}"
       AI_MMO_PLAYERBOT_DINGS: "${AI_MMO_PLAYERBOT_DINGS:-0}"
       AI_MMO_PLAYERBOT_PUBLIC_CHAT: "${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}"
       AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: "${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}"
@@ -121,7 +120,7 @@ services:
       MYSQL_DATABASE: ai_mmo
       SIDECAR_PORT: "8787"
       SIDECAR_URL: "http://ai-mmo-sidecar:8787"
-      # With the unified adapter on, these switches are read by the sidecar.
+      # The unified soul adapter reads these feature switches in the sidecar.
       AI_MMO_PLAYERBOT_DINGS: "${AI_MMO_PLAYERBOT_DINGS:-0}"
       AI_MMO_PLAYERBOT_PUBLIC_CHAT: "${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}"
       AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: "${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}"

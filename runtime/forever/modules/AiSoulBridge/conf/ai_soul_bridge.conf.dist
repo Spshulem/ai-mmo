@@ -9,9 +9,6 @@
 # Environment variables (when set) override the corresponding keys at startup:
 #   AI_MMO_SIDECAR_URL             -> SidecarHost + SidecarPort
 #   AI_MMO_SIDECAR_TOKEN           -> SidecarToken
-#   AI_MMO_PLAYERBOT_PUBLIC_CHAT   -> PublicChatEnable
-#   AI_MMO_PLAYERBOT_OVERNIGHT_CHAT-> OvernightSimulation
-#   AI_MMO_PLAYERBOT_DINGS         -> AnnounceDings
 ###############################################################################
 
 AiSoulBridge.Enable              = 1
@@ -20,14 +17,3 @@ AiSoulBridge.SidecarPort         = 8788
 AiSoulBridge.SidecarToken        = ""
 AiSoulBridge.TimeoutMs           = 12000
 AiSoulBridge.MaxQueue            = 64
-AiSoulBridge.SayListenRange      = 25.0
-AiSoulBridge.ObserveCooldownSec  = 10
-AiSoulBridge.AdmissionTickSec    = 10
-AiSoulBridge.AdmissionBatchSize  = 4
-AiSoulBridge.ReconcileIntervalSec= 60
-AiSoulBridge.PublicChatEnable    = 0
-AiSoulBridge.PublicChatTickSec   = 45
-AiSoulBridge.OvernightSimulation = 0
-# Unified soul adapter v1 (docs/UNIFIED_SOUL_ADAPTER.md). Env AI_MMO_ADAPTER_V1=1 also enables it.
-AiSoulBridge.AdapterV1           = 0
-AiSoulBridge.AnnounceDings       = 0

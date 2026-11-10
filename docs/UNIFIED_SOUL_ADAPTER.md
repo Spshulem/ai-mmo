@@ -119,15 +119,10 @@ Every text field is sanitized again by the engine for its client.
 | economy | `economy.lua` | `economy` | `player.command`, login, snapshot |
 | RTS | `rts_*.lua` | unchanged (3.3.5 only) | |
 
-## Rollout
+## Configuration
 
-`AI_MMO_ADAPTER_V1=1` in `.env` switches both world servers to the adapter (the C++
-module also accepts `AiSoulBridge.AdapterV1 = 1`). Each legacy script and C++ handler
-returns early for features the adapter owns. Once both cores are verified in game, the
-legacy code is deleted.
-
-With the adapter on, the sidecar reads the feature switches
-(`AI_MMO_PLAYERBOT_PUBLIC_CHAT`, `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT`,
+The adapter is the only soul path on both cores. The sidecar reads the feature
+switches (`AI_MMO_PLAYERBOT_PUBLIC_CHAT`, `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT`,
 `AI_MMO_PLAYERBOT_DINGS`, `ECONOMY_ENABLED`); both compose files pass them through.
 
 Reflexes that stay in the engines:
@@ -145,13 +140,6 @@ Behavior changes from the legacy code:
   documented argument order.
 - Soul creature jobs only run for souls a human can see.
 
-Phases:
-1. Protocol, queue, routes, both adapters' runtime and executor; presence, world events,
-   observe. Done.
-2. Creature souls: NPC talk, trade, chatter, decide, jobs. Done.
-3. Playerbots: bot chat, group, social, public chat, population, programs. Done.
-4. Economy. Done.
-5. Verify both cores in game, then delete the legacy scripts and handlers.
 
 ## Tests
 
@@ -160,6 +148,9 @@ Phases:
   against a fake ALE.
 - C++: syntax-checked against the pinned Forever TrinityCore tree with PlayerbotV2.
 
-Known content gap: WoW Forever has no soul creatures yet (all 3,028 Forever souls are
-Playerbots), so phase 2 features run on 3.3.5 only until souls are spawned in the
-Forever world.
+## NPC soul bodies
+
+Stationary souls need a creature in the world. `sidecar/scripts/materialize-npc-souls.ts`
+clones a stock villager template per soul and spawns it beside known Goldshire NPC
+positions (both cores); `sidecar/scripts/copy-npc-souls.ts` copies a zone's townsfolk
+between ai_mmo databases. Restart the world server afterwards.
