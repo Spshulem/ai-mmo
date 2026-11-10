@@ -4,6 +4,7 @@ import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeE
 import { DuelPeerObservationSchema, validateDuelPair, type DuelApproval, type DuelPeerObservation } from "./continuous-duel.ts";
 import { validateDuelTerminal, type DuelExecutionBinding } from "./continuous-duel-receipt.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 // No native offering or dispatcher is wired yet. Claim/authorization issue
 // permission only; settlement requires bilateral native proof, not HTTP.
@@ -27,12 +28,12 @@ export async function listDuelPairs(db:Pool,bootId:string,cohort:ReadonlySet<num
     FROM soul_activity_plan a JOIN soul_life_state life ON life.active_activity_id=a.activity_id AND life.soul_id=a.soul_id
     JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.state='committed' AND d.model='gpt-5.6-luna'
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_boot_id=?
-    JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
     JOIN soul_activity_plan b ON b.soul_id=JSON_EXTRACT(a.scope_json,'$.participant_soul_ids[0]')
     JOIN soul_life_state blife ON blife.active_activity_id=b.activity_id AND blife.soul_id=b.soul_id
     JOIN soul_life_decision bd ON bd.decision_id=b.parent_decision_id AND bd.state='committed' AND bd.model='gpt-5.6-luna'
     JOIN soul_life_event be ON be.event_id=bd.trigger_event_id AND be.source_boot_id=?
-    JOIN soul_playerbot peer ON peer.soul_id=b.soul_id JOIN acore_characters.characters pc ON pc.guid=peer.character_guid AND pc.online=1
+    JOIN soul_playerbot peer ON peer.soul_id=b.soul_id JOIN ${coreSchemas().characters}.characters pc ON pc.guid=peer.character_guid AND pc.online=1
     WHERE a.adapter='duel' AND b.adapter='duel' AND a.state='approved' AND b.state='approved'
       AND a.expires_at>NOW(3) AND b.expires_at>NOW(3) AND a.soul_id<b.soul_id
       AND JSON_EXTRACT(a.scope_json,'$.target_ids[0]')=peer.character_guid
@@ -77,7 +78,7 @@ async function lockedApprovals(connection: PoolConnection, input: DuelPairClaim,
       d.model,d.result_json,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid
       FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.state='committed'
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id JOIN soul_playerbot p ON p.soul_id=a.soul_id
-      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+      JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='duel'
         AND a.state IN ('approved','active') AND a.expires_at>NOW(3) FOR UPDATE`, [activities[i],observation.soul_id]);
     const row = plans[0];

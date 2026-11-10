@@ -4,6 +4,7 @@ import {NativeSessionStore} from "./native-sessions.ts";
 import {payloadHash,WorkConflict} from "./actions.ts";
 import {planProfessionJob,ProfessionSnapshotSchema,ProfessionDemandSchema} from "./profession-jobs.ts";
 import {ItemDemandStore} from './item-demand.ts';
+import { coreSchemas } from "../core-dialect.ts";
 const professions=new Set([164,165,171,182,186,197,202,333,393,755,773]);
 const skills=z.array(z.number().int().refine(n=>professions.has(n))).max(2)
   .refine(v=>new Set(v).size===v.length);
@@ -39,7 +40,7 @@ export class ProfessionPreferenceStore {
       if(boot!==q.boot_id||!actor||actor.boot_id!==boot||actor.generation!==q.generation||actor.character_guid!==q.character_guid||
         now-q.observed_ms>30000||q.observed_ms-now>5000)throw new WorkConflict("stale profession actor");
       if(q.preferred_skills.length){
-        const [known]=await c.execute<RowDataPacket[]>(`SELECT skill FROM acore_characters.character_skills WHERE guid=? AND value>0 AND skill IN (${q.preferred_skills.map(()=>'?').join(',')}) FOR SHARE`,[q.character_guid,...q.preferred_skills]);
+        const [known]=await c.execute<RowDataPacket[]>(`SELECT skill FROM ${coreSchemas().characters}.character_skills WHERE guid=? AND value>0 AND skill IN (${q.preferred_skills.map(()=>'?').join(',')}) FOR SHARE`,[q.character_guid,...q.preferred_skills]);
         if(!q.preferred_skills.every(skill=>known.some(row=>Number(row.skill)===skill)))throw new WorkConflict("profession not learned");
       }
       const [rows]=await c.execute<RowDataPacket[]>("SELECT version FROM soul_profession_preference WHERE soul_id=? FOR UPDATE",[q.soul_id]);

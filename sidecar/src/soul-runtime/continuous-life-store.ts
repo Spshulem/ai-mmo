@@ -26,6 +26,7 @@ import {
   type SoulLifeDecision,
   type SoulLifeEvent,
 } from "./continuous-life.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 export class LifeEventConflictError extends Error {
   readonly code = "life_event_conflict";
@@ -422,7 +423,7 @@ export class ContinuousLifeStore {
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
       JOIN soul_playerbot p ON p.soul_id=a.soul_id
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+      JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
         AND (a.adapter IN ('return_home','leave_instance','leave_party') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-298000)
       ${filter} ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT ${limit}`, [bootId, bootId, ...ids]);
@@ -504,7 +505,7 @@ export class ContinuousLifeStore {
          AND observed.actor_soul_id=p.soul_id
        ORDER BY observed.observed_at_ms DESC LIMIT 1) last_snapshot_ms
       FROM soul_playerbot p
-      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+      JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       LEFT JOIN soul_attention_schedule attention ON attention.soul_id=p.soul_id
       LEFT JOIN (
@@ -595,7 +596,7 @@ export class ContinuousLifeStore {
             prior.data.native_generation !== body.native_generation)
           throw new LifeClaimError("execution_target_stale");
       } else {
-      const [eligible] = await connection.execute<RowDataPacket[]>(`SELECT 1 FROM acore_characters.character_queststatus
+      const [eligible] = await connection.execute<RowDataPacket[]>(`SELECT 1 FROM ${coreSchemas().characters}.character_queststatus
         WHERE guid=? AND quest=? AND status IN (1,3) LIMIT 1 FOR SHARE`, [input.character_guid, targetId]);
       if (!eligible[0]) {
         if (!acceptQuest) throw new LifeClaimError("execution_target_stale");

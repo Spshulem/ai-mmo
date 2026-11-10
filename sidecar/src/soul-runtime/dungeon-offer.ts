@@ -4,6 +4,7 @@ import type { Pool, RowDataPacket } from "mysql2/promise";
 import type { SoulLifeDecision, SoulLifeEvent } from "./continuous-life.ts";
 import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 const member = z.object({ soul_id: z.number().int().safe().positive(), observation: DungeonObservationSchema }).strict();
 export const DungeonPreparationOfferSchema = z.object({
@@ -125,7 +126,7 @@ export async function hydrateDungeonPreparationOffer(db: Pick<Pool,"query">, eve
   // to suppress the older ready row, not resurrect it as permission.
   const [rows] = await db.query<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid,e.event_id,e.source_boot_id,
     e.actor_generation,e.occurred_at_ms,e.observed_at_ms,e.payload_json
-    FROM soul_playerbot p JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    FROM soul_playerbot p JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
     LEFT JOIN soul_life_state s ON s.soul_id=p.soul_id
     LEFT JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id
     LEFT JOIN soul_life_event e ON e.event_id=(SELECT latest.event_id FROM soul_life_event latest

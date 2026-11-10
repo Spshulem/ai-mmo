@@ -5,6 +5,7 @@ import {validateDungeonEncounterTerminal} from "./dungeon-encounter-terminal.ts"
 import {DungeonLootReadSchema} from "./dungeon-loot-observation.ts";
 import {buildDungeonLootOffers,DungeonLootOriginSchema} from "./dungeon-loot-consent.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
 
 /** Read-only suggestion from a fresh own corpse read plus the immutable
@@ -26,7 +27,7 @@ export async function hydrateDungeonLootOffer(db:Pick<Pool,"query">,event:SoulLi
     FROM soul_activity_execution_lease l
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
     JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
-    JOIN acore_characters.characters ch ON ch.guid=p.character_guid AND ch.online=1
+    JOIN ${coreSchemas().characters}.characters ch ON ch.guid=p.character_guid AND ch.online=1
     JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.soul_id=l.soul_id
       AND d.state='committed' AND d.model='gpt-5.6-luna'
     JOIN soul_life_event e ON e.event_id=l.terminal_event_id AND e.actor_soul_id=l.soul_id

@@ -5,6 +5,7 @@ import {lifeDigest,SoulLifeDecisionSchema,SoulLifeEventSchema,type SoulLifeEvent
 import {DungeonLootOfferSchema,DungeonLootOriginSchema,validateDungeonLootConsent} from "./dungeon-loot-consent.ts";
 import {validateFreshDungeonLootRead,DungeonLootRosterSchema} from "./dungeon-loot-observation.ts";
 import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
+import { coreSchemas } from "../core-dialect.ts";
 export {DungeonLootReadSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 import {DungeonEncounterRunSchema} from "./dungeon-encounter-store.ts";
 import {settleDungeonEncounterTerminal} from "./dungeon-encounter-terminal-store.ts";
@@ -42,7 +43,7 @@ async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:num
     FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
       AND d.soul_id=a.soul_id AND d.state='committed'
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.actor_soul_id=a.soul_id
-    JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN acore_characters.characters ch ON ch.guid=p.character_guid AND ch.online=1
+    JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN ${coreSchemas().characters}.characters ch ON ch.guid=p.character_guid AND ch.online=1
     WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='dungeon_loot' AND a.state IN ('approved','active')
       AND a.expires_at>NOW(3) FOR UPDATE`,[life[0]!.active_activity_id,input.soul_id]);
   if(plans.length!==1)deny();
@@ -156,7 +157,7 @@ export async function listDungeonLootCandidates(db:Pool,bootId:string,cohort:Rea
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.source_boot_id=?
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=e.source_boot_id
     JOIN soul_playerbot p ON p.soul_id=a.soul_id
-    JOIN acore_characters.characters body ON body.guid=p.character_guid AND body.online=1
+    JOIN ${coreSchemas().characters}.characters body ON body.guid=p.character_guid AND body.online=1
     JOIN soul_life_event f ON f.event_id=(SELECT latest.event_id FROM soul_life_event latest
       WHERE latest.actor_soul_id=a.soul_id AND latest.source_kind='native' AND latest.source_identity='worldserver.quest'
         AND latest.source_boot_id=r.boot_id AND latest.event_kind='quest.snapshot' AND latest.audience='self' AND latest.authority='observed'

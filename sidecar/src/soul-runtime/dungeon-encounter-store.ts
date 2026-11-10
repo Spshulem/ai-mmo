@@ -6,6 +6,7 @@ import type { DungeonConsent } from "./dungeon-consent.ts";
 import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, DungeonEncounterOfferSchema,
   validateDungeonEncounterConsentSet,validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 const uuid=z.string().uuid(), integer=z.number().int().safe().positive();
 export const DungeonEncounterClaimSchema=z.object({boot_id:uuid,fresh_event_ids:z.array(uuid).length(5)
@@ -89,7 +90,7 @@ async function lockedSet(c:PoolConnection,input:DungeonEncounterClaim,cohort:Rea
       d.model,d.result_json,d.result_hash,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid
       FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.soul_id=a.soul_id AND d.state='committed'
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id JOIN soul_playerbot p ON p.soul_id=a.soul_id
-      JOIN acore_characters.characters body ON body.guid=p.character_guid AND body.online=1
+      JOIN ${coreSchemas().characters}.characters body ON body.guid=p.character_guid AND body.online=1
       WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='dungeon_encounter'
         AND a.state IN ('approved','active') AND a.expires_at>NOW(3) FOR UPDATE`,[activities[i],e.soul_id]);
     const row=rows[0];if(!row||Number(row.character_guid)!==o.instance.character_guid)deny();
@@ -219,7 +220,7 @@ export async function listDungeonEncounterCandidates(db:Pool,bootId:string,cohor
     FROM soul_life_state s JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id AND a.soul_id=s.soul_id
     JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.soul_id=a.soul_id
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id JOIN soul_playerbot p ON p.soul_id=a.soul_id
-    JOIN acore_characters.characters body ON body.guid=p.character_guid AND body.online=1
+    JOIN ${coreSchemas().characters}.characters body ON body.guid=p.character_guid AND body.online=1
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=e.source_boot_id
     WHERE a.soul_id IN (?) AND a.adapter='dungeon_encounter' AND a.state='approved' AND a.expires_at>NOW(3)
       AND d.state='committed' AND d.model='gpt-5.6-luna' AND e.source_boot_id=?

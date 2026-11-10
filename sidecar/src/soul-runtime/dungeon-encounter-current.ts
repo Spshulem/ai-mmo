@@ -7,6 +7,7 @@ import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, validateDu
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { RecoveryObservationSchema } from "./recovery.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 const uuid=z.string().uuid();
 export const DungeonEncounterCurrentSchema=z.object({boot_id:uuid,encounter_id:uuid,dispatch_id:uuid,
@@ -64,7 +65,7 @@ async function readCurrent(db:Pick<Pool,"execute">,input:DungeonEncounterCurrent
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id
     JOIN soul_life_state s ON s.soul_id=l.soul_id AND s.active_activity_id=l.activity_id
     JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
-    JOIN acore_characters.characters body ON body.guid=p.character_guid AND body.online=1
+    JOIN ${coreSchemas().characters}.characters body ON body.guid=p.character_guid AND body.online=1
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
     JOIN soul_activity_event m ON m.correlation_id=l.lease_id AND m.soul_id=l.soul_id AND m.event_type='dungeon.encounter.claimed'
     JOIN soul_activity_event x ON x.correlation_id=l.lease_id AND x.soul_id=l.soul_id AND x.event_type='dungeon.encounter.dispatch_committed'

@@ -6,6 +6,7 @@ import { validateDungeonConsentSet, type DungeonConsent } from "./dungeon-consen
 import { DungeonNativeRoleSchema, encodeDungeonPreparation, type DungeonNativeRole } from "./dungeon-native-transport.ts";
 import { DungeonPreparationOfferSchema, validateDungeonPreparationScope } from "./dungeon-offer.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 // Internal preparation only: this does not offer a gameplay adapter or certify
 // native permission. The gated producer transports persisted bindings only.
@@ -89,7 +90,7 @@ async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, coh
       d.model,d.result_json,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid
       FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.state='committed'
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id JOIN soul_playerbot p ON p.soul_id=a.soul_id
-      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+      JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='dungeon'
         AND a.state IN ('approved','active') AND a.expires_at>NOW(3) FOR UPDATE`, [activities[i], event.soul_id]);
     const row = rows[0];
@@ -243,7 +244,7 @@ export async function listDungeonPreparations(db:Pool,bootId:string,cohort:Reado
     JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.soul_id=a.soul_id
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id
     JOIN soul_playerbot p ON p.soul_id=a.soul_id
-    JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=e.source_boot_id
     WHERE a.soul_id IN (?) AND a.adapter='dungeon' AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
       AND d.state='committed' AND d.model='gpt-5.6-luna' AND e.source_boot_id=?
@@ -301,7 +302,7 @@ export async function currentDungeonPreparation(db: Pool, input: {
     JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.state='committed' AND d.model='gpt-5.6-luna'
     JOIN soul_life_state s ON s.soul_id=l.soul_id AND s.active_activity_id=l.activity_id
     JOIN soul_playerbot p ON p.soul_id=l.soul_id AND p.character_guid=l.character_guid
-    JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=l.boot_id
     WHERE l.adapter='dungeon' AND l.target_id=6 AND l.boot_id=? AND l.soul_id IN (?) AND l.lease_id IN (?)
       AND l.state='acknowledged' AND l.expires_at>NOW(3)

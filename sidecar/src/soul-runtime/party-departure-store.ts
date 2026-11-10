@@ -4,6 +4,7 @@ import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeE
 import { PartyDepartureObservationSchema, validatePartyDepartureClaim, validatePartyDepartureTerminal,
   type PartyDepartureObservation } from "./party-departure.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 export class PartyDepartureClaimError extends Error {
   readonly code = "party_departure_unavailable";
@@ -45,7 +46,7 @@ export async function claimPartyDeparture(db: Pool, input: PartyDepartureClaim, 
       FROM soul_activity_plan a JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id AND d.state='committed'
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id
       JOIN soul_playerbot p ON p.soul_id=a.soul_id
-      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+      JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='leave_party'
         AND a.state IN ('approved','active') AND a.expires_at>NOW(3) FOR UPDATE`, [life[0].active_activity_id,input.soul_id]);
     const plan = plans[0];
@@ -98,7 +99,7 @@ export async function authorizePartyDepartureDispatch(db: Pool, input: PartyDepa
       FROM soul_activity_execution_lease l JOIN soul_activity_plan a ON a.activity_id=l.activity_id AND a.version=l.activity_version
       JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.state='committed'
       JOIN soul_life_event e ON e.event_id=d.trigger_event_id JOIN soul_playerbot p ON p.soul_id=l.soul_id
-      JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+      JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE l.lease_id=? AND l.adapter='leave_party' AND l.soul_id=? AND a.state='active' FOR UPDATE`, [input.lease_id,input.soul_id]);
     const row = owners[0];
     if (!row || row.lease_state !== 'issued' || runtime[0]?.boot_id !== input.boot_id || row.boot_id !== input.boot_id ||
