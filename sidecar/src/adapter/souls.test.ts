@@ -6,7 +6,7 @@ import { animPoolFor, linePoolFor } from "./controllers/jobs.ts";
 import { parseTradeMessage, soulActionToEngine } from "./controllers/npc-chat.ts";
 import { featureRoutes } from "./feature-routes.ts";
 import type { ActionBody } from "./protocol.ts";
-import type { AdapterRuntime } from "./runtime.ts";
+import type { AdapterContext, AdapterRuntime } from "./runtime.ts";
 
 const original = { ...featureRoutes };
 afterEach(() => Object.assign(featureRoutes, original));
@@ -141,7 +141,7 @@ describe("soul decisions", () => {
   function runIntent(decision: Record<string, unknown>, random = sequence(0)) {
     const runtime = createAdapterRuntime({ random });
     const actions: ActionBody[] = [];
-    const ctx = {
+    const ctx: AdapterContext = {
       core: "acore" as const,
       emit: (a: ActionBody) => { actions.push(a); return "id"; },
       background: () => undefined,
@@ -154,6 +154,7 @@ describe("soul decisions", () => {
       random,
       sleep: async () => undefined,
       has: () => true,
+      queued: () => ctx,
     };
     executeIntent(ctx, elsa as never, decision, [human as never], [tom as never]);
     return actions;

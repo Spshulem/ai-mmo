@@ -17,6 +17,10 @@ export interface EmitOptions {
    * actions through the `ctx` passed here; the emitting context may be long gone.
    */
   onResult?: (result: ActionResult, ctx: AdapterContext) => void | Promise<void>;
+  /** Called once if no result arrives before the ack registry forgets the action. */
+  onExpire?: () => void;
+  /** How long after the action's own expiry a result is still awaited (default 120 s). */
+  ack_ttl_ms?: number;
 }
 
 export interface ActionResult {
@@ -29,6 +33,7 @@ interface PendingAck {
   core: Core;
   expires_at: number;
   onResult: NonNullable<EmitOptions["onResult"]>;
+  onExpire?: () => void;
 }
 
 export class ActionQueue {
@@ -51,8 +56,9 @@ export class ActionQueue {
     if (opts.onResult) {
       this.acks.set(id, {
         core,
-        expires_at: queued.expires_at + ACK_TTL_MS,
+        expires_at: queued.expires_at + (opts.ack_ttl_ms ?? ACK_TTL_MS),
         onResult: opts.onResult,
+        ...(opts.onExpire ? { onExpire: opts.onExpire } : {}),
       });
     }
     return queued;
@@ -63,7 +69,7 @@ export class ActionQueue {
     lane.push(queued);
     if (lane.length > MAX_QUEUE_PER_CORE) {
       const overflow = lane.splice(0, lane.length - MAX_QUEUE_PER_CORE);
-      for (const q of overflow) this.acks.delete(q.id);
+      for (const q of overflow) this.forget(q.id);
       this.dropped += overflow.length;
     }
     this.lanes.set(core, lane);
@@ -77,7 +83,7 @@ export class ActionQueue {
     while (lane.length > 0 && out.length < max) {
       const next = lane.shift()!;
       if (next.expires_at <= now) {
-        this.acks.delete(next.id);
+        this.forget(next.id);
         this.dropped += 1;
         continue;
       }
@@ -97,7 +103,19 @@ export class ActionQueue {
   sweepAcks(): void {
     const now = this.now();
     for (const [id, ack] of this.acks) {
-      if (ack.expires_at <= now) this.acks.delete(id);
+      if (ack.expires_at <= now) this.forget(id);
+    }
+  }
+
+  /** Drop a pending ack without a result, telling its waiter. */
+  private forget(id: string): void {
+    const ack = this.acks.get(id);
+    if (!ack) return;
+    this.acks.delete(id);
+    try {
+      ack.onExpire?.();
+    } catch (err) {
+      console.error(`[adapter] ack expiry handler failed for ${id}:`, err);
     }
   }
 

@@ -18,10 +18,12 @@ import { publicChatController } from "./public-chat.ts";
 import { snapshotController } from "./snapshot.ts";
 import { socialController } from "./social.ts";
 import { worldEventsController } from "./world-events.ts";
+import { v2Controller } from "../v2.ts";
 
 export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRuntime {
   return new AdapterRuntime(options)
     .register(snapshotController)
+    .register(v2Controller)
     .register(configController)
     .register(presenceController)
     .register(worldEventsController)

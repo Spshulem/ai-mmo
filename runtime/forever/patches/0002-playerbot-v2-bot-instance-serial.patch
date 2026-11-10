@@ -1,0 +1,50 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotRegistry.cpp b/src/modules/PlayerbotV2/Bot/BotRegistry.cpp
+index ef846e6..29f0ab7 100644
+--- a/src/modules/PlayerbotV2/Bot/BotRegistry.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotRegistry.cpp
+@@ -1,7 +1,25 @@
+ #include "BotRegistry.h"
+ 
++#include <cstdint>
++
+ namespace Playerbot {
+ 
++// AI MMO soul adapter: a process-unique serial per BotAI instance, so the
++// adapter can fence native work to one bot body (protocol v2 native_generation).
++// Registering again (relog, self-bot toggle) mints a new serial.
++namespace {
++std::mutex g_ai_mmo_serial_mtx;
++std::unordered_map<BotId, std::uint64_t> g_ai_mmo_serials;
++std::uint64_t g_ai_mmo_next_serial = 0;
++}
++
++std::uint64_t AiMmoBotInstanceSerial(BotId id)
++{
++    std::lock_guard lk(g_ai_mmo_serial_mtx);
++    auto it = g_ai_mmo_serials.find(id);
++    return it == g_ai_mmo_serials.end() ? 0 : it->second;
++}
++
+ void BotRegistry::register_bot(BotId id, BotPersonality personality, BotRng rng)
+ {
+     // BotRegistryEntry holds a std::mutex, so it's not movable. Construct in
+@@ -11,6 +29,10 @@ void BotRegistry::register_bot(BotId id, BotPersonality personality, BotRng rng)
+     if (!inserted) return;
+     auto& entry = it->second;
+     entry.ai      = std::make_unique<BotAI>(id, std::move(personality), rng);
++    {
++        std::lock_guard sl(g_ai_mmo_serial_mtx);
++        g_ai_mmo_serials[id] = ++g_ai_mmo_next_serial;
++    }
+     entry.intents = std::make_unique<IntentQueue>();
+     entry.next_intent_id = 0;
+ }
+@@ -19,6 +41,8 @@ void BotRegistry::unregister_bot(BotId id)
+ {
+     std::unique_lock lk(mtx_);
+     entries_.erase(id);
++    std::lock_guard sl(g_ai_mmo_serial_mtx);
++    g_ai_mmo_serials.erase(id);
+ }
+ 
+ bool BotRegistry::has(BotId id) const

@@ -19,6 +19,21 @@ export async function loadSoulCreatureGuids(): Promise<number[]> {
   return rows.map((r) => Number(r.creature_guid));
 }
 
+/**
+ * Bodies the engine reports actor.session for every 5 s. Empty by default;
+ * AI_MMO_ADAPTER_COHORT_GUIDS (comma-separated low guids) fills it until the
+ * population family owns the cohort.
+ */
+export function cohortGuids(raw: string | undefined = process.env.AI_MMO_ADAPTER_COHORT_GUIDS): number[] {
+  if (!raw) return [];
+  const out = new Set<number>();
+  for (const part of raw.split(",")) {
+    const n = Number(part.trim());
+    if (Number.isInteger(n) && n > 0) out.add(n);
+  }
+  return [...out];
+}
+
 export const configController: Controller<"adapter.hello"> = {
   name: "config",
   kinds: ["adapter.hello"],
@@ -28,6 +43,7 @@ export const configController: Controller<"adapter.hello"> = {
       soul_creature_guids: await loadSoulCreatureGuids(),
       poll_ms: ADAPTER_POLL_MS,
       snapshot_ms: ADAPTER_SNAPSHOT_MS,
+      cohort_guids: cohortGuids(),
     });
   },
 };

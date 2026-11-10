@@ -1,12 +1,12 @@
-// Unified Soul Adapter protocol v1. Both game cores (AzerothCore 3.3.5 via Lua,
-// WoW Forever via the C++ AiSoulBridge) speak this shape. See
-// docs/UNIFIED_SOUL_ADAPTER.md.
+// Unified Soul Adapter protocol (v1 + v2). Both game cores (AzerothCore 3.3.5 via
+// Lua, WoW Forever via the C++ AiSoulBridge) speak this shape. See
+// docs/UNIFIED_SOUL_ADAPTER.md (v1) and docs/ADAPTER_PROTOCOL_V2.md (v2).
 
 import { z } from "zod";
 import { CORE_DIALECTS } from "../core-dialect.ts";
 import { PlayerbotGroupContextSchema } from "../playerbot-group.ts";
 
-export const ADAPTER_PROTOCOL_VERSION = 1;
+export const ADAPTER_PROTOCOL_VERSION = 2;
 
 export const CoreSchema = z.enum(CORE_DIALECTS);
 export type Core = z.infer<typeof CoreSchema>;
@@ -28,6 +28,9 @@ export const PlayerRefSchema = z.object({
   z: coord.default(0),
   o: coord.default(0),
   is_bot: z.boolean().default(false),
+  // v2: per-character login epoch in this boot, and 0 Alliance / 1 Horde.
+  generation: z.number().int().min(0).optional(),
+  team: z.number().int().min(0).max(1).optional(),
 });
 export type PlayerRef = z.infer<typeof PlayerRefSchema>;
 
@@ -72,6 +75,47 @@ export const GROUP_COMMANDS = [
   "setrole tank", "setrole healer", "setrole dps", "setrole clear",
 ] as const;
 
+// v2: who could see an event when it happened. Bots within 40 yd in the same
+// instance and phase, and soul creatures (DB spawn ids), each capped at 20.
+export const WitnessesSchema = z.object({
+  captured_at_ms: z.number().int().min(0),
+  instance: z.number().int().min(0).default(0),
+  phase: z.number().int().min(0).default(0),
+  character_guids: z.array(guid).max(20).default([]),
+  creature_guids: z.array(guid).max(20).default([]),
+});
+export type Witnesses = z.infer<typeof WitnessesSchema>;
+
+const uuid = z.string().uuid();
+const jsonObject = z.record(z.string(), z.unknown());
+const epochMs = z.number().int().min(0);
+
+export const LEASE_TERMINAL_PHASES = ["completed", "failed", "cancelled", "expired", "revoked", "denied"] as const;
+export type LeaseTerminalPhase = (typeof LEASE_TERMINAL_PHASES)[number];
+
+/** v2 fence a lease start must match on the engine. */
+export const LeaseFenceSchema = z.object({
+  boot_id: uuid,
+  guid,
+  generation: z.number().int().min(0),
+  native_generation: z.number().int().min(0).optional(),
+  snapshot: z.string().max(2000).optional(),
+  expires_at_ms: epochMs,
+});
+export type LeaseFence = z.infer<typeof LeaseFenceSchema>;
+
+const leaseName = z.string().min(1).max(40);
+
+export const PLAYER_CHAT_CHANNELS = ["say", "whisper", "party", "raid", "battleground", "general", "lfg"] as const;
+
+const questFields = {
+  // v2: the player's level and current xp when the quest changed state.
+  level: z.number().int().min(0).max(255).optional(),
+  xp: z.number().int().min(0).optional(),
+  lease_id: uuid.optional(),
+  witnesses: WitnessesSchema.optional(),
+};
+
 // ---------- events (engine -> sidecar) ---------------------------------------
 
 export const AdapterEventSchema = z.discriminatedUnion("kind", [
@@ -79,6 +123,20 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("adapter.hello"),
     adapter_version: z.number().int().min(1),
     features: z.array(z.string().max(40)).max(64).default([]),
+    // v2: minted once per world-server process (per Lua state on 3.3.5).
+    boot_id: uuid.optional(),
+    protocol: z.number().int().min(1).optional(),
+  }),
+  // v2: login, logout, and every 5 s for adapter.config.cohort_guids.
+  z.object({
+    kind: z.literal("actor.session"),
+    player: PlayerRefSchema,
+    soul_id: z.union([z.string().max(64), z.number().int()]).optional(),
+    online: z.boolean(),
+    generation: z.number().int().min(0),
+    // The bot engine's own body epoch; 0 when no bot AI drives the body.
+    native_generation: z.number().int().min(0).default(0),
+    observed_ms: epochMs,
   }),
   z.object({ kind: z.literal("player.login"), player: PlayerRefSchema }),
   z.object({ kind: z.literal("player.logout"), player: PlayerRefSchema }),
@@ -86,12 +144,14 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("player.level"),
     player: PlayerRefSchema,
     old_level: z.number().int().min(0).max(255),
+    witnesses: WitnessesSchema.optional(),
   }),
   z.object({
     kind: z.literal("player.kill_creature"),
     player: PlayerRefSchema,
     creature: CreatureRefSchema,
     rank: z.number().int().min(0).max(10).default(0),
+    witnesses: WitnessesSchema.optional(),
   }),
   z.object({ kind: z.literal("player.first_login"), player: PlayerRefSchema }),
   z.object({
@@ -108,26 +168,30 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("player.killed_by_creature"),
     player: PlayerRefSchema,
     creature: CreatureRefSchema.optional(),
+    witnesses: WitnessesSchema.optional(),
   }),
   z.object({
     kind: z.literal("player.killed_by_player"),
     player: PlayerRefSchema,
     killer: PlayerRefSchema,
+    witnesses: WitnessesSchema.optional(),
   }),
   z.object({
     kind: z.literal("player.quest_complete"),
     player: PlayerRefSchema,
     quest_id: z.number().int().min(0),
+    ...questFields,
   }),
   z.object({
     kind: z.literal("player.quest_accept"),
     player: PlayerRefSchema,
     quest_id: z.number().int().min(0),
+    ...questFields,
   }),
   z.object({
     kind: z.literal("player.chat"),
     player: PlayerRefSchema,
-    channel: z.enum(["say", "whisper", "party"]),
+    channel: z.enum(PLAYER_CHAT_CHANNELS),
     text: text.min(1),
     // Whisper receiver.
     target: PlayerRefSchema.optional(),
@@ -135,6 +199,13 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     group_context: PlayerbotGroupContextSchema.optional(),
     // Party chat: the other members' low guids.
     members: z.array(guid).max(40).optional(),
+    // v2: the speaker's selected unit (player low guid), group leadership,
+    // the engine's audience predicate, and family-defined observation fields.
+    selected_guid: guid.optional(),
+    speaker_is_leader: z.boolean().optional(),
+    audience: z.array(guid).max(80).optional(),
+    scope: z.string().max(40).optional(),
+    chat_observation: jsonObject.optional(),
   }),
   // A player's ".shop ..." / ".econ ..." command, already swallowed by the engine.
   z.object({ kind: z.literal("player.command"), player: PlayerRefSchema, text: text }),
@@ -168,6 +239,80 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     error: z.string().max(200).optional(),
     data: z.record(z.string(), z.unknown()).optional(),
   }),
+  // v2: a native lease changed phase. Exactly one per lease has terminal: true.
+  z.object({
+    kind: z.literal("lease.update"),
+    lease_id: uuid,
+    adapter: leaseName,
+    guid,
+    generation: z.number().int().min(0),
+    phase: z.string().min(1).max(40),
+    terminal: z.boolean(),
+    reason: z.string().max(200).optional(),
+    observed_at_ms: epochMs,
+    receipt: jsonObject.default({}),
+  }),
+  // v2 events below are schema only until their families land.
+  z.object({
+    kind: z.literal("duel.event"),
+    phase: z.enum(["requested", "started", "ended"]),
+    challenger: PlayerRefSchema,
+    target: PlayerRefSchema,
+    end_type: z.string().max(40).optional(),
+  }),
+  z.object({
+    kind: z.literal("player.loot_item"),
+    player: PlayerRefSchema,
+    item_guid: z.number().int().min(0),
+    entry: z.number().int().min(0),
+    count: z.number().int().min(0),
+    stack_count: z.number().int().min(0),
+    bag: z.number().int().min(0).max(255),
+    slot: z.number().int().min(0).max(255),
+  }),
+  z.object({
+    kind: z.literal("coordination.outcome"),
+    bot: PlayerRefSchema,
+    speaker: PlayerRefSchema,
+    correlation_id: z.string().max(64),
+    intent: z.string().max(40),
+    command: z.string().max(40),
+    outcome: z.string().max(40),
+    moved: z.boolean(),
+    in_combat: z.boolean(),
+    target_guid: z.number().int().min(0).optional(),
+    map: z.number().int().min(0),
+    instance: z.number().int().min(0),
+  }),
+  z.object({
+    kind: z.literal("coordination.witness"),
+    decision_id: z.string().max(64),
+    bot: PlayerRefSchema,
+    peer: PlayerRefSchema,
+    // The contract's `kind` field; renamed because `kind` is the event tag.
+    witness_kind: z.enum(["attack", "follow"]),
+    native_witness: jsonObject,
+  }),
+  z.object({
+    kind: z.literal("native.time"),
+    player: PlayerRefSchema,
+    rows: z.array(jsonObject).max(200),
+  }),
+  z.object({
+    kind: z.literal("chat.delivery"),
+    delivery_id: z.string().max(64).optional(),
+    decision_id: z.string().max(64).optional(),
+    outcome: z.string().max(40),
+    native_witness: jsonObject.optional(),
+  }),
+  z.object({
+    kind: z.literal("soul.observation"),
+    player: PlayerRefSchema,
+    // The reader kind (the contract's `kind`, renamed: `kind` is the event tag).
+    observation_kind: z.string().min(1).max(40),
+    observed_at_ms: epochMs,
+    data: jsonObject,
+  }),
 ]);
 export type AdapterEvent = z.infer<typeof AdapterEventSchema>;
 export type AdapterEventKind = AdapterEvent["kind"];
@@ -195,6 +340,8 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     soul_creature_guids: z.array(guid),
     poll_ms: z.number().int().min(100),
     snapshot_ms: z.number().int().min(1000),
+    // v2: bodies the engine reports actor.session for every 5 s.
+    cohort_guids: z.array(guid).max(5000).default([]),
   }),
   z.object({ kind: z.literal("unit.say"), unit: UnitTargetSchema, text: text.min(1) }),
   z.object({
@@ -283,6 +430,59 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     x: coord, y: coord, z: coord, o: coord,
   }),
   z.object({ kind: z.literal("world.despawn_object"), near_player: guid, guid }),
+  // ---------- v2 ----------
+  // Read-only native readers; acked, data is {[kind]: object}.
+  z.object({
+    kind: z.literal("soul.observe"),
+    guid,
+    generation: z.number().int().min(0),
+    kinds: z.array(z.string().min(1).max(40)).min(1).max(16),
+    params: jsonObject.optional(),
+  }),
+  z.object({
+    kind: z.literal("soul.lease.start"),
+    lease_id: uuid,
+    adapter: leaseName,
+    fence: LeaseFenceSchema,
+    params: jsonObject.default({}),
+  }),
+  z.object({
+    kind: z.literal("soul.lease.step"),
+    lease_id: uuid,
+    step: z.string().min(1).max(40),
+    params: jsonObject.default({}),
+    expires_at_ms: epochMs,
+  }),
+  z.object({ kind: z.literal("soul.lease.cancel"), lease_id: uuid, reason: z.string().max(200) }),
+  // v2 actions below are schema only until their families land.
+  z.object({
+    kind: z.literal("bot.directed_chat"),
+    bot: guid,
+    to: guid,
+    channel: z.enum(["say", "whisper"]),
+    text: text.min(1),
+    decision_id: z.string().max(64),
+    fence: jsonObject,
+  }),
+  z.object({
+    kind: z.literal("bot.group_chat"),
+    bot: guid,
+    channel: z.enum(["party", "raid", "battleground"]),
+    text: text.min(1),
+  }),
+  z.object({
+    kind: z.literal("bot.coordinate"),
+    bot: guid,
+    speaker: guid,
+    command: z.string().min(1).max(40),
+    decision_id: z.string().max(64).optional(),
+    binding: jsonObject.optional(),
+    expires_at_ms: epochMs.optional(),
+  }),
+  z.object({ kind: z.literal("group.set_leader"), group_of: guid, leader: guid, require: jsonObject.default({}) }),
+  z.object({ kind: z.literal("group.invite"), leader: guid, member: guid }),
+  z.object({ kind: z.literal("group.remove"), player: guid }),
+  z.object({ kind: z.literal("bot.duel_challenge"), bot: guid, target: guid, decision_id: z.string().max(64) }),
 ]);
 export type ActionBody = z.infer<typeof ActionBodySchema>;
 export type ActionKind = ActionBody["kind"];

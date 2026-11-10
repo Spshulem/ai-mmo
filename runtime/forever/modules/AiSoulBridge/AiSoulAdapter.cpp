@@ -41,11 +41,21 @@
 #include <rapidjson/writer.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <list>
+#include <random>
 #include <shared_mutex>
+
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+namespace Playerbot
+{
+// Defined by runtime/forever/patches/0002-playerbot-v2-bot-instance-serial.patch.
+std::uint64_t AiMmoBotInstanceSerial(BotId id);
+}
+#endif
 
 namespace AiSoul
 {
@@ -54,6 +64,11 @@ namespace
 {
 
 constexpr std::uint32_t kAdapterVersion      = 1;
+constexpr std::uint32_t kProtocolVersion     = 2;
+constexpr std::uint64_t kSessionMs           = 5000;
+constexpr std::uint64_t kLeaseTickMs         = 250;
+constexpr float         kWitnessRange        = 40.0f;
+constexpr std::size_t   kWitnessMax          = 20;
 constexpr std::size_t   kMaxBatch            = 32;
 constexpr std::size_t   kMaxOutbox           = 256;
 constexpr std::size_t   kMaxDelayed          = 512;
@@ -88,6 +103,33 @@ void Str(Writer& w, char const* key, std::string const& value)
     w.String(value.c_str(), static_cast<rapidjson::SizeType>(value.size()));
 }
 
+std::uint32_t TeamOf(Player const* p)
+{
+    return p->GetTeamId() == TEAM_HORDE ? 1u : 0u;
+}
+
+// Lowest phase id the body is in (0 = unphased); the Forever stand-in for 3.3.5's phase mask.
+std::uint32_t PhaseOf(WorldObject const* o)
+{
+    auto const& phases = o->GetPhaseShift().GetPhases();
+    return phases.empty() ? 0u : static_cast<std::uint32_t>(phases.begin()->Id);
+}
+
+std::string MintBootId()
+{
+    std::random_device rd;
+    std::mt19937_64 gen((static_cast<std::uint64_t>(rd()) << 32) ^ rd() ^
+                        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::uint64_t const a = gen();
+    std::uint64_t const b = gen();
+    char buf[37];
+    std::snprintf(buf, sizeof(buf), "%08x-%04x-4%03x-%04x-%012llx",
+                  static_cast<unsigned>(a >> 32), static_cast<unsigned>((a >> 16) & 0xFFFF),
+                  static_cast<unsigned>(a & 0x0FFF), static_cast<unsigned>(0x8000 | ((b >> 48) & 0x3FFF)),
+                  static_cast<unsigned long long>(b & 0xFFFFFFFFFFFFULL));
+    return buf;
+}
+
 void WritePlayerFields(Writer& w, Player const* p)
 {
     w.Key("guid");   w.Uint64(p->GetGUID().GetCounter());
@@ -102,6 +144,8 @@ void WritePlayerFields(Writer& w, Player const* p)
     w.Key("z");      w.Double(Finite(p->GetPositionZ()));
     w.Key("o");      w.Double(Finite(p->GetOrientation()));
     w.Key("is_bot"); w.Bool(IsBot(p));
+    w.Key("generation"); w.Uint(Adapter::Instance().GenerationOf(p->GetGUID().GetCounter()));
+    w.Key("team");   w.Uint(TeamOf(p));
 }
 
 void WritePlayer(Writer& w, char const* key, Player const* p)
@@ -110,6 +154,20 @@ void WritePlayer(Writer& w, char const* key, Player const* p)
     w.StartObject();
     WritePlayerFields(w, p);
     w.EndObject();
+}
+
+// v2 chat context: the speaker's selected player and group leadership.
+void WriteChatContext(Writer& w, Player const* p)
+{
+    ObjectGuid const target = p->GetTarget();
+    if (target.IsPlayer() && target.GetCounter())
+    {
+        w.Key("selected_guid"); w.Uint64(target.GetCounter());
+    }
+    if (Group const* g = p->GetGroup())
+    {
+        w.Key("speaker_is_leader"); w.Bool(g->IsLeader(p->GetGUID()));
+    }
 }
 
 void WriteCreatureFields(Writer& w, Creature const* c)
@@ -147,6 +205,67 @@ std::uint64_t GuidField(rapidjson::Value const& v, char const* key)
     return (it != v.MemberEnd() && it->value.IsUint64()) ? it->value.GetUint64() : 0;
 }
 
+// The member `key` as JSON text ("{}" when absent or not an object).
+std::string ObjectText(rapidjson::Value const& v, char const* key)
+{
+    auto it = v.FindMember(key);
+    if (it == v.MemberEnd() || !it->value.IsObject())
+        return "{}";
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    it->value.Accept(w);
+    return Finish(buf);
+}
+
+void RawObject(Writer& w, char const* key, std::string const& json)
+{
+    if (json.empty())
+        return;
+    w.Key(key);
+    w.RawValue(json.c_str(), json.size(), rapidjson::kObjectType);
+}
+
+// body reader: the generic v2 observation, same fields and snapshot on both realms.
+ReaderResult ReadBody(ReaderCall const& call)
+{
+    ReaderResult r;
+    Player* p = call.body;
+    if (!p)
+    {
+        r.ok = false;
+        r.error = "actor_unavailable";
+        return r;
+    }
+    std::uint32_t const map = p->GetMapId();
+    std::uint32_t const instance = p->GetInstanceId();
+    std::uint32_t const phase = PhaseOf(p);
+    bool const alive = p->IsAlive();
+    r.snapshot = BodySnapshot(map, instance, phase, alive, p->GetLevel());
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("observed_at_ms"); w.Uint64(call.now_ms);
+    Str(w, "snapshot", r.snapshot);
+    w.Key("map");       w.Uint(map);
+    w.Key("instance");  w.Uint(instance);
+    w.Key("phase");     w.Uint(phase);
+    w.Key("x");         w.Double(Finite(p->GetPositionX()));
+    w.Key("y");         w.Double(Finite(p->GetPositionY()));
+    w.Key("z");         w.Double(Finite(p->GetPositionZ()));
+    w.Key("o");         w.Double(Finite(p->GetOrientation()));
+    w.Key("alive");     w.Bool(alive);
+    w.Key("in_combat"); w.Bool(p->IsInCombat());
+    w.Key("moving");    w.Bool(p->isMoving());
+    w.Key("in_group");  w.Bool(p->GetGroup() != nullptr);
+    w.Key("level");     w.Uint(p->GetLevel());
+    w.Key("xp");        w.Uint(p->GetXP());
+    w.Key("money");     w.Uint64(p->GetMoney());
+    w.Key("team");      w.Uint(TeamOf(p));
+    w.EndObject();
+    r.json = Finish(buf);
+    return r;
+}
+
 } // namespace
 
 Adapter& Adapter::Instance()
@@ -167,11 +286,60 @@ void Adapter::Init(SidecarEndpoint const& endpoint)
         return;
 
     endpoint_ = endpoint;
+    if (bootId_.empty())
+    {
+        bootId_ = MintBootId();
+        RegisterBuiltins();
+    }
     stopping_.store(false, std::memory_order_release);
     worker_ = std::thread(&Adapter::WorkerLoop, this);
     enabled_.store(true, std::memory_order_release);
     nextHelloMs_ = 0;
-    TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] enabled; sidecar=http://{}:{}", endpoint_.host, endpoint_.port);
+    TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] enabled (protocol 2, boot {}); sidecar=http://{}:{}", bootId_,
+                endpoint_.host, endpoint_.port);
+}
+
+std::uint64_t Adapter::EpochMs()
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+std::uint32_t Adapter::GenerationOf(std::uint64_t guidLow)
+{
+    std::lock_guard<std::mutex> lk(identityMtx_);
+    // A body already online when the adapter started counts as its first login.
+    std::uint32_t& g = generations_[guidLow];
+    if (!g)
+        g = 1;
+    return g;
+}
+
+std::uint64_t Adapter::NativeGenerationOf(Player const* player)
+{
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+    if (player && IsBot(player))
+        return Playerbot::AiMmoBotInstanceSerial(player->GetGUID().GetCounter());
+#else
+    (void)player;
+#endif
+    return 0;
+}
+
+void Adapter::RegisterBuiltins()
+{
+    SoulProtocol::Hooks hooks;
+    hooks.find_body = [this](std::uint64_t guid) -> std::optional<BodyState> {
+        Player* p = FindPlayer(guid);
+        if (!p)
+            return std::nullopt;
+        return BodyState{ p, GenerationOf(guid), NativeGenerationOf(p) };
+    };
+    hooks.emit = [this](std::string ev) { Emit(std::move(ev)); };
+    hooks.log = [](std::string const& line) { TC_LOG_ERROR("server.worldserver", "[ai-soul-adapter] {}", line); };
+    protocol_.Configure(bootId_, std::move(hooks));
+    protocol_.RegisterReader("body", &ReadBody);
+    protocol_.RegisterLeaseAdapter("wait", WaitLease::Spec());
 }
 
 void Adapter::Shutdown()
@@ -233,6 +401,8 @@ void Adapter::Hello()
     w.StartObject();
     w.Key("kind"); w.String("adapter.hello");
     w.Key("adapter_version"); w.Uint(kAdapterVersion);
+    Str(w, "boot_id", bootId_);
+    w.Key("protocol"); w.Uint(kProtocolVersion);
     w.Key("features");
     w.StartArray();
     for (char const* feature : kFeatures)
@@ -318,6 +488,27 @@ void Adapter::OnWorldUpdate(std::uint64_t nowMs)
     {
         Snapshot();
         nextSnapshotMs_ = nowMs + snapshotMs_;
+    }
+    {
+        // Login sessions go out one tick late so PlayerbotV2 has registered the BotAI.
+        std::vector<std::uint64_t> logins;
+        {
+            std::lock_guard<std::mutex> lk(identityMtx_);
+            logins.swap(pendingLoginSessions_);
+        }
+        for (std::uint64_t guid : logins)
+            if (Player* p = FindPlayer(guid))
+                EmitSession(p, true);
+    }
+    if (configured_ && nowMs >= nextSessionMs_)
+    {
+        CohortSessions();
+        nextSessionMs_ = nowMs + kSessionMs;
+    }
+    if (protocol_.Active() > 0 && nowMs >= nextLeaseTickMs_)
+    {
+        protocol_.Tick(EpochMs());
+        nextLeaseTickMs_ = nowMs + kLeaseTickMs;
     }
     if (!eventsInFlight_ && nowMs >= nextFlushMs_)
     {
@@ -441,17 +632,31 @@ void Adapter::Execute(std::string const& actionJson)
 
     char const* error = nullptr;
     std::string resultData;
+    std::string v2Error;  // owns `error` for v2 actions
     if (kind == "adapter.config")
     {
-        soulCreatures_.clear();
-        if (auto it = a.FindMember("soul_creature_guids"); it != a.MemberEnd() && it->value.IsArray())
-            for (auto const& g : it->value.GetArray())
-                if (g.IsUint64())
-                    soulCreatures_.insert(g.GetUint64());
+        std::size_t soulCount = 0;
+        {
+            std::lock_guard<std::mutex> lk(soulMtx_);
+            soulCreatures_.clear();
+            if (auto it = a.FindMember("soul_creature_guids"); it != a.MemberEnd() && it->value.IsArray())
+                for (auto const& g : it->value.GetArray())
+                    if (g.IsUint64())
+                        soulCreatures_.insert(g.GetUint64());
+            soulCount = soulCreatures_.size();
+        }
+        {
+            std::lock_guard<std::mutex> lk(identityMtx_);
+            cohort_.clear();
+            if (auto it = a.FindMember("cohort_guids"); it != a.MemberEnd() && it->value.IsArray())
+                for (auto const& g : it->value.GetArray())
+                    if (g.IsUint64())
+                        cohort_.insert(g.GetUint64());
+        }
         pollMs_     = static_cast<std::uint32_t>(std::clamp(NumberField(a, "poll_ms", 500.0), 100.0, 10000.0));
         snapshotMs_ = static_cast<std::uint32_t>(std::clamp(NumberField(a, "snapshot_ms", 5000.0), 1000.0, 60000.0));
         if (!configured_)
-            TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] configured: {} soul creatures", soulCreatures_.size());
+            TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] configured: {} soul creatures", soulCount);
         configured_ = true;
     }
     else if (kind == "unit.say")
@@ -679,11 +884,72 @@ void Adapter::Execute(std::string const& actionJson)
         else
             go->Delete();
     }
+    else if (kind == "soul.observe")
+    {
+        std::vector<std::string> kinds;
+        if (auto it = a.FindMember("kinds"); it != a.MemberEnd() && it->value.IsArray())
+            for (auto const& k : it->value.GetArray())
+                if (k.IsString())
+                    kinds.emplace_back(k.GetString());
+        auto gen = a.FindMember("generation");
+        ProtocolResult const r = protocol_.Observe(
+            GuidField(a, "guid"),
+            (gen != a.MemberEnd() && gen->value.IsUint()) ? gen->value.GetUint() : 0u,
+            kinds, ObjectText(a, "params"), EpochMs());
+        v2Error = r.error;
+        resultData = r.data_json;
+        if (!r.ok)
+            error = v2Error.c_str();
+    }
+    else if (kind == "soul.lease.start")
+    {
+        LeaseStart start;
+        start.lease_id = StringField(a, "lease_id");
+        start.adapter = StringField(a, "adapter");
+        start.params_json = ObjectText(a, "params");
+        if (auto f = a.FindMember("fence"); f != a.MemberEnd() && f->value.IsObject())
+        {
+            rapidjson::Value const& fence = f->value;
+            start.boot_id = StringField(fence, "boot_id");
+            start.guid = GuidField(fence, "guid");
+            auto gen = fence.FindMember("generation");
+            start.generation = (gen != fence.MemberEnd() && gen->value.IsUint()) ? gen->value.GetUint() : 0u;
+            if (auto n = fence.FindMember("native_generation"); n != fence.MemberEnd() && n->value.IsUint64())
+                start.native_generation = n->value.GetUint64();
+            if (auto snap = fence.FindMember("snapshot"); snap != fence.MemberEnd() && snap->value.IsString())
+                start.snapshot = std::string(snap->value.GetString());
+            start.expires_at_ms = GuidField(fence, "expires_at_ms");
+        }
+        ProtocolResult const r = protocol_.Start(start, EpochMs());
+        v2Error = r.error;
+        resultData = r.data_json;
+        if (!r.ok)
+            error = v2Error.c_str();
+    }
+    else if (kind == "soul.lease.step")
+    {
+        ProtocolResult const r = protocol_.Step(StringField(a, "lease_id"), StringField(a, "step"), ObjectText(a, "params"),
+                                                GuidField(a, "expires_at_ms"), EpochMs());
+        v2Error = r.error;
+        resultData = r.data_json;
+        if (!r.ok)
+            error = v2Error.c_str();
+    }
+    else if (kind == "soul.lease.cancel")
+    {
+        ProtocolResult const r = protocol_.Cancel(StringField(a, "lease_id"), StringField(a, "reason"), EpochMs());
+        v2Error = r.error;
+        resultData = r.data_json;
+        if (!r.ok)
+            error = v2Error.c_str();
+    }
     else
         error = "unsupported_action";
 
     if (ack && !id.empty())
         Report(id, error == nullptr, error, resultData);
+    // A lease's action.result goes out before its first lease.update.
+    protocol_.FlushDeferred(EpochMs());
 }
 
 // ---------- world snapshot (world thread) ------------------------------------
@@ -747,7 +1013,12 @@ void Adapter::Snapshot()
 
     w.Key("creatures");
     w.StartArray();
-    if (!soulCreatures_.empty())
+    std::unordered_set<std::uint64_t> soulCreatures;
+    {
+        std::lock_guard<std::mutex> lk(soulMtx_);
+        soulCreatures = soulCreatures_;
+    }
+    if (!soulCreatures.empty())
     {
         std::unordered_set<std::uint64_t> seen;
         for (Player* p : humans)
@@ -759,7 +1030,7 @@ void Adapter::Snapshot()
             for (Creature* c : nearby)
             {
                 std::uint64_t const spawn = c->GetSpawnId();
-                if (!spawn || !soulCreatures_.count(spawn) || !seen.insert(spawn).second)
+                if (!spawn || !soulCreatures.count(spawn) || !seen.insert(spawn).second)
                     continue;
                 IndexCreature(c);
                 Position const& home = c->GetHomePosition();
@@ -779,12 +1050,113 @@ void Adapter::Snapshot()
     Emit(Finish(buf));
 }
 
+// ---------- sessions + witnesses ----------------------------------------------
+
+void Adapter::EmitSession(Player* player, bool online)
+{
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("kind"); w.String("actor.session");
+    WritePlayer(w, "player", player);
+    w.Key("online"); w.Bool(online);
+    w.Key("generation"); w.Uint(GenerationOf(player->GetGUID().GetCounter()));
+    w.Key("native_generation"); w.Uint64(NativeGenerationOf(player));
+    w.Key("observed_ms"); w.Uint64(EpochMs());
+    w.EndObject();
+    Emit(Finish(buf));
+}
+
+void Adapter::CohortSessions()
+{
+    std::vector<std::uint64_t> cohort;
+    {
+        std::lock_guard<std::mutex> lk(identityMtx_);
+        cohort.assign(cohort_.begin(), cohort_.end());
+    }
+    for (std::uint64_t guid : cohort)
+        if (Player* p = FindPlayer(guid))
+            EmitSession(p, true);
+}
+
+// Witnesses are collected for humans and cohort bodies only; the rest of the bot
+// population's kills would cost a grid search each for nobody's memory.
+bool Adapter::Witnessed(Player const* player) const
+{
+    if (!player)
+        return false;
+    if (!IsBot(player))
+        return true;
+    std::lock_guard<std::mutex> lk(identityMtx_);
+    return cohort_.count(player->GetGUID().GetCounter()) != 0;
+}
+
+// Bots within 40 yd in the same map instance and phase, and soul creatures (DB
+// spawn ids), 20 of each, as lua/scripts/soul_observe.lua collects them on 3.3.5.
+std::string Adapter::WitnessesJson(Player* player) const
+{
+    if (!Witnessed(player) || !player->IsInWorld())
+        return {};
+    std::list<Player*> players;
+    Trinity::AllWorldObjectsInRange playerCheck(player, kWitnessRange);
+    Trinity::PlayerListSearcher<Trinity::AllWorldObjectsInRange> playerSearcher(player, players, playerCheck);
+    Cell::VisitWorldObjects(player, playerSearcher, kWitnessRange);
+    std::list<Creature*> creatures;
+    Trinity::AllWorldObjectsInRange creatureCheck(player, kWitnessRange);
+    Trinity::CreatureListSearcher<Trinity::AllWorldObjectsInRange> creatureSearcher(player, creatures, creatureCheck);
+    Cell::VisitGridObjects(player, creatureSearcher, kWitnessRange);
+
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("captured_at_ms"); w.Uint64(EpochMs());
+    w.Key("instance"); w.Uint(player->GetInstanceId());
+    w.Key("phase"); w.Uint(PhaseOf(player));
+    w.Key("character_guids");
+    w.StartArray();
+    std::size_t n = 0;
+    for (Player* other : players)
+    {
+        if (n >= kWitnessMax)
+            break;
+        if (other == player || !other->IsInWorld() || !IsBot(other) || other->GetInstanceId() != player->GetInstanceId())
+            continue;
+        w.Uint64(other->GetGUID().GetCounter());
+        ++n;
+    }
+    w.EndArray();
+    w.Key("creature_guids");
+    w.StartArray();
+    n = 0;
+    {
+        std::lock_guard<std::mutex> lk(soulMtx_);
+        for (Creature* c : creatures)
+        {
+            if (n >= kWitnessMax)
+                break;
+            std::uint64_t const spawn = c->GetSpawnId();
+            if (!spawn || !c->IsInWorld() || !soulCreatures_.count(spawn))
+                continue;
+            w.Uint64(spawn);
+            ++n;
+        }
+    }
+    w.EndArray();
+    w.EndObject();
+    return Finish(buf);
+}
+
 // ---------- engine events (map threads) --------------------------------------
 
 void Adapter::OnLogin(Player* player, bool firstLogin)
 {
     if (!Enabled() || !player)
         return;
+    {
+        std::lock_guard<std::mutex> lk(identityMtx_);
+        ++generations_[player->GetGUID().GetCounter()];
+        pendingLoginSessions_.push_back(player->GetGUID().GetCounter());
+    }
     for (char const* kind : { "player.login", firstLogin && !IsBot(player) ? "player.first_login" : nullptr })
     {
         if (!kind)
@@ -810,6 +1182,7 @@ void Adapter::OnLogout(Player* player)
     WritePlayer(w, "player", player);
     w.EndObject();
     Emit(Finish(buf));
+    EmitSession(player, false);
 }
 
 void Adapter::OnLevelChanged(Player* player, std::uint8_t oldLevel)
@@ -822,6 +1195,7 @@ void Adapter::OnLevelChanged(Player* player, std::uint8_t oldLevel)
     w.Key("kind"); w.String("player.level");
     WritePlayer(w, "player", player);
     w.Key("old_level"); w.Uint(oldLevel);
+    RawObject(w, "witnesses", WitnessesJson(player));
     w.EndObject();
     Emit(Finish(buf));
 }
@@ -840,6 +1214,7 @@ void Adapter::OnCreatureKill(Player* killer, Creature* killed)
     WriteCreatureFields(w, killed);
     w.EndObject();
     w.Key("rank"); w.Uint(killed->isWorldBoss() ? 3 : killed->IsElite() ? 1 : 0);
+    RawObject(w, "witnesses", WitnessesJson(killer));
     w.EndObject();
     Emit(Finish(buf));
 }
@@ -860,6 +1235,7 @@ void Adapter::OnPlayerKilledByCreature(Creature* killer, Player* killed)
         WriteCreatureFields(w, killer);
         w.EndObject();
     }
+    RawObject(w, "witnesses", WitnessesJson(killed));
     w.EndObject();
     Emit(Finish(buf));
 }
@@ -874,6 +1250,7 @@ void Adapter::OnPvpKill(Player* killer, Player* killed)
     w.Key("kind"); w.String("player.killed_by_player");
     WritePlayer(w, "player", killed);
     WritePlayer(w, "killer", killer);
+    RawObject(w, "witnesses", WitnessesJson(killed));
     w.EndObject();
     Emit(Finish(buf));
 }
@@ -894,6 +1271,9 @@ void Adapter::OnQuestStatusChange(Player* player, std::uint32_t questId)
     w.Key("kind"); w.String(kind);
     WritePlayer(w, "player", player);
     w.Key("quest_id"); w.Uint(questId);
+    w.Key("level"); w.Uint(player->GetLevel());
+    w.Key("xp"); w.Uint(player->GetXP());
+    RawObject(w, "witnesses", WitnessesJson(player));
     w.EndObject();
     Emit(Finish(buf));
 }
@@ -910,6 +1290,7 @@ void Adapter::OnChat(Player* player, char const* channel, std::string const& tex
     WritePlayer(w, "player", player);
     w.Key("channel"); w.String(channel);
     Str(w, "text", trimmed);
+    WriteChatContext(w, player);
     if (target)
     {
         WritePlayer(w, "target", target);
@@ -944,6 +1325,7 @@ void Adapter::OnPartyChat(Player* player, std::string const& text, Group const* 
     WritePlayer(w, "player", player);
     w.Key("channel"); w.String("party");
     Str(w, "text", trimmed);
+    WriteChatContext(w, player);
     w.Key("members");
     w.StartArray();
     if (group)

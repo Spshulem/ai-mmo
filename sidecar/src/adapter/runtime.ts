@@ -30,6 +30,11 @@ export interface AdapterContext {
   sleep(ms: number): Promise<void>;
   /** Whether this core hands `feature` to the sidecar. */
   has(feature: string): boolean;
+  /**
+   * A context whose emits always go to the poll queue. Use it for actions sent
+   * after the current request has been answered (lease steps, timers).
+   */
+  queued(): AdapterContext;
 }
 
 export interface RuntimeOptions {
@@ -156,6 +161,9 @@ export class AdapterRuntime {
       has(feature) {
         const owned = runtime.features.get(core);
         return !owned || owned.has(feature);
+      },
+      queued() {
+        return runtime.context(core, null);
       },
     };
   }
