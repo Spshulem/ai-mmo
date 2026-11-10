@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {RendezvousScopeSchema,type RendezvousScope} from './rendezvous.ts';
+import {parseCoreDialect,resolveCoreDialect} from '../core-dialect.ts';
 
 export interface LivingWorldConfig {enabled:boolean;execution:false;cohort:number[];nativeEvidence?:boolean;meetingRendezvous?:boolean;abandonmentTrialId?:string;cancellationTrialId?:string;cancellationRelease?:boolean;questRendezvous?:boolean;resumptionTrialId?:string;trainingTrialId?:string;purchaseTrialId?:string;productionTrialId?:string;materialTradeTrialId?:string;materialTradeCharactersSchema?:string;materialTradePriceCopper?:number;rendezvousScope?:RendezvousScope}
 export function livingWorldConfig(source: Record<string, string | undefined> = process.env):LivingWorldConfig {
@@ -31,8 +32,12 @@ export function livingWorldConfig(source: Record<string, string | undefined> = p
   const productionTrialId=source.LIVING_WORLD_PRODUCTION_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_PRODUCTION_TRIAL_ID):undefined;
   if(productionTrialId&&!nativeEvidence)throw new Error('crafting trial requires native evidence and an explicit cohort');
   const materialTradeTrialId=source.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID?z.string().uuid().parse(source.LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID):undefined;
-  const materialTradeCharactersSchema=source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA?
-    z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).parse(source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA):undefined;
+  // 3.3.5 names the characters schema explicitly. WoW Forever derives it from the core dialect (AI_MMO_CHARACTERS_DB,
+  // default `characters`), so the shared .env's 3.3.5 value never reaches the Forever trade verifier.
+  const charactersSchemaSource=source.LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA||
+    (parseCoreDialect(source.AI_MMO_CORE_DIALECT,'acore')==='forever'?resolveCoreDialect(source).schemas.characters:undefined);
+  const materialTradeCharactersSchema=charactersSchemaSource?
+    z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).parse(charactersSchemaSource):undefined;
   const materialTradePriceCopper=source.LIVING_WORLD_MATERIAL_TRADE_PRICE_COPPER?
     z.coerce.number().int().nonnegative().max(2147483647).parse(source.LIVING_WORLD_MATERIAL_TRADE_PRICE_COPPER):undefined;
   if(materialTradeTrialId&&(!nativeEvidence||cohort.length<2||!materialTradeCharactersSchema))throw new Error('material trade requires native evidence, two enrolled souls and an explicit character schema');
