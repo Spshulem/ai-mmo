@@ -5,17 +5,11 @@ const luaRoot = new URL("../../lua/scripts/", import.meta.url);
 describe("active soul Lua async contracts", () => {
   test("keeps every active soul/social timer and event hook off synchronous curl", async () => {
     const activeSources = [
+      "01_soul_adapter.lua",
       "bot_alive_chat.lua",
       "bot_social.lua",
-      "npc_chat.lua",
       "playerbot_bridge.lua",
-      "soul_chatter.lua",
-      "soul_decide.lua",
-      "soul_jobs.lua",
       "soul_observe.lua",
-      "soul_trade.lua",
-      "world_events.lua",
-      "world_presence.lua",
     ];
 
     for (const file of activeSources) {
@@ -34,20 +28,12 @@ describe("active soul Lua async contracts", () => {
     expect(social).toContain("find_playerbot_soul_async");
     expect(social).toContain("ResolvePlayer");
 
-    const chatter = await Bun.file(new URL("soul_chatter.lua", luaRoot)).text();
-    expect(chatter).toContain("MAX_CHATTER_INFLIGHT");
-    expect(chatter).toContain("chatterInflight");
-    expect(chatter).toContain("IsLiveCreature");
 
-    const decide = await Bun.file(new URL("soul_decide.lua", luaRoot)).text();
-    expect(decide).toContain("MAX_DECISIONS_INFLIGHT");
-    expect(decide).toContain("decisionInflight");
-    expect(decide).toContain("conversationInflight");
-    expect(decide).toContain("approachChatInflight");
-    expect(decide).toContain("IsLiveCreature");
-
-    const jobs = await Bun.file(new URL("soul_jobs.lua", luaRoot)).text();
-    expect(jobs).toContain("EMOTE_INFLIGHT");
-    expect(jobs).toContain("sidecar_post_async");
+    // NPC-soul chatter, decisions, and job emotes run in the sidecar adapter;
+    // the Lua side only polls and executes bounded actions.
+    const adapter = await Bun.file(new URL("01_soul_adapter.lua", luaRoot)).text();
+    expect(adapter).toContain("local MAX_OUTBOX = 256");
+    expect(adapter).toContain("if A.sending or #A.outbox == 0 then return end");
+    expect(adapter).toContain("if A.polling or not A.configured then return end");
   });
 });

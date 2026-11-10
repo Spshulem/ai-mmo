@@ -23,6 +23,8 @@ import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
 import { inspectorRoute } from "./routes/inspector.ts";
 import { populationRoute } from "./routes/population.ts";
+import { isWorldEmpty, worldPresenceRoute } from "./routes/world-presence.ts";
+import { adapterRoute } from "./adapter/route.ts";
 import { createLivingWorldRoute } from "./routes/living-world.ts";
 import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
@@ -69,6 +71,7 @@ app.route("/playerbot", playerbotRoute);
 app.route("/soul/authority", createAuthorityRoute());
 app.route("/soul/life", createContinuousLifeRoute());
 app.route("/economy", economyRoute);
+app.route("/adapter/v1", adapterRoute);
 // Specific runtime identities must be mounted before the general v2 route;
 // they use a separate runtime token and must not pass through two auth layers.
 // The process-level gate is the production kill switch: when it is off, none
@@ -82,27 +85,7 @@ if (process.env.RTS_V2_ENABLED === "1") {
 app.route("/rts/ops", rtsOpsRoute);
 app.route("/reflect", reflectRoute);
 
-// Pause-when-empty: Eluna posts login/logout events to /world/players, we
-// keep an in-memory count, and skip the reflection cron when zero players
-// are online. The npc/talk and other inbound routes still run if hit (a
-// player must be online to /say to a soul anyway), so we don't gate those.
-import { Hono as Hono2 } from "hono";
-const playersRoute = new Hono2();
-let onlinePlayerCount = 0;
-playersRoute.post("/login", async (c) => {
-  onlinePlayerCount += 1;
-  return c.json({ online: onlinePlayerCount });
-});
-playersRoute.post("/logout", async (c) => {
-  onlinePlayerCount = Math.max(0, onlinePlayerCount - 1);
-  return c.json({ online: onlinePlayerCount });
-});
-playersRoute.get("/", async (c) => c.json({ online: onlinePlayerCount }));
-app.route("/world/players", playersRoute);
-
-export function isWorldEmpty(): boolean {
-  return onlinePlayerCount === 0;
-}
+app.route("/world/players", worldPresenceRoute);
 
 // Reflection cron — every 10 minutes runs reflection on any (player, soul)
 // pair with new memory since the last insight update. The MAX_PAIRS cap
