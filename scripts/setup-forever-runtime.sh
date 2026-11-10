@@ -17,6 +17,7 @@ PATCH_FILES=(
   "$PATCH_DIR/0003-playerbot-v2-soul-command-gate.patch"
   "$PATCH_DIR/0004-playerbot-v2-soul-coordination-time.patch"
   "$PATCH_DIR/0005-playerbot-v2-soul-lease.patch"
+  "$PATCH_DIR/0011-playerbot-v2-soul-trade-commit-witness.patch"
 )
 MODULE_SRC_DIR="$PROJECT_ROOT/runtime/forever/modules/AiSoulBridge"
 DOCKERFILE_SRC="$PROJECT_ROOT/runtime/forever/Dockerfile"
@@ -78,6 +79,9 @@ PATCHED_FILES=(
   "src/server/game/Entities/Unit/Unit.cpp"
   "src/server/game/Spells/Spell.h"
   "src/server/game/Spells/Spell.cpp"
+  "src/modules/PlayerbotV2/Api/PlayerbotAPI.h"
+  "src/server/game/Entities/Player/TradeData.h"
+  "src/server/game/Handlers/TradeHandler.cpp"
 )
 
 MODULE_FILES=(
@@ -109,6 +113,9 @@ MODULE_FILES=(
   "AiSoulBridge.h"
   "AiSoulBridge.cpp"
   "AiSoulBridgeScripts.cpp"
+  "AiSoulMaterialTradeCore.h"
+  "AiSoulMaterialTrade.h"
+  "AiSoulMaterialTrade.cpp"
   "conf/ai_soul_bridge.conf.dist"
   "conf/zz-ai-soul-bridge.conf"
 )

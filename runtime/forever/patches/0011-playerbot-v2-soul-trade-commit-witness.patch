@@ -1,0 +1,218 @@
+diff --git a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+index 9394f65..4cfe7ff 100644
+--- a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
++++ b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+@@ -5092,6 +5092,69 @@ Result API::trade_with(ObjectGuid owner, bool gift_ok)
+     return TradeShop::Step(p_, mine, his, gift_ok);
+ }
+ 
++Result API::propose_trade(ObjectGuid partner)
++{
++    if (!p_ || !p_->GetSession()) return Result::Other;
++    WorldPacket data(CMSG_INITIATE_TRADE);
++    data << partner;
++    WorldPackets::Trade::InitiateTrade initiate(std::move(data));
++    initiate.Read();
++    p_->GetSession()->HandleInitiateTradeOpcode(initiate);
++    TradeData* mine = p_->GetTradeData();
++    Player* trader = mine ? mine->GetTrader() : nullptr;
++    return trader && trader->GetGUID() == partner && trader->GetTradeData() && trader->GetTradeData()->GetTrader() == p_
++        ? Result::Ok : Result::ServerRefused;
++}
++
++Result API::open_trade()
++{
++    if (!p_ || !p_->GetSession()) return Result::Other;
++    if (!p_->GetTradeData()) return Result::Locked;
++    WorldPacket data(CMSG_BEGIN_TRADE);
++    WorldPackets::Trade::BeginTrade begin(std::move(data));
++    begin.Read();
++    p_->GetSession()->HandleBeginTradeOpcode(begin);
++    return Result::Ok;
++}
++
++Result API::set_trade_item(uint8 trade_slot, uint8 bag, uint8 slot)
++{
++    if (!p_ || !p_->GetSession()) return Result::Other;
++    if (!p_->GetTradeData()) return Result::Locked;
++    WorldPacket data(CMSG_SET_TRADE_ITEM, 3);
++    data << uint8(trade_slot) << uint8(bag) << uint8(slot);
++    WorldPackets::Trade::SetTradeItem item(std::move(data));
++    item.Read();
++    p_->GetSession()->HandleSetTradeItemOpcode(item);
++    return Result::Ok;
++}
++
++Result API::set_trade_gold(uint64 copper)
++{
++    if (!p_ || !p_->GetSession()) return Result::Other;
++    if (!p_->GetTradeData()) return Result::Locked;
++    WorldPacket data(CMSG_SET_TRADE_GOLD, 8);
++    data << uint64(copper);
++    WorldPackets::Trade::SetTradeGold gold(std::move(data));
++    gold.Read();
++    p_->GetSession()->HandleSetTradeGoldOpcode(gold);
++    return Result::Ok;
++}
++
++Result API::accept_trade()
++{
++    if (!p_ || !p_->GetSession()) return Result::Other;
++    TradeData* mine = p_->GetTradeData();
++    TradeData* his = mine ? mine->GetTraderData() : nullptr;
++    if (!mine || !his) return Result::Locked;
++    WorldPacket data(CMSG_ACCEPT_TRADE, 4);
++    data << uint32(his->GetServerStateIndex());
++    WorldPackets::Trade::AcceptTrade accept(std::move(data));
++    accept.Read();
++    p_->GetSession()->HandleAcceptTradeOpcode(accept);
++    return Result::Ok;
++}
++
+ Result API::accept_group_invite()
+ {
+     if (!p_) return Result::Other;
+diff --git a/src/modules/PlayerbotV2/Api/PlayerbotAPI.h b/src/modules/PlayerbotV2/Api/PlayerbotAPI.h
+index e7f7e43..575d63d 100644
+--- a/src/modules/PlayerbotV2/Api/PlayerbotAPI.h
++++ b/src/modules/PlayerbotV2/Api/PlayerbotAPI.h
+@@ -404,6 +404,17 @@ public:
+     // One step of a trade window with `partner`: gifts for the owner / group mates (`gift_ok`), otherwise buying and selling at the
+     // fair price (BotTrade.h). Called every tick while the window is open.
+     Result trade_with(ObjectGuid partner, bool gift_ok);
++    // AI MMO soul trade (patch 0011): one exact trade a soul lease authorized, driven through the normal trade opcode
++    // handlers as the two clients would send them, never by moving items or money directly. propose_trade =
++    // CMSG_INITIATE_TRADE to `partner` (Ok when both windows name each other afterwards); open_trade = CMSG_BEGIN_TRADE
++    // from the proposed side; set_trade_item = CMSG_SET_TRADE_ITEM (inventory bag/slot into trade slot); set_trade_gold =
++    // CMSG_SET_TRADE_GOLD; accept_trade = CMSG_ACCEPT_TRADE at the partner's current server state index. Locked = no
++    // open trade. Each step returns once its handler ran; the caller checks the window itself.
++    Result propose_trade(ObjectGuid partner);
++    Result open_trade();
++    Result set_trade_item(uint8 trade_slot, uint8 bag, uint8 slot);
++    Result set_trade_gold(uint64 copper);
++    Result accept_trade();
+ 
+     // Accept (or decline) a pending battleground invite popup. Mirrors
+     // HandleBattleFieldPortOpcode's accept-invite branch end-to-end:
+diff --git a/src/server/game/Entities/Player/TradeCommitWitness.h b/src/server/game/Entities/Player/TradeCommitWitness.h
+new file mode 100644
+index 0000000..2151300
+--- /dev/null
++++ b/src/server/game/Entities/Player/TradeCommitWitness.h
+@@ -0,0 +1,38 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ */
++
++#ifndef TradeCommitWitness_h__
++#define TradeCommitWitness_h__
++
++#include <atomic>
++
++// AI MMO trade commit witness (runtime/forever/patches/0011): the observation of one trade's
++// inventory and gold save transaction. Not permission to trade, proof of exact terms, or earning
++// provenance. Attached before either side accepts (TradeData::ObserveCommit); the accept handler
++// commits the trade's save asynchronously and completes it from the transaction callback. An
++// abandoned callback (the session went away first) intentionally stays Pending: neither logout
++// nor a timeout proves failure. No TradeData or Player pointer is retained.
++class TradeCommitWitness
++{
++public:
++    enum class State { Pending, Committed, Failed };
++
++    State Read() const { return _state.load(); }
++
++    void Complete(bool committed)
++    {
++        State expected = State::Pending;
++        _state.compare_exchange_strong(expected, committed ? State::Committed : State::Failed);
++    }
++
++private:
++    std::atomic<State> _state{ State::Pending };
++};
++
++#endif // TradeCommitWitness_h__
+diff --git a/src/server/game/Entities/Player/TradeData.h b/src/server/game/Entities/Player/TradeData.h
+index f9725a1..fa9b669 100644
+--- a/src/server/game/Entities/Player/TradeData.h
++++ b/src/server/game/Entities/Player/TradeData.h
+@@ -19,6 +19,8 @@
+ #define TradeData_h__
+ 
+ #include "ObjectGuid.h"
++#include "TradeCommitWitness.h"
++#include <memory>
+ 
+ enum TradeSlots
+ {
+@@ -73,6 +75,18 @@ public:
+     bool IsAwaitingProposerBusy() const { return _awaitingProposerBusy; }
+     void SetAwaitingProposerBusy(bool state) { _awaitingProposerBusy = state; }
+ 
++    // AI MMO: witness this trade's save transaction. Only before either side accepted: a late observer cannot tell which
++    // transaction or terms were accepted. Shared by the accept handler's transaction callback (TradeCommitWitness.h).
++    std::shared_ptr<TradeCommitWitness const> ObserveCommit()
++    {
++        if (_accepted || _acceptProccess || (GetTraderData() && GetTraderData()->IsAccepted()))
++            return {};
++        if (!_commitWitness)
++            _commitWitness = std::make_shared<TradeCommitWitness>();
++        return _commitWitness;
++    }
++    std::shared_ptr<TradeCommitWitness> const& GetCommitWitness() const { return _commitWitness; }
++
+ private:
+     void Update(bool for_trader = true) const;
+ 
+@@ -94,6 +108,8 @@ private:
+ 
+     bool       _awaitingProposerBusy = false;
+ 
++    std::shared_ptr<TradeCommitWitness> _commitWitness;
++
+     uint64     _serial;
+     static inline uint64 s_serialCounter = 0;
+ };
+diff --git a/src/server/game/Handlers/TradeHandler.cpp b/src/server/game/Handlers/TradeHandler.cpp
+index 420f9f7..66f13a1 100644
+--- a/src/server/game/Handlers/TradeHandler.cpp
++++ b/src/server/game/Handlers/TradeHandler.cpp
+@@ -546,6 +546,9 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPackets::Trade::AcceptTrade& acc
+             his_spell->prepare(his_targets);
+ 
+         // cleanup
++        // AI MMO: keep only the witnesses for the asynchronous save callback, never TradeData / Player pointers.
++        std::shared_ptr<TradeCommitWitness> myWitness = my_trade->GetCommitWitness();
++        std::shared_ptr<TradeCommitWitness> hisWitness = his_trade->GetCommitWitness();
+         clearAcceptTradeMode(my_trade, his_trade);
+         delete _player->m_trade;
+         _player->m_trade = nullptr;
+@@ -556,7 +559,21 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPackets::Trade::AcceptTrade& acc
+         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+         _player->SaveInventoryAndGoldToDB(trans);
+         trader->SaveInventoryAndGoldToDB(trans);
+-        CharacterDatabase.CommitTransaction(trans);
++        if (myWitness || hisWitness)
++        {
++            // A witnessed trade's save completes its witness; TRADE_STATUS_COMPLETE below is client protocol, not proof
++            // of persistence. Session loss may discard the callback: the witness then stays Pending.
++            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(trans)).AfterComplete(
++                [myWitness, hisWitness](bool committed)
++                {
++                    if (myWitness)
++                        myWitness->Complete(committed);
++                    if (hisWitness)
++                        hisWitness->Complete(committed);
++                });
++        }
++        else
++            CharacterDatabase.CommitTransaction(trans);
+ 
+         info.Status = TRADE_STATUS_COMPLETE;
+         trader->GetSession()->SendTradeStatus(info);

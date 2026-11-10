@@ -7,6 +7,7 @@
 #include "AiSoulCoordination.h"
 #include "AiSoulNativeTime.h"
 #include "AiSoulSnapshots.h"
+#include "AiSoulMaterialTrade.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
@@ -88,6 +89,7 @@ constexpr char const* kFeatures[] = {
     "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
     "bot_chat", "group", "social", "public_chat", "population", "program", "economy", "social_callout",
     "coordination", "native_time", "activity_audit",
+    "material_trade",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -356,6 +358,7 @@ void Adapter::RegisterBuiltins()
     Coordination::Register(*this);
     NativeTime::Register(*this);
     Snapshots::Register(*this);
+    RegisterMaterialTradeFamily(protocol_);
 }
 
 void Adapter::RegisterAction(std::string kind, ActionHandler handler)

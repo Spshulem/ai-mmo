@@ -21,6 +21,7 @@ add_library(ai-soul-bridge STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulCoordination.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulNativeTime.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulSnapshots.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulMaterialTrade.cpp
 )
 
 target_include_directories(ai-soul-bridge
