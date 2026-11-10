@@ -1,4 +1,5 @@
 import {z} from "zod";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 const uint=z.number().int().min(0).max(0xffffffff),id=uint.refine(n=>n>0);
 const time=z.number().int().safe().positive();
 
@@ -12,10 +13,10 @@ export const DungeonProgressSchema=z.object({
   evidence_source:z.literal("native_loaded_encounter_catalog_and_mask"),execution_available:z.literal(false),
   encounters:z.array(z.object({encounter_id:id,encounter_index:z.number().int().min(0).max(31),
     credit_type:z.union([z.literal(0),z.literal(1)]),credit_entry:id,
-    last_encounter_dungeon:z.union([z.literal(0),z.literal(6)])}).strict()).min(1).max(32),
+    last_encounter_dungeon:z.union([z.literal(0),z.literal(DEADMINES_LFG_DUNGEON_ID)])}).strict()).min(1).max(32),
 }).strict().superRefine((p,ctx)=>{
   const required=p.encounters.reduce((n,e)=>n|2**e.encounter_index,0)>>>0;
-  const finals=p.encounters.filter(e=>e.last_encounter_dungeon===6);
+  const finals=p.encounters.filter(e=>e.last_encounter_dungeon===DEADMINES_LFG_DUNGEON_ID);
   if(new Set(p.encounters.map(e=>e.encounter_id)).size!==p.encounters.length ||
       p.encounters.some((e,i)=>i>0&&e.encounter_index<=p.encounters[i-1]!.encounter_index) ||
       required!==p.required_mask || finals.length!==1 || 2**finals[0]!.encounter_index!==p.final_mask ||

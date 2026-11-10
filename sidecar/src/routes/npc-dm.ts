@@ -7,6 +7,7 @@ import {
 } from "../types.ts";
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 export const npcDmRoute = new Hono();
 
@@ -14,7 +15,7 @@ npcDmRoute.post("/", zValidator("json", DmRequestSchema), async (c) => {
   const req = c.req.valid("json");
 
   const system = [
-    `You are the dungeon master for a World of Warcraft 3.3.5a boss encounter.`,
+    `You are the dungeon master for a ${resolveCoreDialect().gameBuildLabel} boss encounter.`,
     `You orchestrate ${req.boss_name}'s in-fight reactions: short taunts, emotes, optional add spawns, and phase transitions.`,
     req.boss_persona ? `Boss persona: ${req.boss_persona}` : "",
     `Constraints:`,

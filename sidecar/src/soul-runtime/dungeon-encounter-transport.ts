@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DungeonEncounterRunSchema, type DungeonEncounterRun } from "./dungeon-encounter-store.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 const dispatch=z.object({run:DungeonEncounterRunSchema,dispatch_id:z.string().uuid(),
   native_execution_observed:z.literal(false)}).strict();
@@ -25,7 +26,7 @@ export function encodeDungeonEncounter(input:DungeonEncounterDispatch,nowMs=Date
     members:members.map(b=>({soul_id:b.soul_id,lease_id:b.lease_id,character_guid:b.observation.instance.character_guid,
       // Versioned bounded ASCII: each owner receives its own body with the
       // identical all-five scope. Never use a queue/preparation roster here.
-      wire:["enc1",run.boot_id,run.encounter_id,dispatch_id,b.observation.instance.character_guid,6,36,
+      wire:["enc1",run.boot_id,run.encounter_id,dispatch_id,b.observation.instance.character_guid,DEADMINES_LFG_DUNGEON_ID,DEADMINES_MAP_ID,
         o.instance.instance_id,o.instance.group_guid,o.instance.actor_phase_mask,o.target.phase_mask,
         o.target.entry,o.target.guid,run.expires_at_ms,roster].join("|")}))};
 }

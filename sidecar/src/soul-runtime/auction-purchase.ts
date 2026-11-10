@@ -1,6 +1,8 @@
 import {z} from 'zod';
 import type {PoolConnection,RowDataPacket} from 'mysql2/promise';
 import {NativeListingReceipt} from '../owned-auction-receipt.ts';
+import {resolveCoreDialect,type CoreDialectConfig} from '../core-dialect.ts';
+import {AUCTION_MAIL,auctionByIdOrItemSql,auctionMailSubject,normalizeAuctionRows,parseAuctionMailBody} from './auction-dialect.ts';
 
 const uint=z.number().int().min(0).max(0xffffffff),id=uint.refine(n=>n>0);
 const clock=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -62,17 +64,23 @@ export interface PurchaseSnapshot {
   inventory:Record<string,any>[];mails:Record<string,any>[];attachments:Record<string,any>[];
 }
 /** Narrow native DB reads; never a purchase, mail pickup or model call. */
-export async function readPurchaseSnapshot(db:Pick<PoolConnection,'execute'>,o:AuctionPurchaseOffer):Promise<PurchaseSnapshot>{
+export async function readPurchaseSnapshot(db:Pick<PoolConnection,'execute'>,o:AuctionPurchaseOffer,
+  d:CoreDialectConfig=resolveCoreDialect()):Promise<PurchaseSnapshot>{
+  const c=d.schemas.characters;
   const query=async(sql:string,args:(string|number)[]=[]) => (await db.execute<RowDataPacket[]>(sql,args))[0];
   const clock=await query('SELECT CAST(UNIX_TIMESTAMP(NOW(3))*1000 AS UNSIGNED) now_ms');
-  const auctions=await query('SELECT id,itemguid,itemowner,buyoutprice,buyguid,lastbid,time FROM acore_characters.auctionhouse WHERE id=? OR itemguid=? LIMIT 3',[o.auction_id,o.item_guid]);
-  const items=await query('SELECT guid,owner_guid,itemEntry,count FROM acore_characters.item_instance WHERE guid=?',[o.item_guid]);
-  const wallets=await query('SELECT guid,money FROM acore_characters.characters WHERE guid=?',[o.character_guid]);
-  const inventory=await query('SELECT guid FROM acore_characters.character_inventory WHERE item=? LIMIT 2',[o.item_guid]);
-  const mails=await query('SELECT id,messageType,receiver,subject,body,money,cod,deliver_time,expire_time FROM acore_characters.mail WHERE messageType=2 AND receiver=? AND subject=? LIMIT 2',
-    [o.character_guid,`${o.item_id}:0:1:${o.auction_id}:${o.quantity}`]);
-  const attachments=await query('SELECT mail_id,receiver,item_guid FROM acore_characters.mail_items WHERE item_guid=? LIMIT 2',[o.item_guid]);
+  const auctions=normalizeAuctionRows(d,await query(auctionByIdOrItemSql(d),[o.auction_id,o.item_guid]));
+  const items=await query(`SELECT guid,owner_guid,itemEntry,count FROM ${c}.item_instance WHERE guid=?`,[o.item_guid]);
+  const wallets=await query(`SELECT guid,money FROM ${c}.characters WHERE guid=?`,[o.character_guid]);
+  const inventory=await query(`SELECT guid FROM ${c}.character_inventory WHERE item=? LIMIT 2`,[o.item_guid]);
+  const mails=await query(`SELECT id,messageType,receiver,subject,body,money,cod,deliver_time,expire_time FROM ${c}.mail WHERE messageType=2 AND receiver=? AND subject=? LIMIT 2`,
+    [o.character_guid,purchaseMailSubject(d,o)]);
+  const attachments=await query(`SELECT mail_id,receiver,item_guid FROM ${c}.mail_items WHERE item_guid=? LIMIT 2`,[o.item_guid]);
   return {nowMs:Number(clock[0]?.now_ms),auctions,items,wallets,inventory,mails,attachments};
+}
+/** The buyer's won-mail subject for this exact listing. */
+export function purchaseMailSubject(d:CoreDialectConfig,o:{item_id:number;auction_id:number;quantity:number}):string{
+  return auctionMailSubject(d,{entry:o.item_id,type:AUCTION_MAIL.won,auction:o.auction_id,count:o.quantity});
 }
 export function purchaseListingCurrent(o:AuctionPurchaseOffer,s:PurchaseSnapshot):boolean {
   const [a]=s.auctions,[i]=s.items,[wallet]=s.wallets;
@@ -83,21 +91,19 @@ export function purchaseListingCurrent(o:AuctionPurchaseOffer,s:PurchaseSnapshot
     wallet.guid===o.character_guid&&wallet.money===o.wallet_copper&&
     s.inventory.length===0&&s.mails.length===0&&s.attachments.length===0;
 }
-export function reconcilePurchase(w:AuctionPurchaseWitness,s:PurchaseSnapshot){
+export function reconcilePurchase(w:AuctionPurchaseWitness,s:PurchaseSnapshot,d:CoreDialectConfig=resolveCoreDialect()){
   if(!Number.isSafeInteger(s.nowMs)||s.nowMs<w.observed_at_ms||s.nowMs-w.observed_at_ms>300000)
     return {phase:'purchase_evidence_stale' as const};
   const [item]=s.items,[wallet]=s.wallets,[mail]=s.mails,[attachment]=s.attachments;
   // Do not infer delivery from an absent auction or a matching wallet alone.
   if(s.auctions.length||s.items.length!==1||s.wallets.length!==1||s.inventory.length||
     s.mails.length!==1||s.attachments.length!==1)return {phase:'purchase_persistence_unconfirmed' as const};
-  const fields=String(mail.body??'').split(':');
-  if(fields.length!==7||!/^[\da-fA-F]{1,16}$/.test(fields[0].trim())||
-      fields.slice(1).some(x=>!/^\d{1,10}$/.test(x)))return {phase:'purchase_evidence_conflict' as const};
-  const values=fields.slice(1).map(Number);
-  if(Number(BigInt(`0x${fields[0].trim()}`))!==w.seller_character_guid||values.some(v=>v>0xffffffff)||
-    values[0]!==w.buyout_copper||values[1]!==w.buyout_copper||
+  const body=parseAuctionMailBody(d,'won',String(mail.body??''),w.item_id,10);
+  if(!body)return {phase:'purchase_evidence_conflict' as const};
+  if(body.other!==w.seller_character_guid||body.bid!==w.buyout_copper||body.buyout!==w.buyout_copper||
+    (body.quantity!==undefined&&body.quantity!==w.quantity)||
     mail.messageType!==2||mail.receiver!==w.character_guid||
-    mail.subject!==`${w.item_id}:0:1:${w.auction_id}:${w.quantity}`||mail.money!==0||mail.cod!==0||
+    mail.subject!==purchaseMailSubject(d,w)||mail.money!==0||mail.cod!==0||
     mail.deliver_time*1000>s.nowMs||mail.expire_time*1000<=s.nowMs||
     item.guid!==w.item_guid||item.itemEntry!==w.item_id||item.count!==w.quantity||item.owner_guid!==w.character_guid||
     attachment.mail_id!==mail.id||attachment.receiver!==w.character_guid||attachment.item_guid!==w.item_guid)

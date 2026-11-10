@@ -16,7 +16,7 @@ import {inspectMeetingChoices} from '../living-world/meeting-choice-inspection.t
 import {inspectAuthority} from '../soul-runtime/authority-inspector.ts';
 import {inspectContinuousLife} from '../soul-runtime/continuous-life-inspector.ts';
 import {inspectJudgments,inspectJudgmentOutcomes} from '../soul-runtime/judgment.ts';
-import { resolveCoreDialect } from "../core-dialect.ts";
+import { coreSchemas, resolveCoreDialect } from "../core-dialect.ts";
 
 function commitmentPurpose(row: RowDataPacket) {
   const proposal = ProposalSchema.safeParse(jsonObject(row.proposal_exact_text??row.proposal_json));
@@ -210,7 +210,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
     const {soulId}=c.req.valid("param");
     try{
       const [rows]=await getDb().execute<RowDataPacket[]>(`SELECT m.character_guid FROM soul_playerbot m
-        JOIN acore_characters.characters ch ON ch.guid=m.character_guid
+        JOIN ${coreSchemas().characters}.characters ch ON ch.guid=m.character_guid
         WHERE m.soul_id=? AND ch.online=1 LIMIT 1`,[soulId]);
       if(!rows[0])return c.json({available:false,reason:"unmapped_or_offline"},404);
       return c.json({soul_id:soulId,...await readActivity(Number(rows[0].character_guid))});
@@ -221,7 +221,7 @@ export function createInspectorRoute(getDb: () => Pick<Pool, "execute"> = pool,r
     const {soulId}=c.req.valid("param");
     try{
       const [rows]=await getDb().execute<RowDataPacket[]>(`SELECT m.character_guid FROM soul_playerbot m
-        JOIN acore_characters.characters ch ON ch.guid=m.character_guid
+        JOIN ${coreSchemas().characters}.characters ch ON ch.guid=m.character_guid
         WHERE m.soul_id=? AND ch.online=1 LIMIT 1`,[soulId]);
       if(!rows[0])return c.json({available:false,reason:"unmapped_or_offline"},404);
       return c.json({soul_id:soulId,...await readObjective(Number(rows[0].character_guid))});

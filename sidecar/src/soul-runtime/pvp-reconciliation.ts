@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { resolveCoreDialect } from "../core-dialect.ts";
+
+const MAX_LEVEL = resolveCoreDialect().maxLevel;
 
 export type PvpCompletionVerifier=(db:Pick<PoolConnection,'execute'>,instanceId:number,characterGuid:number,enteredAt:string)=>Promise<boolean>;
 export type PvpIdleOutcome={phase:'completed'|'ended_unverified';source:'native_pvpstats'|'native_warsong_idle';instanceId:number|null};
@@ -10,7 +13,7 @@ const recoverySnapshot = z.string().max(160).regex(/^\d+:\d+:[01]:\d+:\d+:\d+:\d
   .refine(value => {
     const parts=value.split(':').map(Number);
     return parts.every((n,i)=>Number.isSafeInteger(n) && n>=0 && (i===0 || n<=0xffffffff)) &&
-      parts[0]!>0 && parts[1]!>0 && parts[3]!>=1 && parts[3]!<=80 &&
+      parts[0]!>0 && parts[1]!>0 && parts[3]!>=1 && parts[3]!<=MAX_LEVEL &&
       ![30,489,529,566,607,628,559,562,572,617,618].includes(parts[4]!);
   });
 // Accepted only from the authenticated native producer. The independent idle

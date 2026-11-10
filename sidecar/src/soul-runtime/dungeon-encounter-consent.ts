@@ -4,6 +4,7 @@ import { lifeDigest, SoulLifeEventSchema, validateDecisionForEvent,
   type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
 import type { DungeonConsent } from "./dungeon-consent.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 const id = z.number().int().safe().positive().max(0xffffffff);
 const time = z.number().int().safe().nonnegative();
@@ -98,7 +99,7 @@ export function buildDungeonEncounterOffer(event: SoulLifeEvent,
 export function dungeonEncounterConstraints(offer: DungeonEncounterOffer) {
   const o = offer.members[0]!.observation;
   return [`dungeon_encounter:${offer.encounter_id}`,`native_target:${o.target.guid}`,
-    `native_instance:36:${o.instance.instance_id}:${o.instance.group_guid}:${o.instance.actor_phase_mask}`];
+    `native_instance:${DEADMINES_MAP_ID}:${o.instance.instance_id}:${o.instance.group_guid}:${o.instance.actor_phase_mask}`];
 }
 export function validateDungeonEncounterScope(decision: SoulLifeDecision, event: SoulLifeEvent, nowMs = Date.now()) {
   const offer = DungeonEncounterOfferSchema.parse(event.payload.dungeon_encounter_offer);

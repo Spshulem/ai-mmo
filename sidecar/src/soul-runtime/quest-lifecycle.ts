@@ -2,6 +2,9 @@ import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { lifeDigest, SoulLifeDecisionSchema } from "./continuous-life.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas, resolveCoreDialect, type CoreDatabaseSchemas } from "../core-dialect.ts";
+
+const MAX_LEVEL = resolveCoreDialect().maxLevel;
 
 const LIMIT = 1000;
 type Row = Record<string, any>;
@@ -13,7 +16,7 @@ const Reward = z.object({
   lease_id: z.string().uuid(), quest_id: z.number().int().positive(),
   character_guid: z.number().int().positive(), actor_generation: z.number().int().nonnegative(),
   boot_id: z.string().uuid(), objective_complete_at_ms: z.number().int().positive(),
-  reward_observed_at_ms: z.number().int().positive(), level: z.number().int().min(1).max(80),
+  reward_observed_at_ms: z.number().int().positive(), level: z.number().int().min(1).max(MAX_LEVEL),
   xp: z.number().int().min(0).max(4294967295), rewarded: z.literal(true),
   evidence_source: z.literal("native_owned_quest_reward"),
 }).strict();
@@ -109,7 +112,7 @@ export function summarizeQuestLifecycles(rows: Row[], window: Window) {
       // Actual post-reward level/XP watermark and rewarded quest state, not an
       // invented per-quest XP/item/money delta. Saving/absence alone is not reward.
       const kept = Number(row.retained_rewarded) === 1 && row.persisted_level != null && row.persisted_xp != null &&
-        integer(storedLevel) && integer(storedXp) && storedLevel <= 80 && storedXp >= 0 && storedXp <= 4294967295 &&
+        integer(storedLevel) && integer(storedXp) && storedLevel <= MAX_LEVEL && storedXp >= 0 && storedXp <= 4294967295 &&
         (storedLevel > w.level || storedLevel === w.level && storedXp >= w.xp);
       if (kept) retained++;
       if (reassessment(row)) reassessed++;
@@ -131,7 +134,8 @@ export function summarizeQuestLifecycles(rows: Row[], window: Window) {
     missing_witnesses: complete ? [] : ["joined_native_acquisition_objective_reward_retention_and_own_reassessment"] };
 }
 
-export const QUEST_LIFECYCLE_SQL = `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,
+export function questLifecycleSql(schemas: CoreDatabaseSchemas = coreSchemas()): string {
+  return `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,
   UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,d.result_json consent_json,d.model consent_model,
   UNIX_TIMESTAMP(d.committed_at)*1000 consent_ms,p.scope_json plan_scope,p.parent_decision_id parent_id,
   t.event_id trigger_id,t.occurred_at_ms trigger_ms,t.source_boot_id trigger_boot,t.actor_soul_id trigger_actor,
@@ -160,7 +164,7 @@ export const QUEST_LIFECYCLE_SQL = `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 
     WHERE r.trigger_event_id=e.event_id AND r.soul_id=l.soul_id AND r.state='committed' AND r.model='gpt-5.6-luna'
       AND UNIX_TIMESTAMP(r.committed_at)*1000>=e.observed_at_ms
       AND JSON_CONTAINS(JSON_EXTRACT(r.result_json,'$.evidence'),JSON_QUOTE(e.event_id))) reassessed_ms,
-  EXISTS(SELECT 1 FROM acore_characters.character_queststatus_rewarded q
+  EXISTS(SELECT 1 FROM ${schemas.characters}.character_queststatus_rewarded q
     WHERE q.guid=l.character_guid AND q.quest=l.target_id) retained_rewarded,
   c.level persisted_level,c.xp persisted_xp
   FROM soul_activity_execution_lease l JOIN soul_life_decision d ON d.decision_id=l.decision_id
@@ -168,7 +172,7 @@ export const QUEST_LIFECYCLE_SQL = `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 
   JOIN soul_activity_plan p ON p.activity_id=l.activity_id AND p.version=l.activity_version AND p.soul_id=l.soul_id
   JOIN soul_life_event t ON t.event_id=d.trigger_event_id
   LEFT JOIN soul_life_event e ON e.event_id=l.terminal_event_id
-  LEFT JOIN acore_characters.characters c ON c.guid=l.character_guid
+  LEFT JOIN ${schemas.characters}.characters c ON c.guid=l.character_guid
   WHERE l.adapter='quest' AND l.boot_id=? AND l.soul_id IN (?)
     AND l.issued_at>=FROM_UNIXTIME(?/1000) AND l.issued_at<=FROM_UNIXTIME(?/1000)
     AND (l.state='completed' OR EXISTS(SELECT 1 FROM soul_life_event a WHERE a.source_kind='native'
@@ -176,10 +180,12 @@ export const QUEST_LIFECYCLE_SQL = `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 
       AND a.actor_generation=l.actor_generation AND a.authority='observed' AND a.audience='self'
       AND a.event_kind='quest.accepted' AND JSON_UNQUOTE(JSON_EXTRACT(a.payload_json,'$.execution_lease_id'))=l.lease_id))
   ORDER BY l.issued_at,l.lease_id LIMIT 1001`;
+}
+export const QUEST_LIFECYCLE_SQL = questLifecycleSql();
 
 export async function inspectQuestLifecycles(db: Pick<Pool, "query">, window: Window) {
   validateWindow(window);
-  const [rows] = await db.query<RowDataPacket[]>(QUEST_LIFECYCLE_SQL,
+  const [rows] = await db.query<RowDataPacket[]>(questLifecycleSql(),
     [window.toMs, window.bootId, window.cohort, window.fromMs, window.toMs]);
   return summarizeQuestLifecycles(rows, window);
 }

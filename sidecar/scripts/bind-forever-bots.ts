@@ -62,7 +62,8 @@ export interface ForeverBotBindingMatch {
   level: number;
 }
 
-const ALLIANCE_RACES = new Set([1, 3, 4, 7, 11, 12]);
+// 95 = RACE_SKYBORNE_ALLIANCE (High Order); 96 = RACE_SKYBORNE_HORDE (Windshaper).
+const ALLIANCE_RACES = new Set([1, 3, 4, 7, 11, 12, 95]);
 const CLASS_NAME_TO_ID: Readonly<Record<string, number>> = {
   warrior: 1,
   paladin: 2,

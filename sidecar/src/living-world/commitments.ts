@@ -4,6 +4,8 @@ import { payloadHash, WorkConflict } from "./actions.ts";
 import {CraftProductionTerms} from './craft-production.ts';
 import {MaterialTradeTerms} from './material-trade.ts';
 import {RendezvousTerms} from './rendezvous.ts';
+import {resolveCoreDialect} from "../core-dialect.ts";
+const CRAFTING_SKILL_IDS:readonly number[]=resolveCoreDialect().craftingSkillIds;
 
 const id=z.number().int().positive().safe(), uuid=z.string().uuid();
 export const ProposalSchema=z.object({
@@ -18,7 +20,7 @@ export const ProposalSchema=z.object({
     z.object({kind:z.literal("raid"),map_id:id,difficulty:z.number().int().min(0).max(3)}).strict(),
     z.object({kind:z.literal("service"),spell_id:id,recipient_soul_id:id}).strict(),
     z.object({kind:z.literal('training'),spell_id:id,
-      skill_id:z.number().int().refine(n=>[164,165,171,197,202,755,773].includes(n)),
+      skill_id:z.number().int().refine(n=>CRAFTING_SKILL_IDS.includes(n)),
       max_cost:z.number().int().nonnegative().max(2147483647),
       reserve_gold:z.number().int().nonnegative().max(2147483647)}).strict(),
     z.object({kind:z.literal('reagent_purchase'),spell_id:id,item_id:id,

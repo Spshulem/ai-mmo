@@ -21,6 +21,7 @@ import {
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -74,7 +75,7 @@ soulCheckinRoute.post(
     const priorIntent = goalRows[0]?.intent_text ?? "";
 
     const system = [
-      `You are ${soul.name}, an inhabitant of WoW: WotLK. You run on autopilot most of the time;`,
+      `You are ${soul.name}, an inhabitant of ${resolveCoreDialect().gameLabel}. You run on autopilot most of the time;`,
       `right now an interrupt has fired and you need to decide what to do next.`,
       ``,
       `Your decision should be SHORT and IN-CHARACTER. The soul's persona, current goal, and the`,

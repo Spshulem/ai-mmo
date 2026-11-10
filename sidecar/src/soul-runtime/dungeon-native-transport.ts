@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { DungeonDispatchCommit } from "./dungeon-consent-store.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 export const DungeonNativeRoleSchema = z.enum(["tank", "healer", "damage"]);
 export type DungeonNativeRole = z.infer<typeof DungeonNativeRoleSchema>;
@@ -41,7 +42,7 @@ export function encodeDungeonPreparation(input: DungeonDispatchCommit, nowMs = D
   return {
     run_id: parsed.run.run_constraint.slice("dungeon_run:".length),
     dispatch_id: parsed.dispatch_id, boot_id: parsed.boot_id,
-    dungeon_id: 6 as const, dungeon_map_id: 36 as const, team_id: parsed.run.team_id,
+    dungeon_id: DEADMINES_LFG_DUNGEON_ID, dungeon_map_id: DEADMINES_MAP_ID, team_id: parsed.run.team_id,
     expires_at_ms: expires, roster_encoding: roster,
     members: members.map(m => ({ ...m, role_mask: roles[m.native_role] })),
     evidence_source: "persisted_dungeon_preparation" as const,

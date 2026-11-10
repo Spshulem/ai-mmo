@@ -1,13 +1,17 @@
 import { z } from "zod";
 import {DungeonProgressSchema} from "./dungeon-progress.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
+
+const { maxLevel: MAX_LEVEL, talentCap: TALENT_CAP } = resolveCoreDialect();
 
 export const DungeonObservationSchema = z.object({
   character_guid: z.number().int().safe().positive().max(0xffffffff), native_generation: z.number().int().safe().nonnegative(),
   actor_generation: z.number().int().safe().nonnegative(),
-  dungeon_id: z.literal(6), dungeon_map_id: z.literal(36),
-  level: z.number().int().min(1).max(80), minimum_level: z.number().int().min(1).max(80),
-  maximum_level: z.number().int().min(1).max(80), team_id: z.union([z.literal(0), z.literal(1)]),
-  talent_points: z.number().int().min(0).max(71), native_role: z.enum(["tank", "healer", "damage", "unknown"]),
+  dungeon_id: z.literal(DEADMINES_LFG_DUNGEON_ID), dungeon_map_id: z.literal(DEADMINES_MAP_ID),
+  level: z.number().int().min(1).max(MAX_LEVEL), minimum_level: z.number().int().min(1).max(MAX_LEVEL),
+  maximum_level: z.number().int().min(1).max(MAX_LEVEL), team_id: z.union([z.literal(0), z.literal(1)]),
+  talent_points: z.number().int().min(0).max(TALENT_CAP), native_role: z.enum(["tank", "healer", "damage", "unknown"]),
   level_in_catalog_range: z.boolean(), native_lock_present: z.boolean(), idle_for_lfg: z.boolean(),
   execution_available: z.literal(false), evidence_source: z.literal("native_lfg_readiness"),
 }).strict().refine(row => row.minimum_level <= row.maximum_level &&
@@ -23,7 +27,7 @@ export function bindDungeonObservation(raw: unknown, characterGuid: number, gene
 const bodyId=z.number().int().safe().positive().max(0xffffffff);
 export const DungeonInstanceObservationSchema=z.object({
   character_guid:bodyId,native_generation:z.number().int().safe().positive(),
-  actor_generation:z.number().int().safe().nonnegative(),dungeon_id:z.literal(6),map_id:z.literal(36),
+  actor_generation:z.number().int().safe().nonnegative(),dungeon_id:z.literal(DEADMINES_LFG_DUNGEON_ID),map_id:z.literal(DEADMINES_MAP_ID),
   instance_id:bodyId,group_guid:bodyId,actor_phase_mask:bodyId,
   member_character_guids:z.array(bodyId).length(5),native_role:z.enum(["tank","healer","damage","unknown"]),
   alive:z.boolean(),in_combat:z.boolean(),encounter_authority_available:z.literal(false),

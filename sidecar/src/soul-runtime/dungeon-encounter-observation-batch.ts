@@ -5,6 +5,7 @@ import { ContinuousLifeStore, LifeClaimError } from "./continuous-life-store.ts"
 import { RecoveryObservationSchema } from "./recovery.ts";
 import { bindDungeonEncounterObservation, buildDungeonEncounterOffer, DungeonEncounterObservationSchema } from "./dungeon-encounter-consent.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 export const DungeonEncounterObservationBatchSchema=z.object({boot_id:z.string().uuid(),
   events:z.array(SoulLifeEventSchema).length(5).refine(events=>new Set(events.map(e=>e.event_id)).size===5 &&
@@ -21,7 +22,7 @@ export function validateDungeonEncounterObservationBatch(raw:unknown,cohort:Read
     if(!cohort.has(event.soul_id)||event.source.boot_id!==input.boot_id||
       event.dedupe_key!==`encounter-observation:${event.event_id}`||
       Object.keys(event.payload).some(k=>k!=="recovery"&&k!=="dungeon_encounter_observation")||
-      !r.success||r.data.generation!==event.actor_generation||!r.data.in_dungeon||!r.data.grouped||r.data.map_id!==36)deny();
+      !r.success||r.data.generation!==event.actor_generation||!r.data.in_dungeon||!r.data.grouped||r.data.map_id!==DEADMINES_MAP_ID)deny();
     const own=event.payload.dungeon_encounter_observation as {instance?:{character_guid?:number}}|undefined;
     const body=own?.instance?.character_guid;
     const bound=r.success && typeof body==="number" ? bindDungeonEncounterObservation(own,body,

@@ -2,6 +2,7 @@ import type { Pool, RowDataPacket } from "mysql2/promise";
 import { SoulLifeEventSchema, type SoulLifeEvent } from "./continuous-life.ts";
 import { buildDungeonEncounterOffer, DungeonEncounterObservationSchema } from "./dungeon-encounter-consent.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { coreSchemas } from "../core-dialect.ts";
 
 /** Query only the actual native five-body roster. An offer is a suggestion for
  * five independent Luna decisions, never a lease or encounter permission. */
@@ -18,7 +19,7 @@ export async function hydrateDungeonEncounterOffer(db: Pick<Pool,"query">, event
       event.observed_at_ms>nowMs || nowMs-event.occurred_at_ms>5000) return null;
   const [rows] = await db.query<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid,e.event_id,e.source_boot_id,
     e.actor_generation,e.occurred_at_ms,e.observed_at_ms,e.payload_json
-    FROM soul_playerbot p JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    FROM soul_playerbot p JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
     LEFT JOIN soul_life_state s ON s.soul_id=p.soul_id
     LEFT JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id

@@ -2,6 +2,7 @@ import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { validateDungeonPreparationScope } from "./dungeon-offer.ts";
 import { SoulLifeEventSchema, validateDecisionForEvent, type SoulLifeDecision, type SoulLifeEvent } from "./continuous-life.ts";
 import { fixedCohortSize } from "../jev.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 /** Preparation contract only. This does not offer an adapter, issue a lease,
  * enqueue packets or establish gear/route suitability. The eventual atomic
@@ -86,5 +87,5 @@ export function validateDungeonConsentSet(input: {
   }
   if (roles.tank !== 1 || roles.healer !== 1 || roles.damage !== 3) deny("native_roles_required");
   return { lockOrder: roster, expiresAtMs: Math.min(...approvals.map(a => a.expiresAtMs)),
-    runConstraint: run!, dungeonId: 6 as const, executionAvailable: false as const };
+    runConstraint: run!, dungeonId: DEADMINES_LFG_DUNGEON_ID, executionAvailable: false as const };
 }

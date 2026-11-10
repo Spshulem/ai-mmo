@@ -16,6 +16,7 @@ import {
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -208,7 +209,7 @@ soulDecideRoute.post(
 
     // Build prompt.
     const systemLines = [
-      `You are ${self.name}, an NPC in a WoW: WotLK RP world. Decide what to do RIGHT NOW.`,
+      `You are ${self.name}, an NPC in a ${resolveCoreDialect().gameLabel} RP world. Decide what to do RIGHT NOW.`,
       `You are a real person with goals, opinions, and impatience. The world is alive — you should`,
       `mostly be DOING something, not standing still. Plan your action like a person mid-day, not a`,
       `statue waiting to be addressed.`,

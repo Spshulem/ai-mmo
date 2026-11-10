@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { AuctionCollectionWitnessSchema } from "./soul-runtime/auction-collection.ts";
+import { resolveCoreDialect, type CoreDialectConfig } from "./core-dialect.ts";
+import { auctionMailSubject, parseAuctionMailBody } from "./soul-runtime/auction-dialect.ts";
 
 const uint = z.number().int().min(0).max(0xffffffff);
 const id = uint.refine((n) => n > 0);
@@ -26,7 +28,8 @@ export type AuctionSnapshot = { now: number; auctions: AuctionRow[]; item: ItemR
 
 // Read-only reconciliation. This never dispatches/retries transactions or treats
 // balance changes, a handler return, or listing disappearance as sale evidence.
-export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, rawPrior?: unknown, rawCollection?: unknown) {
+export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, rawPrior?: unknown, rawCollection?: unknown,
+  d: CoreDialectConfig = resolveCoreDialect()) {
   const intent = EarnedAuctionIntent.parse(rawIntent);
   const prior = rawPrior === undefined ? null : NativeListingReceipt.parse(rawPrior);
   const matches = (r: ListingReceipt) => r.owner === intent.owner && r.item === intent.item &&
@@ -50,7 +53,7 @@ export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, ra
     return { state: "listing_verified" as const, receipt };
   }
   if (!prior) return { state: "unconfirmed" as const };
-  const subject = (response: number) => `${prior.entry}:0:${response}:${prior.auction}:${prior.count}`;
+  const subject = (response: number) => auctionMailSubject(d, { entry: prior.entry, type: response, auction: prior.auction, count: prior.count });
   const mail = (response: number, receiver?: number) => s.mails.filter((m) =>
     m.messageType === 2 && m.subject === subject(response) && (receiver === undefined || m.receiver === receiver));
   const itemDelivered = (m: MailRow) => itemMatches && s.item?.owner_guid === m.receiver && m.deliver_time <= s.now &&
@@ -65,19 +68,13 @@ export function reconcileOwnedAuction(rawIntent: unknown, s: AuctionSnapshot, ra
   if (successful.length !== 1 || won.length !== 1 || expired.length !== 0)
     return { state: "settlement_unconfirmed" as const };
   const seller = successful[0], buyer = won[0];
-  // Native body: hex counterparty GUID : bid : buyout : deposit : cut : delay : eta.
-  const parseBody = (body: string) => {
-    const parts = body.split(":");
-    if (parts.length !== 7 || !/^[\da-fA-F]{1,16}$/.test(parts[0].trim()) ||
-      parts.slice(1).some((p) => !/^\d+$/.test(p))) return null;
-    const other = Number(BigInt(`0x${parts[0].trim()}`));
-    const values = parts.slice(1).map(Number);
-    if (!Number.isSafeInteger(other) || other < 1 || other > 0xffffffff ||
-      values.some((n) => !Number.isSafeInteger(n) || n > 0xffffffff)) return null;
-    return { other, bid: values[0], buyout: values[1], deposit: values[2], cut: values[3] };
-  };
-  const soldBody = parseBody(seller.body), wonBody = parseBody(buyer.body);
-  if (!soldBody || !wonBody || buyer.receiver === prior.owner || soldBody.other !== buyer.receiver ||
+  // Native body (dialect-specific, see auction-dialect.ts): counterparty GUID,
+  // bid, buyout and, for the seller's mail, deposit and auction-house cut.
+  const soldBody = parseAuctionMailBody(d, "sold", seller.body, prior.entry),
+    wonBody = parseAuctionMailBody(d, "won", buyer.body, prior.entry);
+  if (!soldBody || !wonBody || soldBody.deposit === undefined || soldBody.cut === undefined ||
+    (soldBody.quantity !== undefined && soldBody.quantity !== prior.count) ||
+    (wonBody.quantity !== undefined && wonBody.quantity !== prior.count) || buyer.receiver === prior.owner || soldBody.other !== buyer.receiver ||
     wonBody.other !== prior.owner || soldBody.bid !== wonBody.bid || soldBody.bid < prior.bid ||
     soldBody.bid > prior.buyout || soldBody.buyout !== prior.buyout || wonBody.buyout !== prior.buyout ||
     soldBody.deposit !== prior.deposit || soldBody.cut > soldBody.bid)

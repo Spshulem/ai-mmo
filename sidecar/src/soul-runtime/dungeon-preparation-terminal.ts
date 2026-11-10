@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SoulLifeEvent } from "./continuous-life.ts";
+import { DEADMINES_LFG_DUNGEON_ID, DEADMINES_MAP_ID } from "./dungeon-ids.ts";
 
 const time=z.number().int().safe().nonnegative();
 export const DungeonPreparationReceiptSchema=z.object({
@@ -34,7 +35,7 @@ export function validateDungeonPreparationTerminal(event:SoulLifeEvent,expected:
     event.actor_generation===null || r.boot_id!==event.source.boot_id || r.lease_id!==expected.leaseId ||
     r.run_id!==expected.runId || r.dispatch_id!==expected.dispatchId || r.character_guid!==expected.characterGuid ||
     r.native_generation!==expected.nativeGeneration || r.expires_at_ms!==expected.expiresAtMs ||
-    r.observed_at_ms!==event.occurred_at_ms || event.payload.reason!==r.reason || event.payload.dungeon_id!==6 ||
+    r.observed_at_ms!==event.occurred_at_ms || event.payload.reason!==r.reason || event.payload.dungeon_id!==DEADMINES_LFG_DUNGEON_ID ||
     r.observed_at_ms<expected.issuedAtMs || r.queued_at_ms>0 &&
       (r.queued_at_ms<expected.issuedAtMs || r.queued_at_ms>=expected.expiresAtMs) ||
     r.phase==="expired" && r.observed_at_ms<expected.expiresAtMs ||

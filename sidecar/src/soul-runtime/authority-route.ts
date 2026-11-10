@@ -31,6 +31,7 @@ import {ChatDeliveryWitnessSchema,chatSnapshot,validateChatDelivery,chatDelivery
 import {CoordinationFollowWitnessSchema,validateCoordinationFollow,coordinationFollowEvent} from './coordination-follow.ts';
 import {CoordinationAttackWitnessSchema,validateCoordinationAttack,coordinationAttackEvent} from './coordination-attack.ts';
 import { EarnedAuctionIntent, NativeListingReceipt, reconcileOwnedAuction } from '../owned-auction-receipt.ts';
+import { coreSchemas } from '../core-dialect.ts';
 
 const claimSchema=z.object({decision_id:z.string().uuid(),character_guid:z.number().int().positive(),
   player_guid:z.number().int().positive(),snapshot:z.string().min(1).max(2000)}).strict();
@@ -56,8 +57,8 @@ const verifyPvpCompletion:PvpCompletionVerifier=async(db,_instanceId,characterGu
   // The authority row already binds the runtime instance at entry. While that
   // attempt remains unresolved the soul cannot queue again, so the same actor's
   // first durable WSG result after entry is the completion receipt for it.
-  const [rows]=await db.execute(`SELECT 1 FROM acore_characters.pvpstats_battlegrounds b
-    JOIN acore_characters.pvpstats_players p ON p.battleground_id=b.id
+  const [rows]=await db.execute(`SELECT 1 FROM ${coreSchemas().characters}.pvpstats_battlegrounds b
+    JOIN ${coreSchemas().characters}.pvpstats_players p ON p.battleground_id=b.id
     WHERE b.type=2 AND p.character_guid=? AND b.date>=? AND b.date<=TIMESTAMPADD(HOUR,6,?)
     ORDER BY b.date LIMIT 1`,[characterGuid,enteredAt,enteredAt]);
   return Array.isArray(rows)&&rows.length===1;

@@ -1,11 +1,13 @@
 import {z} from 'zod';
+import {resolveCoreDialect} from "../core-dialect.ts";
+const CRAFTING_SKILL_IDS:readonly number[]=resolveCoreDialect().craftingSkillIds;
 const id=z.number().int().positive().max(0xffffffff);
 const version=z.number().int().nonnegative().safe();
 const money=z.number().int().nonnegative().max(2147483647);
 const time=z.number().int().positive().safe();
 const identity=z.object({operation_id:z.string().uuid(),commitment_id:z.string().uuid(),boot_id:z.string().uuid(),
   expected_version:version,soul_id:id,character_guid:id,generation:version,trainer_guid:id,spell_id:id,
-  skill_id:z.number().int().refine(n=>[164,165,171,197,202,755,773].includes(n))});
+  skill_id:z.number().int().refine(n=>CRAFTING_SKILL_IDS.includes(n))});
 export const CraftTrainingIntent=identity.extend({issued_ms:time,expires_ms:time,
   quoted_cost:money,max_cost:money,reserve_gold:money}).strict().refine(i=>
   i.expires_ms>i.issued_ms&&i.expires_ms-i.issued_ms<=30000&&i.quoted_cost<=i.max_cost);

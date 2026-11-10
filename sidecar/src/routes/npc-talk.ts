@@ -14,6 +14,7 @@ import {
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
 import { buildConversation, type ConversationSoul } from "./conversation.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 interface SoulRow extends RowDataPacket, ConversationSoul {
   id: number;
@@ -53,7 +54,7 @@ npcTalkRoute.post("/", zValidator("json", NpcTalkRequestSchema), async (c) => {
     player_name: req.player_name,
     player_message: req.player_message,
     actionMode: "soul",
-    speakerDescriptor: "an NPC in World of Warcraft: Wrath of the Lich King.",
+    speakerDescriptor: `an NPC in ${resolveCoreDialect().gameName}.`,
   });
 
   const response: NpcTalkResponse = {
