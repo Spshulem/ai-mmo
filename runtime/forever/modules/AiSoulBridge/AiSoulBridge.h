@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include "AiSoulChatCore.h"
 #include "AiSoulHttpClient.h"
 #include "Define.h"
 
@@ -20,6 +21,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -52,6 +54,25 @@ struct GroupContextSnapshot
     std::uint32_t member_count       = 0;
 };
 
+// bot.group (docs/ADAPTER_PROTOCOL_V2.md "Chat families", playerbot_group.lua dispatch).
+struct GroupActionRequest
+{
+    Player*       bot    = nullptr;
+    Player*       sender = nullptr;
+    std::string   command;         // "" = report only (guidance)
+    std::string   completion;
+    std::string   correlation_id;
+    std::string   decision_id;     // soul_decision_id ("" = none)
+    std::optional<std::string> snapshot;  // chat_authority(peer = sender) fence
+    std::uint32_t timeout_ms = 5000;
+};
+
+struct GroupActionStatus
+{
+    std::string status;  // dispatched | guidance | busy | rejected | failed
+    std::string reason;
+};
+
 class Bridge
 {
 public:
@@ -70,15 +91,11 @@ public:
 
     // Engine effectors shared with the unified adapter (world thread).
     static GroupContextSnapshot SnapshotGroupContext(Player const* sender, Player const* bot);
-    static void DeliverWhisperNonReentrant(Player* bot, Player* target, std::string const& text);
+    // Whisper packet to `target` only, no chat hooks; false when `target` is offline, does not accept
+    // whispers or ignores `bot` (mod-ale-whisper-eligibility).
+    static bool DeliverWhisperNonReentrant(Player* bot, Player* target, std::string const& text);
     static bool DeliverPublicChannelLine(Player* bot, std::string const& channelName, std::string const& text);
-    void DispatchGroupAction(Player* bot,
-                             Player* sender,
-                             std::string const& command,
-                             std::string const& completion,
-                             std::string const& correlationId,
-                             std::uint32_t timeoutMs,
-                             bool followAfterGroup);
+    GroupActionStatus DispatchGroupAction(GroupActionRequest const& request);
 
 private:
     Bridge() = default;
@@ -113,31 +130,19 @@ private:
         std::uint64_t expires_at_ms = 0;
     };
 
-    struct PendingGroupOutcome
-    {
-        std::uint64_t bot_guid_low       = 0;
-        std::uint64_t player_guid_low    = 0;
-        std::string   command;
-        std::string   completion;
-        std::string   correlation_id;
-        bool          follow_after_group = false;
-        bool          follow_issued      = false;
-        std::uint64_t started_at_ms      = 0;
-        std::uint64_t deadline_at_ms     = 0;
-    };
-
     void LoadConfig();
     void WorkerLoop();
     bool EnqueueJob(HttpJob&& job);
     void QueueLookupIfNeeded(std::uint64_t botGuidLow);
     void HandleLookupCompleted(CompletedJob const& done);
-    void PostGroupEvent(std::uint64_t botGuidLow,
-                        char const* outcome,
-                        std::string const& completion,
-                        std::string const& command,
-                        Player const* bot,
-                        std::string const& correlationId);
-    void TickPendingGroupOutcomes(std::uint64_t nowMs);
+    void PostGroupEvent(std::uint64_t botGuidLow, Player const* bot, char const* outcome, std::string const& completion,
+                        std::string const& command, std::string const& correlationId, std::string const& decisionId,
+                        GroupContextSnapshot const& observed);
+    // The PlayerbotV2 command behind a bot.group chat_command (world thread).
+    static bool RunGroupCommand(Player* bot, Player* sender, std::string const& command);
+    // follow_after_group's follow: 3.3.5 send_command(sender, bot, "follow"), which carries no permit.
+    bool IssueFollowWithoutPermit(Player* bot, Player* sender);
+    void TickPendingGroupOutcomes();
 
     BridgeConfig      cfg_{};
     std::atomic<bool> initialized_{false};
@@ -158,7 +163,7 @@ private:
     std::unordered_map<std::uint64_t, LookupEntry> lookupCache_;
 
     // World-thread-only runtime state
-    std::vector<PendingGroupOutcome> pendingGroupOutcomes_;
+    std::vector<ChatCore::PendingGroup> pendingGroupOutcomes_;
 };
 
 } // namespace AiSoul

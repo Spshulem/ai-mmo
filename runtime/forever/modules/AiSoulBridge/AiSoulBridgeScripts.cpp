@@ -3,6 +3,8 @@
 
 #include "AiSoulAdapter.h"
 #include "AiSoulBridge.h"
+#include "AiSoulChat.h"
+#include "Channel.h"
 #include "Chat.h"
 #include "ChatCommand.h"
 #include "Player.h"
@@ -41,6 +43,7 @@ public:
 
     void OnLogin(Player* player, bool firstLogin) override
     {
+        AiSoul::Chat::OnLogin(player);
         AiSoul::Bridge::Instance().OnPlayerLogin(player);
         AiSoul::Adapter::Instance().OnLogin(player, firstLogin);
     }
@@ -48,6 +51,7 @@ public:
     void OnLogout(Player* player) override
     {
         AiSoul::Adapter::Instance().OnLogout(player);
+        AiSoul::Chat::OnLogout(player);
     }
 
     void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg) override
@@ -64,6 +68,29 @@ public:
     void OnChatSent(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string const& msg, Group* group) override
     {
         AiSoul::Adapter::Instance().OnPartyChat(player, msg, group);
+    }
+
+    // Before Channel::Say, as mod-ale's channel chat event 22 (bot_alive_chat.lua: General only).
+    void OnChat(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string& msg, Channel* channel) override
+    {
+        if (channel && channel->GetChannelId() == 1)
+            AiSoul::Adapter::Instance().OnGeneralChat(player, msg);
+    }
+
+    void OnDuelRequest(Player* target, Player* challenger) override
+    {
+        AiSoul::Adapter::Instance().OnDuel("requested", challenger, target, nullptr);
+    }
+
+    void OnDuelStart(Player* player1, Player* player2) override
+    {
+        AiSoul::Adapter::Instance().OnDuel("started", player1, player2, nullptr);
+    }
+
+    void OnDuelEnd(Player* winner, Player* loser, DuelCompleteType type) override
+    {
+        char const* endType = type == DUEL_WON ? "won" : type == DUEL_FLED ? "fled" : "interrupted";
+        AiSoul::Adapter::Instance().OnDuel("ended", winner, loser, endType);
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override

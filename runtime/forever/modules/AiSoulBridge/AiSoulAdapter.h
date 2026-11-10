@@ -71,14 +71,18 @@ public:
     void OnQuestStatusChange(Player* player, std::uint32_t questId);
     void OnChat(Player* player, char const* channel, std::string const& text, Player* target);
     void OnPartyChat(Player* player, std::string const& text, Group const* group);
+    // A human's line in General (channel id 1), with scope and audience (map thread).
+    void OnGeneralChat(Player* player, std::string const& text);
+    // duel.event: requested | started | ended (map thread).
+    void OnDuel(char const* phase, Player* challenger, Player* target, char const* endType);
     // ".shop ..." / ".econ ..." from the command script (world thread).
     void OnShopCommand(Player* player, std::string const& text);
 
     // Observed party-command outcome from Bridge::TickPendingGroupOutcomes (world thread).
     void OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char const* outcome,
                         std::string const& completion, std::string const& command,
-                        std::string const& correlationId, std::uint32_t memberCount,
-                        bool inLfg, bool inDungeon);
+                        std::string const& correlationId, std::string const& decisionId,
+                        std::uint32_t memberCount, bool inLfg, bool inDungeon);
 
 private:
     Adapter() = default;

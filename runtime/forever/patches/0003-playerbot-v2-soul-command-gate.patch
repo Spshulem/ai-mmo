@@ -1,0 +1,233 @@
+AI MMO soul adapter: PlayerbotV2 soul command gate + TrinityCore Channel::CanSay.
+
+- BotCommandParser::SetExternalCommandGateFn / IsExternallyGated (PLAYERBOT_V2_SOUL_COMMAND_GATE):
+  for a gated (soul-enrolled) bot, Module::OnWhisperReceived returns before BotCommandParser::Dispatch
+  and the whisper reactor; DispatchSingle refuses it (party ';' lines, bare group orders, addressed squad
+  lines, add-on orders); RouteGroupOrder / the on-my-way ping skip it; a gated bot is never the squad
+  messenger (DispatchSquadLine primary, add-on pivot).
+- State_InGroup: a soul bot (BotChatReactor::IsExternalChatSuppressed) answers a ready check natively
+  but does not speak the canned ready-check line.
+- Channel::CanSay(guid) (AI_MMO_CHANNEL_CAN_SAY): member, not muted, session may speak.
+
+diff --git a/src/modules/PlayerbotV2/Bot/BotCommandParser.cpp b/src/modules/PlayerbotV2/Bot/BotCommandParser.cpp
+index 9df71a3..bc5a109 100644
+--- a/src/modules/PlayerbotV2/Bot/BotCommandParser.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotCommandParser.cpp
+@@ -78,6 +78,7 @@
+ #include <mutex>
+ #include <unordered_map>
+ #include <limits>
++#include <atomic>
+ 
+ 
+ namespace
+@@ -119,6 +120,23 @@ namespace Playerbot {
+ 
+ namespace {
+ 
++std::atomic<BotCommandParser::ExternalCommandGateFn> g_external_command_gate_fn{nullptr};
++
++} // namespace
++
++void BotCommandParser::SetExternalCommandGateFn(ExternalCommandGateFn fn)
++{
++    g_external_command_gate_fn.store(fn, std::memory_order_release);
++}
++
++bool BotCommandParser::IsExternallyGated(std::uint64_t botGuidLow)
++{
++    ExternalCommandGateFn const fn = g_external_command_gate_fn.load(std::memory_order_acquire);
++    return fn && fn(botGuidLow);
++}
++
++namespace {
++
+ // Lowercase + trim whitespace. Returns a copy.
+ std::string Normalize(std::string const& in)
+ {
+@@ -1969,6 +1987,13 @@ bool BotCommandParser::ControlsForGroupOrder(Player const* sender, Player const*
+ bool BotCommandParser::DispatchSingle(Player* sender, Player* bot, std::string const& msg, char const* via)
+ {
+     if (!sender || !bot) return false;
++    if (IsExternallyGated(bot->GetGUID().GetCounter()))
++    {
++        // The soul adapter holds this bot's commands: no PlayerbotV2 order, no confirming whisper.
++        TC_LOG_INFO("playerbot.v2", "[owner_order] {} from {} via {}: \"{}\" -> refused (soul command gate)",
++            bot->GetName(), sender->GetName(), via ? via : "?", msg);
++        return false;
++    }
+     bool const direct = t_direct_whisper;
+     t_whisper_replies = 0;
+     // [owner_order]: one line per order a bot receives (source, raw text, the order state it
+diff --git a/src/modules/PlayerbotV2/Bot/BotCommandParser.h b/src/modules/PlayerbotV2/Bot/BotCommandParser.h
+index 2fc0a9b..566a386 100644
+--- a/src/modules/PlayerbotV2/Bot/BotCommandParser.h
++++ b/src/modules/PlayerbotV2/Bot/BotCommandParser.h
+@@ -7,17 +7,29 @@
+ #pragma once
+ 
+ #include "BotTypes.h"
++#include <cstdint>
+ #include <string>
+ #include <vector>
+ 
+ class Group;
+ class Player;
+ 
++// AI MMO soul adapter: an external owner may hold every chat command of a bot (see SetExternalCommandGateFn).
++#define PLAYERBOT_V2_SOUL_COMMAND_GATE 1
++
+ namespace Playerbot {
+ 
+ class BotCommandParser
+ {
+ public:
++    // AI MMO soul adapter command gate. When the gate holds a bot, PlayerbotV2 never runs its own chat
++    // command path for it: Module::OnWhisperReceived returns before Dispatch and the whisper reactor, and
++    // DispatchSingle refuses the bot (party ';' lines, bare party orders, addressed squad lines, add-on
++    // orders). The soul adapter drives such a bot through Playerbot::API only. Any thread; nullptr clears.
++    using ExternalCommandGateFn = bool (*)(std::uint64_t botGuidLow);
++    static void SetExternalCommandGateFn(ExternalCommandGateFn fn);
++    static bool IsExternallyGated(std::uint64_t botGuidLow);
++
+     // Returns true if the message matched a known command (regardless of
+     // success). A future iteration will return rich error info; the bool
+     // shape is enough for "did the bot handle this?".
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp b/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp
+index 6b00885..9deeff7 100644
+--- a/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp
+@@ -5,6 +5,7 @@
+ #include "StateBase.h"
+ #include "MaintainHelpers.h"
+ #include "Bot/BotAI.h"
++#include "Bot/BotChatReactor.h"   // IsExternalChatSuppressed: soul bots keep ready-check chatter quiet
+ #include "Bot/BotSnapshotView.h"
+ #include "Bot/BotIntentEmitter.h"
+ #include "Bot/BotTextMgr.h"
+@@ -98,7 +99,12 @@ static void AnswerReadyCheck(BotAI& ai, BotSnapshotView const& snapshot, GroupSn
+             }
+             emit.emit(GroupReadyResponseIntent{ready});
+             TC_LOG_INFO("playerbot.v2", "[ready_check] {} answers {}{}{}", snapshot.name(), ready ? "ready" : "not ready", why ? ": " : "", why ? why : "");
+-            if (why)
++            if (BotChatReactor::IsExternalChatSuppressed(ai.bot_id()))
++            {
++                // A soul bot answers the check natively but never speaks this canned ready-check line: soul chat is the
++                // soul's own (the AI MMO 3.3.5 realm suppresses mod-playerbots' ready-check inventory whisper the same way).
++            }
++            else if (why)
+             {
+                 if (snapshot.is_alive())
+                     emit.say(why);
+diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+index 4dc1f77..eca941f 100644
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -3791,6 +3791,12 @@ void Module::OnWhisperReceived(Player* sender, Player* receiver, std::string con
+     if (!initialized_ || !sender || !receiver) return;
+     const BotId id = receiver->GetGUID().GetCounter();
+     if (!Services::Registry().has(id)) return;     // not one of ours
++    // The soul adapter holds this bot's chat commands: neither the parser nor the whisper reactor runs.
++    if (BotCommandParser::IsExternallyGated(id))
++    {
++        TC_LOG_INFO("playerbot.v2", "[owner_order] whisper {} <- {}: held by the soul command gate", receiver->GetName(), sender->GetName());
++        return;
++    }
+     // Try the command parser first â€” if it recognized a verb it returns
+     // true and we're done. Otherwise fall through to the social reactor
+     // so non-command whispers ("hi", "ty for the help") still get a
+@@ -4043,6 +4049,13 @@ void Module::RouteGroupOrder(Player* sender, Group* group, std::string order)
+             !(BotCommandParser::ControlsForGroupOrder(sender, member) ||
+               (quest_word && Services::Owners().GetOwner(mid).account_id == 0)))
+             continue;
++        // A soul-held bot takes no group order, nor the follow release a pull hands the others.
++        if (BotCommandParser::IsExternallyGated(mid))
++        {
++            TC_LOG_INFO("playerbot.v2", "[owner_order] {} from {} via group: \"{}\" -> refused (soul command gate)",
++                member->GetName(), sender->GetName(), order);
++            continue;
++        }
+         if (order == "pull back")
+         {
+             // Only the tank pulls and returns (the main tank when a raid flags one); everyone else carries on.
+@@ -4155,6 +4168,7 @@ void Module::OnGroupPingPoint(Player* sender, Group* group, Position const& poin
+         if (!m || m == sender || !m->IsAlive() || m->GetMapId() != sender->GetMapId()) continue;
+         BotId const mid = m->GetGUID().GetCounter();
+         if (!Services::Registry().has(mid) || !BotCommandParser::ControlsForGroupOrder(sender, m)) continue;
++        if (BotCommandParser::IsExternallyGated(mid)) continue;   // soul-held: no rally order
+         if (BotAI* ai = Services::Registry().ai(mid))
+         {
+             ai->set_rally_point(sender->GetMapId(), point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+@@ -4294,6 +4308,7 @@ void Module::DispatchSquadLine(Player* sender, Group* group, std::string const&
+         if (!member || member == sender) continue;
+         const BotId mid = member->GetGUID().GetCounter();
+         if (!Services::Registry().has(mid)) continue;
++        if (BotCommandParser::IsExternallyGated(mid)) continue;   // a soul-held bot never speaks for the squad
+         if (!any_group_bot) any_group_bot = member;  // remember for pass 2
+         if (Services::Owners().IsOwner(mid, sender_account,
+                                        sender->GetGUID().GetCounter()))
+@@ -4306,6 +4321,7 @@ void Module::DispatchSquadLine(Player* sender, Group* group, std::string const&
+             Services::Owners().BotsOwnedBy(sender_account);
+         for (BotId mid : owned)
+         {
++            if (BotCommandParser::IsExternallyGated(mid)) continue;
+             ObjectGuid g = ObjectGuid::Create<HighGuid::Player>(mid);
+             if (Player* p = ObjectAccessor::FindConnectedPlayer(g))
+             { primary = p; break; }
+diff --git a/src/modules/PlayerbotV2/Session/AddonControl.cpp b/src/modules/PlayerbotV2/Session/AddonControl.cpp
+index 46600ce..67e7015 100644
+--- a/src/modules/PlayerbotV2/Session/AddonControl.cpp
++++ b/src/modules/PlayerbotV2/Session/AddonControl.cpp
+@@ -916,6 +916,7 @@ void HandleCmd(uint32 /*client_seq*/, WorldSession* sess,
+         // Pick first online owned bot as pivot.
+         for (BotId id : owned)
+         {
++            if (BotCommandParser::IsExternallyGated(id)) continue;   // a soul-held bot never speaks for the squad
+             Player* p = ObjectAccessor::FindConnectedPlayer(
+                 ObjectGuid::Create<HighGuid::Player>(uint64(id)));
+             if (p) { pivot = p; break; }
+diff --git a/src/server/game/Chat/Channels/Channel.cpp b/src/server/game/Chat/Channels/Channel.cpp
+index 5a778f8..6d3b692 100644
+--- a/src/server/game/Chat/Channels/Channel.cpp
++++ b/src/server/game/Chat/Channels/Channel.cpp
+@@ -121,6 +121,16 @@ std::string Channel::GetName(LocaleConstant locale /*= DEFAULT_LOCALE*/) const
+     return result;
+ }
+ 
++bool Channel::CanSay(ObjectGuid const& guid) const
++{
++    auto const member = _playersStore.find(guid);
++    if (member == _playersStore.end() || member->second.IsMuted())
++        return false;
++
++    Player const* player = ObjectAccessor::FindConnectedPlayer(guid);
++    return player && player->GetSession() && player->GetSession()->CanSpeak();
++}
++
+ void Channel::UpdateChannelInDB()
+ {
+     time_t const now = GameTime::GetGameTime();
+diff --git a/src/server/game/Chat/Channels/Channel.h b/src/server/game/Chat/Channels/Channel.h
+index a6f8459..1747325 100644
+--- a/src/server/game/Chat/Channels/Channel.h
++++ b/src/server/game/Chat/Channels/Channel.h
+@@ -25,6 +25,9 @@
+ #include <unordered_set>
+ 
+ class Player;
++
++// AI MMO soul adapter: Channel::CanSay (a member who may speak here now).
++#define AI_MMO_CHANNEL_CAN_SAY 1
+ struct AreaTableEntry;
+ 
+ // EnumUtils: DESCRIBE THIS
+@@ -182,6 +185,9 @@ class TC_GAME_API Channel
+ 
+         uint32 GetNumPlayers() const { return uint32(_playersStore.size()); }
+         bool HasMember(ObjectGuid const& guid) const { return IsOn(guid); }
++        // A member who is not muted here and whose session may speak (Say's own checks; this core has no
++        // moderated-channel mode). World/map thread, like Say.
++        bool CanSay(ObjectGuid const& guid) const;
+ 
+         uint8 GetFlags() const { return _channelFlags; }
+         bool HasFlag(uint8 flag) const { return (_channelFlags & flag) != 0; }
