@@ -6,6 +6,7 @@ import { fixedCohortSize } from "../jev.ts";
 // Dormant until the native producer, claimed lease and settlement consume it.
 const id = z.number().int().positive().max(0xffffffff);
 const time = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const phase = z.number().int().nonnegative().max(0xffffffff);
 const coordinate = z.number().finite().min(-100_000).max(100_000);
 const destination = z.object({ map_id: z.number().int().nonnegative().max(0xffffffff), instance_id: z.literal(0),
   x: coordinate, y: coordinate, z: coordinate, orientation: z.number().finite().min(0).max(2*Math.PI),
@@ -14,7 +15,8 @@ export const PartyDepartureObservationSchema = z.object({
   boot_id: z.string().uuid(), soul_id: id, character_guid: id,
   actor_generation: time, native_generation: id, group_guid: id,
   map_id: z.number().int().nonnegative().max(0xffffffff),
-  instance_id: z.number().int().nonnegative().max(0xffffffff), phase_mask: id,
+  // Forever reports its lowest phase id, 0 when unphased; 3.3.5 a non-zero phase mask.
+  instance_id: z.number().int().nonnegative().max(0xffffffff), phase_mask: phase,
   member_count: z.number().int().min(3).max(40),
   lfg_party: z.boolean(), deserter_possible: z.boolean(),
   travel: destination.nullable().default(null),
@@ -78,7 +80,7 @@ export function samePartyDepartureTravel(a: PartyDepartureObservation["travel"],
 export const PartyDepartureReceiptSchema = z.object({
   lease_id: z.string().uuid(), boot_id: z.string().uuid(), character_guid: id,
   native_generation: id, group_guid: id, map_id: z.number().int().nonnegative().max(0xffffffff),
-  instance_id: z.number().int().nonnegative().max(0xffffffff), phase_mask: id,
+  instance_id: z.number().int().nonnegative().max(0xffffffff), phase_mask: phase,
   member_count_before: z.number().int().min(3).max(40),
   member_count_after: z.number().int().min(2).max(39),
   admitted_at_ms: time, departed_at_ms: time, expires_at_ms: time,

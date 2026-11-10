@@ -13,8 +13,14 @@ import { soulInteractionRoute } from "../routes/soul-interaction.ts";
 import { soulObserveRoute } from "../routes/soul-observe.ts";
 import { soulProgramRoute } from "../routes/soul-program.ts";
 import { worldEventRoute } from "../routes/world-event.ts";
+import { createLivingWorldRoute } from "../routes/living-world.ts";
+import { createContinuousLifeRoute } from "../soul-runtime/continuous-life-route.ts";
+import { pool } from "../db.ts";
+import { env } from "../env.ts";
 
 export const featureRoutes: Record<
+  | "continuousLife"
+  | "livingWorld"
   | "economy"
   | "npcTalk"
   | "npcTrade"
@@ -28,6 +34,9 @@ export const featureRoutes: Record<
   | "worldEvent",
   Hono
 > = {
+  // The same routes index.ts mounts at /soul/life and /living-world.
+  continuousLife: createContinuousLifeRoute(),
+  livingWorld: createLivingWorldRoute(pool, env.LIVING_WORLD),
   economy: economyRoute,
   npcTalk: npcTalkRoute,
   npcTrade: npcTradeRoute,

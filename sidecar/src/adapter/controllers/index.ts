@@ -19,12 +19,19 @@ import { snapshotController } from "./snapshot.ts";
 import { socialController } from "./social.ts";
 import { worldEventsController } from "./world-events.ts";
 import { v2Controller } from "../v2.ts";
+import { nativeSessionsController } from "./native-sessions.ts";
+import { soulProgressController } from "../soul-progress.ts";
+import { continuousLifeController } from "../continuous-life.ts";
+// The life hub's families register their adapters on import.
+import "../recovery.ts";
+import "../party-departure.ts";
 
 export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRuntime {
   return new AdapterRuntime(options)
     .register(snapshotController)
     .register(v2Controller)
     .register(configController)
+    .register(nativeSessionsController)
     .register(presenceController)
     .register(worldEventsController)
     .register(observeController)
@@ -37,6 +44,8 @@ export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRunti
     .register(socialController)
     .register(publicChatController)
     .register(populationController)
+    .register(soulProgressController)
     .register(programController)
+    .register(continuousLifeController)
     .register(economyController);
 }

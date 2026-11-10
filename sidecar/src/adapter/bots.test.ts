@@ -333,7 +333,10 @@ describe("soul programs", () => {
     c.advance(5_000);
     await runtime.dispatch("forever", [{ kind: "world.snapshot", humans: [human], bots: [kaelen], creatures: [] }]);
     await runtime.settle();
-    expect(calls.find((x) => x.path === "/")!.body).toMatchObject({ trigger: "daily", level: 21 });
+    // ApplyStoredOrCompile: a missing program compiles with no trigger (CompileAndApply(bot, nil)).
+    const compiled = calls.find((x) => x.path === "/")!.body;
+    expect(compiled).toMatchObject({ level: 21 });
+    expect(compiled.trigger).toBeUndefined();
     const insert = sql.find((q) => q.sql.includes("playerbot_v2_personality"))!;
     expect(insert.sql).toContain("characters.playerbot_v2_personality");
     expect(insert.params.slice(0, 4)).toEqual([900, 1, 0, 3]);
