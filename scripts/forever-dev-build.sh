@@ -30,7 +30,7 @@ FOREVER_SOURCE_DIR="$STAGE" "$WORKTREE/scripts/setup-forever-runtime.sh" --apply
 mkdir -p "$SRC"
 rsync -a --delete --checksum "$STAGE/" "$SRC/"
 
-if ! docker inspect forever-dev >/dev/null 2>&1; then
+if ! docker container inspect forever-dev >/dev/null 2>&1; then
   docker run -d --name forever-dev \
     -v "$SRC":/src -v "$ROOT/build":/build -v "$ROOT/ccache":/ccache \
     forever-dev:latest sleep infinity >/dev/null
