@@ -50,7 +50,9 @@ describe("core-dialect", () => {
     expect(cfg.gameLabel).toBe("WoW Classic (Forever)");
     expect(cfg.botEngineLabel).toBe("PlayerbotV2");
     expect(cfg.maxLevel).toBe(60);
-    expect(cfg.raceNames[12]).toBe("Skyborne");
+    expect(cfg.raceNames[95]).toBe("Skyborne"); // RACE_SKYBORNE_ALLIANCE
+    expect(cfg.raceNames[96]).toBe("Skyborne"); // RACE_SKYBORNE_HORDE
+    expect(cfg.maxRaceId).toBe(96);
     expect(cfg.classNames[6]).toBeUndefined(); // No Death Knight in Classic 1.60
     expect(cfg.populationRaces).toEqual(FOREVER_POPULATION_RACES);
   });
