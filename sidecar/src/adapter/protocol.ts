@@ -31,6 +31,9 @@ export const PlayerRefSchema = z.object({
   // v2: per-character login epoch in this boot, and 0 Alliance / 1 Horde.
   generation: z.number().int().min(0).optional(),
   team: z.number().int().min(0).max(1).optional(),
+  // Chat families: the rest of the chat scope (team:map:instance:phase:zone).
+  instance: z.number().int().min(0).optional(),
+  phase: z.number().int().min(0).optional(),
 });
 export type PlayerRef = z.infer<typeof PlayerRefSchema>;
 
@@ -203,8 +206,8 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     // the engine's audience predicate, and family-defined observation fields.
     selected_guid: guid.optional(),
     speaker_is_leader: z.boolean().optional(),
-    audience: z.array(guid).max(80).optional(),
-    scope: z.string().max(40).optional(),
+    audience: z.array(guid).max(400).optional(),
+    scope: z.string().max(80).optional(),
     chat_observation: jsonObject.optional(),
   }),
   // A player's ".shop ..." / ".econ ..." command, already swallowed by the engine.
@@ -225,10 +228,12 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     member_count: z.number().int().min(0).max(40).default(0),
     in_lfg: z.boolean().default(false),
     in_dungeon: z.boolean().default(false),
+    // The soul authority decision that permitted the command, when there was one.
+    decision_id: z.string().uuid().optional(),
   }),
   z.object({
     kind: z.literal("world.snapshot"),
-    humans: z.array(PlayerRefSchema).max(200),
+    humans: z.array(PlayerRefSchema.extend({ in_group: z.boolean().optional() })).max(200),
     bots: z.array(BotStateSchema).max(2000),
     creatures: z.array(CreatureRefSchema).max(500),
   }),
@@ -258,6 +263,7 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     phase: z.enum(["requested", "started", "ended"]),
     challenger: PlayerRefSchema,
     target: PlayerRefSchema,
+    // ended: won | fled | interrupted (DuelCompleteType).
     end_type: z.string().max(40).optional(),
   }),
   z.object({
@@ -371,7 +377,8 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     unit: UnitTargetSchema,
     radius: z.number().min(0).max(50),
   }),
-  z.object({ kind: z.literal("bot.say"), bot: guid, text: text.min(1) }),
+  // selected_by: deliver only while that player still has the bot selected within 25 yd.
+  z.object({ kind: z.literal("bot.say"), bot: guid, text: text.min(1), selected_by: guid.optional() }),
   z.object({ kind: z.literal("bot.whisper"), bot: guid, to: guid, text: text.min(1) }),
   z.object({ kind: z.literal("bot.party"), bot: guid, text: text.min(1) }),
   z.object({
@@ -394,6 +401,10 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     timeout_ms: z.number().int().min(500).max(5000),
     fanout_limit: z.number().int().min(1).max(4).default(1),
     follow_after_group: z.boolean().default(false),
+    // Soul authority permit: an enrolled bot runs a command only with a fresh
+    // decision id, fenced by the chat_authority snapshot it was approved against.
+    soul_decision_id: z.string().uuid().optional(),
+    snapshot: z.string().max(2000).optional(),
   }),
   z.object({
     kind: z.literal("bot.strategy"),
@@ -454,16 +465,21 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     expires_at_ms: epochMs,
   }),
   z.object({ kind: z.literal("soul.lease.cancel"), lease_id: uuid, reason: z.string().max(200) }),
-  // v2 actions below are schema only until their families land.
+  // v2 chat family actions (docs/ADAPTER_PROTOCOL_V2.md "Chat families").
   z.object({
     kind: z.literal("bot.directed_chat"),
     bot: guid,
     to: guid,
     channel: z.enum(["say", "whisper"]),
     text: text.min(1),
-    decision_id: z.string().max(64),
-    fence: jsonObject,
+    decision_id: z.string().uuid(),
+    fence: z.object({
+      snapshot: z.string().min(1).max(500),
+      observed_at_ms: epochMs,
+      authority_snapshot: z.string().max(2000).optional(),
+    }),
   }),
+  z.object({ kind: z.literal("bot.select_peer"), bot: guid, peer: guid }),
   z.object({
     kind: z.literal("bot.group_chat"),
     bot: guid,
@@ -482,7 +498,7 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group.set_leader"), group_of: guid, leader: guid, require: jsonObject.default({}) }),
   z.object({ kind: z.literal("group.invite"), leader: guid, member: guid }),
   z.object({ kind: z.literal("group.remove"), player: guid }),
-  z.object({ kind: z.literal("bot.duel_challenge"), bot: guid, target: guid, decision_id: z.string().max(64) }),
+  z.object({ kind: z.literal("bot.duel_challenge"), bot: guid, target: guid, decision_id: z.string().uuid() }),
 ]);
 export type ActionBody = z.infer<typeof ActionBodySchema>;
 export type ActionKind = ActionBody["kind"];
