@@ -80,7 +80,7 @@ describe("economy controller", () => {
     const calls: Calls = [];
     economyStub(calls, {});
     const runtime = createAdapterRuntime();
-    expect(await command(runtime, ".shop")).toEqual([]);
+    expect(messages(await command(runtime, ".shop"))).toEqual(["[Shop] The player economy is turned off on this realm."]);
   });
 
   test("buying property debits first, records the sale, and refunds on failure", async () => {

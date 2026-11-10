@@ -7,11 +7,6 @@
   executor. The C++ AiSoulBridge implements the same contract for WoW Forever.
 --]]
 
-if not AI_MMO.ADAPTER_V1 then
-    print("[ai-mmo] soul adapter v1 disabled (AI_MMO_ADAPTER_V1=0)")
-    return
-end
-
 local ADAPTER_VERSION = 1
 local CORE = "acore"
 local FLUSH_MS = 250
@@ -622,7 +617,7 @@ end)
 -- ".shop ..." / ".econ ..." go to the sidecar's economy controller; the
 -- command is swallowed so the core does not report it as unknown.
 RegisterPlayerEvent(EV.COMMAND, function(_, p, command)
-    if not p or type(command) ~= "string" or not AI_MMO.adapter_owns("economy") then return end
+    if not p or type(command) ~= "string" then return end
     local lower = command:lower():gsub("^%.", "")
     if not (lower == "shop" or lower == "econ" or lower:find("^shop%s") or lower:find("^econ%s")) then return end
     A.emit({ kind = "player.command", player = A.player_ref(p), text = command:sub(1, 500) })

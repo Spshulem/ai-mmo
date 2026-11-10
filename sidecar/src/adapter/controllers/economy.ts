@@ -416,7 +416,12 @@ export const economyController: Controller<"player.command" | "player.login" | "
   name: "economy",
   kinds: ["player.command", "player.login", "world.snapshot"],
   async handle(ctx, event) {
-    if (!economyEnabled()) return;
+    if (!economyEnabled()) {
+      if (event.kind === "player.command" && !event.player.is_bot && parseShopCommand(event.text)) {
+        say(ctx, event.player.guid, "[Shop] The player economy is turned off on this realm.");
+      }
+      return;
+    }
     if (event.kind === "player.command") {
       const cmd = parseShopCommand(event.text);
       if (cmd && !event.player.is_bot) await handle(ctx, event.player, cmd);

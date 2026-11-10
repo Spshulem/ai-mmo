@@ -5,7 +5,7 @@ local Stub = { events = {}, timers = {}, http = {}, calls = {}, players = {}, ma
 STUB = Stub
 
 local real_getenv = os.getenv
-Stub.env = { AI_MMO_ADAPTER_V1 = "1", AI_MMO_SIDECAR_TOKEN = "test-token", AI_MMO_SIDECAR_URL = "http://sidecar" }
+Stub.env = { AI_MMO_SIDECAR_TOKEN = "test-token", AI_MMO_SIDECAR_URL = "http://sidecar" }
 os.getenv = function(k) if Stub.env[k] ~= nil then return Stub.env[k] end return real_getenv(k) end
 
 function RegisterPlayerEvent(id, fn)

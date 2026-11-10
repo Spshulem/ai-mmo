@@ -1,10 +1,12 @@
 --[[
   Bounded group/dungeon adapter for mapped soul Playerbots.
 
-  This is a library consumed by playerbot_bridge.lua. It never registers a
-  competing whisper hook and never executes model-authored text. Every native
-  command is selected from the closed allowlist verified against the pinned
-  mod-playerbots revision.
+  The engine half of party control for the unified soul adapter: the sidecar
+  picks a command, 01_soul_adapter.lua's bot.group executor calls
+  group.dispatch, and this library sends it, fans out, polls for completion,
+  and reports a group.outcome event. It never executes model-authored text.
+  Every native command is selected from the closed allowlist verified against
+  the pinned mod-playerbots revision.
 --]]
 
 AI_MMO.playerbot_group = AI_MMO.playerbot_group or {}
@@ -148,111 +150,6 @@ function group.snapshot(sender, bot)
             safe_bool(function() return map:IsDungeon() end) or false
     end
     return snapshot
-end
-
-function group.classify(message)
-    local text = normalize(message)
-    if text == "" or #text > 500 then return nil end
-    if text:find("party status", 1, true) or text:find("group status", 1, true) or
-       text:find("lfg status", 1, true) or text:find("dungeon status", 1, true) or
-       text:find("who is in the party", 1, true) or text:find("who's in the party", 1, true) then
-        return { kind = "status" }
-    end
-    if text:find("leave the party", 1, true) or text:find("leave our party", 1, true) or
-       text:find("leave the group", 1, true) or text:find("quit the group", 1, true) or
-       text:find("disband", 1, true) then return { kind = "leave" } end
-    if text:find("queue", 1, true) or text:find("dungeon finder", 1, true) or
-       text == "lfg" or text:find(" lfg", 1, true) or text:find("fill the party", 1, true) or
-       text:find("run a dungeon", 1, true) or text:find("run the dungeon", 1, true) or
-       text:find("do a dungeon", 1, true) or text:find("dungeon together", 1, true) then
-        return { kind = "queue" }
-    end
-    if text:find("tank", 1, true) or text:find("healer", 1, true) or
-       text:find(" dps", 1, true) or text:find("damage role", 1, true) or
-       text:find("what role", 1, true) then
-        local role = "auto"
-        if text:find("tank", 1, true) then role = "tank"
-        elseif text:find("heal", 1, true) then role = "healer"
-        elseif text:find("dps", 1, true) or text:find("damage", 1, true) then role = "damage" end
-        return { kind = "role", role = role }
-    end
-    if text:find("follow", 1, true) or text:find("come with", 1, true) or
-       text:find("stick with", 1, true) or text:find("stay with", 1, true) then return { kind = "follow" } end
-    if text:find("invite me", 1, true) or text:find("send me an invite", 1, true) or
-       text:find("send me the invite", 1, true) then return { kind = "invite" } end
-    if text:find("join my group", 1, true) or text:find("join our group", 1, true) or
-       text:find("join my party", 1, true) or text:find("accept my invite", 1, true) or
-       text:find("group up", 1, true) then return { kind = "accept" } end
-    return nil
-end
-
-function group.plan(intent, context)
-    if not intent or not intent.kind then return nil end
-    context = context or { grouped = false, bot_in_other_group = false, sender_is_leader = false,
-        allow_all_proven = false, in_lfg = false, in_dungeon = false, member_count = 0 }
-    local decision = { intent = intent, chat_command = nil, completion = "guidance",
-        acknowledgement = "I cannot safely do that.", timeout_ms = 1000,
-        fanout_limit = 1, follow_after_group = false }
-    if intent.kind == "invite" then
-        decision.chat_command = (context.grouped or context.bot_in_other_group) and nil or "invite"
-        decision.completion = "grouped"
-        decision.acknowledgement = context.grouped and "We are already in a party together." or
-            (context.bot_in_other_group and "I already belong to another party and cannot invite you." or
-            "I will send you a party invitation.")
-        decision.timeout_ms = 4000
-    elseif intent.kind == "accept" then
-        decision.chat_command = (context.grouped or context.bot_in_other_group) and nil or "lfg 5"
-        decision.completion = "grouped"
-        decision.acknowledgement = context.grouped and "I am already in your party." or
-            (context.bot_in_other_group and "I already belong to another party and will not abandon its leader." or
-            "I will join if Playerbots accepts the role-balanced slot.")
-        decision.timeout_ms = COMMAND_TIMEOUT_MS
-    elseif intent.kind == "follow" then
-        if context.grouped and context.sender_is_leader and context.allow_all_proven then
-            decision.chat_command = "follow"
-            decision.completion = "following"
-            decision.acknowledgement = "You are the party leader; I will follow you."
-            decision.timeout_ms = 4000
-        elseif context.grouped and not context.sender_is_leader then
-            decision.acknowledgement = "Only my current party leader can direct my follow behavior."
-        elseif context.grouped then
-            decision.acknowledgement = "You lead this party, but I cannot prove Playerbots ownership after this reload, so I will not issue follow. Re-invite me to establish control."
-        elseif context.bot_in_other_group then
-            decision.acknowledgement = "I already belong to another party and cannot follow you."
-        else
-            decision.chat_command = "lfg 5"
-            decision.completion = "follow_after_group"
-            decision.follow_after_group = true
-            decision.acknowledgement = "I will try to join your party first; only then can I follow you as leader."
-            decision.timeout_ms = COMMAND_TIMEOUT_MS
-        end
-    elseif intent.kind == "role" then
-        decision.acknowledgement = "Playerbots derives my Dungeon Finder role from class and specialization; there is no safe role override command."
-    elseif intent.kind == "queue" then
-        decision.chat_command = (context.grouped or context.bot_in_other_group) and nil or "lfg 5"
-        decision.completion = (context.grouped or context.bot_in_other_group) and "guidance" or "party_filled"
-        decision.fanout_limit = (context.grouped or context.bot_in_other_group) and 1 or MAX_PARTY_BOTS
-        decision.acknowledgement = context.grouped and
-            "The human party leader must submit Dungeon Finder in the client; I will answer its role check and proposal." or
-            (context.bot_in_other_group and "I already belong to another party and will not start a competing party fill." or
-            "I will ask up to four nearby mapped souls to fill a role-balanced party; the human leader must submit Dungeon Finder.")
-        decision.timeout_ms = (context.grouped or context.bot_in_other_group) and 1000 or COMMAND_TIMEOUT_MS
-    elseif intent.kind == "leave" then
-        decision.chat_command = context.grouped and "leave" or nil
-        decision.completion = "ungrouped"
-        decision.acknowledgement = context.grouped and "I will leave the party cleanly." or
-            "I am not currently in your party."
-        decision.timeout_ms = 4000
-    elseif intent.kind == "status" then
-        decision.completion = "status"
-        if context.in_dungeon then decision.acknowledgement = "The party is inside a dungeon."
-        elseif context.in_lfg then decision.acknowledgement = "The party is in Dungeon Finder."
-        elseif context.grouped then decision.acknowledgement = "The party has " ..
-            tostring(context.member_count or 0) .. " members and is not currently in Dungeon Finder."
-        else decision.acknowledgement = "I am not currently in your party." end
-    else return nil end
-    if decision.chat_command and not COMMANDS[decision.chat_command] then return nil end
-    return decision
 end
 
 function group.is_synthetic(sender, bot, message)
@@ -406,40 +303,18 @@ end
 -- Persist only observed outcomes. The callback captures primitive values so an
 -- asynchronous HTTP response can never retain invalidated Eluna userdata.
 local function record_group_outcome(bot, outcome, decision, snapshot)
-    if not bot or not bot.GetGUIDLow or not AI_MMO.sidecar_post_async then return end
+    if not bot or not bot.GetGUIDLow or not AI_MMO.adapter then return end
+    if not decision or not decision.correlation_id then return end
     snapshot = snapshot or { member_count = 0, in_lfg = false, in_dungeon = false }
-    local botGuid = bot:GetGUIDLow()
-    local botName = bot:GetName() or tostring(botGuid)
-    local command = decision and decision.chat_command or nil
-    if not command and decision and COMMANDS[decision.command] then command = decision.command end
-    if AI_MMO.adapter_owns("group") and AI_MMO.adapter then
-        if decision and decision.correlation_id then
-            AI_MMO.adapter.emit({
-                kind = "group.outcome", bot = AI_MMO.adapter.player_ref(bot),
-                correlation_id = decision.correlation_id, outcome = outcome,
-                completion = decision.completion or "guidance", command = command,
-                member_count = snapshot.member_count or 0,
-                in_lfg = snapshot.in_lfg == true, in_dungeon = snapshot.in_dungeon == true,
-            })
-        end
-        return
-    end
-    AI_MMO.sidecar_post_async("/playerbot/group-event", {
-        character_guid = botGuid,
-        outcome = outcome,
-        completion = decision and decision.completion or "guidance",
-        command = command,
+    local command = decision.chat_command
+    if not command and COMMANDS[decision.command] then command = decision.command end
+    AI_MMO.adapter.emit({
+        kind = "group.outcome", bot = AI_MMO.adapter.player_ref(bot),
+        correlation_id = decision.correlation_id, outcome = outcome,
+        completion = decision.completion or "guidance", command = command,
         member_count = snapshot.member_count or 0,
-        in_lfg = snapshot.in_lfg == true,
-        in_dungeon = snapshot.in_dungeon == true,
-        correlation_id = decision and decision.correlation_id or nil,
-    }, nil, function(status)
-        local statusCode = tonumber(status) or 0
-        if statusCode < 200 or statusCode >= 300 then
-            print(string.format("[ai-mmo] group outcome persistence failed bot=%s outcome=%s status=%s",
-                botName, outcome, tostring(status)))
-        end
-    end)
+        in_lfg = snapshot.in_lfg == true, in_dungeon = snapshot.in_dungeon == true,
+    })
 end
 
 local function observed_completion(pending, liveBot)
@@ -566,17 +441,6 @@ function group.dispatch(sender, bot, decision)
     end
     begin_poll(sender, bot, decision)
     return { status = "dispatched", acknowledgement = decision.acknowledgement }
-end
-
-function group.handle_whisper(sender, bot, message)
-    if group.is_synthetic(sender, bot, message) then return { synthetic = true } end
-    local intent = group.classify(message)
-    if not intent then return nil end
-    local context = group.snapshot(sender, bot)
-    local decision = group.plan(intent, context)
-    if not decision then return nil end
-    return { synthetic = false, intent = intent, context = context, decision = decision,
-        dispatch = function() return group.dispatch(sender, bot, decision) end }
 end
 
 print("[ai-mmo] playerbot_group.lua loaded; observed invite/lfg/follow/leave adapter ready")

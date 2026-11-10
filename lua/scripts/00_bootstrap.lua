@@ -11,23 +11,11 @@ AI_MMO = AI_MMO or {}
 AI_MMO.SIDECAR_URL = os.getenv("AI_MMO_SIDECAR_URL") or "http://host.docker.internal:8787"
 AI_MMO.SIDECAR_TOKEN = os.getenv("AI_MMO_SIDECAR_TOKEN") or ""
 AI_MMO.RTS_V2_ENABLED = (os.getenv("AI_MMO_RTS_V2_ENABLED") or "0") == "1"
-AI_MMO.ECONOMY_ENABLED = (os.getenv("AI_MMO_ECONOMY_ENABLED") or "0") == "1"
 AI_MMO.LEGACY_RTS_ENABLED = (os.getenv("AI_MMO_LEGACY_RTS_ENABLED") or "0") == "1"
 AI_MMO.RTS_RUNTIME_TOKEN = os.getenv("AI_MMO_RTS_RUNTIME_TOKEN") or ""
 AI_MMO.RTS_SERVER_ID = os.getenv("AI_MMO_RTS_SERVER_ID") or "realm-01"
 -- Compose sets this to the private ai-mmo-sidecar service. The fallback keeps
 -- the old host-run development loop working on Docker Desktop.
-
--- Native Playerbots owns movement, positioning, combat, and ambient chatter.
--- Keep the old simulation helpers opt-in so they cannot fight the real bot
--- engine after consolidation. Persona dings and proactive social contact are
--- still useful and operate only on characters mapped in soul_playerbot.
-AI_MMO.ENABLE_PLAYERBOT_DINGS = (os.getenv("AI_MMO_PLAYERBOT_DINGS") or "0") == "1"
-AI_MMO.ENABLE_PLAYERBOT_AMBIENT_LFG = (os.getenv("AI_MMO_PLAYERBOT_PUBLIC_CHAT") or "0") == "1"
-AI_MMO.ENABLE_PLAYERBOT_OVERNIGHT_CHAT = (os.getenv("AI_MMO_PLAYERBOT_OVERNIGHT_CHAT") or "0") == "1"
-AI_MMO.ENABLE_PLAYERBOT_SOCIAL = true
-AI_MMO.ENABLE_LEGACY_PLAYERBOT_ZONE_ASSIST = false
-AI_MMO.ENABLE_LEGACY_INTERRUPTS = false
 
 -- The 3.3.5a client chat renderer does not consistently decode UTF-8. Keep
 -- Unicode in model responses and persistence, but normalize it at the final
@@ -292,21 +280,14 @@ function AI_MMO.json_decode(text)
     return value
 end
 
--- Unified soul adapter (docs/UNIFIED_SOUL_ADAPTER.md). Each legacy script
--- returns early once the adapter owns its feature, so a feature is never run
--- twice. AI_MMO_ADAPTER_V1=1 turns the adapter on; the owned set grows phase by
--- phase until the legacy scripts are deleted.
-AI_MMO.ADAPTER_V1 = (os.getenv("AI_MMO_ADAPTER_V1") or "0") == "1"
+-- Unified soul adapter (docs/UNIFIED_SOUL_ADAPTER.md): the features
+-- 01_soul_adapter.lua reports in adapter.hello. The sidecar decides them all.
 AI_MMO.ADAPTER_FEATURES = {
     presence = true, world_events = true, observe = true,
     npc_chat = true, trade = true, chatter = true, decide = true, jobs = true,
     bot_chat = true, group = true, social = true, public_chat = true, population = true, program = true,
     economy = true,
 }
-
-function AI_MMO.adapter_owns(feature)
-    return AI_MMO.ADAPTER_V1 and AI_MMO.ADAPTER_FEATURES[feature] == true
-end
 
 -- Synchronous POST via curl. Returns the response body as a string, or nil.
 -- BLOCKS THE TICK. It remains for low-frequency compatibility only; registered
@@ -340,26 +321,6 @@ function AI_MMO.sidecar_post(path, body)
     handle:close()
     os.remove(tmp)
 
-    return resp
-end
-
--- Synchronous authenticated GET for legacy economy compatibility. New event
--- handlers should use sidecar_get_async instead so network latency never
--- blocks the world thread.
-function AI_MMO.sidecar_get(path)
-    if AI_MMO.SIDECAR_TOKEN == "" or
-       not AI_MMO.SIDECAR_TOKEN:match("^[A-Za-z0-9._~%-]+$") then
-        return nil
-    end
-
-    local cmd = string.format(
-        'curl -sS --max-time 8 -H "Authorization: Bearer %s" %q',
-        AI_MMO.SIDECAR_TOKEN, AI_MMO.SIDECAR_URL .. path
-    )
-    local handle = io.popen(cmd)
-    if not handle then return nil end
-    local resp = handle:read("*a")
-    handle:close()
     return resp
 end
 
@@ -448,36 +409,6 @@ function AI_MMO.find_playerbot_soul_async(playerOrGuid, callback)
             end
         end
     end)
-end
-
-function AI_MMO.find_playerbot_soul(playerOrGuid)
-    local guid = playerbot_guid(playerOrGuid)
-    if not guid then return nil end
-
-    local cached = PLAYERBOT_MAPPING_CACHE[guid]
-    if cached and cached.soul_id then return cached.soul_id end
-    if cached and cached.checked_at and
-       (os.time() - cached.checked_at) < PLAYERBOT_MISS_TTL_SEC then
-        return nil
-    end
-
-    local resp = AI_MMO.sidecar_post("/playerbot/lookup", {
-        character_guid = guid,
-    })
-    if not resp then
-        PLAYERBOT_MAPPING_CACHE[guid] = { checked_at = os.time() }
-        return nil
-    end
-    local soulId = tonumber(resp:match('"soul_id"%s*:%s*(%d+)'))
-    PLAYERBOT_MAPPING_CACHE[guid] = {
-        soul_id = soulId,
-        checked_at = os.time(),
-    }
-    return soulId
-end
-
-function AI_MMO.is_soul_playerbot(player)
-    return AI_MMO.find_playerbot_soul(player) ~= nil
 end
 
 function AI_MMO.is_playerbot_session(player)
