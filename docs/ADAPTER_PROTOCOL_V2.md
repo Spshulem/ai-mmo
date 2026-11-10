@@ -216,8 +216,8 @@ Actions:
 | `bot.say {bot, text, selected_by?}` | with `selected_by`, delivered only while that player has the bot selected within 25 yd (same scope); error `not_selected` |
 | `bot.whisper {bot, to, text}` | non-reentrant whisper packet; error `whisper_ineligible` when `to` does not accept whispers or ignores the bot (`mod-ale-whisper-eligibility`) |
 | `bot.channel {bot, channel: general, ...}` | `Channel::Say` in the bot's joined General only when shares(bot, bot); error `cannot_say` / `channel_unavailable`. Success `data: {scope, audience: guid[] ≤ 400}`: the bot and every player sharing General with it |
-| `bot.group {..., soul_decision_id?, snapshot?}`, acked when `soul_decision_id` is set | answers `data: {status: dispatched\|guidance\|busy\|rejected\|failed, reason?}`. An enrolled bot runs a command only with a fresh `soul_decision_id`: the bridge ledger `Begin`s it (one shot, tombstoned for the body's login), the sender is another live, alive, same-team player, neither in combat, and `snapshot` (when given) equals the recomputed `chat_authority(peer = sender)` snapshot; else `rejected` with reason `soul_native_permit_rejected` |
-| `bot.duel_challenge {bot, target, decision_id}`, acked | near(bot, target, 15), both alive, out of combat: the bot casts Duel (7266) on the target. `ok` is a cast attempt, not a request; `duel.event` is the receipt |
+| `bot.group {..., soul_decision_id?, snapshot?}`, acked when `soul_decision_id` is set | answers `data: {status: dispatched\|guidance\|busy\|rejected\|failed, reason?}`. An enrolled bot runs a command only with a fresh `soul_decision_id`: the bridge ledger `Begin`s it (one shot, tombstoned for the body's login), the sender is another live, alive, same-team player, neither in combat, and `snapshot` (when given) equals the recomputed `chat_authority(peer = sender)` snapshot; else `failed` with reason `soul_native_permit_rejected` (3.3.5 `send_command` failure; `group.outcome` `rejected` and the rejected-before-dispatch whisper) |
+| `bot.duel_challenge {bot, target, decision_id}`, acked | near(bot, target, 15), both alive, out of combat: the bot casts Duel (7266) on the target. `ok` is a cast attempt, not a request; `duel.event` is the receipt. Errors `invalid_decision`, `target_unavailable`, `duel_ineligible`; `data: {cast_result}` (SpellCastResult) |
 
 `bot.group` completion contract (`playerbot_group.lua` `begin_poll`, both realms): one pending command
 per (sender, bot) pair (a second is `busy` and reported `rejected`); a command-less plan reports
@@ -240,3 +240,33 @@ Command gate (patch `0003`): `BotCommandParser::SetExternalCommandGateFn`. For a
 PlayerbotV2 never runs its own parser: whispers skip `BotCommandParser::Dispatch` and the whisper
 reactor, and `DispatchSingle` (party `;` lines, bare party orders, addressed squad lines, add-on orders)
 refuses the body. Approved soul commands reach PlayerbotV2 only through `Bridge::DispatchGroupAction`.
+
+Forever engine notes (`AiSoulChat.{h,cpp}`, `AiSoulChatCore.h`, patch `0003`):
+
+- Soul-permitted commands (ledger allowlist) are `invite`, `accept`, `follow`, `leave`: PlayerbotV2's `accept`
+  is 3.3.5's `lfg 5`. An enrolled bot never runs `lfg_fill` or `setrole …` (no permit can name them).
+  `follow` also needs `allow_all_proven` (mod-playerbots: `follow` is not an unsecured command); `invite`,
+  `accept`, `leave` are unsecured. Ledger `Begin`/`Enqueue`/`End`/`Consume` run in one call around the
+  `Playerbot::API` command.
+- `bot.group` replies: `ok` is true for `dispatched` and `guidance`; otherwise `error` is the reason (or the
+  status) and `data` still carries `{status, reason}`. Reasons: `target_unavailable`, `unverified_bot`
+  (sender is a bot or the bot is not a mapped soul), `command_not_allowed`, `pending` (`busy`),
+  `soul_native_permit_rejected`, `native_command_refused` (PlayerbotV2 refused; same outcome/whisper as a
+  rejected dispatch). `setrole …` completes at once. A pending command whose sender or bot leaves the world
+  ends without an outcome (3.3.5: the poll stops with its actors).
+- `member_count` and `chat_authority.snapshot` members count the group members online (ALE `Group:GetMembers`);
+  the counted group is the shared one, else the bot's, else the sender's.
+- `Channel::CanSay`: member, not muted, `WorldSession::CanSpeak()`. TrinityCore master has no moderated-channel
+  mode (`Channel::Say` checks only membership and mute), so the voiced/moderator clause never applies.
+- `bot.channel` `general` joins the zone's local channels first when the bot is in none (as before); it has
+  no alive check (3.3.5 `SendChatMessageToChannel`).
+- Reader errors: `chat_authority` fails `peer_unavailable` when `peer` is not in world; `chat_context`
+  fails `invalid_channel` for a channel other than `whisper|say` (an offline peer is `ready: false`).
+- `bot.directed_chat` text is sanitized like every chat action (`|` escapes stripped, ≤ 500 bytes); a whisper
+  the recipient no longer accepts at send time fails `not_ready`.
+- `duel.event` is emitted when a human, an adapter cohort body (`cohort_guids`) or a chat cohort body takes
+  part; PlayerbotV2's ambient bot-vs-bot duels are not reported.
+- PlayerbotV2 ready-check chatter (the "low hp, eating first" style reason and the "ready" banter, the port of
+  mod-playerbots' ReadyCheckAction report) is not spoken by soul-mapped bots; the native ready answer is.
+- The command gate also skips enrolled bots in `RouteGroupOrder` (incl. the pull follow-release) and the
+  on-my-way ping, and never picks one as the squad messenger (`DispatchSquadLine`, add-on pivot).
