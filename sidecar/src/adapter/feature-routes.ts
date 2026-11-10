@@ -6,6 +6,7 @@ import { economyRoute } from "../routes/economy.ts";
 import { npcTalkRoute } from "../routes/npc-talk.ts";
 import { npcTradeRoute } from "../routes/npc-trade.ts";
 import { playerbotRoute } from "../routes/playerbot.ts";
+import { createAuthorityRoute } from "../soul-runtime/authority-route.ts";
 import { populationRoute } from "../routes/population.ts";
 import { soulDecideRoute } from "../routes/soul-decide.ts";
 import { soulEmotesRoute } from "../routes/soul-emotes.ts";
@@ -20,6 +21,7 @@ export const featureRoutes: Record<
   | "npcTrade"
   | "playerbot"
   | "population"
+  | "soulAuthority"
   | "soulDecide"
   | "soulEmotes"
   | "soulInteraction"
@@ -33,6 +35,8 @@ export const featureRoutes: Record<
   npcTrade: npcTradeRoute,
   playerbot: playerbotRoute,
   population: populationRoute,
+  // /decide, /claim, /receipt, /delivery (same routes 3.3.5 posts to /soul/authority).
+  soulAuthority: createAuthorityRoute(),
   soulDecide: soulDecideRoute,
   soulEmotes: soulEmotesRoute,
   soulInteraction: soulInteractionRoute,
