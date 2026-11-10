@@ -60,6 +60,7 @@ function report(ctx: AdapterContext, state: PopulationState, botGuid: number, so
 
 export const populationController: Controller<"world.snapshot" | "player.logout"> = {
   name: "population",
+  feature: "population",
   kinds: ["world.snapshot", "player.logout"],
   async handle(ctx, event) {
     const state = ctx.state<PopulationState>("population", () => ({

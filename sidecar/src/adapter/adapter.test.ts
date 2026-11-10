@@ -129,6 +129,20 @@ describe("adapter runtime", () => {
   });
 });
 
+describe("feature ownership", () => {
+  test("controllers run only for features the core reports", async () => {
+    const queries = installMockPool((sql) => (sql.trimStart().startsWith("INSERT") ? { insertId: 1 } : []));
+    const runtime = createAdapterRuntime();
+    const level = { kind: "player.level", player: { ...human, level: 30 }, old_level: 29 };
+    await runtime.dispatch("acore", [level], ["observe"]);
+    expect(queries.some((q) => q.sql.includes("INSERT INTO world_event"))).toBe(false);
+    await runtime.dispatch("acore", [level], ["world_events"]);
+    expect(queries.filter((q) => q.sql.includes("INSERT INTO world_event"))).toHaveLength(1);
+    await runtime.dispatch("forever", [level]);
+    expect(queries.filter((q) => q.sql.includes("INSERT INTO world_event"))).toHaveLength(2);
+  });
+});
+
 describe("action queue", () => {
   test("background actions are polled, expire, and acks resolve once", async () => {
     const c = clock();

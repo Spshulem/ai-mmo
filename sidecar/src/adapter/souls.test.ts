@@ -153,6 +153,7 @@ describe("soul decisions", () => {
       now: () => 1_000_000,
       random,
       sleep: async () => undefined,
+      has: () => true,
     };
     executeIntent(ctx, elsa as never, decision, [human as never], [tom as never]);
     return actions;

@@ -28,6 +28,8 @@ export interface AdapterContext {
   random(): number;
   /** Wait inside background work (verification backoff, staggers). */
   sleep(ms: number): Promise<void>;
+  /** Whether this core hands `feature` to the sidecar. */
+  has(feature: string): boolean;
 }
 
 export interface RuntimeOptions {
@@ -38,6 +40,8 @@ export interface RuntimeOptions {
 
 export interface Controller<K extends AdapterEventKind = AdapterEventKind> {
   name: string;
+  /** Feature this controller implements; omitted for adapter plumbing that always runs. */
+  feature?: string;
   kinds: readonly K[];
   handle(ctx: AdapterContext, event: EventOf<K>): void | Promise<void>;
 }
@@ -53,6 +57,7 @@ export class AdapterRuntime {
   private readonly controllers: Controller[] = [];
   private readonly coreState = new Map<string, unknown>();
   private readonly inflight = new Set<Promise<void>>();
+  private readonly features = new Map<Core, Set<string>>();
 
   private readonly clock: () => number;
   private readonly rng: () => number;
@@ -70,7 +75,8 @@ export class AdapterRuntime {
     return this;
   }
 
-  async dispatch(core: Core, rawEvents: unknown[]): Promise<DispatchResult> {
+  async dispatch(core: Core, rawEvents: unknown[], features?: readonly string[]): Promise<DispatchResult> {
+    if (features) this.features.set(core, new Set(features));
     const immediate: QueuedAction[] = [];
     let accepted = 0;
     let rejected = 0;
@@ -114,6 +120,7 @@ export class AdapterRuntime {
     const ctx = this.context(core, sink);
     for (const controller of this.controllers) {
       if (!controller.kinds.includes(event.kind)) continue;
+      if (controller.feature && !ctx.has(controller.feature)) continue;
       try {
         await controller.handle(ctx, event as never);
       } catch (err) {
@@ -146,6 +153,10 @@ export class AdapterRuntime {
       now: runtime.clock,
       random: runtime.rng,
       sleep: runtime.wait,
+      has(feature) {
+        const owned = runtime.features.get(core);
+        return !owned || owned.has(feature);
+      },
     };
   }
 }

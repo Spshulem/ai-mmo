@@ -15,8 +15,9 @@ Stub.advance(250)
 check(Stub.pending("/adapter/v1/events") == 1, "hello sent")
 local helloReq = Stub.http[1]
 check(helloReq.headers.Authorization == "Bearer test-token", "bearer auth")
-local helloBody = AI_MMO.json_decode(helloReq.body)
+local helloBody = AI_MMO.adapter.json_decode(helloReq.body)
 check(helloBody.core == "acore" and helloBody.events[1].kind == "adapter.hello", "hello body")
+check(#helloBody.features == 15, "events carry the owned feature list")
 check(table.concat(helloBody.events[1].features, ",") == "bot_chat,chatter,decide,economy,group,jobs,npc_chat,observe,population,presence,program,public_chat,social,trade,world_events", "features")
 
 -- 2. config arrives in the events response; poll + snapshot timers start.
@@ -34,7 +35,7 @@ local snap
 for _ = 1, 30 do
     for i, req in ipairs(Stub.http) do
         if req.url:sub(-7) == "/events" then
-            local body = AI_MMO.json_decode(req.body)
+            local body = AI_MMO.adapter.json_decode(req.body)
             for _, ev in ipairs(body.events) do if ev.kind == "world.snapshot" then snap = ev end end
             table.remove(Stub.http, i)
             req.cb(200, '{"accepted":1,"rejected":0,"actions":[]}', {})
@@ -61,7 +62,7 @@ Stub.respond("/adapter/v1/poll", 200, [[{"actions":[
 check(find_call("emote").args[2] == 11, "emote executed")
 local said = find_call("creature_say"); check(said and said.args[2] == "Hello 'there'", "curly quotes normalized: " .. tostring(said and said.args[2]))
 local BS = string.char(92)
-check(AI_MMO.json_decode('"a' .. BS .. 'u2019b' .. BS .. 'u0041"') == "a?bA", "unicode escapes")
+check(AI_MMO.adapter.json_decode('"a' .. BS .. 'u2019b' .. BS .. 'u0041"') == "a?bA", "unicode escapes")
 check(find_call("follow").args[2] == "Blah" and find_call("follow").args[3] == 2.5, "follow target")
 check(not find_call("broadcast"), "delayed action not yet run")
 Stub.advance(1000)
@@ -70,7 +71,7 @@ check(find_call("broadcast").args[2] == "later", "delayed action ran")
 local results = {}
 local function collect(events) for _, ev in ipairs(events) do if ev.kind == "action.result" then results[ev.action_id] = ev end end end
 collect(AI_MMO.adapter.outbox)
-for _, req in ipairs(Stub.http) do if req.url:sub(-7) == "/events" then collect(AI_MMO.json_decode(req.body).events) end end
+for _, req in ipairs(Stub.http) do if req.url:sub(-7) == "/events" then collect(AI_MMO.adapter.json_decode(req.body).events) end end
 check(results.b2 and results.b2.ok == true, "ack ok")
 check(results.b5 and results.b5.ok == false and results.b5.error == "target_unavailable", "ack missing target")
 check(results.b6 and results.b6.error == "unsupported_action", "ack unsupported")

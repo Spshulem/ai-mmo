@@ -58,6 +58,7 @@ function shuffled<T>(ctx: AdapterContext, items: readonly T[]): T[] {
 
 export const socialController: Controller<"world.snapshot"> = {
   name: "social",
+  feature: "social",
   kinds: ["world.snapshot"],
   async handle(ctx) {
     const timer = ctx.state("social-timer", () => ({ next: ctx.now() + SOCIAL_FIRST_TICK_MS }));

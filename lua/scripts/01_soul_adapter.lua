@@ -7,6 +7,127 @@
   executor. The C++ AiSoulBridge implements the same contract for WoW Forever.
 --]]
 
+-- Features this core hands to the sidecar. AI_MMO_ADAPTER_FEATURES (comma
+-- separated) narrows the set so a realm whose own scripts still own a feature
+-- (party control, say) can move over one feature at a time.
+local ALL_FEATURES = {
+    "presence", "world_events", "observe", "npc_chat", "trade", "chatter", "decide", "jobs",
+    "bot_chat", "group", "social", "public_chat", "population", "program", "economy",
+}
+
+local function configured_features()
+    local raw = os.getenv("AI_MMO_ADAPTER_FEATURES") or ""
+    local owned = {}
+    if raw == "" then
+        for _, name in ipairs(ALL_FEATURES) do owned[name] = true end
+    else
+        for name in raw:gmatch("[%w_]+") do owned[name] = true end
+    end
+    return owned
+end
+
+-- Small recursive-descent JSON decoder for the unified adapter, whose actions
+-- arrive as arrays of nested objects. Returns value, or nil plus an error.
+-- JSON null decodes to nil. \u escapes outside ASCII become "?", because
+-- client_text() would replace them anyway.
+local function decode_error(pos, what)
+    error({ json_error = string.format("%s at %d", what, pos) }, 0)
+end
+
+local decode_value
+
+local function skip_ws(s, pos)
+    return s:find("[^ \t\r\n]", pos) or (#s + 1)
+end
+
+local ESCAPES = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+
+local function decode_string(s, pos)
+    local parts = {}
+    local i = pos + 1
+    while true do
+        local j = s:find('["\\]', i)
+        if not j then decode_error(pos, "unterminated string") end
+        parts[#parts + 1] = s:sub(i, j - 1)
+        if s:sub(j, j) == '"' then return table.concat(parts), j + 1 end
+        local esc = s:sub(j + 1, j + 1)
+        if esc == "u" then
+            local hex = s:sub(j + 2, j + 5)
+            if not hex:match("^%x%x%x%x$") then decode_error(j, "bad unicode escape") end
+            local code = tonumber(hex, 16)
+            parts[#parts + 1] = code < 128 and string.char(code) or "?"
+            i = j + 6
+        elseif ESCAPES[esc] then
+            parts[#parts + 1] = ESCAPES[esc]
+            i = j + 2
+        else
+            decode_error(j, "bad escape")
+        end
+    end
+end
+
+local function decode_array(s, pos)
+    local out, n = {}, 0
+    pos = skip_ws(s, pos + 1)
+    if s:sub(pos, pos) == "]" then return out, pos + 1 end
+    while true do
+        local value
+        value, pos = decode_value(s, pos)
+        n = n + 1
+        out[n] = value
+        pos = skip_ws(s, pos)
+        local c = s:sub(pos, pos)
+        if c == "]" then return out, pos + 1 end
+        if c ~= "," then decode_error(pos, "expected , or ]") end
+        pos = skip_ws(s, pos + 1)
+    end
+end
+
+local function decode_object(s, pos)
+    local out = {}
+    pos = skip_ws(s, pos + 1)
+    if s:sub(pos, pos) == "}" then return out, pos + 1 end
+    while true do
+        if s:sub(pos, pos) ~= '"' then decode_error(pos, "expected key") end
+        local key
+        key, pos = decode_string(s, pos)
+        pos = skip_ws(s, pos)
+        if s:sub(pos, pos) ~= ":" then decode_error(pos, "expected :") end
+        local value
+        value, pos = decode_value(s, skip_ws(s, pos + 1))
+        out[key] = value
+        pos = skip_ws(s, pos)
+        local c = s:sub(pos, pos)
+        if c == "}" then return out, pos + 1 end
+        if c ~= "," then decode_error(pos, "expected , or }") end
+        pos = skip_ws(s, pos + 1)
+    end
+end
+
+decode_value = function(s, pos)
+    pos = skip_ws(s, pos)
+    local c = s:sub(pos, pos)
+    if c == "{" then return decode_object(s, pos) end
+    if c == "[" then return decode_array(s, pos) end
+    if c == '"' then return decode_string(s, pos) end
+    if s:sub(pos, pos + 3) == "true" then return true, pos + 4 end
+    if s:sub(pos, pos + 4) == "false" then return false, pos + 5 end
+    if s:sub(pos, pos + 3) == "null" then return nil, pos + 4 end
+    local num = s:match("^-?%d+%.?%d*[eE]?[-+]?%d*", pos)
+    if num and num ~= "" and num ~= "-" then return tonumber(num), pos + #num end
+    decode_error(pos, "unexpected character")
+end
+
+local function json_decode(text)
+    if type(text) ~= "string" or text == "" then return nil, "empty" end
+    local ok, value, pos = pcall(decode_value, text, 1)
+    if not ok then
+        return nil, type(value) == "table" and value.json_error or tostring(value)
+    end
+    if skip_ws(text, pos) <= #text then return nil, "trailing data at " .. pos end
+    return value
+end
+
 local ADAPTER_VERSION = 1
 local CORE = "acore"
 local FLUSH_MS = 250
@@ -19,6 +140,7 @@ local SOUL_CREATURE_RANGE = 50
 local MAX_SNAPSHOT_BOTS = 800
 
 local A = {
+    features = configured_features(),
     poll_ms = 500,
     snapshot_ms = 5000,
     configured = false,
@@ -30,6 +152,7 @@ local A = {
     executors = {},
 }
 AI_MMO.adapter = A
+A.json_decode = json_decode
 
 -- ---------- references --------------------------------------------------------
 
@@ -156,14 +279,14 @@ local function flush()
         batch[#batch + 1] = table.remove(A.outbox, 1)
     end
     A.sending = true
-    AI_MMO.sidecar_post_async("/adapter/v1/events", { core = CORE, events = batch }, nil,
+    AI_MMO.sidecar_post_async("/adapter/v1/events", { core = CORE, features = A.feature_list(), events = batch }, nil,
         function(status, body)
             A.sending = false
             if status < 200 or status >= 300 then
                 print(string.format("[ai-mmo] adapter events failed status=%d", tonumber(status) or 0))
                 return
             end
-            local decoded = AI_MMO.json_decode(body)
+            local decoded = json_decode(body)
             if decoded then apply_actions(decoded.actions) end
         end)
 end
@@ -174,7 +297,7 @@ local function poll()
     AI_MMO.sidecar_post_async("/adapter/v1/poll", { core = CORE, max = 32 }, nil, function(status, body)
         A.polling = false
         if status < 200 or status >= 300 then return end
-        local decoded = AI_MMO.json_decode(body)
+        local decoded = json_decode(body)
         if decoded then apply_actions(decoded.actions) end
     end)
 end
@@ -186,11 +309,15 @@ end
 
 function A.feature_list()
     local list = {}
-    for name, owned in pairs(AI_MMO.ADAPTER_FEATURES) do
+    for name, owned in pairs(A.features) do
         if owned then list[#list + 1] = name end
     end
     table.sort(list)
     return list
+end
+
+function A.owns(feature)
+    return A.features[feature] == true
 end
 
 -- ---------- executor -----------------------------------------------------------
@@ -365,7 +492,7 @@ end
 A.executors["bot.group"] = function(action)
     local bot, sender = A.find_player(action.bot), A.find_player(action.sender)
     if not bot or not sender or not AI_MMO.playerbot_group then return false end
-    AI_MMO.mark_playerbot_verified(bot)
+    if AI_MMO.mark_playerbot_verified then AI_MMO.mark_playerbot_verified(bot) end
     local result = AI_MMO.playerbot_group.dispatch(sender, bot, {
         chat_command = action.chat_command,
         completion = action.completion,
@@ -576,14 +703,17 @@ end
 RegisterPlayerEvent(EV.CHAT, function(_, p, msg)
     if not p or type(msg) ~= "string" or msg == "" then return end
     if is_bot(p) then
+        if not A.owns("bot_chat") then return end
         if consume_synthetic(p:GetGUIDLow(), msg) then return end
         if hold_bot_say(p, msg) then return false end
         return
     end
+    if not (A.owns("npc_chat") or A.owns("trade") or A.owns("bot_chat")) then return end
     A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "say", text = msg:sub(1, 500) })
 end)
 
 RegisterPlayerEvent(EV.WHISPER, function(_, sender, msg, _type, _lang, receiver)
+    if not A.owns("bot_chat") then return end
     if not sender or not receiver or sender == receiver or not human(sender) then return end
     if type(msg) ~= "string" or msg == "" then return end
     local lib = AI_MMO.playerbot_group
@@ -605,6 +735,7 @@ RegisterPlayerEvent(EV.WHISPER, function(_, sender, msg, _type, _lang, receiver)
 end)
 
 RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg, _type, _lang, group)
+    if not (A.owns("observe") or A.owns("bot_chat")) then return end
     if not human(p) or type(msg) ~= "string" or msg == "" then return end
     local members = {}
     for _, member in ipairs(group and safe(function() return group:GetMembers() end, {}) or {}) do
@@ -617,7 +748,7 @@ end)
 -- ".shop ..." / ".econ ..." go to the sidecar's economy controller; the
 -- command is swallowed so the core does not report it as unknown.
 RegisterPlayerEvent(EV.COMMAND, function(_, p, command)
-    if not p or type(command) ~= "string" then return end
+    if not p or type(command) ~= "string" or not A.owns("economy") then return end
     local lower = command:lower():gsub("^%.", "")
     if not (lower == "shop" or lower == "econ" or lower:find("^shop%s") or lower:find("^econ%s")) then return end
     A.emit({ kind = "player.command", player = A.player_ref(p), text = command:sub(1, 500) })

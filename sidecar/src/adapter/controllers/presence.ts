@@ -5,6 +5,7 @@ import type { Controller } from "../runtime.ts";
 
 export const presenceController: Controller<"player.login" | "player.logout"> = {
   name: "presence",
+  feature: "presence",
   kinds: ["player.login", "player.logout"],
   handle(_ctx, event) {
     if (event.player.is_bot) return;

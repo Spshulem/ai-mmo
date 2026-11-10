@@ -121,6 +121,13 @@ Every text field is sanitized again by the engine for its client.
 
 ## Configuration
 
+Each events request may carry `features`: the features that core hands to the
+sidecar. Controllers for other features stay idle, so a realm whose own scripts still
+own something (3.3.5's soul-authority chat and party control, for example) can move
+over one feature at a time. The Lua adapter reads `AI_MMO_ADAPTER_FEATURES` (comma
+separated; empty = all) and only registers the matching hooks. The C++ adapter sends no
+list, which means all features.
+
 The adapter is the only soul path on both cores. The sidecar reads the feature
 switches (`AI_MMO_PLAYERBOT_PUBLIC_CHAT`, `AI_MMO_PLAYERBOT_OVERNIGHT_CHAT`,
 `AI_MMO_PLAYERBOT_DINGS`, `ECONOMY_ENABLED`); both compose files pass them through.
@@ -144,7 +151,8 @@ Behavior changes from the legacy code:
 ## Tests
 
 - Sidecar: `bun test` in `sidecar/` (controllers in `src/adapter/*.test.ts`).
-- Lua: `lua lua/tests/soul_adapter_test.lua` from the repo root runs both scripts
+- Lua: `lua lua/tests/soul_adapter_test.lua` and
+  `lua lua/tests/soul_adapter_features_test.lua` from the repo root run the scripts
   against a fake ALE.
 - C++: syntax-checked against the pinned Forever TrinityCore tree with PlayerbotV2.
 

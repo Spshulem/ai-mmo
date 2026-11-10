@@ -103,6 +103,7 @@ const FORGET_AFTER_MS = 10 * 60_000;
 
 export const jobsController: Controller<"world.snapshot"> = {
   name: "jobs",
+  feature: "jobs",
   kinds: ["world.snapshot"],
   handle(ctx) {
     const schedules = ctx.state("job-schedules", () => new Map<number, JobSchedule>());

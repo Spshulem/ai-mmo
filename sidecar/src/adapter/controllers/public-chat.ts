@@ -62,6 +62,7 @@ function speak(ctx: AdapterContext, bot: PlayerRef, soulId: number, channel: "ge
 
 export const publicChatController: Controller<"world.snapshot" | "player.level"> = {
   name: "public-chat",
+  feature: "public_chat",
   kinds: ["world.snapshot", "player.level"],
   async handle(ctx, event) {
     const cfg = publicChatConfig();

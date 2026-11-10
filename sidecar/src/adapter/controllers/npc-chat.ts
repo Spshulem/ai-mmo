@@ -102,10 +102,11 @@ function trade(ctx: AdapterContext, player: PlayerRef, trade: TradeRequest): voi
 
 export const npcChatController: Controller<"player.chat"> = {
   name: "npc-chat",
+  feature: "npc_chat",
   kinds: ["player.chat"],
   handle(ctx, event) {
     if (event.channel !== "say" || event.player.is_bot) return;
-    const tradeRequest = parseTradeMessage(event.text);
+    const tradeRequest = ctx.has("trade") ? parseTradeMessage(event.text) : null;
     if (tradeRequest) {
       trade(ctx, event.player, tradeRequest);
       return;

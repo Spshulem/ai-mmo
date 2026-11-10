@@ -414,6 +414,7 @@ function deliverYield(ctx: AdapterContext, player: number): void {
 
 export const economyController: Controller<"player.command" | "player.login" | "world.snapshot"> = {
   name: "economy",
+  feature: "economy",
   kinds: ["player.command", "player.login", "world.snapshot"],
   async handle(ctx, event) {
     if (!economyEnabled()) {

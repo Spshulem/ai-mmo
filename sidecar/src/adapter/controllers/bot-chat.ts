@@ -219,6 +219,7 @@ async function handleBotSay(ctx: AdapterContext, event: EventOf<"bot.chat_out">)
 
 export const botChatController: Controller<"player.chat" | "bot.chat_out"> = {
   name: "bot-chat",
+  feature: "bot_chat",
   kinds: ["player.chat", "bot.chat_out"],
   async handle(ctx, event) {
     if (event.kind === "bot.chat_out") {

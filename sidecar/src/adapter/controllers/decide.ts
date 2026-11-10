@@ -174,6 +174,7 @@ export function executeIntent(
 
 export const decideController: Controller<"world.snapshot"> = {
   name: "decide",
+  feature: "decide",
   kinds: ["world.snapshot"],
   handle(ctx) {
     const timer = ctx.state("decide-timer", () => ({ next: ctx.now() + DECIDE_FIRST_TICK_MS }));

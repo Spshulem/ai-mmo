@@ -11,7 +11,7 @@ export function createAdapterRoute(runtime: AdapterRuntime = createAdapterRuntim
 
   route.post("/events", zValidator("json", EventsRequestSchema), async (c) => {
     const req = c.req.valid("json");
-    const result = await runtime.dispatch(req.core, req.events);
+    const result = await runtime.dispatch(req.core, req.events, req.features);
     return c.json({
       accepted: result.accepted,
       rejected: result.rejected,

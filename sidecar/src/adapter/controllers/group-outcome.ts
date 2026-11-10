@@ -6,6 +6,7 @@ import { callRoute, type Controller } from "../runtime.ts";
 
 export const groupOutcomeController: Controller<"group.outcome"> = {
   name: "group-outcome",
+  feature: "group",
   kinds: ["group.outcome"],
   async handle(_ctx, event) {
     await callRoute(featureRoutes.playerbot, "/group-event", {

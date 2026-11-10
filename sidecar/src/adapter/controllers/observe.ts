@@ -80,6 +80,7 @@ const OBSERVED_KINDS = [
 
 export const observeController: Controller<(typeof OBSERVED_KINDS)[number]> = {
   name: "observe",
+  feature: "observe",
   kinds: OBSERVED_KINDS,
   async handle(ctx, event) {
     const player = event.player;

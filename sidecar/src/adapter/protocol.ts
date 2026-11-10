@@ -175,6 +175,9 @@ export type EventOf<K extends AdapterEventKind> = Extract<AdapterEvent, { kind: 
 
 export const EventsRequestSchema = z.object({
   core: CoreSchema,
+  // Features this engine hands to the sidecar. Controllers for other features
+  // stay idle, so a core can move over one feature at a time. Omitted = all.
+  features: z.array(z.string().max(40)).max(64).optional(),
   events: z.array(z.unknown()).min(1).max(32),
 });
 

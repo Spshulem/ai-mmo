@@ -219,6 +219,7 @@ export const programController: Controller<
   "player.login" | "player.logout" | "player.level" | "player.killed_by_creature" | "player.killed_by_player" | "world.snapshot"
 > = {
   name: "program",
+  feature: "program",
   kinds: ["player.login", "player.logout", "player.level", "player.killed_by_creature", "player.killed_by_player", "world.snapshot"],
   async handle(ctx, event) {
     const all = programs(ctx);

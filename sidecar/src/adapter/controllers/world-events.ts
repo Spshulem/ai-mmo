@@ -10,6 +10,7 @@ export function milestoneLevel(level: number): boolean {
 
 export const worldEventsController: Controller<"player.kill_creature" | "player.level"> = {
   name: "world-events",
+  feature: "world_events",
   kinds: ["player.kill_creature", "player.level"],
   async handle(_ctx, event) {
     let body: Record<string, unknown> | null = null;

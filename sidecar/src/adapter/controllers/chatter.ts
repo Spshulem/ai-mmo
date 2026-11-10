@@ -12,6 +12,7 @@ const MAX_CHATTER_INFLIGHT = 2;
 
 export const chatterController: Controller<"world.snapshot"> = {
   name: "chatter",
+  feature: "chatter",
   kinds: ["world.snapshot"],
   handle(ctx) {
     const timer = ctx.state("chatter-timer", () => ({ next: ctx.now() + CHATTER_FIRST_TICK_MS }));
