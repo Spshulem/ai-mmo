@@ -163,3 +163,140 @@ spec.steps = { { "dispatch", { "admitted" } } };
 spec.make = [] { return std::make_unique<QuestLease>(); };
 p.RegisterLeaseAdapter("quest_activity", std::move(spec));
 ```
+
+## Soul lease (PlayerbotV2 external commitment slot)
+
+`runtime/forever/patches/0005-playerbot-v2-soul-lease.patch` gives every PlayerbotV2 `BotAI`
+one external commitment slot (`Bot/SoulLease.h`, `BotAI::soul_lease()`). While the slot is
+held, PlayerbotV2's autonomous behaviour of the held classes does not run for that body and
+the holder drives it through `Playerbot::API` on the world thread. A new login is a new
+`BotAI` with an empty slot, so a hold never outlives the body (the lease fence revokes it too).
+
+| class | suppresses |
+|---|---|
+| `quest` | quest pick / pursue / accept / turn-in / abandon, hub walks |
+| `grind` | out-of-combat target choice (grind, sight pulls, the autoact cascade) |
+| `loot` | loot drain, corpse and chest looting (group rolls are not suppressed) |
+| `gather` | herb / mining nodes |
+| `errand` | vendor, repair, mail, auction, bank, trainer, guild, craft orders |
+| `social` | town / gate duels, duel and invite auto-accept (a duel request is declined), recruiting, LFG yells |
+| `queue` | BG / LFG queue filler and group builders (`Pool::FreeFactsOf`), port / proposal accept, requeue |
+| `recovery` | hearthstone, homebind, death release / corpse run (`BotAI::tick` Dead state) |
+| `travel` | far travel, taxis, portals, transports, self teleports |
+| `owner_catch_up` | owner flights, owner trail, catch-up teleport (`ForEachBotWithOwner`), rejoin rules |
+| `wander` | wander, idle-watch walks, spawner walk orders, town errands, inn rest, rpg visits |
+| `motor` | the whole bot tick, except fighting back and dying |
+
+Never suppressed: survival, upkeep (food, buffs, heals, rez), combat against attackers,
+owner orders, group loot rolls, dungeon / battleground group play. Idle rules are classified
+once by name (`SoulLease::ClassOfIdleRule`, applied in `IdleRuleRegistry::tick`).
+
+Holds are taken by AiSoulBridge lease adapters (`AiSoulLeaseGate.h`):
+
+```cpp
+class MyLease : public AiSoul::SoulHeldLease {          // releases on terminal, cancel and destruction
+    AdmitResult Admit(LeaseCall const& c, std::string const& params) override {
+        if (auto denied = TakeHold(c, AiSoul::SoulClass::kLeaseDefault | AiSoul::SoulClass::kMotor))
+            return *denied;                              // native_denied: soul_lease_held | no_bot_ai | invalid_holder
+        Playerbot::API(c.body).move_to(x, y, z);        // drive the body
+        ...
+    }
+    std::optional<LeaseOutcome> Poll(LeaseCall const& c) override {
+        if (done) return Terminal("completed", "reason", receiptJson);
+        return std::nullopt;
+    }
+    void Cancel(LeaseCall const&, std::string const&) override { DropHold(); }
+};
+```
+
+`AcquireSoulHold(body, holder, reason, mask)` / `ReleaseSoulHold(guid, holder)` /
+`QuerySoulHold(guid)` / `SoulSuppressed(guid)` / `SoulHeldByOther(guid, holder)` are the free
+functions behind it. One holder per body: a second lease on a held body is denied
+`soul_lease_held`, which also stands in for the 3.3.5 mutual-exclusion checks between native
+motors (instance exit, auction travel, rendezvous, reagent travel, owned quest, soul duel,
+gathering). `kLeaseDefault` is every class but `motor`; adapters that move the body add `motor`.
+
+**Standing fence.** `adapter.config.soul_fence {enabled, classes[]}` (Forever only): every
+unleased soul-mapped bot (`Bridge::IsSoulBot`) not in a battleground or its queue gets the
+fence mask, re-applied every 2 s. It is the counterpart of the 3.3.5 realm's
+`rpg do quest fence` (`-new rpg`): default classes `quest,grind,errand,travel,wander`
+(sidecar `AI_MMO_SOUL_FENCE_CLASSES`), enabled while `AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED=1`.
+Families that need more (gathering, duels, PvP queue filler) add their class to the list.
+
+`adapter.config.soul_execution {enabled, party_departure, party_departure_guids[]}` carries
+the 3.3.5 engine switches (`AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED`,
+`AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED`, `AI_MMO_SOUL_PARTY_DEPARTURE_GUIDS`) from the sidecar;
+the bodies are the continuous-life cohort's soul-mapped characters (`soul_playerbot`).
+Forever's `cohort_guids` is likewise the soul-mapped bodies of the living-world and
+continuous-life cohorts; the 3.3.5 realm keeps `AI_MMO_ADAPTER_COHORT_GUIDS`.
+
+**Transit.** A far teleport takes the same login out of the world for a moment. The lease core
+keeps such a lease (`BodyState.in_transit`): no Poll or Step (`actor_in_transit`) until it
+lands, expiry still applies; observe and start answer `actor_unavailable`.
+
+## F19 recovery / instance exit
+
+Reader `recovery_state` (params `{adapter?}`): `{map_id, instance_id, generation, home_map_id,
+native_generation, in_dungeon, grouped, can_return_home, at_home, exit?: {trigger_id,
+destination_map_id, distance_yards}, exit_receipt?: {lease_id, phase, trigger_id,
+destination_map_id}}` (sidecar `RecoveryObservationSchema`). `can_return_home`: a PlayerbotV2
+world bot (no owner), alive, out of combat, not casting, ungrouped, no trade / flight /
+teleport / battleground / queue, inside a dungeon instance, hearthstone 6948 usable and its
+spell 8690 ready, no other soul hold, world tick ≤ 1 s and p95 ≤ 1.5 s. `exit`: the nearest
+area trigger on the dungeon map that teleports to an open-world map and has a walkable path
+segment. Snapshot `recovery|map=|instance=|home=|native=|dungeon=|grouped=` plus
+`|can_return_home=` (return_home) or `|exit=T>D` (leave_instance).
+
+| lease | params | admission | completion (the engine's) |
+|---|---|---|---|
+| `return_home` | `{adapter, map_id, instance_id, native_generation}` | expiry ≤ 60 s, `can_return_home`, same map/instance/native; hold `lease+motor`; hearthstone through `API::hearth` (the normal item use) and the 8690 cast observed, else `native_denied native_use_rejected` | home map, no instance, ungrouped, within 20 yd of the bind point → `completed native_home_arrival`; at `expires_at_ms` → `failed arrival_not_observed` |
+| `leave_instance` | `{adapter, map_id, instance_id, native_generation, trigger_id}` | expiry ≤ 300 s, the observed exit is still `trigger_id`; hold `lease+motor` | walks path segments (`API::move_to`, ≤ 32 segments, 60 s without 2 yd progress fails), crosses with `API::enter_area_trigger`; the receipt `completed` on the destination map, out of the instance, ungrouped → `completed native_exit_arrival`; a failed motor → `failed native_exit_failed`; at expiry → `failed arrival_not_observed` |
+
+Terminal receipts: `{recovery: <recovery_state at the terminal>, recovery_adapter,
+origin_home_map_id?}`. The sidecar (`adapter/recovery.ts`) maps them to `recovery.completed |
+recovery.failed` life events; a denied start is `native_use_rejected`, a changed fence
+`native_state_changed`, and a revoke (relog, restart) is indeterminate (no event).
+
+## F20 party departure / absence
+
+Reader `party_departure_opportunity`: `{available}` and, when available,
+`{character_guid, native_generation, group_guid, member_count, map_id, instance_id,
+phase_mask, execution_available, lfg_party, deserter_possible, evidence_source}`
+(`phase_mask` is Forever's lowest phase id, 0 when unphased). Available only for a selected
+body (`soul_execution.party_departure_guids`) in a 3-40 member group where every member is an
+online, unowned PlayerbotV2 bot out of combat (a live human's group is never left), the body
+idle (alive, not moving / casting / looting / trading / duelling / teleporting, no BG or queue,
+no other soul hold), world load ready, outside a dungeon. Snapshot `party|group=|members=|map=|
+instance=|phase=|native=|lfg=|deserter=|travel=0`.
+
+Lease `leave_party` (params `{group_guid, native_generation, map_id, instance_id, phase_mask,
+member_count}`, expiry ≤ 30 s): rechecks the opportunity, consumes the lease in the body's
+ledger, leaves through the normal `CMSG_LEAVE_GROUP` handler, and finishes at once with the
+membership receipt (sidecar `PartyDepartureReceiptSchema`): `completed native_self_departure`
+when the body left and every other member stayed, else `failed
+native_self_departure_unconfirmed`.
+
+Party absence (`AiSoulBridge.PartyAbsence.Enable`, default 1): an unowned world bot in an
+ordinary 2-5 member party with a human member leaves it (normal leave handler, at most every
+30 s) once every human has been offline for five minutes; never while one is online, never
+mid-fight. Bot parties survive restarts and relogs with `PlayerbotV2.AiMmo.PreserveBotParties = 1`
+(the 3.3.5 `preserve-party-login`; raids, LFG, BG and BF groups are still purged).
+
+## Sidecar families
+
+| feature | controller | 3.3.5 source |
+|---|---|---|
+| `native_sessions` | `controllers/native-sessions.ts`: boot registration on `adapter.hello`, cohort manifest, mapping verification, `actor.session` → `/living-world/native/session` | `09_native_sessions.lua` |
+| `soul_progress` | `soul-progress.ts`: leveling goals and the 15-minute stall tracker; `player.quest_complete` (the reward) → `quest.completed` life event | `07_soul_progress.lua` |
+| `continuous_life` | `continuous-life.ts`: candidate poll, claims, due `quest.snapshot` publication | `13_continuous_quest_execution.lua` (dispatch loop) |
+| (part of continuous_life) | `recovery.ts`, `party-departure.ts` | `12_continuous_recovery.lua`, `12_continuous_party_departure.lua` |
+
+`life-events.ts` `enqueueLifeEvent(ctx, actor, soul, kind, dedupe, payload, nativeOccurred?)`
+is the bounded delivery FIFO of `07_soul_progress.lua` (512 events, one in flight, exact
+retries ≤ 10, 4xx dropped) for every family's native life events. The life hub's
+registration points: `lifeHub.claimers.set(adapter, claim)`, `lifeHub.revokers.set(adapter,
+revoke)`, `lifeHub.contributors.push({readers?, contribute})` (snapshot payload fields).
+
+Forever's `world.snapshot` bots also carry `xp`, `in_battleground`, `in_bg_queue`,
+`in_dungeon`; `player.quest_complete` is the quest reward (Player::RewardQuest, as 3.3.5's
+event 54) and is emitted for humans and soul-mapped bots.
