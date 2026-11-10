@@ -407,3 +407,32 @@ revoke)`, `lifeHub.contributors.push({readers?, contribute})` (snapshot payload 
 Forever's `world.snapshot` bots also carry `xp`, `in_battleground`, `in_bg_queue`,
 `in_dungeon`; `player.quest_complete` is the quest reward (Player::RewardQuest, as 3.3.5's
 event 54) and is emitted for humans and soul-mapped bots.
+
+## Coordination, native time and snapshots (F4, F5, F21)
+
+Forever only; 3.3.5 keeps `06_playerbot_coordination.lua`, `13_native_time.lua`,
+`06_native_activity_audit.lua` and the port-8888 snapshot reader (it never hands
+`coordination`, `native_time` or `activity_audit` to the sidecar).
+
+- Group `player.chat` (`party|raid|battleground`, any speaker incl. PlayerbotV2 bots'
+  own party/raid lines): `members`, `audience` (online members in the speaker's
+  team/map/instance), `scope` = `map:instance:leader`, `chat_observation =
+  {team, leader, leader_chat, bots: [{guid, name, generation, battleground}]}`.
+- Reader `coordination_context {speaker, command?, quest_id?}`: `scoped` (cohort),
+  `binding {snapshot, observed_at_ms}` for `do follow` / `do attack my target`, and
+  bot / speaker / group facts (role and tank from PlayerbotV2's own role).
+- `bot.coordinate` adds `intent`, `objective`, `correlation_id`, `binding_required`.
+  `command` is the 3.3.5 closed vocabulary; the engine maps it to PlayerbotV2 and
+  answers `ok` = native action returned (never completion). It emits
+  `coordination.outcome` `issued|rejected` at once, then `completed|timeout` from
+  12 x 500 ms polling, and for bound follow/attack one frozen `coordination.witness`
+  from 94 x 500 ms polling. `bot.group_chat` adds `members` (recipients observed with
+  the callout). `group.set_leader.require = {speaker_leader, map, instance, members[],
+  dungeon, max_members}`; result data `{changed, observed, before, after}`.
+- `native.time {player, rows[]}`: every completed native-update-intervals-v5 bucket of
+  a cohort body (four bodies per second); the sidecar records each row once.
+  Reader `native_time` returns the same rows.
+- Readers `objective`, `activity`, `quest_cancellation` return `{observed_at_ms, text}`
+  with the exact 3.3.5 line; with `AI_MMO_CORE_DIALECT=forever` the sidecar's
+  `readNative*` functions read them through `soul.observe`.
+- `BotState` adds `alive`, `bg_queued`, `bg_instance`, `bg_type` for the activity audit.

@@ -2,6 +2,8 @@ import {createConnection,type Socket} from "node:net";
 import {parseNativeObjective} from "./native-objective.ts";
 import {parseNativeQuestCancellation} from "./native-quest-cancellation.ts";
 import {parseNativeActivity} from "./native-activity.ts";
+import {resolveCoreDialect} from "./core-dialect.ts";
+import {readAdapterSnapshot,type SnapshotReader} from "./adapter/native-snapshots.ts";
 
 let pending=0;
 const defaults=()=>({
@@ -17,6 +19,17 @@ async function readSnapshot<T>(guid:number,options:ReturnType<typeof defaults>,v
     return {available:false,reason:"invalid"};
   if(pending>=4)return {available:false,reason:"busy"};
   pending++;
+  // Forever: the same line from the engine's adapter reader (no remote command port).
+  if(resolveCoreDialect().dialect==="forever"){
+    const reader:SnapshotReader=verb==="questcancellation"?"quest_cancellation":verb;
+    try{
+      const r=await readAdapterSnapshot(guid,reader);
+      if("reason" in r)return {available:false,reason:r.reason};
+      if(r.text.length>1024)return {available:false,reason:"invalid"};
+      try{return parse(r.text);}catch{return {available:false,reason:"invalid"};}
+    }catch{return {available:false,reason:"unreachable"};}
+    finally{pending--;}
+  }
   return new Promise(resolve=>{
     let socket:Socket|undefined,settled=false,buffer=Buffer.alloc(0);
     const deadline=setTimeout(()=>finish({available:false,reason:"timeout"}),1000);

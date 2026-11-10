@@ -97,6 +97,11 @@ export class AdapterRuntime {
     return { accepted, rejected, actions: immediate };
   }
 
+  /** A context for work started outside an events request (its emits go to the poll queue). */
+  contextFor(core: Core): AdapterContext {
+    return this.context(core, null);
+  }
+
   drain(core: Core, max: number): QueuedAction[] {
     this.queue.sweepAcks();
     return this.queue.drain(core, max);

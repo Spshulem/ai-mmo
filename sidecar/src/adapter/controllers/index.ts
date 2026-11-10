@@ -2,13 +2,16 @@
 // reacting to the same world.snapshot read the fresh view.
 
 import { AdapterRuntime, type RuntimeOptions } from "../runtime.ts";
+import { activityAuditController } from "./activity-audit.ts";
 import { botChatController } from "./bot-chat.ts";
 import { chatterController } from "./chatter.ts";
 import { configController } from "./config.ts";
+import { coordinationController } from "./coordination.ts";
 import { decideController } from "./decide.ts";
 import { economyController } from "./economy.ts";
 import { groupOutcomeController } from "./group-outcome.ts";
 import { jobsController } from "./jobs.ts";
+import { nativeTimeController } from "./native-time.ts";
 import { npcChatController } from "./npc-chat.ts";
 import { observeController } from "./observe.ts";
 import { populationController } from "./population.ts";
@@ -28,9 +31,12 @@ import { continuousLifeController } from "../continuous-life.ts";
 // The life hub's families register their adapters on import.
 import "../recovery.ts";
 import "../party-departure.ts";
+import { setSnapshotRuntime } from "../native-snapshots.ts";
 
 export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRuntime {
-  return new AdapterRuntime(options)
+  const runtime = new AdapterRuntime(options);
+  setSnapshotRuntime(runtime);
+  return runtime
     .register(snapshotController)
     .register(v2Controller)
     .register(chatRuntimeController)
@@ -53,5 +59,8 @@ export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRunti
     .register(soulProgressController)
     .register(programController)
     .register(continuousLifeController)
-    .register(economyController);
+    .register(economyController)
+    .register(coordinationController)
+    .register(nativeTimeController)
+    .register(activityAuditController);
 }
