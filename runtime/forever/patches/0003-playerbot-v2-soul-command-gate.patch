@@ -5,8 +5,8 @@ AI MMO soul adapter: PlayerbotV2 soul command gate + TrinityCore Channel::CanSay
   and the whisper reactor; DispatchSingle refuses it (party ';' lines, bare group orders, addressed squad
   lines, add-on orders); RouteGroupOrder / the on-my-way ping skip it; a gated bot is never the squad
   messenger (DispatchSquadLine primary, add-on pivot).
-- State_InGroup: a soul bot (BotChatReactor::IsExternalChatSuppressed) answers a ready check natively
-  but does not speak the canned ready-check line.
+- State_InGroup: every bot answers a ready check natively
+  but speaks no canned ready-check line (as 3.3.5 suppresses the ready-check whisper for every bot).
 - Channel::CanSay(guid) (AI_MMO_CHANNEL_CAN_SAY): member, not muted, session may speak.
 
 diff --git a/src/modules/PlayerbotV2/Bot/BotCommandParser.cpp b/src/modules/PlayerbotV2/Bot/BotCommandParser.cpp
@@ -94,31 +94,32 @@ index 2fc0a9b..566a386 100644
      // success). A future iteration will return rich error info; the bool
      // shape is enough for "did the bot handle this?".
 diff --git a/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp b/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp
-index 6b00885..9deeff7 100644
+index 6b00885..1b15e8e 100644
 --- a/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp
 +++ b/src/modules/PlayerbotV2/Bot/States/State_InGroup.cpp
-@@ -5,6 +5,7 @@
- #include "StateBase.h"
- #include "MaintainHelpers.h"
- #include "Bot/BotAI.h"
-+#include "Bot/BotChatReactor.h"   // IsExternalChatSuppressed: soul bots keep ready-check chatter quiet
- #include "Bot/BotSnapshotView.h"
- #include "Bot/BotIntentEmitter.h"
- #include "Bot/BotTextMgr.h"
-@@ -98,7 +99,12 @@ static void AnswerReadyCheck(BotAI& ai, BotSnapshotView const& snapshot, GroupSn
+@@ -98,18 +98,10 @@ static void AnswerReadyCheck(BotAI& ai, BotSnapshotView const& snapshot, GroupSn
              }
              emit.emit(GroupReadyResponseIntent{ready});
              TC_LOG_INFO("playerbot.v2", "[ready_check] {} answers {}{}{}", snapshot.name(), ready ? "ready" : "not ready", why ? ": " : "", why ? why : "");
 -            if (why)
-+            if (BotChatReactor::IsExternalChatSuppressed(ai.bot_id()))
-+            {
-+                // A soul bot answers the check natively but never speaks this canned ready-check line: soul chat is the
-+                // soul's own (the AI MMO 3.3.5 realm suppresses mod-playerbots' ready-check inventory whisper the same way).
-+            }
-+            else if (why)
-             {
-                 if (snapshot.is_alive())
-                     emit.say(why);
+-            {
+-                if (snapshot.is_alive())
+-                    emit.say(why);
+-            }
+-            else if (ready)
+-            {
+-                // Now and then a plain "ready" in chat, like a person (Playerbot.Behavior.PartyBanter).
+-                std::string line = BotChatter::BanterLine(BotChatter::Banter::Ready, ai, snapshot);
+-                if (!line.empty())
+-                    emit.say(std::move(line));
+-            }
++            // AI MMO: a bot answers the check natively but never speaks a canned ready-check line (the reason or
++            // the "ready" banter). The 3.3.5 realm suppresses mod-playerbots' ready-check inventory whisper from every
++            // bot the same way: the answer travels in the native ready-check packet, and bot speech is not mistaken
++            // for an independently chosen soul response.
+             ai.set_ready_check_acked(true);
+             ai.set_last_rule_fired("ingroup:ready_check_ack");
+         }
 diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
 index 4dc1f77..eca941f 100644
 --- a/src/modules/PlayerbotV2/PlayerbotV2.cpp

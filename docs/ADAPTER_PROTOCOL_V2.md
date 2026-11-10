@@ -267,6 +267,6 @@ Forever engine notes (`AiSoulChat.{h,cpp}`, `AiSoulChatCore.h`, patch `0003`):
 - `duel.event` is emitted when a human, an adapter cohort body (`cohort_guids`) or a chat cohort body takes
   part; PlayerbotV2's ambient bot-vs-bot duels are not reported.
 - PlayerbotV2 ready-check chatter (the "low hp, eating first" style reason and the "ready" banter, the port of
-  mod-playerbots' ReadyCheckAction report) is not spoken by soul-mapped bots; the native ready answer is.
+  mod-playerbots' ReadyCheckAction report) is spoken by no bot, as 3.3.5 suppresses it for every bot; the native ready answer is.
 - The command gate also skips enrolled bots in `RouteGroupOrder` (incl. the pull follow-release) and the
   on-my-way ping, and never picks one as the squad messenger (`DispatchSquadLine`, add-on pivot).
