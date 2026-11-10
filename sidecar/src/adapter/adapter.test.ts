@@ -55,6 +55,7 @@ describe("adapter runtime", () => {
       soul_creature_guids: [5400001, 5400002],
       poll_ms: 500,
       snapshot_ms: 5000,
+      cohort_guids: [],
     });
   });
 
