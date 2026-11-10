@@ -50,6 +50,10 @@ export const BotStateSchema = PlayerRefSchema.extend({
   // and InBattleground(). Absent: alive = hp_pct > 0, not in a battleground.
   alive: z.boolean().optional(),
   in_battleground: z.boolean().optional(),
+  // v2 (Forever): current xp, battleground and queue state, and a dungeon (not battleground) instance.
+  xp: z.number().int().min(0).optional(),
+  in_bg_queue: z.boolean().optional(),
+  in_dungeon: z.boolean().optional(),
 });
 export type BotState = z.infer<typeof BotStateSchema>;
 
@@ -352,6 +356,17 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     snapshot_ms: z.number().int().min(1000),
     // v2: bodies the engine reports actor.session for every 5 s.
     cohort_guids: z.array(guid).max(5000).default([]),
+    // v2 soul lease: the standing fence on unleased soul-mapped bots (PlayerbotV2 SoulLease classes).
+    soul_fence: z.object({
+      enabled: z.boolean(),
+      classes: z.array(z.string().max(20)).max(16),
+    }).optional(),
+    // v2 native execution switches and body selections derived from the soul-mapped cohort.
+    soul_execution: z.object({
+      enabled: z.boolean(),
+      party_departure: z.boolean(),
+      party_departure_guids: z.array(guid).max(100),
+    }).optional(),
   }),
   z.object({ kind: z.literal("unit.say"), unit: UnitTargetSchema, text: text.min(1) }),
   z.object({

@@ -17,3 +17,11 @@ AiSoulBridge.SidecarPort         = 8788
 AiSoulBridge.SidecarToken        = ""
 AiSoulBridge.TimeoutMs           = 12000
 AiSoulBridge.MaxQueue            = 64
+
+# A world bot leaves an ordinary 2-5 member party whose humans have all been
+# offline for five minutes; never while a human member is online.
+AiSoulBridge.PartyAbsence.Enable = 1
+
+# PlayerbotV2 (runtime/forever/patches/0005): keep ordinary 2-5 member bot
+# parties across restarts and relogs instead of purging them.
+PlayerbotV2.AiMmo.PreserveBotParties = 0

@@ -15,7 +15,10 @@ export function sessionUpdate(prior:StoredSession|null,next:Session,now:number){
     return "duplicate";
   }
   if(next.sequence_number<prior.sequence_number||next.generation<prior.generation||next.observed_ms<prior.observed_ms)throw new WorkConflict("native actor observation reordered");
-  if(next.generation===prior.generation&&(next.online!==!!prior.online||next.character_guid!==prior.character_guid))throw new WorkConflict("session transition requires new generation");
+  // A logout ends its own login: protocol v2 generations count logins, so the offline report of a body keeps the
+  // generation it was online in (3.3.5's Lua epochs count the logout too). Coming back online needs a new one.
+  const sameLoginLogout=!!prior.online&&!next.online&&next.character_guid===prior.character_guid;
+  if(next.generation===prior.generation&&!sameLoginLogout&&(next.online!==!!prior.online||next.character_guid!==prior.character_guid))throw new WorkConflict("session transition requires new generation");
   return "update";
 }
 export class NativeSessionStore{

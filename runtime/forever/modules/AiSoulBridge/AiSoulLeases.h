@@ -182,6 +182,9 @@ struct BodyState
     Player*       body              = nullptr;
     std::uint32_t generation        = 0;
     std::uint64_t native_generation = 0;
+    // The same login is between maps (a far teleport: hearth, instance exit, portal). Leases keep their fence and
+    // only wait (no Poll, no Step) until it lands; observe and start treat it as unavailable. body is null.
+    bool          in_transit        = false;
 };
 
 struct LeaseStart
@@ -250,7 +253,7 @@ public:
             if (!readers_.count(kind))
                 return Fail("unknown_reader");
         std::optional<BodyState> body = Body(guid);
-        if (!body)
+        if (!body || body->in_transit)
             return Fail("actor_unavailable");
         if (body->generation != generation)
             return Fail("stale_generation");
@@ -287,7 +290,7 @@ public:
         if (s.boot_id != boot_id_)
             return Fail("stale_boot");
         std::optional<BodyState> body = Body(s.guid);
-        if (!body)
+        if (!body || body->in_transit)
             return Fail("actor_unavailable");
         if (body->generation != s.generation || (s.native_generation && *s.native_generation != body->native_generation))
             return Fail("stale_generation");
@@ -370,6 +373,8 @@ public:
             Finish(lease, "revoked", err, {}, true, now);
             return Fail(err);
         }
+        if (body->in_transit)
+            return Fail("actor_in_transit");
         auto allowed = lease.spec->steps.find(step);
         if (allowed == lease.spec->steps.end())
             return Fail("unknown_step");
@@ -476,6 +481,8 @@ public:
                 Finish(lease, "expired", "expired", {}, true, now);
                 continue;
             }
+            if (body->in_transit)
+                continue;   // a far teleport of the same body: it lands before the lease is looked at again
             std::optional<LeaseOutcome> outcome;
             try
             {

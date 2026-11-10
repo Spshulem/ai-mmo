@@ -15,6 +15,9 @@ add_library(ai-soul-bridge STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulBridge.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulChat.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulBridgeScripts.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulLeaseGate.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulRecovery.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulParty.cpp
 )
 
 target_include_directories(ai-soul-bridge

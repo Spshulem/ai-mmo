@@ -3,6 +3,7 @@
 #include "AiSoulAdapter.h"
 #include "AiSoulBridge.h"
 #include "AiSoulChat.h"
+#include "AiSoulLeaseGate.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
@@ -333,16 +334,21 @@ void Adapter::RegisterBuiltins()
 {
     SoulProtocol::Hooks hooks;
     hooks.find_body = [this](std::uint64_t guid) -> std::optional<BodyState> {
-        Player* p = FindPlayer(guid);
-        if (!p)
-            return std::nullopt;
-        return BodyState{ p, GenerationOf(guid), NativeGenerationOf(p) };
+        if (Player* p = FindPlayer(guid))
+            return BodyState{ p, GenerationOf(guid), NativeGenerationOf(p) };
+        // A far teleport (hearth, instance exit, portal) takes the same login out of the world for a moment.
+        Player* t = guid ? ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guid)) : nullptr;
+        if (t && t->IsBeingTeleportedFar() && t->GetSession() && !t->GetSession()->PlayerLogout())
+            return BodyState{ nullptr, GenerationOf(guid), NativeGenerationOf(t), true };
+        return std::nullopt;
     };
     hooks.emit = [this](std::string ev) { Emit(std::move(ev)); };
     hooks.log = [](std::string const& line) { TC_LOG_ERROR("server.worldserver", "[ai-soul-adapter] {}", line); };
     protocol_.Configure(bootId_, std::move(hooks));
     protocol_.RegisterReader("body", &ReadBody);
     protocol_.RegisterLeaseAdapter("wait", WaitLease::Spec());
+    RegisterRecoveryFamily(protocol_);
+    RegisterPartyFamily(protocol_);
 }
 
 void Adapter::Shutdown()
@@ -451,6 +457,8 @@ void Adapter::OnWorldUpdate(std::uint64_t nowMs)
 {
     if (!Enabled())
         return;
+
+    TickSoulFamilies(nowMs);
 
     std::deque<Completed> done;
     {
@@ -666,6 +674,7 @@ void Adapter::Execute(std::string const& actionJson)
         }
         pollMs_     = static_cast<std::uint32_t>(std::clamp(NumberField(a, "poll_ms", 500.0), 100.0, 10000.0));
         snapshotMs_ = static_cast<std::uint32_t>(std::clamp(NumberField(a, "snapshot_ms", 5000.0), 1000.0, 60000.0));
+        ConfigureSoulFamilies(actionJson);
         if (!configured_)
             TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] configured: {} soul creatures", soulCount);
         configured_ = true;
@@ -972,6 +981,11 @@ void Adapter::Snapshot()
         w.Key("in_lfg");      w.Bool(grp && grp->isLFGGroup());
         w.Key("in_instance"); w.Bool(map && (map->IsDungeon() || map->IsRaid() || map->IsBattlegroundOrArena()));
         w.Key("moving");      w.Bool(p->isMoving());
+        // v2 (soul progress / population): current xp, battleground and queue state.
+        w.Key("xp");          w.Uint(p->GetXP());
+        w.Key("in_battleground"); w.Bool(p->InBattleground());
+        w.Key("in_bg_queue"); w.Bool(p->InBattlegroundQueue());
+        w.Key("in_dungeon");  w.Bool(map && map->IsDungeon() && !map->IsBattlegroundOrArena());
         w.EndObject();
     }
     w.EndArray();
@@ -1222,10 +1236,13 @@ void Adapter::OnPvpKill(Player* killer, Player* killed)
 
 void Adapter::OnQuestStatusChange(Player* player, std::uint32_t questId)
 {
-    if (!Enabled() || !player || IsBot(player))
+    // Humans, and soul-mapped bots (their life events and leveling progress): the 3.3.5 realm hooks every quest reward.
+    if (!Enabled() || !player || (IsBot(player) && !Bridge::Instance().IsSoulBot(player->GetGUID().GetCounter())))
         return;
+    // player.quest_complete is the reward (3.3.5 PLAYER_EVENT_ON_COMPLETE_QUEST fires from Player::RewardQuest), not
+    // the objectives turning complete.
     QuestStatus const status = player->GetQuestStatus(questId);
-    char const* kind = status == QUEST_STATUS_COMPLETE ? "player.quest_complete"
+    char const* kind = status == QUEST_STATUS_REWARDED ? "player.quest_complete"
                      : status == QUEST_STATUS_INCOMPLETE ? "player.quest_accept"
                      : nullptr;
     if (!kind)
