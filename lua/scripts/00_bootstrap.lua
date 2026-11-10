@@ -90,7 +90,9 @@ local function encode(v)
             n = n + 1
             if type(k) == "number" and k > max then max = k end
         end
-        local is_array = (n == max)
+        local mt = getmetatable(v)
+        -- AI_MMO.json_object marks a table that must encode as {} even when empty.
+        local is_array = (n == max) and not (mt and mt.__json_object)
         local parts = {}
         if is_array then
             for i = 1, max do parts[#parts + 1] = encode(v[i]) end
@@ -106,6 +108,13 @@ local function encode(v)
 end
 
 AI_MMO.json_encode = encode
+
+local JSON_OBJECT = { __json_object = true }
+-- Returns `t` (or a new table) marked to encode as a JSON object, so an empty
+-- receipt or result payload is sent as {} rather than [].
+function AI_MMO.json_object(t)
+    return setmetatable(t or {}, JSON_OBJECT)
+end
 
 local function write_private_temp(contents)
     local path = os.tmpname()

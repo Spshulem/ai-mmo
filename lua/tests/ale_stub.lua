@@ -66,7 +66,6 @@ local function record(name, ...) table.insert(Stub.calls, { name = name, args = 
 
 local Unit = {}
 Unit.__index = Unit
-function Unit:IsInWorld() return true end
 function Unit:GetName() return self.name end
 function Unit:GetLevel() return self.level or 1 end
 function Unit:GetMapId() return self.map or 0 end
@@ -74,7 +73,13 @@ function Unit:GetX() return self.x or 0 end
 function Unit:GetY() return self.y or 0 end
 function Unit:GetZ() return self.z or 0 end
 function Unit:GetO() return 0 end
-function Unit:GetInstanceId() return 0 end
+function Unit:GetInstanceId() return self.instance or 0 end
+function Unit:GetPhaseMask() return self.phase or 1 end
+function Unit:GetDistance(other)
+    return math.sqrt(((self.x or 0) - (other.x or 0)) ^ 2 + ((self.y or 0) - (other.y or 0)) ^ 2 + ((self.z or 0) - (other.z or 0)) ^ 2)
+end
+function Unit:IsInWorld() return self.offline ~= true end
+function Unit:IsAlive() return self.dead ~= true end
 function Unit:HandleEmoteCommand(id) record("emote", self.name, id) end
 function Unit:SetStandState(s) record("stand", self.name, s) end
 function Unit:MoveFollow(t, d, a) record("follow", self.name, t.name, d, a) end
@@ -93,7 +98,10 @@ function Stub.player(t)
     t.IsBot = function() return t.bot == true end
     t.GetHealthPct = function() return 100 end
     t.GetPowerPct = function() return 50 end
-    t.IsInCombat = function() return false end
+    t.IsInCombat = function() return t.combat == true end
+    t.GetTeam = function() return t.team or 0 end
+    t.GetXP = function() return t.xp or 0 end
+    t.GetCoinage = t.GetCoinage or function() return t.money or 0 end
     t.GetGroup = function() return nil end
     t.IsUsingLfg = function() return false end
     t.IsMoving = function() return false end

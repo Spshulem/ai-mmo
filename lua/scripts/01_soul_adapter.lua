@@ -1,5 +1,7 @@
 --[[
-  Unified soul adapter for AzerothCore 3.3.5 (docs/UNIFIED_SOUL_ADAPTER.md).
+  Unified soul adapter for AzerothCore 3.3.5 (docs/UNIFIED_SOUL_ADAPTER.md,
+  protocol v2 identity in docs/ADAPTER_PROTOCOL_V2.md; observations and leases
+  live in 01_soul_adapter_v2.lua).
 
   Reports engine events to the sidecar and carries out the actions it returns.
   No soul decisions live here: only references, a soul-creature registry the
@@ -129,6 +131,7 @@ local function json_decode(text)
 end
 
 local ADAPTER_VERSION = 1
+local PROTOCOL_VERSION = 2
 local CORE = "acore"
 local FLUSH_MS = 250
 local MAX_BATCH = 32
@@ -138,6 +141,26 @@ local HELLO_REFRESH_MS = 5 * 60 * 1000
 local SOUL_CREATURE_RANGE = 50
 -- Keeps a snapshot under the sidecar's 256 KB body limit.
 local MAX_SNAPSHOT_BOTS = 800
+local SESSION_MS = 5000
+local WITNESS_RANGE = 40
+local WITNESS_MAX = 20
+
+-- One id per Lua state: a script reload is a new adapter process for fencing.
+local function mint_boot_id()
+    local f = io.open("/proc/sys/kernel/random/uuid", "r")
+    if f then
+        local id = f:read("*l")
+        f:close()
+        if id and #id == 36 and not id:find("[^0-9a-f%-]") then return id end
+    end
+    math.randomseed(os.time() + math.floor((os.clock() % 1) * 1e6))
+    local function hex(n)
+        local out = {}
+        for i = 1, n do out[i] = string.format("%x", math.random(0, 15)) end
+        return table.concat(out)
+    end
+    return string.format("%s-%s-4%s-%x%s-%s", hex(8), hex(4), hex(3), 8 + math.random(0, 3), hex(3), hex(12))
+end
 
 local A = {
     features = configured_features(),
@@ -150,9 +173,17 @@ local A = {
     soul_creatures = {},   -- spawn id -> true (from adapter.config)
     creature_index = {},   -- spawn id -> { guid, map, instance }
     executors = {},
+    boot_id = mint_boot_id(),
+    generations = {},        -- guid -> login epoch in this boot
+    native_generations = {}, -- guid -> bot login epoch (mod-playerbots exposes none)
+    cohort = {},             -- guid -> true (adapter.config.cohort_guids)
+    deferred = {},           -- work to run after the current action reported
 }
 AI_MMO.adapter = A
 A.json_decode = json_decode
+
+-- Epoch milliseconds. Tests replace it with a controllable clock.
+function A.now_ms() return os.time() * 1000 end
 
 -- ---------- references --------------------------------------------------------
 
@@ -171,6 +202,29 @@ end
 local function is_bot(p)
     return safe(function() return p:IsBot() end, false) == true
 end
+A.is_bot = is_bot
+A.safe = safe
+A.finite = finite
+
+-- A body already online when the script loaded counts as its first login.
+function A.generation_of(guid)
+    local g = A.generations[guid]
+    if not g then g = 1 A.generations[guid] = g end
+    return g
+end
+
+function A.native_generation_of(p)
+    if not p or not is_bot(p) then return 0 end
+    local guid = p:GetGUIDLow()
+    local g = A.native_generations[guid]
+    if not g then g = 1 A.native_generations[guid] = g end
+    return g
+end
+
+local function team_of(p)
+    local team = tonumber(safe(function() return p:GetTeam() end, 0)) or 0
+    return team == 1 and 1 or 0
+end
 
 function A.player_ref(p)
     if not p then return nil end
@@ -187,6 +241,8 @@ function A.player_ref(p)
         z = finite(safe(function() return p:GetZ() end, 0)),
         o = finite(safe(function() return p:GetO() end, 0)),
         is_bot = is_bot(p),
+        generation = A.generation_of(p:GetGUIDLow()),
+        team = team_of(p),
     }
 end
 
@@ -263,6 +319,41 @@ function A.find_unit(target)
     return nil
 end
 
+-- Who could see `p` right now: bots within 40 yd in the same map, instance and
+-- phase, and soul creatures (DB spawn ids from adapter.config), 20 of each, as
+-- lua/scripts/soul_observe.lua collects them. nil when the engine cannot tell.
+function A.witnesses(p)
+    local ok, result = pcall(function()
+        local map, instance, phase = p:GetMapId(), p:GetInstanceId(), p:GetPhaseMask()
+        local characters, creatures = {}, {}
+        local function visible(unit)
+            return unit:IsInWorld() and unit:GetMapId() == map and unit:GetInstanceId() == instance
+                and bit32.band(unit:GetPhaseMask(), phase) ~= 0 and p:GetDistance(unit) <= WITNESS_RANGE
+        end
+        for _, unit in ipairs(p:GetPlayersInRange(WITNESS_RANGE) or {}) do
+            if #characters >= WITNESS_MAX then break end
+            if unit ~= p and is_bot(unit) and visible(unit) then characters[#characters + 1] = unit:GetGUIDLow() end
+        end
+        for _, unit in ipairs(p:GetCreaturesInRange(WITNESS_RANGE) or {}) do
+            if #creatures >= WITNESS_MAX then break end
+            local spawn = unit:GetDBTableGUIDLow()
+            if spawn and A.soul_creatures[spawn] and visible(unit) then creatures[#creatures + 1] = spawn end
+        end
+        return { captured_at_ms = A.now_ms(), instance = instance, phase = phase,
+            character_guids = characters, creature_guids = creatures }
+    end)
+    return ok and result or nil
+end
+
+-- Witnesses are collected for humans and cohort bodies only; the rest of the
+-- bot population's kills would cost a grid search each for nobody's memory.
+local function witnessed(p)
+    if not p then return nil end
+    if is_bot(p) and not A.cohort[p:GetGUIDLow()] then return nil end
+    return A.witnesses(p)
+end
+A.witnessed = witnessed
+
 -- ---------- outbox -------------------------------------------------------------
 
 function A.emit(event)
@@ -326,7 +417,10 @@ local function poll()
 end
 
 local function hello()
-    A.emit({ kind = "adapter.hello", adapter_version = ADAPTER_VERSION, features = A.feature_list() })
+    A.emit({
+        kind = "adapter.hello", adapter_version = ADAPTER_VERSION, features = A.feature_list(),
+        boot_id = A.boot_id, protocol = PROTOCOL_VERSION,
+    })
     flush()
 end
 
@@ -347,7 +441,22 @@ end
 
 local function report(action, ok, err, data)
     if not action.ack then return end
+    if data ~= nil then data = AI_MMO.json_object(data) end
     A.emit({ kind = "action.result", action_id = action.id, ok = ok, error = err, data = data })
+end
+
+-- Run `fn` once the current action has reported its result (so a lease's
+-- action.result precedes its first lease.update).
+function A.defer(fn)
+    A.deferred[#A.deferred + 1] = fn
+end
+
+local function run_deferred()
+    while #A.deferred > 0 do
+        local fn = table.remove(A.deferred, 1)
+        local ok, err = pcall(fn)
+        if not ok then print("[ai-mmo] adapter deferred work failed: " .. tostring(err)) end
+    end
 end
 
 local function run(action)
@@ -365,7 +474,10 @@ local function run(action)
     else
         report(action, true, nil, type(result) == "table" and result or nil)
     end
+    run_deferred()
 end
+
+A.run_action = run
 
 apply_actions = function(actions)
     if type(actions) ~= "table" then return end
@@ -392,12 +504,15 @@ local STAND_STATE = { stand = 0, sit = 1, kneel = 8 }
 A.executors["adapter.config"] = function(action)
     A.soul_creatures = {}
     for _, guid in ipairs(action.soul_creature_guids or {}) do A.soul_creatures[guid] = true end
+    A.cohort = {}
+    for _, guid in ipairs(action.cohort_guids or {}) do A.cohort[guid] = true end
     A.poll_ms = tonumber(action.poll_ms) or A.poll_ms
     A.snapshot_ms = tonumber(action.snapshot_ms) or A.snapshot_ms
     if not A.configured then
         A.configured = true
         CreateLuaEvent(poll, A.poll_ms, 0)
         CreateLuaEvent(function() A.snapshot() end, A.snapshot_ms, 0)
+        CreateLuaEvent(function() A.cohort_sessions() end, SESSION_MS, 0)
     end
     print(string.format("[ai-mmo] soul adapter configured: %d soul creatures", #(action.soul_creature_guids or {})))
 end
@@ -624,9 +739,41 @@ function A.snapshot()
     A.emit({ kind = "world.snapshot", humans = humans, bots = bots, creatures = creatures })
 end
 
+-- ---------- sessions -----------------------------------------------------------
+
+function A.session_event(p, online)
+    return {
+        kind = "actor.session", player = A.player_ref(p), online = online,
+        generation = A.generation_of(p:GetGUIDLow()), native_generation = A.native_generation_of(p),
+        observed_ms = A.now_ms(),
+    }
+end
+
+function A.cohort_sessions()
+    for guid in pairs(A.cohort) do
+        local p = A.find_player(guid)
+        if p then A.emit(A.session_event(p, true)) end
+    end
+end
+
 -- ---------- engine events ------------------------------------------------------
 
 local function human(p) return p and not is_bot(p) end
+
+-- v2 chat context: the speaker's selected player and group leadership.
+local function chat_context(event, p)
+    local selected = safe(function()
+        local t = p:GetSelection()
+        local tp = t and t:ToPlayer()
+        return tp and tp:GetGUIDLow() or nil
+    end, nil)
+    if selected and selected > 0 then event.selected_guid = selected end
+    local group = safe(function() return p:GetGroup() end, nil)
+    if group then
+        event.speaker_is_leader = safe(function() return group:IsLeader(p:GetGUID()) end, false) == true
+    end
+    return event
+end
 
 -- Event ids are ALE's pinned PLAYER_EVENT_* values (LuaEngine/Hooks.h).
 local EV = {
@@ -637,15 +784,20 @@ local EV = {
 }
 
 RegisterPlayerEvent(EV.LOGIN, function(_, p)
+    local guid = p:GetGUIDLow()
+    A.generations[guid] = (A.generations[guid] or 0) + 1
+    if is_bot(p) then A.native_generations[guid] = (A.native_generations[guid] or 0) + 1 end
     A.emit({ kind = "player.login", player = A.player_ref(p) })
+    A.emit(A.session_event(p, true))
 end)
 
 RegisterPlayerEvent(EV.LOGOUT, function(_, p)
     A.emit({ kind = "player.logout", player = A.player_ref(p) })
+    A.emit(A.session_event(p, false))
 end)
 
 RegisterPlayerEvent(EV.LEVEL_CHANGE, function(_, p, oldLevel)
-    A.emit({ kind = "player.level", player = A.player_ref(p), old_level = tonumber(oldLevel) or 0 })
+    A.emit({ kind = "player.level", player = A.player_ref(p), old_level = tonumber(oldLevel) or 0, witnesses = witnessed(p) })
 end)
 
 RegisterPlayerEvent(EV.KILL_CREATURE, function(_, killer, victim)
@@ -655,6 +807,7 @@ RegisterPlayerEvent(EV.KILL_CREATURE, function(_, killer, victim)
         player = A.player_ref(killer),
         creature = A.creature_ref(victim),
         rank = safe(function() return victim:GetRank() end, 0),
+        witnesses = witnessed(killer),
     })
 end)
 
@@ -664,12 +817,16 @@ RegisterPlayerEvent(EV.KILLED_BY_CREATURE, function(_, killer, killed)
         kind = "player.killed_by_creature",
         player = A.player_ref(killed),
         creature = killer and A.creature_ref(killer) or nil,
+        witnesses = witnessed(killed),
     })
 end)
 
 RegisterPlayerEvent(EV.KILL_PLAYER, function(_, killer, killed)
     if not killer or not killed then return end
-    A.emit({ kind = "player.killed_by_player", player = A.player_ref(killed), killer = A.player_ref(killer) })
+    A.emit({
+        kind = "player.killed_by_player", player = A.player_ref(killed), killer = A.player_ref(killer),
+        witnesses = witnessed(killed),
+    })
 end)
 
 RegisterPlayerEvent(EV.FIRST_LOGIN, function(_, p)
@@ -687,12 +844,21 @@ local function quest_id(quest)
     return safe(function() return quest:GetId() end, 0)
 end
 
+local function quest_event(kind, p, quest)
+    return {
+        kind = kind, player = A.player_ref(p), quest_id = quest_id(quest),
+        level = safe(function() return p:GetLevel() end, 0),
+        xp = math.max(0, math.floor(tonumber(safe(function() return p:GetXP() end, 0)) or 0)),
+        witnesses = witnessed(p),
+    }
+end
+
 RegisterPlayerEvent(EV.COMPLETE_QUEST, function(_, p, quest)
-    if human(p) then A.emit({ kind = "player.quest_complete", player = A.player_ref(p), quest_id = quest_id(quest) }) end
+    if human(p) then A.emit(quest_event("player.quest_complete", p, quest)) end
 end)
 
 RegisterPlayerEvent(EV.QUEST_ACCEPT, function(_, p, quest)
-    if human(p) then A.emit({ kind = "player.quest_accept", player = A.player_ref(p), quest_id = quest_id(quest) }) end
+    if human(p) then A.emit(quest_event("player.quest_accept", p, quest)) end
 end)
 
 RegisterPlayerEvent(EV.CAN_GROUP_INVITE, function(_, p, memberName)
@@ -732,7 +898,7 @@ RegisterPlayerEvent(EV.CHAT, function(_, p, msg)
         return
     end
     if not (A.owns("npc_chat") or A.owns("trade") or A.owns("bot_chat")) then return end
-    A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "say", text = msg:sub(1, 500) })
+    A.emit(chat_context({ kind = "player.chat", player = A.player_ref(p), channel = "say", text = msg:sub(1, 500) }, p))
 end)
 
 RegisterPlayerEvent(EV.WHISPER, function(_, sender, msg, _type, _lang, receiver)
@@ -754,7 +920,7 @@ RegisterPlayerEvent(EV.WHISPER, function(_, sender, msg, _type, _lang, receiver)
             member_count = tonumber(snap.member_count) or 0,
         }
     end
-    A.emit(event)
+    A.emit(chat_context(event, sender))
 end)
 
 RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg, _type, _lang, group)
@@ -765,7 +931,7 @@ RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg, _type, _lang, group)
         local guid = safe(function() return member:GetGUIDLow() end, nil)
         if guid then members[#members + 1] = guid end
     end
-    A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "party", text = msg:sub(1, 500), members = members })
+    A.emit(chat_context({ kind = "player.chat", player = A.player_ref(p), channel = "party", text = msg:sub(1, 500), members = members }, p))
 end)
 
 -- ".shop ..." / ".econ ..." go to the sidecar's economy controller; the
@@ -783,4 +949,4 @@ CreateLuaEvent(function() if not A.configured then hello() end end, HELLO_RETRY_
 CreateLuaEvent(hello, HELLO_REFRESH_MS, 0)
 CreateLuaEvent(hello, 2000, 1)
 
-print("[ai-mmo] soul adapter v1 loaded; features: " .. table.concat(A.feature_list(), ","))
+print("[ai-mmo] soul adapter loaded (protocol 2, boot " .. A.boot_id .. "); features: " .. table.concat(A.feature_list(), ","))
