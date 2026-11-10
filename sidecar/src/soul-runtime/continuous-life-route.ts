@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { Pool } from "mysql2/promise";
 import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "../db.ts";
+import { coreSchemas, resolveCoreDialect } from "../core-dialect.ts";
+import { offeredQuestSql, readHeldQuestRows } from "./quest-dialect.ts";
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import {
@@ -105,6 +107,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
       event.actor_soul_id !== event.soul_id || event.actor_generation === null) {
     return event;
   }
+  const dialect = resolveCoreDialect();
   // Character facts must not disappear when the quest log is empty. These are
   // persisted observations, not a live readiness check or execution authority.
   const [bodies] = await db.execute<RowDataPacket[]>(`SELECT p.soul_id,p.character_guid,
@@ -112,30 +115,15 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
       c.map character_map,c.zone character_zone,c.position_x,c.position_y,c.position_z
     FROM soul_playerbot p
     JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-    JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+    JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
     WHERE p.soul_id=? LIMIT 1`, [event.source.boot_id, event.soul_id]);
   const body = bodies[0];
-  const character = z.object({ character_level: z.coerce.number().int().min(1).max(80),
+  const character = z.object({ character_level: z.coerce.number().int().min(1).max(dialect.maxLevel),
     character_class: z.coerce.number().int().min(1).max(255),
     character_race: z.coerce.number().int().min(1).max(255) }).safeParse(body);
   const location = z.object({ character_map: z.number().int().nonnegative(),
     character_zone: z.number().int().nonnegative() }).safeParse(body);
-  const [held] = await db.execute<RowDataPacket[]>(`SELECT q.*,t.LogTitle title,t.LogDescription objectives,
-      t.QuestLevel quest_level,
-      (SELECT MIN(SQRT(POW(pnt.X-c.position_x,2)+POW(pnt.Y-c.position_y,2)))
-       FROM acore_world.quest_poi poi JOIN acore_world.quest_poi_points pnt
-         ON pnt.QuestID=poi.QuestID AND pnt.Idx1=poi.id
-       WHERE poi.QuestID=q.quest AND poi.ObjectiveIndex=-1 AND poi.MapID=c.map) reward_distance,
-      t.RequiredNpcOrGoCount1,t.RequiredNpcOrGoCount2,t.RequiredNpcOrGoCount3,t.RequiredNpcOrGoCount4,
-      t.RequiredNpcOrGo1,t.RequiredNpcOrGo2,t.RequiredNpcOrGo3,t.RequiredNpcOrGo4,
-      t.RequiredItemCount1,t.RequiredItemCount2,t.RequiredItemCount3,t.RequiredItemCount4,t.RequiredItemCount5,t.RequiredItemCount6
-    FROM soul_playerbot p
-    JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
-    JOIN acore_characters.character_queststatus q ON q.guid=p.character_guid AND q.status IN (1,3)
-    JOIN acore_characters.characters c ON c.guid=q.guid AND c.online=1
-    JOIN acore_world.quest_template t ON t.ID=q.quest
-    WHERE p.soul_id=?
-    ORDER BY q.quest LIMIT 20`, [event.source.boot_id, event.soul_id]);
+  const held = await readHeldQuestRows(db, dialect, event.source.boot_id, event.soul_id);
   const nativeOffers = event.kind === "quest.snapshot" && Array.isArray(event.payload.acquire_quest_ids)
     ? [...new Set(event.payload.acquire_quest_ids.filter((id): id is number => Number.isSafeInteger(id) && Number(id) > 0))].slice(0, 20) : [];
   let offered: RowDataPacket[] = [];
@@ -143,11 +131,9 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
     // Only the authenticated native producer can report this observation.
     // Revalidate the current mapping and persisted starter proximity too.
     if (bodies[0]) {
-      const [hint] = await nearbyQuestHints(db, [{ soul_id: event.soul_id, character_guid: Number(bodies[0].character_guid) }]);
+      const [hint] = await nearbyQuestHints(db, [{ soul_id: event.soul_id, character_guid: Number(bodies[0].character_guid) }], dialect);
       const ids = nativeOffers.filter(id => hint.quest_hints.includes(id));
-      if (ids.length) [offered] = await db.execute<RowDataPacket[]>(`SELECT ID quest,0 status,
-        LogTitle title,LogDescription objectives,QuestLevel quest_level FROM acore_world.quest_template
-        WHERE ID IN (${ids.map(() => "?").join(",")}) ORDER BY ID LIMIT 20`, ids);
+      if (ids.length) [offered] = await db.execute<RowDataPacket[]>(offeredQuestSql(dialect, ids.length), ids);
     }
   }
   const recovery = recoveryOpportunity(event);
@@ -159,7 +145,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
     ? [] : [...offered, ...held].slice(0, 20);
   const eligible = [...new Set(rows.map((row) => Number(row.quest))
     .filter((quest) => Number.isInteger(quest) && quest > 0))];
-  const killHints = body && rows.length ? await nearbyKillRouteHints(db, Number(body.character_guid), rows) : new Map<number, number>();
+  const killHints = body && rows.length ? await nearbyKillRouteHints(db, Number(body.character_guid), rows, dialect) : new Map<number, number>();
   const gatheringObserved = gatheringObservationCohort(jevConfig()).has(event.soul_id) && event.kind === "quest.snapshot" && !!body;
   const gatheringEnabled = process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && !!body &&
     gatheringExecutionBodies().has(Number(body.character_guid));
@@ -197,7 +183,7 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
       const peer=parsed.success ? duelOpportunity(event,parsed.data.peer_character_guid) : null;
       if (!peer || !duelCohort.has(peer.peer_soul_id) || peer.character_guid!==Number(body.character_guid)) continue;
       const [mapped]=await db.execute<RowDataPacket[]>(`SELECT p.character_guid FROM soul_playerbot p
-        JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
+        JOIN ${coreSchemas().characters}.characters c ON c.guid=p.character_guid AND c.online=1
         WHERE p.soul_id=? AND p.character_guid=? LIMIT 1`,[peer.peer_soul_id,peer.peer_character_guid]);
       if (mapped[0]) duels.push(peer);
     }
