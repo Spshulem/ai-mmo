@@ -12,6 +12,9 @@
   Eluna SendMail. Acked back to the sidecar so we don't double-pay.
 --]]
 
+-- The unified soul adapter (01_soul_adapter.lua) owns this feature when enabled.
+if AI_MMO.adapter_owns("economy") then return end
+
 if not (AI_MMO and AI_MMO.ECONOMY_ENABLED) then
     print("[ai-mmo] economy.lua disabled; opt in with AI_MMO_ECONOMY_ENABLED=1")
     return

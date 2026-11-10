@@ -301,6 +301,7 @@ AI_MMO.ADAPTER_FEATURES = {
     presence = true, world_events = true, observe = true,
     npc_chat = true, trade = true, chatter = true, decide = true, jobs = true,
     bot_chat = true, group = true, social = true, public_chat = true, population = true, program = true,
+    economy = true,
 }
 
 function AI_MMO.adapter_owns(feature)

@@ -17,7 +17,7 @@ local helloReq = Stub.http[1]
 check(helloReq.headers.Authorization == "Bearer test-token", "bearer auth")
 local helloBody = AI_MMO.json_decode(helloReq.body)
 check(helloBody.core == "acore" and helloBody.events[1].kind == "adapter.hello", "hello body")
-check(table.concat(helloBody.events[1].features, ",") == "bot_chat,chatter,decide,group,jobs,npc_chat,observe,population,presence,program,public_chat,social,trade,world_events", "features")
+check(table.concat(helloBody.events[1].features, ",") == "bot_chat,chatter,decide,economy,group,jobs,npc_chat,observe,population,presence,program,public_chat,social,trade,world_events", "features")
 
 -- 2. config arrives in the events response; poll + snapshot timers start.
 local human = Stub.player({ guid = 7, name = "Blah", level = 20, x = 100, y = 100, z = 50 })
@@ -121,5 +121,20 @@ Stub.fire(19, human, "inv please", 7, 0, bot)
 local whisper
 for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "player.chat" and ev.channel == "whisper" then whisper = ev end end
 check(whisper and whisper.target.guid == 900 and whisper.group_context.grouped == false, "whisper event with group context")
+
+-- 10. economy: debits refuse when short, .shop is swallowed and forwarded.
+human.GetCoinage = function() return 500 end
+human.ModifyMoney = function(_, d) Stub.calls[#Stub.calls + 1] = { name = "money", args = { d } } end
+AI_MMO.adapter.outbox = {}
+AI_MMO.adapter.executors["player.money"]({ kind = "player.money", player = 7, delta_copper = -1000 })
+local okShort, errShort, dataShort = AI_MMO.adapter.executors["player.money"]({ kind = "player.money", player = 7, delta_copper = -1000 })
+check(okShort == false and errShort == "insufficient_funds" and dataShort.coinage == 500, "insufficient funds")
+AI_MMO.adapter.executors["player.money"]({ kind = "player.money", player = 7, delta_copper = -200 })
+check(last("money").args[1] == -200, "debit applied")
+check(Stub.fire(42, human, ".shop list properties") == false, "shop command swallowed")
+check(Stub.fire(42, human, ".gm on") == nil, "other commands untouched")
+local cmd
+for _, ev in ipairs(AI_MMO.adapter.outbox) do if ev.kind == "player.command" then cmd = ev end end
+check(cmd and cmd.text == ".shop list properties", "player.command emitted")
 
 print("soul adapter lua harness: ok")

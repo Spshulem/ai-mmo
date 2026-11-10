@@ -211,12 +211,12 @@ local function run(action)
         report(action, false, "unsupported_action")
         return
     end
-    local ok, result, err = pcall(exec, action)
+    local ok, result, err, data = pcall(exec, action)
     if not ok then
         print(string.format("[ai-mmo] adapter action %s failed: %s", tostring(action.kind), tostring(result)))
         report(action, false, "engine_error")
     elseif result == false then
-        report(action, false, err or "target_unavailable")
+        report(action, false, err or "target_unavailable", data)
     else
         report(action, true, nil, type(result) == "table" and result or nil)
     end
@@ -392,6 +392,67 @@ A.executors["bot.strategy"] = function(action)
     end
 end
 
+-- Economy effects. Spawned objects are temporary; the handle we report is the
+-- object's low guid, indexed so a later despawn can find it.
+local MAIL_STATIONERY_DEFAULT = 41
+local SPAWNED_OBJECTS = {}  -- low guid -> { guid, map, instance }
+
+A.executors["player.money"] = function(action)
+    local player = A.find_player(action.player)
+    local delta = math.floor(tonumber(action.delta_copper) or 0)
+    if not player then return false end
+    local coin = player:GetCoinage() or 0
+    if delta < 0 and coin < -delta then return false, "insufficient_funds", { coinage = coin } end
+    player:ModifyMoney(delta)
+end
+
+A.executors["player.mail"] = function(action)
+    local copper = math.floor(tonumber(action.copper) or 0)
+    local subject = AI_MMO.client_text(action.subject or "")
+    local body = tostring(action.body or ""):gsub("[\r\t]", " ")
+    local sent = pcall(SendMail, subject, body, action.player, 0, MAIL_STATIONERY_DEFAULT, 0, copper)
+    if sent then return end
+    local player = A.find_player(action.player)
+    if not player then return false, "mail_unavailable" end
+    player:ModifyMoney(copper)
+    player:SendBroadcastMessage("[Estate] Yield deposited (mail backend unavailable).")
+end
+
+A.executors["player.teleport"] = function(action)
+    local player = A.find_player(action.player)
+    if not player then return false end
+    player:Teleport(action.map, finite(action.x), finite(action.y), finite(action.z), finite(action.o))
+end
+
+A.executors["world.spawn_object"] = function(action)
+    local player = A.find_player(action.near_player)
+    if not player then return false end
+    local instance = safe(function() return player:GetInstanceId() end, 0)
+    local object = PerformIngameSpawn(2, action.entry, action.map, instance,
+        finite(action.x), finite(action.y), finite(action.z), finite(action.o), false, 0, 1)
+    if not object then return false, "spawn_failed" end
+    local low = object:GetGUIDLow()
+    SPAWNED_OBJECTS[low] = { guid = object:GetGUID(), map = action.map, instance = instance }
+    return { guid = low }
+end
+
+A.executors["world.despawn_object"] = function(action)
+    local entry = SPAWNED_OBJECTS[action.guid]
+    local object = entry and safe(function()
+        return GetMapById(entry.map, entry.instance):GetWorldObject(entry.guid)
+    end, nil)
+    if not object then
+        -- Spawned before a script reload: look near the owner.
+        local player = A.find_player(action.near_player)
+        for _, go in ipairs(player and safe(function() return player:GetGameObjectsInRange(60) end, {}) or {}) do
+            if safe(function() return go:GetGUIDLow() end, 0) == action.guid then object = go break end
+        end
+    end
+    SPAWNED_OBJECTS[action.guid] = nil
+    if not object then return false end
+    object:RemoveFromWorld(false)
+end
+
 -- ---------- world snapshot -----------------------------------------------------
 
 function A.snapshot()
@@ -427,7 +488,7 @@ local EV = {
     KILL_PLAYER = 6, KILL_CREATURE = 7, KILLED_BY_CREATURE = 8, LEVEL_CHANGE = 13,
     LOGIN = 3, LOGOUT = 4, CHAT = 18, WHISPER = 19, GROUP_CHAT = 20,
     FIRST_LOGIN = 30, ENTER_COMBAT = 33, COMPLETE_QUEST = 54, CAN_GROUP_INVITE = 55,
-    QUEST_ACCEPT = 63,
+    QUEST_ACCEPT = 63, COMMAND = 42,
 }
 
 RegisterPlayerEvent(EV.LOGIN, function(_, p)
@@ -556,6 +617,16 @@ RegisterPlayerEvent(EV.GROUP_CHAT, function(_, p, msg, _type, _lang, group)
         if guid then members[#members + 1] = guid end
     end
     A.emit({ kind = "player.chat", player = A.player_ref(p), channel = "party", text = msg:sub(1, 500), members = members })
+end)
+
+-- ".shop ..." / ".econ ..." go to the sidecar's economy controller; the
+-- command is swallowed so the core does not report it as unknown.
+RegisterPlayerEvent(EV.COMMAND, function(_, p, command)
+    if not p or type(command) ~= "string" or not AI_MMO.adapter_owns("economy") then return end
+    local lower = command:lower():gsub("^%.", "")
+    if not (lower == "shop" or lower == "econ" or lower:find("^shop%s") or lower:find("^econ%s")) then return end
+    A.emit({ kind = "player.command", player = A.player_ref(p), text = command:sub(1, 500) })
+    return false
 end)
 
 CreateLuaEvent(flush, FLUSH_MS, 0)
