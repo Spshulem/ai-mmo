@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "AiSoulBridge.h"
+#include "AiSoulAdapter.h"
 
 #include "CellImpl.h"
 #include "Channel.h"
@@ -198,6 +199,7 @@ void Bridge::Init()
     stopping_.store(false, std::memory_order_release);
     workerThread_ = std::thread(&Bridge::WorkerLoop, this);
     initialized_.store(true, std::memory_order_release);
+    Adapter::Instance().Init(cfg_.endpoint);
 
 #ifdef PLAYERBOT_V2_SOUL_HOOKS
     Playerbot::BotChatReactor::SetExternalChatSuppressFn(&SuppressCannedChatForSoulBot);
@@ -217,6 +219,7 @@ void Bridge::Shutdown()
 {
     if (!initialized_.exchange(false, std::memory_order_acq_rel))
         return;
+    Adapter::Instance().Shutdown();
 
 #ifdef PLAYERBOT_V2_SOUL_HOOKS
     Playerbot::BotChatReactor::SetExternalChatSuppressFn(nullptr);
@@ -438,6 +441,8 @@ void Bridge::OnPlayerLogin(Player* player)
     if (IsHumanPlayer(player))
     {
         ++humansOnline_;
+        if (Adapter::Instance().Owns("presence"))
+            return;
         HttpJob job;
         job.kind = JobKind::WorldPlayerCount;
         job.path = "/world/players/login";
@@ -459,6 +464,8 @@ void Bridge::OnPlayerLogout(Player* player)
     {
         if (humansOnline_ > 0)
             --humansOnline_;
+        if (Adapter::Instance().Owns("presence"))
+            return;
         HttpJob job;
         job.kind = JobKind::WorldPlayerCount;
         job.path = "/world/players/logout";
@@ -631,6 +638,8 @@ void Bridge::RecordObservation(Player* player, char const* eventKind, std::strin
 {
     if (!initialized_.load(std::memory_order_acquire) || !IsHumanPlayer(player) || observation.empty())
         return;
+    if (Adapter::Instance().Owns("observe"))
+        return;
 
     std::uint64_t const playerGuidLow = player->GetGUID().GetCounter();
     std::uint64_t const now           = NowMs();
@@ -782,6 +791,7 @@ void Bridge::OnWorldUpdate(std::uint32_t /*diffMs*/)
         HandleCompleted(std::move(done));
 
     std::uint64_t const now = NowMs();
+    Adapter::Instance().OnWorldUpdate(now);
     TickPendingGroupOutcomes(now);
     TickPopulationAdmissions(now);
     TickPopulationReconcile(now);

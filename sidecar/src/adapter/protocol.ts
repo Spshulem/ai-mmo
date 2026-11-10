@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { CORE_DIALECTS } from "../core-dialect.ts";
+import { PlayerbotGroupContextSchema } from "../playerbot-group.ts";
 
 export const ADAPTER_PROTOCOL_VERSION = 1;
 
@@ -121,7 +122,12 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     player: PlayerRefSchema,
     channel: z.enum(["say", "whisper", "party"]),
     text: text.min(1),
+    // Whisper receiver.
     target: PlayerRefSchema.optional(),
+    // Whisper to a bot: the engine's observed party state for sender + bot.
+    group_context: PlayerbotGroupContextSchema.optional(),
+    // Party chat: the other members' low guids.
+    members: z.array(guid).max(40).optional(),
   }),
   z.object({
     kind: z.literal("bot.chat_out"),
@@ -170,6 +176,13 @@ export const PollRequestSchema = z.object({
 
 // ---------- actions (sidecar -> engine) --------------------------------------
 
+// Union of mod-playerbots ("lfg 5") and PlayerbotV2 (lfg_fill, accept, setrole)
+// commands; each core's planner only ever produces its own.
+export const GROUP_COMMANDS = [
+  "invite", "lfg 5", "follow", "leave", "accept", "lfg_fill",
+  "setrole tank", "setrole healer", "setrole dps", "setrole clear",
+] as const;
+
 export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("adapter.config"),
@@ -215,17 +228,19 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     text: text.min(1),
     delivery_id: z.string().uuid().optional(),
   }),
+  // A closed-allowlist party command the engine dispatches and then polls for
+  // completion (a reflex: it needs live group state). null = report only.
   z.object({
     kind: z.literal("bot.group"),
     bot: guid,
     sender: guid,
-    op: z.enum(["invite", "accept", "follow", "leave", "lfg_fill", "setrole", "status"]),
-    role: z.enum(["tank", "healer", "dps"]).optional(),
-    correlation_id: z.string().uuid(),
+    chat_command: z.enum(GROUP_COMMANDS).nullable(),
     completion: z.string().max(40),
+    acknowledgement: z.string().max(240).default(""),
+    correlation_id: z.string().uuid(),
     timeout_ms: z.number().int().min(500).max(5000),
+    fanout_limit: z.number().int().min(1).max(4).default(1),
     follow_after_group: z.boolean().default(false),
-    fanout_limit: z.number().int().min(0).max(4).default(0),
   }),
   z.object({
     kind: z.literal("bot.strategy"),

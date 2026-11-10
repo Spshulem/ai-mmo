@@ -28,4 +28,6 @@ AiSoulBridge.ReconcileIntervalSec= 60
 AiSoulBridge.PublicChatEnable    = 0
 AiSoulBridge.PublicChatTickSec   = 45
 AiSoulBridge.OvernightSimulation = 0
+# Unified soul adapter v1 (docs/UNIFIED_SOUL_ADAPTER.md). Env AI_MMO_ADAPTER_V1=1 also enables it.
+AiSoulBridge.AdapterV1           = 0
 AiSoulBridge.AnnounceDings       = 0
