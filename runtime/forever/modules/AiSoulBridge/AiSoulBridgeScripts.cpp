@@ -6,6 +6,7 @@
 #include "AiSoulChat.h"
 #include "Channel.h"
 #include "AiSoulCoordination.h"
+#include "AiSoulInterrupts.h"
 #include "AiSoulWorldTick.h"
 #include "Chat.h"
 #include "ChatCommand.h"
@@ -120,6 +121,12 @@ public:
     void OnQuestStatusChange(Player* player, uint32 questId) override
     {
         AiSoul::Adapter::Instance().OnQuestStatusChange(player, questId);
+    }
+
+    // soul_interrupts.lua PLAYER_EVENT_ON_GIVE_XP (12); emitted only while the sidecar asks for it.
+    void OnGiveXP(Player* player, uint32& amount, Unit* victim) override
+    {
+        AiSoul::Interrupts::OnGiveXP(player, amount, victim);
     }
 };
 

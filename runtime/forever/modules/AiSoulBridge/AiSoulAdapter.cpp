@@ -8,6 +8,8 @@
 #include "AiSoulNativeTime.h"
 #include "AiSoulSnapshots.h"
 #include "AiSoulMaterialTrade.h"
+#include "AiSoulInterrupts.h"
+#include "AiSoulZoneAssist.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
@@ -90,6 +92,7 @@ constexpr char const* kFeatures[] = {
     "bot_chat", "group", "social", "public_chat", "population", "program", "economy", "social_callout",
     "coordination", "native_time", "activity_audit",
     "material_trade",
+    "interrupts", "zone_assist",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -359,6 +362,8 @@ void Adapter::RegisterBuiltins()
     NativeTime::Register(*this);
     Snapshots::Register(*this);
     RegisterMaterialTradeFamily(protocol_);
+    Interrupts::Register(*this);
+    ZoneAssist::Register(*this);
 }
 
 void Adapter::RegisterAction(std::string kind, ActionHandler handler)
@@ -1025,6 +1030,10 @@ void Adapter::Snapshot()
         w.StartObject();
         WritePlayerFields(w, p);
         w.Key("in_group"); w.Bool(p->GetGroup() != nullptr);
+        // interrupts (soul_interrupts.lua low_hp / low_mana poll) and zone_assist (GetDistance).
+        w.Key("hp_pct");       w.Double(Finite(p->GetHealthPct()));
+        w.Key("mana_pct");     w.Double(Finite(p->GetPowerPct(POWER_MANA)));
+        w.Key("combat_reach"); w.Double(Finite(p->GetCombatReach()));
         w.EndObject();
     }
     w.EndArray();
@@ -1054,6 +1063,8 @@ void Adapter::Snapshot()
         w.Key("bg_queued");   w.Bool(p->InBattlegroundQueue());
         w.Key("bg_instance"); w.Uint(p->GetBattlegroundId());
         w.Key("bg_type");     w.Uint(static_cast<std::uint32_t>(p->GetBattlegroundTypeId()));
+        // zone_assist: WorldObject::GetDistance subtracts both bodies' combat reach.
+        w.Key("combat_reach"); w.Double(Finite(p->GetCombatReach()));
         w.EndObject();
     }
     w.EndArray();
@@ -1242,6 +1253,9 @@ void Adapter::OnLevelChanged(Player* player, std::uint8_t oldLevel)
     w.Key("kind"); w.String("player.level");
     WritePlayer(w, "player", player);
     w.Key("old_level"); w.Uint(oldLevel);
+    // interrupts: the body's live GetHealthPct / GetPowerPct(POWER_MANA) at the hook.
+    w.Key("hp_pct");   w.Double(Finite(player->GetHealthPct()));
+    w.Key("mana_pct"); w.Double(Finite(player->GetPowerPct(POWER_MANA)));
     RawObject(w, "witnesses", WitnessesJson(player));
     w.EndObject();
     Emit(Finish(buf));
@@ -1282,6 +1296,9 @@ void Adapter::OnPlayerKilledByCreature(Creature* killer, Player* killed)
         WriteCreatureFields(w, killer);
         w.EndObject();
     }
+    // interrupts: the body's live GetHealthPct / GetPowerPct(POWER_MANA) at the hook.
+    w.Key("hp_pct");   w.Double(Finite(killed->GetHealthPct()));
+    w.Key("mana_pct"); w.Double(Finite(killed->GetPowerPct(POWER_MANA)));
     RawObject(w, "witnesses", WitnessesJson(killed));
     w.EndObject();
     Emit(Finish(buf));

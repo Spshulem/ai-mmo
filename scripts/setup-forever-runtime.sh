@@ -116,6 +116,10 @@ MODULE_FILES=(
   "AiSoulMaterialTradeCore.h"
   "AiSoulMaterialTrade.h"
   "AiSoulMaterialTrade.cpp"
+  "AiSoulInterrupts.h"
+  "AiSoulInterrupts.cpp"
+  "AiSoulZoneAssist.h"
+  "AiSoulZoneAssist.cpp"
   "conf/ai_soul_bridge.conf.dist"
   "conf/zz-ai-soul-bridge.conf"
 )
