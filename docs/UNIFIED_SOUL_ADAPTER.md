@@ -50,9 +50,9 @@ adapter guesses which creatures are souls.
 |---|---|
 | `adapter.hello` | `{ adapter_version, features[] }`. Sent at startup; returns `adapter.config` |
 | `player.login` / `player.logout` | `{ player }` |
-| `player.level` | `{ player, old_level }` |
+| `player.level` | `{ player, old_level }` (Forever adds the body's `hp_pct, mana_pct`) |
 | `player.kill_creature` | `{ player, creature, rank }` |
-| `player.killed_by_creature` | `{ player, creature }` |
+| `player.killed_by_creature` | `{ player, creature }` (Forever adds the body's `hp_pct, mana_pct`) |
 | `player.killed_by_player` | `{ player, killer }` |
 | `player.quest_complete` / `player.quest_accept` | `{ player, quest_id }` |
 | `player.first_login` | `{ player }` |
@@ -62,7 +62,8 @@ adapter guesses which creatures are souls.
 | `player.command` | `{ player, text }`. `.shop ...` / `.econ ...`, already swallowed by the engine |
 | `bot.chat_out` | `{ bot, channel: "say", text }`. A mapped bot was about to speak; the engine suppressed it and waits for a `bot.say` |
 | `group.outcome` | `{ bot, correlation_id, outcome, completion, command, member_count, in_lfg, in_dungeon }` |
-| `world.snapshot` | `{ humans: player[], bots: bot[], creatures: creature[] }`, every 5 s. Bots carry `hp_pct, mana_pct, in_combat, in_group, in_lfg, in_instance, moving, role`. Creatures are the soul creatures within 50 yd of a human, with `home_x/y/z` |
+| `world.snapshot` | `{ humans: player[], bots: bot[], creatures: creature[] }`, every 5 s. Bots carry `hp_pct, mana_pct, in_combat, in_group, in_lfg, in_instance, moving, role`. Creatures are the soul creatures within 50 yd of a human, with `home_x/y/z`. Forever humans also carry `hp_pct, mana_pct`, and humans and bots `combat_reach` |
+| `player.give_xp` | `{ player, amount, hp_pct, mana_pct }` (Forever, only after `interrupts.config {give_xp: true}`): ALE `PLAYER_EVENT_ON_GIVE_XP` (12) / `PlayerScript::OnGiveXP` |
 | `action.result` | `{ action_id, ok, error?, data? }` |
 
 ## Actions (sidecar → engine)
@@ -87,6 +88,8 @@ adapter guesses which creatures are souls.
 | `player.teleport` | `{ player, map, x, y, z, o }` | `Teleport` | `TeleportTo` |
 | `world.spawn_object` | `{ near_player, entry, map, x, y, z, o }`, acked with `data.guid` | `PerformIngameSpawn` | `GameObject::CreateGameObject` |
 | `world.despawn_object` | `{ near_player, guid }` | `RemoveFromWorld` | `GameObject::Delete` |
+| `interrupts.config` | `{ give_xp }` | — | `player.give_xp` on/off (default off) |
+| `bot.teleport` | `{ bot, near, dx, dy }`, \|dx\|, \|dy\| ≤ 15 | — (`bot_zone_assist.lua` calls `Teleport` itself) | `TeleportTo(near's map, x + dx, y + dy, z, 0)`; `bot` a bot session, `near` a human; `soul_lease_held` when another holder owns the body's soul lease |
 
 `bot.group` names a command from the closed allowlist of whichever core sent the
 whisper (mod-playerbots `invite`/`lfg 5`/`follow`/`leave`; PlayerbotV2 adds
@@ -117,6 +120,8 @@ Every text field is sanitized again by the engine for its client.
 | population | `living_population.lua`, C++ | `population` | snapshot |
 | programs | `playerbot_program.lua`, C++ | `program` | login, level, death, snapshot |
 | economy | `economy.lua` | `economy` | `player.command`, login, snapshot |
+| interrupts | `soul_interrupts.lua` | `interrupts` | snapshot (30 s), `player.killed_by_creature`, `player.level`, `player.give_xp` |
+| zone assist | `bot_zone_assist.lua` | `zone_assist` (action `bot.teleport`) | snapshot (30 s after start, then 3 min) |
 | RTS | `rts_*.lua` | unchanged (3.3.5 only) | |
 
 ## This realm (3.3.5)
@@ -157,6 +162,19 @@ Behavior changes from the legacy code:
   which is enter-combat); `.shop`/`.econ` work, and yield mail now uses `SendMail`'s
   documented argument order.
 - Soul creature jobs only run for souls a human can see.
+
+Interrupts and zone assist (`controllers/interrupts.ts`, `controllers/zone-assist.ts`;
+engine `AiSoulInterrupts.*`, `AiSoulZoneAssist.*`): both scripts are switched off on the
+3.3.5 realm (`AI_MMO.ENABLE_LEGACY_INTERRUPTS` / `ENABLE_LEGACY_PLAYERBOT_ZONE_ASSIST` are
+`false` in `00_bootstrap.lua`), so Forever keeps them off unless the sidecar has
+`AI_MMO_LEGACY_INTERRUPTS=1` / `AI_MMO_LEGACY_PLAYERBOT_ZONE_ASSIST=1`. When on they do
+what the scripts would: check-in bodies, the per-character 30 s cooldown and the 30 s
+poll exactly as `soul_interrupts.lua` (its whisper hook is on ALE event 33, enter combat,
+and never fires; event 12 is XP gain, reported as `quest_done "quest #<xp>"`); the zone
+assist pull exactly as `bot_zone_assist.lua`, with Lua timers anchored at the engine's
+`adapter.hello` boot. Forever adds one rule: `bot.teleport` never moves a body whose
+PlayerbotV2 soul lease another holder owns (the pull still counts it, as the Lua's
+`pcall` counts a failed teleport).
 
 
 ## Tests

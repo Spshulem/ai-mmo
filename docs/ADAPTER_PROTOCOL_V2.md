@@ -487,3 +487,19 @@ set_trade_item / set_trade_gold / accept_trade` (the normal trade opcode handler
   (`AI_MMO_SIDECAR_ONCE_DIR`, default `/runtime-data/ai-mmo-once`), since the trial runs there.
 - F16 installs `AiSoul::MaterialTrade::SetMeetingPermitCheck` (the 3.3.5 `MeetingPermitRegistry().Allows`);
   until then dynamic permits and dynamic stack preparation are refused.
+
+## Interrupts and zone assist
+
+Forever only, and off by default on both realms; 3.3.5 keeps `soul_interrupts.lua` and
+`bot_zone_assist.lua` (both disabled in `00_bootstrap.lua`) and never hands `interrupts` or
+`zone_assist` to the sidecar. Sidecar `controllers/interrupts.ts` (`AI_MMO_LEGACY_INTERRUPTS=1`)
+and `controllers/zone-assist.ts` (`AI_MMO_LEGACY_PLAYERBOT_ZONE_ASSIST=1`); engine
+`AiSoulInterrupts.{h,cpp}`, `AiSoulZoneAssist.{h,cpp}`. No patch.
+
+| piece | semantics |
+|---|---|
+| action `interrupts.config {give_xp}` | sent on every Forever `adapter.hello`; `player.give_xp` is emitted only while `give_xp` is true |
+| event `player.give_xp {player, amount, hp_pct, mana_pct}` | `PlayerScript::OnGiveXP` (ALE `PLAYER_EVENT_ON_GIVE_XP`, 12), every player |
+| `player.level`, `player.killed_by_creature` + `hp_pct, mana_pct` | the body's `GetHealthPct()` / `GetPowerPct(POWER_MANA)` at the hook (ALE reads them live) |
+| `world.snapshot` humans + `hp_pct, mana_pct, combat_reach`; bots + `combat_reach` | the 30 s low HP / mana poll over every player, and `WorldObject::GetDistance` (exact distance less both combat reaches) |
+| action `bot.teleport {bot, near, dx, dy}` | \|dx\|, \|dy\| ≤ 15; `bot` a bot session, `near` a human, both in world; `TeleportTo(near.map, near.x + dx, near.y + dy, near.z, 0)` at execution. Errors `target_unavailable`, `ineligible`, `invalid_offset`, `soul_lease_held` (`SoulHeldByOther`: a lease holds the body's PlayerbotV2 soul slot; the standing fence is not a hold), `teleport_failed` |
