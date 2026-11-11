@@ -33,6 +33,8 @@ import "../recovery.ts";
 import "../party-departure.ts";
 import { setSnapshotRuntime } from "../native-snapshots.ts";
 import { materialTradeController } from "../material-trade.ts";
+import { interruptsController } from "./interrupts.ts";
+import { zoneAssistController } from "./zone-assist.ts";
 
 export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRuntime {
   const runtime = new AdapterRuntime(options);
@@ -64,5 +66,7 @@ export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRunti
     .register(coordinationController)
     .register(nativeTimeController)
     .register(activityAuditController)
-    .register(materialTradeController);
+    .register(materialTradeController)
+    .register(interruptsController)
+    .register(zoneAssistController);
 }

@@ -8,6 +8,7 @@ import { npcTradeRoute } from "../routes/npc-trade.ts";
 import { playerbotRoute } from "../routes/playerbot.ts";
 import { createAuthorityRoute } from "../soul-runtime/authority-route.ts";
 import { populationRoute } from "../routes/population.ts";
+import { soulCheckinRoute } from "../routes/soul-checkin.ts";
 import { soulDecideRoute } from "../routes/soul-decide.ts";
 import { soulEmotesRoute } from "../routes/soul-emotes.ts";
 import { soulInteractionRoute } from "../routes/soul-interaction.ts";
@@ -33,7 +34,8 @@ export const featureRoutes: Record<
   | "soulInteraction"
   | "soulObserve"
   | "soulProgram"
-  | "worldEvent",
+  | "worldEvent"
+  | "soulCheckin",
   Hono
 > = {
   // The same routes index.ts mounts at /soul/life and /living-world.
@@ -52,4 +54,6 @@ export const featureRoutes: Record<
   soulObserve: soulObserveRoute,
   soulProgram: soulProgramRoute,
   worldEvent: worldEventRoute,
+  // The route 3.3.5's soul_interrupts.lua posts to (/soul/checkin).
+  soulCheckin: soulCheckinRoute,
 };

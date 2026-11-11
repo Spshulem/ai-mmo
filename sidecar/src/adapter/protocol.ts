@@ -58,6 +58,8 @@ export const BotStateSchema = PlayerRefSchema.extend({
   bg_queued: z.boolean().optional(),
   bg_instance: z.number().int().min(0).optional(),
   bg_type: z.number().int().min(0).optional(),
+  // zone_assist (Forever): Unit::GetCombatReach, which WorldObject::GetDistance subtracts.
+  combat_reach: z.number().min(0).max(100).optional(),
 });
 export type BotState = z.infer<typeof BotStateSchema>;
 
@@ -131,6 +133,12 @@ const questFields = {
   witnesses: WitnessesSchema.optional(),
 };
 
+// interrupts (soul_interrupts.lua): the body's GetHealthPct / GetPowerPct(POWER_MANA) when the event fired.
+const vitalFields = {
+  hp_pct: z.number().min(0).max(100).optional(),
+  mana_pct: z.number().min(0).max(100).optional(),
+};
+
 // ---------- events (engine -> sidecar) ---------------------------------------
 
 export const AdapterEventSchema = z.discriminatedUnion("kind", [
@@ -160,6 +168,7 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     player: PlayerRefSchema,
     old_level: z.number().int().min(0).max(255),
     witnesses: WitnessesSchema.optional(),
+    ...vitalFields,
   }),
   z.object({
     kind: z.literal("player.kill_creature"),
@@ -184,6 +193,7 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     player: PlayerRefSchema,
     creature: CreatureRefSchema.optional(),
     witnesses: WitnessesSchema.optional(),
+    ...vitalFields,
   }),
   z.object({
     kind: z.literal("player.killed_by_player"),
@@ -245,7 +255,12 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("world.snapshot"),
-    humans: z.array(PlayerRefSchema.extend({ in_group: z.boolean().optional() })).max(200),
+    humans: z.array(PlayerRefSchema.extend({
+      in_group: z.boolean().optional(),
+      // interrupts / zone_assist (Forever).
+      ...vitalFields,
+      combat_reach: z.number().min(0).max(100).optional(),
+    })).max(200),
     bots: z.array(BotStateSchema).max(2000),
     creatures: z.array(CreatureRefSchema).max(500),
   }),
@@ -330,6 +345,13 @@ export const AdapterEventSchema = z.discriminatedUnion("kind", [
     observation_kind: z.string().min(1).max(40),
     observed_at_ms: epochMs,
     data: jsonObject,
+  }),
+  // interrupts: ALE PLAYER_EVENT_ON_GIVE_XP (12); Forever emits it only after interrupts.config {give_xp: true}.
+  z.object({
+    kind: z.literal("player.give_xp"),
+    player: PlayerRefSchema,
+    amount: z.number().int().min(0),
+    ...vitalFields,
   }),
 ]);
 export type AdapterEvent = z.infer<typeof AdapterEventSchema>;
@@ -531,6 +553,16 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group.invite"), leader: guid, member: guid }),
   z.object({ kind: z.literal("group.remove"), player: guid }),
   z.object({ kind: z.literal("bot.duel_challenge"), bot: guid, target: guid, decision_id: z.string().uuid() }),
+  // interrupts: ask the engine for player.give_xp events (off by default).
+  z.object({ kind: z.literal("interrupts.config"), give_xp: z.boolean() }),
+  // zone_assist: teleport a bot to `near` (a human) + (dx, dy), z and map of the human; never a soul-lease-held body.
+  z.object({
+    kind: z.literal("bot.teleport"),
+    bot: guid,
+    near: guid,
+    dx: z.number().min(-15).max(15),
+    dy: z.number().min(-15).max(15),
+  }),
 ]);
 export type ActionBody = z.infer<typeof ActionBodySchema>;
 export type ActionKind = ActionBody["kind"];
