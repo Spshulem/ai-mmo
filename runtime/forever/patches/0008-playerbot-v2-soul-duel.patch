@@ -1,0 +1,68 @@
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
+index 11d3769..c89c931 100644
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
+@@ -1140,6 +1140,8 @@ bool TownDuelFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&,
+         if (d < 6.0f || d > 25.0f) continue;
+         uint64 const other = u.guid.GetCounter();
+         if (!Services::Registry().has(BotId(other)) || Services::Owners().GetOwner(BotId(other)).account_id != 0) continue;   // a world bot only
++        if (BotAI* other_ai = Services::Registry().ai(BotId(other)); other_ai && other_ai->soul_lease().suppresses(SoulLease::kSocial))
++            continue;   // an AI MMO soul body (patch 0008): its duels are its soul's, never an ambient town duel
+         int const other_hp = int((int64(u.hp) * 100) / u.max_hp);
+         if (!V2::TownLife::DuelPartners(s.level(), s.hp_pct(), u.level, other_hp, s.bot_id(), other)) continue;
+         uint32 const now = s.published_at_ms();
+diff --git a/src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp b/src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp
+index 63b8599..9ddf42a 100644
+--- a/src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp
++++ b/src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp
+@@ -1898,6 +1898,8 @@ void WorldBotSpawner::DriveGateDuels(uint32 now_ms, std::vector<Anchor> const& a
+         if (!owner_.IsAmbientBot(id, p) || p->GetGroup() || p->InBattleground() || p->InBattlegroundQueue()
+             || p->GetMap()->IsDungeon() || p->GetMap()->IsBattlegroundOrArena()) return;
+         if (!owner_.SetupDone(uint64(id)) || pending_.contains(uint64(id)) || seeding_.contains(uint64(id))) return;
++        // An AI MMO soul body (patch 0008) is never drawn into a gate duel: its duels are its soul's.
++        if (BotAI* ai = Services::Registry().ai(id); ai && ai->soul_lease().suppresses(SoulLease::kSocial)) return;
+         for (std::size_t ci = 0; ci < kCityCount; ++ci)
+             if (near_city[ci] && kCities[ci].map == p->GetMapId()) { bots.emplace(uint64(id), p); return; }
+     });
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+index 2c6d59e..c06ff12 100644
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -847,6 +847,13 @@ bool Unit::HasBreakableByDamageCrowdControlAura(Unit const* excludeCasterChannel
+     return effects;
+ }
+ 
++static std::atomic<void (*)(Player*)> g_aiSoulDuelFinish{nullptr};
++
++void SetAiSoulDuelFinishObserver(void (*observer)(Player* loser))
++{
++    g_aiSoulDuelFinish.store(observer, std::memory_order_release);
++}
++
+ // Running totals of the rage a melee hit rewarded (the damage it was computed from and the power gained, in tenths of rage), read by the damage
+ // parity run to log rage per hit against the formula.
+ TC_GAME_API std::atomic<uint64> g_classicRageHitDamage(0);
+@@ -1241,6 +1248,8 @@ Spell const* SwapAiSoulDamageSpell(Spell const* spell)
+             he->CombatStopWithPets(true);
+ 
+             he->CastSpell(he, 7267, true);                  // beg
++            if (void (*const aiSoulDuelFinish)(Player*) = g_aiSoulDuelFinish.load(std::memory_order_acquire))
++                aiSoulDuelFinish(he);
+             he->DuelComplete(DUEL_WON);
+         }
+     }
+diff --git a/src/server/game/Entities/Unit/Unit.h b/src/server/game/Entities/Unit/Unit.h
+index d999ce1..1ff0aea 100644
+--- a/src/server/game/Entities/Unit/Unit.h
++++ b/src/server/game/Entities/Unit/Unit.h
+@@ -662,6 +662,10 @@ struct PositionUpdateInfo
+ #define ATTACK_DISPLAY_DELAY 200
+ #define MAX_PLAYER_STEALTH_DETECT_RANGE 30.0f               // max distance for detection targets by player
+ 
++// AI MMO soul bridge (runtime/forever/patches/0008): the loser of a duel the opponent's damage just ended,
++// called right before its DuelComplete(DUEL_WON) (a forfeit reports the same WON).
++TC_GAME_API void SetAiSoulDuelFinishObserver(void (*observer)(Player* loser));
++
+ class TC_GAME_API Unit : public WorldObject
+ {
+     public:

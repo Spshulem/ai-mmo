@@ -229,7 +229,7 @@ describe("soul judgment routing", () => {
   });
   test("resource candidates preserve rollout, exact native generation/map, skill and active-plan fences",()=>{
     for(const change of [{execution_available:false},{native_generation:2},{map_id:1},
-      {skill_value:0},{spell_id:2575},{distance_yards:81}]){
+      {skill_value:0},{spell_id:0},{distance_yards:81}]){
       const c=idleClaim();c.event.payload.available_adapters=["gather"];
       c.event.payload.gathering_observations=[{...gatheringNode(),...change}];
       expect(lifeJudgment(c,crypto.randomUUID(),crypto.randomUUID())?.candidates.gather_92).toBeUndefined();

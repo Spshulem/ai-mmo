@@ -13,7 +13,7 @@ local function load()
     timer=nil;ack=nil;buys=0;generation=1
     AI_MMO={native_sessions={ready=true,boot_id='11111111-1111-4111-8111-111111111111',generation=function()return generation end,
         enrolled=function(id)return id==7 end,confirmed=function()return true end},
-        chat_runtime={actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end},
+        chat_runtime={MAX_PLAYERS=3200,SCAN_WINDOW=1200,actor_kind=function()return 'playerbot'end,capture=function(p)return p end,resolve=function(p)return p end},
         cached_playerbot_soul=function()return 7 end,json_get_string=function(s,k)return s:match('"'..k..'"%s*:%s*"([^"]*)"')end,
         sidecar_request_async=function(method,path,_,_,cb)assert(method=='GET' and path:find('item_id=2455',1,true));ack=cb;return true end,
         reagent_purchase={buy=function(p,npc,spell,item,demand,version,cap,reserve,cb)

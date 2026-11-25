@@ -23,13 +23,13 @@ export const GatheringObservationSchema = z.object({
   skill_id: z.union([z.literal(182), z.literal(186)]),
   required_skill: z.number().int().nonnegative().max(65535),
   skill_value: z.number().int().positive().max(65535),
-  spell_id: z.union([z.literal(2366), z.literal(2575)]),
+  // The body's own gathering spell for the node's lock: 2366 / 2575 on 3.3.5; derived from Forever's spell data.
+  spell_id: z.number().int().positive().max(0xffffffff),
   distance_yards: z.number().min(0).max(80),
   execution_available: z.boolean(),
   inventory_capacity_verified: z.literal(false),
   evidence_source: z.literal("native_gathering_node"),
-}).strict().refine(v => v.skill_value >= v.required_skill &&
-  v.spell_id === (v.skill_id === 182 ? 2366 : 2575), "native gathering skill mismatch");
+}).strict().refine(v => v.skill_value >= v.required_skill, "native gathering skill mismatch");
 export type GatheringObservation = z.infer<typeof GatheringObservationSchema>;
 
 export function gatheringOpportunity(event: SoulLifeEvent, target: number): GatheringObservation | null {

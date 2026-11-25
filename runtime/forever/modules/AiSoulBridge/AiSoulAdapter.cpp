@@ -10,6 +10,15 @@
 #include "AiSoulMaterialTrade.h"
 #include "AiSoulInterrupts.h"
 #include "AiSoulZoneAssist.h"
+#include "AiSoulGathering.h"
+#include "AiSoulQuest.h"
+#include "AiSoulDuel.h"
+#include "AiSoulProfessions.h"
+#include "AiSoulRendezvous.h"
+#include "AiSoulWarsong.h"
+#include "AiSoulAuction.h"
+#include "AiSoulDungeon.h"
+#include "AiSoulDungeonEncounter.h"
 
 #include "CellImpl.h"
 #include "Chat.h"
@@ -93,6 +102,14 @@ constexpr char const* kFeatures[] = {
     "coordination", "native_time", "activity_audit",
     "material_trade",
     "interrupts", "zone_assist",
+    "native_sessions", "soul_progress", "continuous_life", "quest_trials",
+    "gathering",
+    "continuous_duel",
+    "professions", "reagent_travel",
+    "meetings",
+    "warsong",
+    "owned_auction",
+    "dungeon_preparation", "dungeon_encounter", "dungeon_loot",
 };
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -364,6 +381,15 @@ void Adapter::RegisterBuiltins()
     RegisterMaterialTradeFamily(protocol_);
     Interrupts::Register(*this);
     ZoneAssist::Register(*this);
+    RegisterGatheringFamily(protocol_);
+    RegisterQuestFamily(*this);
+    Duel::Register(*this);
+    Professions::Register(*this);
+    RegisterRendezvousFamily(*this);
+    Warsong::Register(*this);
+    RegisterAuctionFamily(protocol_);
+    RegisterDungeonFamily(protocol_);
+    RegisterDungeonEncounterFamily(protocol_);
 }
 
 void Adapter::RegisterAction(std::string kind, ActionHandler handler)
@@ -726,6 +752,8 @@ void Adapter::Execute(std::string const& actionJson)
         pollMs_     = static_cast<std::uint32_t>(std::clamp(NumberField(a, "poll_ms", 500.0), 100.0, 10000.0));
         snapshotMs_ = static_cast<std::uint32_t>(std::clamp(NumberField(a, "snapshot_ms", 5000.0), 1000.0, 60000.0));
         ConfigureSoulFamilies(actionJson);
+        Gathering::Configure(actionJson);
+        Duel::Configure(actionJson);
         if (!configured_)
             TC_LOG_INFO("server.worldserver", "[ai-soul-adapter] configured: {} soul creatures", soulCount);
         configured_ = true;
@@ -1340,6 +1368,13 @@ void Adapter::OnQuestStatusChange(Player* player, std::uint32_t questId)
     w.Key("quest_id"); w.Uint(questId);
     w.Key("level"); w.Uint(player->GetLevel());
     w.Key("xp"); w.Uint(player->GetXP());
+    // The owned quest lease that saw this reward (F6, 3.3.5 decorate_completion's native read).
+    if (status == QUEST_STATUS_REWARDED)
+        if (std::optional<OwnedQuestReward> owned = OwnedQuestRewarded(player, questId))
+        {
+            Str(w, "lease_id", owned->lease_id);
+            w.Key("objective_complete_at_ms"); w.Uint64(owned->objective_complete_at_ms);
+        }
     RawObject(w, "witnesses", WitnessesJson(player));
     w.EndObject();
     Emit(Finish(buf));

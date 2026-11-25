@@ -6,6 +6,10 @@
 #include "AiSoulChat.h"
 #include "Channel.h"
 #include "AiSoulCoordination.h"
+#include "AiSoulDuel.h"
+#include "AiSoulDungeon.h"
+#include "AiSoulDungeonEncounter.h"
+#include "AiSoulGathering.h"
 #include "AiSoulInterrupts.h"
 #include "AiSoulWorldTick.h"
 #include "Chat.h"
@@ -49,12 +53,15 @@ public:
     void OnLogin(Player* player, bool firstLogin) override
     {
         AiSoul::Chat::OnLogin(player);
+        AiSoul::Dungeon::OnLogin(player);
         AiSoul::Bridge::Instance().OnPlayerLogin(player);
         AiSoul::Adapter::Instance().OnLogin(player, firstLogin);
     }
 
     void OnLogout(Player* player) override
     {
+        AiSoul::DungeonEncounter::OnLogout(player);
+        AiSoul::Dungeon::OnLogout(player);
         AiSoul::Adapter::Instance().OnLogout(player);
         AiSoul::Chat::OnLogout(player);
     }
@@ -123,6 +130,13 @@ public:
         AiSoul::Adapter::Instance().OnQuestStatusChange(player, questId);
     }
 
+    // After the normal native inventory insertion of a looted item (Player::StoreLootItem).
+    void OnLootItem(Player* player, Item* item) override
+    {
+        AiSoul::Gathering::OnLootItem(player, item);
+        AiSoul::DungeonEncounter::OnLootItem(player, item);
+    }
+
     // soul_interrupts.lua PLAYER_EVENT_ON_GIVE_XP (12); emitted only while the sidecar asks for it.
     void OnGiveXP(Player* player, uint32& amount, Unit* victim) override
     {
@@ -164,4 +178,5 @@ void AddSC_ai_soul_bridge()
     new ai_soul_bridge_world();
     new ai_soul_bridge_player();
     new ai_soul_bridge_commands();
+    AiSoul::Duel::AddScripts();
 }

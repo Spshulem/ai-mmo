@@ -12,6 +12,7 @@
 #include "AiSoulAdapter.h"
 #include "AiSoulLeaseGate.h"
 #include "AiSoulMaterialTradeCore.h"
+#include "AiSoulProfessions.h"
 
 #include "Bag.h"
 #include "DB2Stores.h"
@@ -279,7 +280,13 @@ ReaderResult ReadBodyReady(ReaderCall const& call)
 {
     Json j(call.params);
     ReaderResult r;
-    r.json = "{\"observed_at_ms\":" + std::to_string(call.now_ms) + ",\"ready\":" + Bool(BodyReady(call.body, j.B("ungrouped"))) + "}";
+    Player* p = call.body;
+    // The parts and the body's scope are the F13 callers' (production and trial rechecks: same map and instance).
+    r.json = "{\"observed_at_ms\":" + std::to_string(call.now_ms) + ",\"ready\":" + Bool(BodyReady(p, j.B("ungrouped"))) +
+             ",\"alive\":" + Bool(p->IsAlive()) + ",\"in_combat\":" + Bool(p->IsInCombat()) + ",\"moving\":" + Bool(p->isMoving()) +
+             ",\"in_flight\":" + Bool(p->IsInFlight()) + ",\"casting\":" + Bool(p->HasUnitState(UNIT_STATE_CASTING)) +
+             ",\"grouped\":" + Bool(p->GetGroup() != nullptr) + ",\"map_id\":" + std::to_string(p->GetMapId()) +
+             ",\"instance_id\":" + std::to_string(p->GetInstanceId()) + "}";
     return r;
 }
 
@@ -354,65 +361,11 @@ ReaderResult ReadStackCandidates(ReaderCall const& call)
 
 // ---------- reader: craft_recipe (ReadCraftRecipe) --------------------------------------
 
-constexpr std::uint32_t kCraftSkills[] = { 164, 165, 171, 197, 202, 333, 755, 773 };
-
-// World-thread observation only; never casts, learns or creates items. Excludes random / multiple-output and multi-effect
-// recipes. Classic DB2 has no DieSides: a random count is the effect's scaling variance.
+// Player:ReadCraftRecipe, shared with the F13 professions family (AiSoulProfessions.cpp; Classic skill lines).
 std::string CraftRecipe(Player* player, std::uint32_t spellId)
 {
-    if (!player->IsInWorld() || !player->HasSpell(spellId))
-        return "null";
-    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (!spell)
-        return "null";
-    std::uint32_t skill = 0, rank = 0;
-    SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellId);
-    for (auto it = bounds.first; it != bounds.second; ++it)
-    {
-        SkillLineAbilityEntry const* ability = it->second;
-        std::uint32_t const candidate = ability->SkillLine;
-        if (std::find(std::begin(kCraftSkills), std::end(kCraftSkills), candidate) == std::end(kCraftSkills))
-            continue;
-        std::uint32_t const required = std::max<std::int32_t>(1, ability->MinSkillLineRank);
-        if (skill && (skill != candidate || rank != required))
-            return "null";
-        skill = candidate;
-        rank = required;
-    }
-    if (!skill || !player->GetSkillValue(skill) || player->GetSkillValue(skill) < rank)
-        return "null";
-    std::uint32_t item = 0, count = 0;
-    for (SpellEffectInfo const& effect : spell->GetEffects())
-    {
-        if (!effect.Effect)
-            continue;
-        if (item || effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType || effect.Scaling.Variance != 0.0f ||
-            effect.RealPointsPerLevel != 0.0f || effect.PointsPerResource != 0.0f)
-            return "null";
-        std::int32_t const output = effect.CalcValueAsInt(player);
-        if (output <= 0 || output > std::int32_t(kMaxItems))
-            return "null";
-        item = effect.ItemType;
-        count = std::uint32_t(output);
-    }
-    if (!item || !sObjectMgr->GetItemTemplate(item))
-        return "null";
-    std::string reagents;
-    for (std::size_t i = 0; i < spell->Reagent.size(); ++i)
-        if (spell->Reagent[i] > 0)
-        {
-            if (spell->ReagentCount[i] <= 0 || std::uint32_t(spell->ReagentCount[i]) > kMaxItems ||
-                !sObjectMgr->GetItemTemplate(std::uint32_t(spell->Reagent[i])))
-                return "null";
-            if (!reagents.empty())
-                reagents += ',';
-            reagents += "{\"item_id\":" + std::to_string(spell->Reagent[i]) + ",\"count\":" + std::to_string(spell->ReagentCount[i]) + "}";
-        }
-    if (reagents.empty())
-        return "null";
-    return "{\"spell_id\":" + std::to_string(spellId) + ",\"skill_id\":" + std::to_string(skill) + ",\"required_rank\":" +
-           std::to_string(rank) + ",\"output\":{\"item_id\":" + std::to_string(item) + ",\"count\":" + std::to_string(count) +
-           "},\"reagents\":[" + reagents + "]}";
+    std::optional<Professions::Recipe> recipe = Professions::ReadCraftRecipe(player, spellId);
+    return recipe ? Professions::RecipeJson(*recipe) : std::string("null");
 }
 
 ReaderResult ReadCraftRecipe(ReaderCall const& call)

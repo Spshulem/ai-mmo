@@ -1,0 +1,84 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp b/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp
+index f32c5a3..3c2c1bd 100644
+--- a/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp
+@@ -12,6 +12,7 @@
+ #include "../Fleet/BotGuildMgr.h"
+ #include "../Fleet/BotPopulationManager.h"   // SwapResistGear
+ #include "../Fleet/CraftOrderBoard.h"
++#include "../Fleet/BotPool.h"
+ #include "../Fleet/JunkQuestResolver.h"
+ #include "../Threading/IntentQueue.h"
+ #include "../PlayerbotV2.h"
+@@ -459,7 +460,13 @@ struct IntentVisitor
+     {
+         return std::visit([&](auto const& op) -> Result {
+             using T = std::decay_t<decltype(op)>;
+-            if      constexpr (std::is_same_v<T, BgQueueIntent>)              return api.bg_queue(op.battlemaster, op.bg_type_id, op.arena_type);
++            if      constexpr (std::is_same_v<T, BgQueueIntent>)
++            {
++                // AI MMO (patch 0009): a soul-gated body's queues are its soul's own decisions (Pool::SoulQueueGated).
++                if (Player const* bp = api.player(); bp && ::Playerbot::Pool::SoulQueueGated(bp->GetGUID().GetCounter()))
++                    return Result::Locked;
++                return api.bg_queue(op.battlemaster, op.bg_type_id, op.arena_type);
++            }
+             else if constexpr (std::is_same_v<T, BgLeaveIntent>)              return api.bg_leave();
+             else if constexpr (std::is_same_v<T, BgPortIntent>)               return api.bg_port(op.bg_type_id, op.accept);
+             else if constexpr (std::is_same_v<T, LfgQueueIntent>)
+diff --git a/src/modules/PlayerbotV2/Fleet/BotPool.cpp b/src/modules/PlayerbotV2/Fleet/BotPool.cpp
+index f9da0a2..a490e43 100644
+--- a/src/modules/PlayerbotV2/Fleet/BotPool.cpp
++++ b/src/modules/PlayerbotV2/Fleet/BotPool.cpp
+@@ -10,6 +10,7 @@
+ #include "Player.h"
+ #include "WorldSession.h"
+ 
++#include <atomic>
+ #include <mutex>
+ #include <unordered_set>
+ 
+@@ -38,6 +39,17 @@ std::vector<uint64> ScenarioBots()
+     return { g_scenario_bots.begin(), g_scenario_bots.end() };
+ }
+ 
++// AI MMO (patch 0009), see BotPool.h.
++static std::atomic<SoulQueueGateFn> g_soul_queue_gate{ nullptr };
++
++void SetSoulQueueGateFn(SoulQueueGateFn fn) { g_soul_queue_gate.store(fn, std::memory_order_release); }
++
++bool SoulQueueGated(uint64 bot_id)
++{
++    SoulQueueGateFn const fn = g_soul_queue_gate.load(std::memory_order_acquire);
++    return fn && fn(bot_id);
++}
++
+ BotRole RoleOf(uint64 bot_id)
+ {
+     if (!Services::Initialized() || !Services::Lifecycle().is_bot(bot_id))
+diff --git a/src/modules/PlayerbotV2/Fleet/BotPool.h b/src/modules/PlayerbotV2/Fleet/BotPool.h
+index 5c0d25b..2747390 100644
+--- a/src/modules/PlayerbotV2/Fleet/BotPool.h
++++ b/src/modules/PlayerbotV2/Fleet/BotPool.h
+@@ -77,8 +77,21 @@ void MarkScenarioBot(uint64 bot_id);
+ bool IsScenarioBot(uint64 bot_id);
+ // Every character marked so far (the scenario runner's idle sweep logs out the ones still online).
+ std::vector<uint64> ScenarioBots();
++// AI MMO (patch 0009): bodies whose battleground queues only their soul decides (AiSoulBridge's Warsong cohort, the 3.3.5
++// BGJoinAction refusal). CheckFreeBot reports them world_busy, so no filler or group builder drafts them, and a
++// BgQueueIntent for one is refused; the soul queues through Playerbot::API and its own invitation is still accepted.
++// The predicate may run on any thread.
++using SoulQueueGateFn = bool (*)(uint64 bot_id);
++void SetSoulQueueGateFn(SoulQueueGateFn fn);
++bool SoulQueueGated(uint64 bot_id);
++
+ // Facts for a connected bot and the one-call verdict.
+ FreeFacts FreeFactsOf(Player const* bot, uint64 bot_id);
+-inline Verdict CheckFreeBot(Player const* bot, uint64 bot_id) { return CheckFree(FreeFactsOf(bot, bot_id)); }
++inline Verdict CheckFreeBot(Player const* bot, uint64 bot_id)
++{
++    FreeFacts f = FreeFactsOf(bot, bot_id);
++    f.world_busy = f.world_busy || SoulQueueGated(bot_id);
++    return CheckFree(f);
++}
+ 
+ } // namespace Playerbot::Pool

@@ -271,8 +271,9 @@ export function resolveCoreDialect(
       craftingSkillIds: FOREVER_CRAFTING_SKILL_IDS,
       inventory: FOREVER_INVENTORY_LAYOUT,
       // Classic LFGDungeons numbering (Gnomeregan 14, SM Graveyard 18 match
-      // world.lfg_dungeon_template); Deadmines keeps id 6 on map 36.
-      deadmines: { lfgDungeonId: 6, mapId: 36 },
+      // world.lfg_dungeon_template). Deadmines is LFGDungeons id 5 on map 36 in
+      // Forever's data (hotfixes.lfg_dungeons ID 5 'Deadmines' MapID 36), not 3.3.5's 6.
+      deadmines: { lfgDungeonId: 5, mapId: 36 },
     };
   }
 

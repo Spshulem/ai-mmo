@@ -83,6 +83,8 @@ describe("continuous life hub", () => {
     e.readers.party_departure_opportunity = () => ({ snapshot: "p", available: true, character_guid: 101, native_generation: 7,
       group_guid: 55, member_count: 3, map_id: 0, instance_id: 0, phase_mask: 0, execution_available: true, lfg_party: false,
       deserter_possible: false, evidence_source: "native_party_departure_opportunity" });
+    // F6 (quest-execution.ts): acquire_quest_ids from the quest_snapshot reader, with the candidate's hints.
+    e.readers.quest_snapshot = () => ({ snapshot: "q", acquire_quest_ids: [], owned: null });
     await e.boot([{ guid: 101, generation: 3, native: 7 }]);
     await e.send([snapshot]);
     await e.pump();
@@ -95,7 +97,8 @@ describe("continuous life hub", () => {
     expect(event.payload.party_departure).toMatchObject({ soul_id: 7, boot_id: BOOT, actor_generation: 3, group_guid: 55,
       observed_at_ms: event.occurred_at_ms });
     expect(event.payload.party_departure.available).toBeUndefined();
-    expect(e.observes[0]!.kinds).toEqual(["recovery_state", "party_departure_opportunity"]);
+    expect(e.observes[0]!.kinds).toEqual(["recovery_state", "party_departure_opportunity", "quest_snapshot"]);
+    expect(e.observes[0]!.params).toEqual({ quest_hints: [] });
     // The due interval holds: no second snapshot for the same generation within 60 s.
     e.advance(5_000);
     await e.send([snapshot]);

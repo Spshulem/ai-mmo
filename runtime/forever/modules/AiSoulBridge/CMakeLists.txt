@@ -24,6 +24,15 @@ add_library(ai-soul-bridge STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulMaterialTrade.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulInterrupts.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulZoneAssist.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulGathering.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulQuest.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulDuel.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulProfessions.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulRendezvous.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulWarsong.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulAuction.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulDungeon.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulDungeonEncounter.cpp
 )
 
 target_include_directories(ai-soul-bridge

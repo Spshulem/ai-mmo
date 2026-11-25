@@ -6,7 +6,7 @@ import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db.ts';
 import { completeStructured } from '../llm.ts';
 import { env } from '../env.ts';
-import { AuthorityRequestSchema, ChoiceSchema, AUTHORITY_PROMPT, digest, validateChoice, claimable, type Choice } from './authority.ts';
+import { AuthorityRequestSchema, ChoiceSchema, authorityPrompt, digest, validateChoice, claimable, type Choice } from './authority.ts';
 import { commitmentMemory } from '../living-world/commitment-memory.ts';
 import {activityAdmission} from './activity-admission.ts';
 import { authorityJudgment, judge, recordJudgment } from './judgment.ts';
@@ -221,7 +221,7 @@ export function createAuthorityRoute(getDb=pool, infer=completeStructured, compl
       evaluated=candidate?await judge(candidate):null;
       const reasoningStart=performance.now();
       const output=evaluated?.value?{parsed:evaluated.value,tokensIn:evaluated.observation.tokens_in,tokensOut:evaluated.observation.tokens_out}
-        :await infer({model:env.MODEL_CHATTER,system:AUTHORITY_PROMPT,user:JSON.stringify(state),
+        :await infer({model:env.MODEL_CHATTER,system:authorityPrompt(),user:JSON.stringify(state),
         schema:ChoiceSchema,schemaName:'soul_authority_choice',maxTokens:700,signal:AbortSignal.timeout(35000),
         budgetClass:q.channel==='activity'?'background':'interactive'});
       const reasoningLatency=evaluated?.value?0:Math.round(performance.now()-reasoningStart);

@@ -61,15 +61,20 @@ export interface SnapshotInput {
 export interface Contributor {
   /** Extra reader kinds this family wants on the snapshot's observe. */
   readers?: (candidate: LifeCandidate) => string[];
+  /** Reader params this family adds to the snapshot's observe (merged; F6 quest_snapshot `quest_hints`). */
+  params?: (candidate: LifeCandidate) => Record<string, unknown>;
   /** Payload fields; may return a native instant for the event (a loot read). */
   contribute: (input: SnapshotInput) => { fields: Record<string, unknown>; nativeOccurred?: number } | null;
+  /** True when the family published this body's observation itself (the 3.3.5 observe_group short-circuit). */
+  preempt?: (input: SnapshotInput) => Promise<boolean>;
 }
 
 export const lifeHub: {
   claimers: Map<string, (claim: LifeClaim) => boolean>;
   revokers: Map<string, (ctx: AdapterContext, row: Record<string, unknown>) => boolean>;
   contributors: Contributor[];
-} = { claimers: new Map(), revokers: new Map(), contributors: [] };
+  questGuards: Array<(ctx: AdapterContext, body: SessionState) => boolean>;
+} = { claimers: new Map(), revokers: new Map(), contributors: [], questGuards: [] };
 
 interface HubState {
   pending: boolean;
@@ -141,10 +146,23 @@ export async function publishSnapshot(ctx: AdapterContext, boot: string, candida
   const kinds = ["recovery_state"];
   if (candidate.observe_party_departure === true) kinds.push("party_departure_opportunity");
   for (const c of lifeHub.contributors) for (const k of c.readers?.(candidate) ?? []) if (!kinds.includes(k)) kinds.push(k);
-  const observed = await tryObserve(ctx, body.player.guid, generation, kinds);
+  const params: Record<string, unknown> = {};
+  for (const c of lifeHub.contributors) Object.assign(params, c.params?.(candidate) ?? {});
+  const observed = await tryObserve(ctx, body.player.guid, generation, kinds, Object.keys(params).length ? params : undefined);
   if (!observed) return false;
   const current = bodyOf(ctx, body.player.guid);
   if (!current || current.generation !== generation || hubBoot(ctx) !== boot) return false;
+  for (const c of lifeHub.contributors) {
+    if (!c.preempt) continue;
+    try {
+      if (await c.preempt({ ctx, boot, candidate, body: current, observed })) {
+        h.snapshots.set(key, nowS);
+        return true;
+      }
+    } catch (err) {
+      console.error("[adapter] snapshot preempt failed:", err);
+    }
+  }
   const reviewSlot = Math.floor(nowS / interval);
   const payload: Record<string, unknown> = {
     eligible_target_ids: [], available_adapters: [], evidence_source: "native_quest_log",
@@ -224,7 +242,11 @@ async function handleCandidates(ctx: AdapterContext, boot: string, result: Candi
     let admitted = false;
     const claim = lifeHub.claimers.get(adapter);
     if (adapter === "return_home" || adapter === "leave_instance") admitted = !!claim?.({ ctx, boot, candidate: c, body });
-    else if (body.generation === c.actor_generation) admitted = !!claim?.({ ctx, boot, candidate: c, body });
+    else if (body.generation === c.actor_generation) {
+      // 3.3.5 claim(): never a quest lease for a body another family protects (pvp_protected / pvp_ready_pilot).
+      const guarded = adapter === "quest" && lifeHub.questGuards.some((guard) => guard(ctx, body));
+      admitted = !guarded && !!claim?.({ ctx, boot, candidate: c, body });
+    }
     else if (adapter === "quest") admitted = await publishSnapshot(ctx, boot, c, body);
     if (admitted) {
       h.candidateCursor = index;
@@ -288,3 +310,8 @@ export const continuousLifeController: Controller<"world.snapshot"> = {
     poll(ctx);
   },
 };
+
+/** When this boot last published a quest.snapshot for (soul, generation), in seconds; null when never (F6 has_fresh_snapshot). */
+export function snapshotPublishedAt(ctx: AdapterContext, boot: string, soul: number, generation: number): number | null {
+  return hub(ctx).snapshots.get(`${boot}:${soul}:${generation}`) ?? null;
+}

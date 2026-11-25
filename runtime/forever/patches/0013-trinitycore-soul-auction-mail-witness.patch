@@ -1,0 +1,295 @@
+diff --git a/src/server/game/AuctionHouse/AuctionHouseMgr.cpp b/src/server/game/AuctionHouse/AuctionHouseMgr.cpp
+index f8663fb..9ecee67 100644
+--- a/src/server/game/AuctionHouse/AuctionHouseMgr.cpp
++++ b/src/server/game/AuctionHouse/AuctionHouseMgr.cpp
+@@ -1537,6 +1537,43 @@ CommodityQuote const* AuctionHouseObject::CreateCommodityQuote(Player const* pla
+     return quote;
+ }
+ 
++std::vector<std::pair<AuctionPosting const*, uint32>> AuctionHouseObject::GetCommodityPurchaseSlice(Player const* player, uint32 itemId, uint32 quantity) const
++{
++    std::vector<std::pair<AuctionPosting const*, uint32>> slice;
++    ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
++    if (!itemTemplate || !quantity)
++        return slice;
++
++    auto bucketItr = _buckets.find(AuctionsBucketKey::ForCommodity(itemTemplate));
++    if (bucketItr == _buckets.end())
++        return slice;
++
++    // The same walk as BuyCommodity: cheapest first, never the buyer's own or same-account auctions.
++    uint32 remainingQuantity = quantity;
++    for (AuctionPosting const* auction : bucketItr->second.Auctions)
++    {
++        if (auction->Owner == player->GetGUID() || auction->OwnerAccount == player->GetSession()->GetAccountGUID())
++            continue;
++
++        uint32 taken = 0;
++        for (Item const* auctionItem : auction->Items)
++        {
++            uint32 const units = std::min(auctionItem->GetCount(), remainingQuantity);
++            taken += units;
++            remainingQuantity -= units;
++            if (!remainingQuantity)
++                break;
++        }
++
++        slice.emplace_back(auction, taken);
++        if (!remainingQuantity)
++            return slice;
++    }
++
++    slice.clear();
++    return slice;
++}
++
+ void AuctionHouseObject::CancelCommodityQuote(ObjectGuid guid)
+ {
+     _commodityQuotes.erase(guid);
+diff --git a/src/server/game/AuctionHouse/AuctionHouseMgr.h b/src/server/game/AuctionHouse/AuctionHouseMgr.h
+index bf90b69..0ba12cc 100644
+--- a/src/server/game/AuctionHouse/AuctionHouseMgr.h
++++ b/src/server/game/AuctionHouse/AuctionHouseMgr.h
+@@ -326,6 +326,9 @@ public:
+     CommodityQuote const* CreateCommodityQuote(Player const* player, uint32 itemId, uint32 quantity);
+     void CancelCommodityQuote(ObjectGuid guid);
+     bool BuyCommodity(CharacterDatabaseTransaction trans, Player* player, uint32 itemId, uint32 quantity, Milliseconds delayForNextAction);
++    // AI MMO (patch 0013): the auctions and units BuyCommodity(player, itemId, quantity) would take now, in its order; empty
++    // when the bucket cannot fill the quantity. Read-only.
++    std::vector<std::pair<AuctionPosting const*, uint32>> GetCommodityPurchaseSlice(Player const* player, uint32 itemId, uint32 quantity) const;
+ 
+     void SendAuctionOutbid(AuctionPosting const* auction, ObjectGuid newBidder, uint64 newBidAmount, CharacterDatabaseTransaction trans) const;
+     void SendAuctionWon(AuctionPosting const* auction, Player* bidder, CharacterDatabaseTransaction trans) const;
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index 5815557..a80c58b 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -127,6 +127,7 @@
+ #include "SkillDiscovery.h"
+ #include "SocialMgr.h"
+ #include "Spell.h"
++#include "SoulAuctionWitness.h"
+ #include "SpellAuraEffects.h"
+ #include "SpellAuras.h"
+ #include "SpellCastRequest.h"
+@@ -28386,7 +28387,28 @@ void Player::StoreLootItem(ObjectGuid lootWorldObjectGuid, uint8 lootSlot, Loot*
+         case LootItemType::Item:
+         {
+             ItemPosCountVec dest;
+-            InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
++            InventoryResult msg = EQUIP_ERR_INTERNAL_BAG_ERROR;
++            // AI MMO (patch 0013): a soul body may keep a looted stack whole in an empty backpack slot, so the earned stack is
++            // its own item (3.3.5: azerothcore-owned-auction-loot-stack). Otherwise the normal store, merges included.
++            if (SoulAuctionWitness::LootSeparateStack separate = SoulAuctionWitness::GetLootSeparateStack();
++                separate && separate(this, item->itemid, item->count))
++            {
++                uint8 const backpackEnd = INVENTORY_SLOT_ITEM_START + GetInventorySlotCount();
++                for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < backpackEnd; ++slot)
++                {
++                    if (GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
++                        continue;
++                    dest.clear();
++                    msg = CanStoreNewItem(INVENTORY_SLOT_BAG_0, slot, dest, item->itemid, item->count);
++                    if (msg == EQUIP_ERR_OK)
++                        break;
++                }
++            }
++            if (msg != EQUIP_ERR_OK)
++            {
++                dest.clear();
++                msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
++            }
+             if (msg != EQUIP_ERR_OK)
+             {
+                 SendEquipError(msg, nullptr, nullptr, item->itemid);
+@@ -28398,6 +28420,10 @@ void Player::StoreLootItem(ObjectGuid lootWorldObjectGuid, uint8 lootSlot, Loot*
+             Item* newitem = StoreNewItem(dest, item->itemid, true, item->randomBonusListId, item->GetAllowedLooters(), item->context);
+             if (newitem)
+                 sScriptMgr->OnPlayerLootItem(this, newitem);
++            // AI MMO (patch 0013): the looted count, which OnLootItem does not carry.
++            if (newitem)
++                if (SoulAuctionWitness::LootObserver observe = SoulAuctionWitness::GetLootObserver())
++                    observe(this, newitem, item->count);
+ 
+             if (newitem && (newitem->GetQuality() > ITEM_QUALITY_EPIC || (newitem->GetQuality() == ITEM_QUALITY_EPIC && newitem->GetItemLevel(this) >= MinNewsItemLevel)))
+                 if (Guild* guild = GetGuild())
+diff --git a/src/server/game/Handlers/MailHandler.cpp b/src/server/game/Handlers/MailHandler.cpp
+index 7171548..81cec25 100644
+--- a/src/server/game/Handlers/MailHandler.cpp
++++ b/src/server/game/Handlers/MailHandler.cpp
+@@ -33,6 +33,7 @@
+ #include "ObjectAccessor.h"
+ #include "ObjectMgr.h"
+ #include "Player.h"
++#include "SoulAuctionWitness.h"
+ #include "World.h"
+ 
+ bool WorldSession::CanOpenMailBox(ObjectGuid guid)
+@@ -482,6 +483,7 @@ void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem& takeItem
+     uint8 msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, dest, it, false);
+     if (msg == EQUIP_ERR_OK)
+     {
++        uint64 const soulMoneyBefore = player->GetMoney();   // AI MMO (patch 0013): the COD payment changes it
+         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+         m->RemoveItem(takeItem.AttachID);
+         m->removedItems.push_back(takeItem.AttachID);
+@@ -531,6 +533,7 @@ void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem& takeItem
+         player->RemoveMItem(it->GetGUID().GetCounter());
+ 
+         uint32 count = it->GetCount();                      // save counts before store and possible merge with deleting
++        uint32 const soulEntry = it->GetEntry();            // AI MMO (patch 0013): the item may be deleted by a merge
+         it->SetState(ITEM_UNCHANGED);                       // need to set this state, otherwise item cannot be removed later, if neccessary
+         player->MoveItemToInventory(dest, it, true);
+ 
+@@ -538,6 +541,24 @@ void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem& takeItem
+         player->_SaveMail(trans);
+         CharacterDatabase.CommitTransaction(trans);
+ 
++        // AI MMO (patch 0013): witness the taken attachment after the handler queued its save. Not a durability receipt.
++        if (SoulAuctionWitness::MailTakeObserver observe = SoulAuctionWitness::GetMailTakeObserver())
++        {
++            SoulAuctionWitness::MailTake take;
++            take.mailId = takeItem.MailID;
++            take.messageType = m->messageType;
++            take.subject = &m->subject;
++            take.body = &m->body;
++            take.moneyBefore = soulMoneyBefore;
++            take.moneyAfter = player->GetMoney();
++            take.itemGuid = takeItem.AttachID;
++            take.itemEntry = soulEntry;
++            take.itemCount = count;
++            take.position = dest.empty() ? 0 : dest[0].pos;
++            take.mailItemsEmpty = m->items.empty();
++            observe(player, take);
++        }
++
+         player->SendMailResult(takeItem.MailID, MAIL_ITEM_TAKEN, MAIL_OK, 0, takeItem.AttachID, count);
+     }
+     else
+@@ -559,6 +580,8 @@ void WorldSession::HandleMailTakeMoney(WorldPackets::Mail::MailTakeMoney& takeMo
+         return;
+     }
+ 
++    uint64 const soulMoneyBefore = player->GetMoney();     // AI MMO (patch 0013)
++    uint64 const soulMailMoney = m->money;
+     if (!player->ModifyMoney(m->money, false))
+     {
+         player->SendMailResult(takeMoney.MailID, MAIL_MONEY_TAKEN, MAIL_ERR_EQUIP_ERROR, EQUIP_ERR_TOO_MUCH_GOLD);
+@@ -576,6 +599,21 @@ void WorldSession::HandleMailTakeMoney(WorldPackets::Mail::MailTakeMoney& takeMo
+     player->SaveInventoryAndGoldToDB(trans);
+     player->_SaveMail(trans);
+     CharacterDatabase.CommitTransaction(trans);
++
++    // AI MMO (patch 0013): witness the money transfer after the handler queued its save. Not a durability receipt.
++    if (SoulAuctionWitness::MailTakeObserver observe = SoulAuctionWitness::GetMailTakeObserver())
++    {
++        SoulAuctionWitness::MailTake take;
++        take.money = true;
++        take.mailId = takeMoney.MailID;
++        take.messageType = m->messageType;
++        take.subject = &m->subject;
++        take.body = &m->body;
++        take.mailMoney = soulMailMoney;
++        take.moneyBefore = soulMoneyBefore;
++        take.moneyAfter = player->GetMoney();
++        observe(player, take);
++    }
+ }
+ 
+ //called when player lists his received mails
+diff --git a/src/server/game/Mails/Mail.cpp b/src/server/game/Mails/Mail.cpp
+index e209a22..c870d3a 100644
+--- a/src/server/game/Mails/Mail.cpp
++++ b/src/server/game/Mails/Mail.cpp
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "Mail.h"
++#include "SoulAuctionWitness.h"
+ #include "AuctionHouseMgr.h"
+ #include "BlackMarketMgr.h"
+ #include "CalendarMgr.h"
+@@ -292,3 +293,21 @@ void MailDraft::SendMailTo(CharacterDatabaseTransaction trans, MailReceiver cons
+         deleteIncludedItems(temp);
+     }
+ }
++
++// AI MMO owned-auction witnesses (runtime/forever/patches/0013, SoulAuctionWitness.h).
++namespace SoulAuctionWitness
++{
++namespace
++{
++MailTakeObserver g_mailTake = nullptr;
++LootSeparateStack g_lootSeparate = nullptr;
++LootObserver g_loot = nullptr;
++}
++
++void SetMailTakeObserver(MailTakeObserver observer) { g_mailTake = observer; }
++MailTakeObserver GetMailTakeObserver() { return g_mailTake; }
++void SetLootSeparateStack(LootSeparateStack predicate) { g_lootSeparate = predicate; }
++LootSeparateStack GetLootSeparateStack() { return g_lootSeparate; }
++void SetLootObserver(LootObserver observer) { g_loot = observer; }
++LootObserver GetLootObserver() { return g_loot; }
++}
+diff --git a/src/server/game/Mails/SoulAuctionWitness.h b/src/server/game/Mails/SoulAuctionWitness.h
+new file mode 100644
+index 0000000..c686ec9
+--- /dev/null
++++ b/src/server/game/Mails/SoulAuctionWitness.h
+@@ -0,0 +1,56 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ */
++
++#ifndef SoulAuctionWitness_h__
++#define SoulAuctionWitness_h__
++
++#include "Define.h"
++#include <string>
++
++class Item;
++class Player;
++
++// AI MMO owned-auction witnesses (runtime/forever/patches/0013). Observation only: nothing here takes mail, moves items or
++// money, lists or buys. The normal handlers keep every validation and transaction; an observer sees what they did, after
++// they did it. CommitTransaction is asynchronous, so an observation is never a durability acknowledgement either.
++namespace SoulAuctionWitness
++{
++// One successful CMSG_MAIL_TAKE_MONEY / CMSG_MAIL_TAKE_ITEM, reported once the handler queued its save.
++struct MailTake
++{
++    bool                money = false;          // take money (else take item)
++    uint64              mailId = 0;
++    uint8               messageType = 0;
++    std::string const*  subject = nullptr;
++    std::string const*  body = nullptr;
++    uint64              mailMoney = 0;          // money: the amount taken
++    uint64              moneyBefore = 0;        // the wallet before the handler changed it
++    uint64              moneyAfter = 0;
++    uint64              itemGuid = 0;           // item: the attachment taken
++    uint32              itemEntry = 0;
++    uint32              itemCount = 0;          // counted before the store (a merge may delete the item)
++    uint16              position = 0;           // item: the first destination (bag << 8 | slot)
++    bool                mailItemsEmpty = false; // item: the mail has no attachment left
++};
++
++using MailTakeObserver = void (*)(Player* player, MailTake const& take);
++// Player::StoreLootItem: whether a looted stack should first try an empty backpack slot of its own (whole, unmerged).
++using LootSeparateStack = bool (*)(Player* player, uint32 itemId, uint32 count);
++// Player::StoreLootItem: the stored item and the looted count (the item's count may include a merged stack).
++using LootObserver = void (*)(Player* player, Item* item, uint32 count);
++
++TC_GAME_API void SetMailTakeObserver(MailTakeObserver observer);
++TC_GAME_API MailTakeObserver GetMailTakeObserver();
++TC_GAME_API void SetLootSeparateStack(LootSeparateStack predicate);
++TC_GAME_API LootSeparateStack GetLootSeparateStack();
++TC_GAME_API void SetLootObserver(LootObserver observer);
++TC_GAME_API LootObserver GetLootObserver();
++}
++
++#endif // SoulAuctionWitness_h__

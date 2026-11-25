@@ -18,7 +18,11 @@ const receipt = { lease_id: lease, phase: "completed", reason: "native_resource_
   evidence_source: "native_resource_inventory_acquisition" };
 test("gathering offers only exact authenticated native skill-capable nodes", () => {
   expect(GatheringObservationSchema.parse(node)).toEqual(node);
-  expect(GatheringObservationSchema.safeParse({ ...node, spell_id: 2366 }).success).toBe(false);
+  // The gathering spell is the body's own (Forever derives it from its spell data); it must still be a real spell id.
+  expect(GatheringObservationSchema.safeParse({ ...node, spell_id: 2576 }).success).toBe(true);
+  expect(GatheringObservationSchema.safeParse({ ...node, spell_id: 0 }).success).toBe(false);
+  expect(GatheringObservationSchema.safeParse({ ...node, spell_id: 2575.5 }).success).toBe(false);
+  expect(GatheringObservationSchema.safeParse({ ...node, skill_id: 393 }).success).toBe(false);
   expect(GatheringObservationSchema.safeParse({ ...node, skill_value: 0 }).success).toBe(false);
   expect(GatheringObservationSchema.safeParse({ ...node, distance_yards: 81 }).success).toBe(false);
   expect(gatheringOpportunity(event, 15)).toEqual(node);

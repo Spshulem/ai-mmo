@@ -9,7 +9,7 @@ local old='22222222-2222-4222-8222-222222222222'
 local function setup(value)
     mode=value;timers={};calls={}
     AI_MMO={native_sessions={ready=true,boot_id=boot,enrolled=function()return true end},
-        chat_runtime={capture=function(p)return p end},cached_playerbot_soul=function(p)return p==a and 7 or 8 end,
+        chat_runtime={MAX_PLAYERS=3200,SCAN_WINDOW=1200,capture=function(p)return p end},cached_playerbot_soul=function(p)return p==a and 7 or 8 end,
         json_get_string=function(text,key)return text:match('"'..key..'":"([^"]+)"')end,
         quest_execution={begin=function(input,candidate,hash,version,deadline,opts)
             calls[#calls+1]={input=input,options=opts};assert(opts.observation_only and opts.group_id==50);return true

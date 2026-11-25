@@ -1,0 +1,598 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.h b/src/modules/PlayerbotV2/Bot/BotAI.h
+index adef2ef..1722ceb 100644
+--- a/src/modules/PlayerbotV2/Bot/BotAI.h
++++ b/src/modules/PlayerbotV2/Bot/BotAI.h
+@@ -7,6 +7,7 @@
+ #include "ClassicBuffLedger.h"
+ 
+ #include "IdleWatch.h"
++#include "SoulQuestFocus.h"
+ #include "GroupFight.h"
+ #include "WalkOrder.h"
+ #include "TownErrand.h"
+@@ -1945,7 +1946,7 @@ public:
+             constexpr uint32 kScanMissStrikeLimit = 150u;   // ~30s @ 5/s, below 180s WedgeWatchdog
+             constexpr uint32 kScanMissBlacklistMs = 5u * 60u * 1000u;
+             if (objective_track_.scan_miss_strikes >= kScanMissStrikeLimit)
+-                blacklist_put(quest_id, obj_id, now_ms + kScanMissBlacklistMs);
++                blacklist_put(quest_id, obj_id, now_ms + kScanMissBlacklistMs, SoulLease::kFocusSpawnUnavailable);
+         }
+         else
+         {
+@@ -1969,7 +1970,7 @@ public:
+             ++objective_track_.nopath_strikes;
+             constexpr uint32 kNoPathStrikeLimit = 30u;   // ~6s @ 5/s
+             if (objective_track_.nopath_strikes >= kNoPathStrikeLimit)
+-                blacklist_put(quest_id, obj_id, now_ms + kBlacklistMs);
++                blacklist_put(quest_id, obj_id, now_ms + kBlacklistMs, SoulLease::kFocusRouteUnavailable);
+         }
+         else
+         {
+@@ -1978,7 +1979,7 @@ public:
+         ++objective_track_.stuck_ticks;
+         constexpr uint32 kStuckObjLimit = 600u;       // ~5 min @ 5/s
+         if (objective_track_.stuck_ticks >= kStuckObjLimit)
+-            blacklist_put(quest_id, obj_id, now_ms + kBlacklistMs);   // blacklist_put locks quest_mem_mtx_
++            blacklist_put(quest_id, obj_id, now_ms + kBlacklistMs, SoulLease::kFocusNoProgress);   // blacklist_put locks quest_mem_mtx_
+     }
+     // Immediately blacklist a specific objective (5 min) when a rule KNOWS it
+     // is unreachable right now — idle:quest_path wedged (check_anchor_wedge) AND
+@@ -1994,7 +1995,7 @@ public:
+     void       blacklist_objective_now(uint32 quest_id, uint32 obj_id, uint32 now_ms)
+     {
+         constexpr uint32 kBlacklistMs = 5u * 60u * 1000u;
+-        blacklist_put(quest_id, obj_id, now_ms + kBlacklistMs);
++        blacklist_put(quest_id, obj_id, now_ms + kBlacklistMs, SoulLease::kFocusRouteUnavailable);
+     }
+     bool       objective_blacklisted(uint32 quest_id, uint32 obj_id, uint32 now_ms) const
+     {
+@@ -2005,7 +2006,7 @@ public:
+     // Give up the objective being tracked until `until_ms` (a place that keeps killing bots, see DeathHotspots).
+     void       blacklist_current_objective(uint32 until_ms)
+     {
+-        if (objective_track_.quest_id) blacklist_put(objective_track_.quest_id, objective_track_.obj_id, until_ms);
++        if (objective_track_.quest_id) blacklist_put(objective_track_.quest_id, objective_track_.obj_id, until_ms, SoulLease::kFocusRouteUnavailable);
+     }
+     // True when the currently-tracked objective is blacklisted right now.
+     // Lets the global stuck-rescue defer the teleport while the
+@@ -2058,9 +2059,24 @@ public:
+     void blacklist_quest(uint32 quest_id, uint32 now_ms)
+     {
+         if (quest_id == 0) return;
++        soul_quest_focus_.note_cleared(quest_id, SoulLease::kFocusDropped);   // soul quest focus (patch 0006)
+         std::lock_guard<std::mutex> lk(quest_mem_mtx_);
+         quest_blacklist_until_ms_[quest_id] = now_ms + kQuestBlacklistMs;
+     }
++    // AI MMO soul quest focus (SoulQuestFocus.h, patch 0006): set by the AiSoulBridge lease holding the soul lease slot,
++    // effective only while the slot is held.
++    SoulLease::QuestFocus&       soul_quest_focus()       { return soul_quest_focus_; }
++    SoulLease::QuestFocus const& soul_quest_focus() const { return soul_quest_focus_; }
++    uint32 soul_focus_quest() const { return soul_lease_.held() ? soul_quest_focus_.quest() : 0u; }
++    bool   soul_focus_acquire() const { return soul_lease_.held() && soul_quest_focus_.acquire_open(); }
++    // A soul quest focus starts clean: the bot's own earlier give-ups of that quest do not hide it.
++    void soul_focus_forget(uint32 quest_id)
++    {
++        std::lock_guard<std::mutex> lk(quest_mem_mtx_);
++        quest_blacklist_until_ms_.erase(quest_id);
++        for (auto it = objective_blacklist_.begin(); it != objective_blacklist_.end();)
++            it = uint32(it->first >> 32) == quest_id ? objective_blacklist_.erase(it) : std::next(it);
++    }
+     bool quest_blacklisted(uint32 quest_id, uint32 now_ms) const
+     {
+         if (quest_id == 0) return false;
+@@ -2068,7 +2084,9 @@ public:
+         auto const it = quest_blacklist_until_ms_.find(quest_id);
+         if (it == quest_blacklist_until_ms_.end())
+             // Not this bot's own drop: other bots may have given up on the walk to its goal (Travel/ReachMemory.h).
+-            return ::Playerbot::V2::Travel::QuestGoalMemory::Instance().KnownUnreachable(quest_id, now_ms);
++            // A soul quest focus tries its own quest regardless (patch 0006).
++            return quest_id != soul_focus_quest() &&
++                   ::Playerbot::V2::Travel::QuestGoalMemory::Instance().KnownUnreachable(quest_id, now_ms);
+         return now_ms < it->second;
+     }
+     // Drop expired entries. Called periodically from State_Idle (every ~5min)
+@@ -5282,8 +5300,9 @@ private:
+     // ping-ponging between them (audit C03/C18). Bounded: pruned on insert.
+     static uint64 BlacklistKey(uint32 quest_id, uint32 obj_id)
+     { return (uint64(quest_id) << 32) | uint64(obj_id); }
+-    void blacklist_put(uint32 quest_id, uint32 obj_id, uint32 until_ms)
++    void blacklist_put(uint32 quest_id, uint32 obj_id, uint32 until_ms, uint8 soul_cause = SoulLease::kFocusNone)
+     {
++        soul_quest_focus_.note_cleared(quest_id, soul_cause);   // an objective of the soul quest focus was given up (0006)
+         std::lock_guard<std::mutex> lk(quest_mem_mtx_);
+         // Prune expired entries opportunistically; hard-cap the map so a
+         // pathological bot can't grow it unbounded (~32 live entries is far
+@@ -5301,6 +5320,7 @@ private:
+         objective_blacklist_[BlacklistKey(quest_id, obj_id)] = until_ms;
+     }
+     std::unordered_map<uint64, uint32> objective_blacklist_{};
++    SoulLease::QuestFocus soul_quest_focus_;   // patch 0006
+     // L2/L3 cached travel plan (see PlanLeg + accessors above).
+     std::vector<PlanLeg> travel_plan_{};
+     size_t               travel_plan_leg_  = 0;
+diff --git a/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp b/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp
+index f32c5a3..9e1b29e 100644
+--- a/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp
+@@ -353,7 +353,14 @@ struct IntentVisitor
+     Result operator()(ExitVehicleIntent const&)        { return api.exit_vehicle(); }
+     Result operator()(VehicleSpellIntent const& i)     { return api.cast_vehicle_spell(i.spell_id, i.target); }
+     Result operator()(VehicleGroundSpellIntent const& i) { return api.cast_vehicle_spell_at(i.spell_id, i.x, i.y, i.z); }
+-    Result operator()(QuestAcceptIntent const& i)      { return api.accept_quest(i.npc, i.quest_id); }
++    Result operator()(QuestAcceptIntent const& i)
++    {
++        Result const r = api.accept_quest(i.npc, i.quest_id);
++        // AI MMO soul quest focus (patch 0006): the one acceptance of the soul's quest and its native result.
++        if (bot_ai && bot_ai->soul_focus_quest() == i.quest_id)
++            bot_ai->soul_quest_focus().note_accept(i.quest_id, r == Result::Ok, i.npc.GetCounter(), i.npc.GetEntry());
++        return r;
++    }
+     Result operator()(QuestCompleteIntent const& i)    { return api.complete_quest(i.npc, i.quest_id, i.reward_choice, i.copy_leader); }
+     Result operator()(QuestAbandonIntent const& i)     { return api.abandon_quest(i.quest_id); }
+     Result operator()(QuestSharedAcceptIntent const&)  { return api.accept_shared_quest(); }
+diff --git a/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp b/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp
+index 383c21d..e2560a6 100644
+--- a/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp
+@@ -5324,9 +5324,13 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
+         Player* mp = const_cast<Player*>(p);
+         auto const& qmap = mp->getQuestStatusMap();
+         snap->quest_log.quests.reserve(qmap.size());
++        // AI MMO soul quest focus (SoulQuestFocus.h, patch 0006): the bot sees only its soul's quest, so the picker, the
++        // objective rules and the turn-ins all work that one quest (3.3.5: the owned `rpg do quest` objective).
++        uint32 const soul_focus = bot_ai ? bot_ai->soul_focus_quest() : 0;
+         for (auto const& [qid, qs] : qmap)
+         {
+             if (qs.Status == QUEST_STATUS_NONE) continue;
++            if (soul_focus && qid != soul_focus) continue;
+             Quest const* qt = sObjectMgr->GetQuestTemplate(qid);
+             // Tier 1.2 (behavior-preserving): pull the immutable per-quest
+             // shape (flags / source-item / per-objective static fields +
+@@ -7399,6 +7403,24 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
+         }
+         auto offers_from = [&](ObjectGuid guid, QuestRelationResult const& rel, uint32 giver_entry)
+         {
++            // Soul quest focus (patch 0006): only the soul's quest, only while its one acceptance is open, and not second-
++            // guessed by the autonomous worth-doing filters (3.3.5 SoulQuestAcceptanceAllowed: CanTakeQuest + CanAddQuest).
++            if (uint32 const focus = offer_bot_ai ? offer_bot_ai->soul_focus_quest() : 0)
++            {
++                Player* fp = const_cast<Player*>(p);
++                Quest const* fq = sObjectMgr->GetQuestTemplate(focus);
++                if (offer_bot_ai->soul_focus_acquire() && fq && snap->quest_discovery.quest_offers.size() < MAX_OFFERS &&
++                    rel.HasQuest(focus) && p->GetQuestStatus(focus) == QUEST_STATUS_NONE &&
++                    !fp->GetQuestRewardStatus(focus) && fp->CanTakeQuest(fq, false) && fp->CanAddQuest(fq, false))
++                {
++                    BotSnapshot::QuestTurnIn off{};
++                    off.giver = guid;
++                    off.quest_id = focus;
++                    off.auto_accept = fq->IsAutoAccept();
++                    snap->quest_discovery.quest_offers.push_back(off);
++                }
++                return;
++            }
+             // Per-NPC suppression: if every quest this NPC offers was
+             // refused last pass, skip the whole iteration. The
+             // CanTakeQuest call itself isn't free (it walks the
+@@ -7709,6 +7731,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
+                                    uint32 area_id, uint32 qid)
+         {
+             if (snap->quest_discovery.available_world_quests.size() >= MAX_WQ) return;
++            if (bot_ai && bot_ai->soul_focus_quest()) return;   // soul quest focus (patch 0006)
+             Quest const* q = sObjectMgr->GetQuestTemplate(qid);
+             if (!q || !q->IsWorldQuest()) return;
+             // Determine type: turnin if accepted+complete; offer if
+@@ -9807,7 +9830,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
+         (!snap->quest_log.current_objective_poi.valid || r7_cur_trivial) &&
+         !r7_has_nontrivial_offer &&
+         snap->quest_discovery.quest_turnins.empty() &&
+-        !r7_in_group &&
++        !r7_in_group && !(bot_ai && bot_ai->soul_focus_quest()) &&   // a soul quest focus never relocates (0006)
+         Services::Initialized() && Services::Hubs().IsInitialized())
+     {
+         // Defensive: never relocate a bot that still has a completed quest it
+@@ -10745,7 +10768,7 @@ std::shared_ptr<BotSnapshot const> BotSnapshotBuilder::Build(Player* p, BotAI* b
+ 
+     // Playerbot.World.Questing = 0: a bot of the world (no owner, no group) sees no quests, so nothing sends it to a giver, a hub or a quest
+     // objective; it grinds and roams (idle:grind_roam). A companion keeps its quests (CompanionQuest).
+-    if (!Services::Config().world_questing() && snap->owner_guid.IsEmpty() && snap->owner_name.empty() && snap->group.group_guid.IsEmpty() && !snap->led_by_player)
++    if (!Services::Config().world_questing() && !(bot_ai && bot_ai->soul_focus_quest()) && snap->owner_guid.IsEmpty() && snap->owner_name.empty() && snap->group.group_guid.IsEmpty() && !snap->led_by_player)
+     {
+         uint16 const completed = snap->quest_log.completed_quest_count;
+         snap->quest_log.reset();
+diff --git a/src/modules/PlayerbotV2/Bot/IdleRule.cpp b/src/modules/PlayerbotV2/Bot/IdleRule.cpp
+index dae4441..c68dd93 100644
+--- a/src/modules/PlayerbotV2/Bot/IdleRule.cpp
++++ b/src/modules/PlayerbotV2/Bot/IdleRule.cpp
+@@ -74,6 +74,8 @@ void IdleRuleRegistry::finalize()
+     throttled_ = 0;
+     for (IdleRule& rule : rules_)
+         rule.throttle_slot = rule.min_interval_ms != 0 ? int(throttled_++) : -1;
++    for (IdleRule& rule : rules_)
++        rule.soul_focus = SoulLease::FocusRunsIdleRule(rule.name);
+     fired_ = std::make_unique<std::atomic<uint32>[]>(rules_.size());
+     for (size_t i = 0; i < rules_.size(); ++i)
+         fired_[i].store(0, std::memory_order_relaxed);
+@@ -103,6 +105,9 @@ std::string_view IdleRuleRegistry::tick(BotSnapshotView const& s, BotAI& ai,
+     for (size_t ri = 0; ri < rules_.size(); ++ri)
+     {
+         auto const& r = rules_[ri];
++        // AI MMO soul quest focus (patch 0006): of the quest, grind, travel and wander rules a quest hold leaves open only
++        // those that work the soul's quest run.
++        if (r.soul_class && (r.soul_class & SoulLease::kFocusOpen) && !r.soul_focus && ai.soul_focus_quest()) continue;
+         if (r.priority < min_priority) break;   // rules_ sorted desc — bail early
+         if (!r.enabled) continue;
+         if (!r.gate)    continue;
+@@ -112,7 +117,7 @@ std::string_view IdleRuleRegistry::tick(BotSnapshotView const& s, BotAI& ai,
+         if (r.world_errand && s.is_led_by_player()) continue;
+         // No errand (bag run, vendor, walk to a hub) while fighting or with a victim (auto-attack target): a full-bag bot used to walk off mid-fight.
+         if (r.world_errand && !r.fight_exempt && (s.in_combat() || !s.victim().IsEmpty())) continue;
+-        if (r.quest_seek && !Services::Config().world_questing() && s.is_free_world_bot()) continue;
++        if (r.quest_seek && !Services::Config().world_questing() && !ai.soul_focus_quest() && s.is_free_world_bot()) continue;
+         // Per-rule gate-throttle, kept per bot: a rule with min_interval_ms > 0 is looked at by a given bot no more than once per interval
+         // (low-urgency rules such as mail, calendar, auction and charter do not need every tick). The first look is spread over the
+         // interval by a hash of bot and rule, so a fleet does not look in the same second.
+diff --git a/src/modules/PlayerbotV2/Bot/IdleRule.h b/src/modules/PlayerbotV2/Bot/IdleRule.h
+index ccba582..8a5a474 100644
+--- a/src/modules/PlayerbotV2/Bot/IdleRule.h
++++ b/src/modules/PlayerbotV2/Bot/IdleRule.h
+@@ -70,6 +70,9 @@ struct IdleRule
+     // the next time each throttled rule may be looked at for that bot.
+     int throttle_slot = -1;
+ 
++    // Works an AI MMO soul quest focus (SoulLease::FocusRunsIdleRule, set by finalize(); patch 0006).
++    bool soul_focus = false;
++
+     // World-bot errand (questing, vendors, mail, auction, gathering, guild, travel, queueing): skipped while the bot
+     // is a companion in its owner's group, which would otherwise wander off on it whenever the owner stands still.
+     // Set by finalize() from the rule name.
+diff --git a/src/modules/PlayerbotV2/Bot/SoulQuestFocus.h b/src/modules/PlayerbotV2/Bot/SoulQuestFocus.h
+new file mode 100644
+index 0000000..b65b338
+--- /dev/null
++++ b/src/modules/PlayerbotV2/Bot/SoulQuestFocus.h
+@@ -0,0 +1,172 @@
++// SoulQuestFocus - the soul's own quest on a held bot (AI MMO soul adapter, patch 0006).
++//
++// A soul quest lease (AiSoulBridge F6) holds the bot's soul lease slot (SoulLease.h) and names one quest: the
++// counterpart of the 3.3.5 realm's owned `rpg do quest` objective (mod-playerbots NewRpgInfo::DoQuest with a
++// commitment). PlayerbotV2's own quest machinery then executes exactly that quest:
++//
++//   BotSnapshotBuilder        the bot's quest log is the focus quest only; offers only it, while its one acceptance
++//                             is open, without the autonomous worth-doing filters; no world quests, no relocation goal
++//   IdleRuleRegistry::tick    of the quest / grind / travel / wander rules only the focus rules below run
++//   AutoactDispatch           quest execution and objective travel run; engage-for-XP, errands, hub and node walks,
++//                             crafting and wander do not
++//   DispatchIdle              no spawner walk order or idle-watch walk
++//   BotAI blacklists          giving an objective of the focus up is reported (FocusClear) and the bot's own earlier
++//                             give-ups of the focus quest are forgotten when it is set
++//   QuestAcceptGate/Fire,     the acquisition steps and the native accept result (the 3.3.5 acquisition trace)
++//   the accept executor
++//
++// The focus is read only while the slot is held (BotAI::soul_focus_quest), so it never outlives its hold.
++// Pure std C++ (no game types). Thread-safety: the quest id and acceptance flag are lock-free atomics (bot workers);
++// set / clear run on the world thread; the event records take the mutex.
++
++#pragma once
++
++#include "SoulLease.h"
++
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <mutex>
++#include <string_view>
++#include <vector>
++
++namespace Playerbot::SoulLease {
++
++// The classes a quest hold leaves open for the focus rules; the other rules of these classes stay quiet under a focus.
++constexpr std::uint32_t kFocusOpen = kQuest | kGrind | kTravel | kWander;
++
++/** The idle rules that work the focus quest (they run under a focus although their class is otherwise quiet). */
++inline bool FocusRunsIdleRule(std::string_view name)
++{
++    return name == "idle:autoact_dispatch" || name == "idle:quest_turnin" || name == "idle:quest_accept" ||
++           name == "idle:quest_auto_accept" || name == "idle:pursue_quest_goal" || name == "idle:far_same_map_travel" ||
++           name == "idle:transport_ride";
++}
++
++// Why the bot gave an objective of the focus quest up (BotAI's objective blacklists); the first one per focus is kept.
++enum FocusClear : std::uint8_t
++{
++    kFocusNone             = 0,
++    kFocusSpawnUnavailable = 1,   // the objective's target never appeared in scan (scan-miss track)
++    kFocusRouteUnavailable = 2,   // NoPath track, a wedged walk without a route, a walk that never closed, leash, hotspot
++    kFocusNoProgress       = 3,   // ~5 minutes on the objective without credit
++    kFocusDropped          = 4,   // the quest itself was dropped (unstick drop_goal)
++};
++
++struct FocusCleared
++{
++    std::uint8_t  cause = kFocusNone;
++    std::uint64_t at_ms = 0;      // wall clock (epoch ms)
++};
++
++// One acquisition step toward the focus quest's giver (3.3.5 AiMmoQuestActivity::AcquisitionStage values 1-7).
++enum FocusStageKind : std::uint8_t
++{
++    kStageActionEntered = 1, kStageGiverUnavailable = 2, kStageApproachRequested = 3, kStageInteractionReady = 4,
++    kStageAcceptCalled = 5, kStageAcceptRejected = 6, kStageAccepted = 7,
++};
++
++struct FocusStage
++{
++    std::uint8_t  stage = 0;
++    std::uint64_t at_ms = 0;
++    std::uint64_t giver = 0;      // giver guid counter (0 = none)
++    std::uint32_t entry = 0;
++    std::int32_t  distance_milli = -1;
++};
++
++class QuestFocus
++{
++public:
++    void set(std::uint32_t quest, bool acquire)
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        cleared_ = {};
++        stages_.clear();
++        accepts_ = rejects_ = 0;
++        acquire_.store(acquire, std::memory_order_release);
++        quest_.store(quest, std::memory_order_release);
++    }
++    void clear()
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        quest_.store(0, std::memory_order_release);
++        acquire_.store(false, std::memory_order_release);
++        cleared_ = {};
++        stages_.clear();
++    }
++    std::uint32_t quest() const { return quest_.load(std::memory_order_acquire); }
++    /** The focus quest's one acceptance is still open. */
++    bool acquire_open() const { return acquire_.load(std::memory_order_acquire) && quest() != 0; }
++
++    /** An acquisition step toward the focus quest's giver (bounded; the holder drains it). */
++    void note_stage(std::uint32_t quest, std::uint8_t stage, std::uint64_t giver, std::uint32_t entry, std::int32_t distanceMilli)
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        if (!quest || quest != quest_.load(std::memory_order_relaxed) || !acquire_.load(std::memory_order_relaxed) ||
++            stages_.size() >= 256)
++            return;
++        FocusStage st;
++        st.stage = stage;
++        st.at_ms = WallMs();
++        st.giver = giver;
++        st.entry = entry;
++        st.distance_milli = distanceMilli;
++        stages_.push_back(st);
++    }
++    std::vector<FocusStage> take_stages()
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        std::vector<FocusStage> out;
++        out.swap(stages_);
++        return out;
++    }
++
++    /**
++     * The accept executor's result for `quest` from `giver` (world thread): the accept_called and accepted /
++     * accept_rejected steps; a success closes the acceptance.
++     */
++    void note_accept(std::uint32_t quest, bool ok, std::uint64_t giver = 0, std::uint32_t entry = 0)
++    {
++        if (!quest || quest != this->quest() || !acquire_open())
++            return;
++        note_stage(quest, kStageAcceptCalled, giver, giver ? entry : 0, -1);
++        note_stage(quest, ok ? kStageAccepted : kStageAcceptRejected, giver, giver ? entry : 0, -1);
++        std::lock_guard<std::mutex> lk(mtx_);
++        ++accepts_;
++        if (!ok)
++            ++rejects_;
++        else
++            acquire_.store(false, std::memory_order_release);
++    }
++    std::uint32_t accepts() const { std::lock_guard<std::mutex> lk(mtx_); return accepts_; }
++    std::uint32_t rejects() const { std::lock_guard<std::mutex> lk(mtx_); return rejects_; }
++
++    /** BotAI gave up an objective of `quest`; only the first clear of the focus is kept. */
++    void note_cleared(std::uint32_t quest, std::uint8_t cause)
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        if (!quest || cause == kFocusNone || quest != quest_.load(std::memory_order_relaxed) || cleared_.cause != kFocusNone)
++            return;
++        cleared_.cause = cause;
++        cleared_.at_ms = WallMs();
++    }
++    FocusCleared cleared() const { std::lock_guard<std::mutex> lk(mtx_); return cleared_; }
++
++private:
++    static std::uint64_t WallMs()
++    {
++        return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::system_clock::now().time_since_epoch()).count());
++    }
++
++    mutable std::mutex         mtx_;
++    std::atomic<std::uint32_t> quest_{ 0 };
++    std::atomic<bool>          acquire_{ false };
++    FocusCleared               cleared_;
++    std::vector<FocusStage>    stages_;
++    std::uint32_t              accepts_ = 0;
++    std::uint32_t              rejects_ = 0;
++};
++
++} // namespace Playerbot::SoulLease
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/QuestRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/QuestRules.cpp
+index 1e9dca3..d58b04e 100644
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/QuestRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/QuestRules.cpp
+@@ -214,6 +214,13 @@ void LogAcceptStall(BotSnapshotView const& s, BotAI& ai, char const* why, float
+ // ---------- idle:quest_accept ----------
+ bool QuestAcceptGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&,uint32)
+ {
++    // AI MMO soul quest focus (patch 0006): the acquisition entered; no offer in scan = the giver is unavailable.
++    if (uint32 const focus = ai.soul_focus_acquire() ? ai.soul_focus_quest() : 0)
++    {
++        ai.soul_quest_focus().note_stage(focus, SoulLease::kStageActionEntered, 0, 0, -1);
++        if (s.raw().quest_discovery.quest_offers.empty())
++            ai.soul_quest_focus().note_stage(focus, SoulLease::kStageGiverUnavailable, 0, 0, -1);
++    }
+     if (ai.in_profession_mode(s.published_at_ms())) return false;
+     // Full bags: accepting a quest that grants a starting item fails server-side
+     // with InvFull, and re-emitting it every tick PINS the bot on the doomed
+@@ -250,6 +257,15 @@ bool QuestAcceptGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView cons
+ bool QuestAcceptFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&,BotIntentEmitter& emit, uint32)
+ {
+     float bx, by, bz; s.position(bx, by, bz);
++    // AI MMO soul quest focus (patch 0006): the acquisition steps toward the soul's quest giver (3.3.5 trace).
++    uint32 const soul_focus = ai.soul_focus_acquire() ? ai.soul_focus_quest() : 0;
++    auto soul_step = [&](uint8 stage, ObjectGuid giver, float dsq)
++    {
++        if (soul_focus)
++            ai.soul_quest_focus().note_stage(soul_focus, stage, giver.GetCounter(), giver.IsEmpty() ? 0 : giver.GetEntry(),
++                                             giver.IsEmpty() ? -1 : int32(std::sqrt(dsq) * 1000.0f));
++    };
++    ObjectGuid near_giver;
+     // Nearest out-of-interact-range giver — used by the in-dungeon
+     // approach leg below when no offer is acceptable from where we stand.
+     float near_gx = 0.f, near_gy = 0.f, near_gz = 0.f;
+@@ -268,7 +284,7 @@ bool QuestAcceptFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView cons
+         const float dsq = dx*dx + dy*dy + dz*dz;
+         if (dsq > kInteractSq)
+         {
+-            if (dsq < near_dsq) { near_dsq = dsq; near_gx = gx; near_gy = gy; near_gz = gz; }
++            if (dsq < near_dsq) { near_dsq = dsq; near_gx = gx; near_gy = gy; near_gz = gz; near_giver = off.giver; }
+             continue;
+         }
+         // Within the 5y interact band but outside the 3.5y accept-emit margin:
+@@ -277,6 +293,7 @@ bool QuestAcceptFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView cons
+         // drift headroom and we don't start the out_of_range retry loop.
+         if (dsq > kAcceptEmitSq)
+             continue;
++        soul_step(SoulLease::kStageInteractionReady, off.giver, dsq);
+         emit.face_target(off.giver);
+         emit.accept_quest(off.giver, off.quest_id);
+         // Hold follow-recall off while we work through a multi-quest hub —
+@@ -321,11 +338,13 @@ bool QuestAcceptFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView cons
+         float stand_x = near_gx, stand_y = near_gy;
+         ::Playerbot::V2::World::GiverStandPoint(near_gx, near_gy, bx, by, s.guid().GetCounter(), stand_x, stand_y);
+         emit.move_to(stand_x, stand_y, near_gz, /*run*/ true);
++        soul_step(SoulLease::kStageApproachRequested, near_giver, near_dsq);
+         ai.grant_detour(s.published_at_ms());
+         ai.set_last_rule_fired(s.is_in_dungeon() ? "idle:dungeon_quest_approach"
+                                                  : "idle:quest_accept_approach");
+         return true;
+     }
++    if (near_dsq == std::numeric_limits<float>::max()) soul_step(SoulLease::kStageGiverUnavailable, ObjectGuid::Empty, 0.f);
+     LogAcceptStall(s, ai, near_dsq == std::numeric_limits<float>::max() ? "giver_not_in_scan"
+                          : s.in_combat() ? "in_combat" : "giver_too_far",
+                    near_dsq == std::numeric_limits<float>::max() ? -1.f : std::sqrt(near_dsq));
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+index 7b1e26c..2d70eed 100644
+--- a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+@@ -16577,6 +16577,9 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+                               !s.current_target_hostile()) &&
+                              !s.is_in_instance() && !s.is_in_dungeon();
+     if (!can_autoact) return false;
++    // AI MMO soul quest focus (SoulQuestFocus.h, patch 0006): the quest execution and objective travel below run on the
++    // soul's own quest; engage-for-XP, errands, hub and node walks, crafting and wander do not.
++    bool const soul_focus = ai.soul_focus_quest() != 0;
+ 
+     // hp_gate_for_engage was computed in OnTick before the inline block;
+     // replicate the same Aggression->threshold mapping locally so the
+@@ -17497,7 +17500,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         const bool pull_discipline = Services::Config().behavior_pull_discipline();
+         const bool mana_ok_to_pull = !pull_discipline || s.max_power(POWER_MANA) <= 0 ||
+                                      s.power_pct(POWER_MANA) >= 35;
+-        if (agg != Aggression::Passive && !ai.owner_passive() && hp_above_engage_gate && mana_ok_to_pull && !_has_quest_engage_target &&
++        if (!soul_focus && agg != Aggression::Passive && !ai.owner_passive() && hp_above_engage_gate && mana_ok_to_pull && !_has_quest_engage_target &&
+             !_far_travel_objective)
+         {
+             // Engage range / level band scale with Aggression. Aggressive bots
+@@ -17722,6 +17725,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         // repair (most repair NPCs are also vendors). Picks the nearest
+         // qualifying NPC. Skipped if neither condition is critical, so a
+         // bot with empty bags + healthy gear ignores vendors.
++        if (!soul_focus)   // soul quest focus: no errand, hub or node walk of its own (patch 0006)
+         {
+             // HUMAN MODEL (2026-06-15): this is the OPPORTUNISTIC 25y redirect —
+             // it only fires when a vendor/repair NPC is already within 25y (i.e.
+@@ -17810,6 +17814,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         //   - a vendor / repair NPC is in nearby_friends within 80y; AND
+         //   - bot isn't already in the 5y interact ring (vendor_visit
+         //     handles that).
++        if (!soul_focus)   // soul quest focus: no errand, hub or node walk of its own (patch 0006)
+         {
+             const uint8 vv_phases = s.vendor_visit_phases_pending();
+             constexpr uint8 kVvBagFull = 1u << 1;
+@@ -17915,6 +17920,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         // for the CRITICAL case (0% / death-spiral) in State_Dead /
+         // State_InCombat. It routes through the BOUNDED UnifiedTravelGraph
+         // composer (driveTravelPlanTo), never a raw per-tick CalculatePath.
++        if (!soul_focus)   // soul quest focus: no errand, hub or node walk of its own (patch 0006)
+         {
+             constexpr uint8 kVvRepairSoon = 1u << 5;   // builder bit5 (0x20)
+             const uint8 vv_phases = s.vendor_visit_phases_pending();
+@@ -17959,6 +17965,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+             }
+         }
+ 
++        if (!soul_focus)   // soul quest focus: no errand, hub or node walk of its own (patch 0006)
+         {
+             constexpr uint16 kProfSkills[] = {
+                 164,   // Blacksmithing
+@@ -18036,6 +18043,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         //    randomly wanders forever and may never drift into pickup
+         //    range — leaving the bot effectively stuck (no quests to
+         //    pursue → no quest:* rules → only engage_nearby_mob/wander).
++        if (!soul_focus)   // soul quest focus: no errand, hub or node walk of its own (patch 0006)
+         {
+             // "No actionable quest" — either an empty log, OR a log that
+             // holds only non-actionable entries that yield no current
+@@ -18232,7 +18240,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         // FIX 6 (group/owner exclusion): a grouped bot (owner-following or
+         // all-bot group) must NOT be pulled to a hub by this rule — it would
+         // scatter the group. Solo autonomous bots (ungrouped) still relocate.
+-        if (!_prof_mode && !has_same_map_turnin && !s.objective_is_relocation() &&
++        if (!soul_focus && !_prof_mode && !has_same_map_turnin && !s.objective_is_relocation() &&
+             !s.in_group() && (Services::Config().world_questing() || !s.is_free_world_bot()) &&
+             (s.raw().quest_log.quests.empty() || nothing_local))
+         {
+@@ -18382,6 +18390,7 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+         // Without this, gather is limited to nodes that happen to coincide
+         // with a random wander arrival — vanishingly rare. Same skill IDs
+         // as idle:gather (Herbalism 182, Mining 186, Skinning 393, Fishing 356).
++        if (!soul_focus)   // soul quest focus: no errand, hub or node walk of its own (patch 0006)
+         {
+             constexpr uint16 kHerbalism = 182;
+             constexpr uint16 kMining    = 186;
+@@ -20202,6 +20211,8 @@ bool AutoactDispatch(BotSnapshotView const& s, BotAI& ai,
+             }
+         }
+ 
++        // A soul quest focus works its quest only: no crafting, recipe learning or random wander (patch 0006).
++        if (soul_focus) return false;
+         // ---- First Aid: bandage crafting from cloth ----
+         // Skill 129. Bandages craft from cloth (Linen, Wool, Silk, Mageweave,
+         // Runecloth, etc — all subclass 5 of class 0 Trade Goods → Cloth).
+@@ -21050,7 +21061,8 @@ void DispatchIdle(BotAI& ai,
+         {
+             if (!s.is_alive() || s.in_combat() || s.in_group() || s.is_in_instance() || s.in_battleground() || s.on_transport())
+                 wo.Clear();
+-            else if (States::ChunkedWalkToward(s, ai, emit, wo.x.load(), wo.y.load(), wo.z.load(), "walk_order", s.published_at_ms()))
++            // A soul quest focus takes no walk of its own (patch 0006): a leave order waits for the focus to end.
++            else if (!ai.soul_focus_quest() && States::ChunkedWalkToward(s, ai, emit, wo.x.load(), wo.y.load(), wo.z.load(), "walk_order", s.published_at_ms()))
+             {
+                 ai.set_last_rule_fired(wo.kind.load() == ::Playerbot::V2::WalkOrder::Arrive ? "idle:arrive_walk" : "idle:leave_walk");
+                 return;
+@@ -21086,7 +21098,7 @@ void DispatchIdle(BotAI& ai,
+         // just drop its errand so idle:town_errand sends it to a new place across the city; the forced walks below follow from the
+         // third strike, when the errand rule is not what holds it.
+         bool const town_errands = ::Playerbot::V2::TownErrand::Cfg().errands && ::Playerbot::V2::World::IsVanillaCapitalZone(s.zone_id());
+-        bool const stuck = V2::IdleStuck(w, px, py, now, exempt, town_errands ? ::Playerbot::V2::TownErrand::Cfg().idle_ms : ::Playerbot::V2::TownErrand::Cfg().field_idle_ms);
++        bool const stuck = V2::IdleStuck(w, px, py, now, exempt || ai.soul_focus_quest() != 0 /* soul quest focus, 0006 */, town_errands ? ::Playerbot::V2::TownErrand::Cfg().idle_ms : ::Playerbot::V2::TownErrand::Cfg().field_idle_ms);
+         if (stuck && town_errands && w.strikes < 3)
+         {
+             auto& te = ai.town_errand();

@@ -32,7 +32,7 @@ function GetPlayersInWorld()return {a,b}end
 local function setup(value)
     mode=value;timers={};posts={};removed=0;claimed=false
     AI_MMO={native_sessions={ready=true,boot_id=trial,enrolled=function()return true end,generation=function()return mode=='generation' and 2 or 1 end},
-        chat_runtime={capture=function(p)return p end,resolve=function(p)return p end,actor_kind=function()return mode=='human' and 'human' or 'playerbot' end},
+        chat_runtime={MAX_PLAYERS=3200,SCAN_WINDOW=1200,capture=function(p)return p end,resolve=function(p)return p end,actor_kind=function()return mode=='human' and 'human' or 'playerbot' end},
         cached_playerbot_soul=function(p)return p.id end,
         json_get_string=function(s,key)return s:match('"'..key..'":"([^"]+)"')end,
         sidecar_request_async=function(_,_,_,_,callback)

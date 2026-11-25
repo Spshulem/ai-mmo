@@ -31,10 +31,21 @@ import { continuousLifeController } from "../continuous-life.ts";
 // The life hub's families register their adapters on import.
 import "../recovery.ts";
 import "../party-departure.ts";
+import "../gathering.ts";
+import "../quest-execution.ts";
 import { setSnapshotRuntime } from "../native-snapshots.ts";
 import { materialTradeController } from "../material-trade.ts";
 import { interruptsController } from "./interrupts.ts";
 import { zoneAssistController } from "./zone-assist.ts";
+import { questTrialsController } from "../quest-trials.ts";
+import { continuousDuelController } from "../continuous-duel.ts";
+import { professionsController } from "./professions.ts";
+import { meetingsController } from "../meetings/index.ts";
+import { warsongController } from "./warsong.ts";
+import { ownedAuctionController } from "../owned-auction.ts";
+import { dungeonPreparationController } from "../dungeon-preparation.ts";
+import { dungeonEncounterController } from "../dungeon-encounter.ts";
+import { dungeonLootController } from "../dungeon-loot.ts";
 
 export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRuntime {
   const runtime = new AdapterRuntime(options);
@@ -68,5 +79,14 @@ export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRunti
     .register(activityAuditController)
     .register(materialTradeController)
     .register(interruptsController)
-    .register(zoneAssistController);
+    .register(zoneAssistController)
+    .register(questTrialsController)
+    .register(continuousDuelController)
+    .register(professionsController)
+    .register(meetingsController)
+    .register(warsongController)
+    .register(ownedAuctionController)
+    .register(dungeonPreparationController)
+    .register(dungeonEncounterController)
+    .register(dungeonLootController);
 }

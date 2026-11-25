@@ -17,7 +17,15 @@ PATCH_FILES=(
   "$PATCH_DIR/0003-playerbot-v2-soul-command-gate.patch"
   "$PATCH_DIR/0004-playerbot-v2-soul-coordination-time.patch"
   "$PATCH_DIR/0005-playerbot-v2-soul-lease.patch"
+  "$PATCH_DIR/0006-playerbot-v2-soul-quest-focus.patch"
+  "$PATCH_DIR/0007-playerbot-v2-soul-gather-nodes.patch"
+  "$PATCH_DIR/0008-playerbot-v2-soul-duel.patch"
+  "$PATCH_DIR/0009-playerbot-v2-soul-queue-gate.patch"
+  "$PATCH_DIR/0010-trinitycore-spell-finish-observer.patch"
   "$PATCH_DIR/0011-playerbot-v2-soul-trade-commit-witness.patch"
+  "$PATCH_DIR/0012-trinitycore-soul-encounter-hooks.patch"
+  "$PATCH_DIR/0013-trinitycore-soul-auction-mail-witness.patch"
+  "$PATCH_DIR/0014-playerbot-v2-soul-dungeon-finder.patch"
 )
 MODULE_SRC_DIR="$PROJECT_ROOT/runtime/forever/modules/AiSoulBridge"
 DOCKERFILE_SRC="$PROJECT_ROOT/runtime/forever/Dockerfile"
@@ -80,8 +88,24 @@ PATCHED_FILES=(
   "src/server/game/Spells/Spell.h"
   "src/server/game/Spells/Spell.cpp"
   "src/modules/PlayerbotV2/Api/PlayerbotAPI.h"
+  "src/modules/PlayerbotV2/Bot/BotIntentExecutor.cpp"
+  "src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp"
+  "src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp"
+  "src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp"
+  "src/modules/PlayerbotV2/Bot/States/Rules/QuestRules.cpp"
+  "src/modules/PlayerbotV2/DungeonFinder.cpp"
+  "src/modules/PlayerbotV2/DungeonFinderPlan.h"
+  "src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp"
+  "src/modules/PlayerbotV2/Fleet/BotPool.h"
+  "src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp"
+  "src/modules/PlayerbotV2/LfgBotFill.h"
+  "src/server/game/AuctionHouse/AuctionHouseMgr.h"
+  "src/server/game/AuctionHouse/AuctionHouseMgr.cpp"
+  "src/server/game/Entities/Player/Player.cpp"
   "src/server/game/Entities/Player/TradeData.h"
+  "src/server/game/Handlers/MailHandler.cpp"
   "src/server/game/Handlers/TradeHandler.cpp"
+  "src/server/game/Mails/Mail.cpp"
 )
 
 MODULE_FILES=(
@@ -120,6 +144,33 @@ MODULE_FILES=(
   "AiSoulInterrupts.cpp"
   "AiSoulZoneAssist.h"
   "AiSoulZoneAssist.cpp"
+  "AiSoulGatheringCore.h"
+  "AiSoulGathering.h"
+  "AiSoulGathering.cpp"
+  "AiSoulQuestCore.h"
+  "AiSoulQuest.h"
+  "AiSoulQuest.cpp"
+  "AiSoulDuelCore.h"
+  "AiSoulDuel.h"
+  "AiSoulDuel.cpp"
+  "AiSoulProfessionsCore.h"
+  "AiSoulProfessions.h"
+  "AiSoulProfessions.cpp"
+  "AiSoulRendezvousCore.h"
+  "AiSoulRendezvous.h"
+  "AiSoulRendezvous.cpp"
+  "AiSoulWarsongCore.h"
+  "AiSoulWarsong.h"
+  "AiSoulWarsong.cpp"
+  "AiSoulAuctionCore.h"
+  "AiSoulAuction.h"
+  "AiSoulAuction.cpp"
+  "AiSoulDungeonCore.h"
+  "AiSoulDungeon.h"
+  "AiSoulDungeon.cpp"
+  "AiSoulDungeonEncounterCore.h"
+  "AiSoulDungeonEncounter.h"
+  "AiSoulDungeonEncounter.cpp"
   "conf/ai_soul_bridge.conf.dist"
   "conf/zz-ai-soul-bridge.conf"
 )
@@ -189,6 +240,37 @@ require_source_tree() {
   fi
 }
 
+verify_patch_stack_applied() {
+  local tmp_dir parent_dir i patch rel
+  tmp_dir="$(mktemp -d)"
+  parent_dir="$(cd "$tmp_dir/.." && pwd)"
+  for rel in "${PATCHED_FILES[@]}" \
+    "src/modules/PlayerbotV2/Bot/SoulLease.h" \
+    "src/modules/PlayerbotV2/Bot/SoulQuestFocus.h" \
+    "src/server/game/Entities/Player/TradeCommitWitness.h" \
+    "src/server/game/Mails/SoulAuctionWitness.h"; do
+    if [ -f "$FOREVER_SOURCE_DIR/$rel" ]; then
+      mkdir -p "$tmp_dir/$(dirname "$rel")"
+      cp "$FOREVER_SOURCE_DIR/$rel" "$tmp_dir/$rel"
+    fi
+  done
+  for (( i=${#PATCH_FILES[@]}-1; i>=0; i-- )); do
+    patch="${PATCH_FILES[$i]}"
+    if ! (cd "$tmp_dir" && GIT_CEILING_DIRECTORIES="$parent_dir" git apply --reverse --check "$patch" >/dev/null 2>&1); then
+      rm -rf "$tmp_dir"
+      echo "$patch"
+      return 1
+    fi
+    (cd "$tmp_dir" && GIT_CEILING_DIRECTORIES="$parent_dir" git apply --reverse "$patch" >/dev/null 2>&1) || {
+      rm -rf "$tmp_dir"
+      echo "$patch"
+      return 1
+    }
+  done
+  rm -rf "$tmp_dir"
+  return 0
+}
+
 apply_stage() {
   require_source_tree
 
@@ -196,16 +278,20 @@ apply_stage() {
     normalize_lf_if_needed "$FOREVER_SOURCE_DIR/$rel"
   done
 
-  local patch
-  for patch in "${PATCH_FILES[@]}"; do
-    if git_apply_in_source --reverse --check "$patch" >/dev/null 2>&1; then
-      echo "[setup-forever] $(basename "$patch") already applied."
-    else
-      git_apply_in_source --check "$patch"
-      git_apply_in_source "$patch"
-      echo "[setup-forever] Applied $(basename "$patch")."
-    fi
-  done
+  if verify_patch_stack_applied >/dev/null 2>&1; then
+    echo "[setup-forever] All ${#PATCH_FILES[@]} patches already applied."
+  else
+    local patch
+    for patch in "${PATCH_FILES[@]}"; do
+      if git_apply_in_source --reverse --check "$patch" >/dev/null 2>&1; then
+        echo "[setup-forever] $(basename "$patch") already applied."
+      else
+        git_apply_in_source --check "$patch"
+        git_apply_in_source "$patch"
+        echo "[setup-forever] Applied $(basename "$patch")."
+      fi
+    done
+  fi
 
   local dst_mod="$FOREVER_SOURCE_DIR/src/modules/AiSoulBridge"
   mkdir -p "$dst_mod/conf"
@@ -227,13 +313,11 @@ check_stage() {
   check_ini_header "$MODULE_SRC_DIR/conf/ai_soul_bridge.conf.dist"
   check_ini_header "$MODULE_SRC_DIR/conf/zz-ai-soul-bridge.conf"
 
-  local patch
-  for patch in "${PATCH_FILES[@]}"; do
-    if ! git_apply_in_source --reverse --check "$patch" >/dev/null 2>&1; then
-      echo "ERROR: $(basename "$patch") is not applied in $FOREVER_SOURCE_DIR" >&2
-      exit 1
-    fi
-  done
+  local failed_patch
+  if ! failed_patch="$(verify_patch_stack_applied)"; then
+    echo "ERROR: $(basename "$failed_patch") is not applied in $FOREVER_SOURCE_DIR" >&2
+    exit 1
+  fi
 
   local dst_mod="$FOREVER_SOURCE_DIR/src/modules/AiSoulBridge"
   for rel in "${MODULE_FILES[@]}"; do

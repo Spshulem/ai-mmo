@@ -23,7 +23,15 @@ export class FakeEngine {
   readonly started: StartedLease[] = [];
   readonly observes: Array<{ kinds: string[]; params?: Record<string, unknown> }> = [];
   readonly cancels: string[] = [];
-  readers: Record<string, (params?: Record<string, unknown>) => Record<string, unknown> | null> = {};
+  /** Every non-lease/observe action the sidecar sent, in order. */
+  readonly actions: Array<Record<string, any>> = [];
+  actionResult: (a: Record<string, any>) => { ok: boolean; error?: string; data?: Record<string, unknown> } = () => ({ ok: true });
+  readonly steps: Array<{ lease_id: string; step: string; params: Record<string, any> }> = [];
+  stepResult: (s: { lease_id: string; step: string; params: Record<string, any> }) => { ok: boolean; error?: string; data?: Record<string, unknown> } =
+    () => ({ ok: true, data: {} });
+  readers: Record<string, (params?: Record<string, unknown>, guid?: number) => Record<string, unknown> | null> = {
+    quest_snapshot: () => ({ acquire_quest_ids: [] }),
+  };
   startResult: (s: StartedLease) => { ok: boolean; error?: string; data?: Record<string, unknown> } =
     () => ({ ok: true, data: { admitted: true, native_reason: "admitted", phase: "admitted" } });
   private t: number;
@@ -71,7 +79,7 @@ export class FakeEngine {
       this.observes.push({ kinds: a.kinds, params: a.params });
       const data: Record<string, unknown> = {};
       for (const kind of a.kinds as string[]) {
-        const row = this.readers[kind]?.(a.params);
+        const row = this.readers[kind]?.(a.params, a.guid);
         if (!row) {
           await this.send([{ kind: "action.result", action_id: q.id, ok: false, error: "actor_unavailable" }]);
           return;
@@ -84,8 +92,19 @@ export class FakeEngine {
       this.started.push(s);
       const r = this.startResult(s);
       await this.send([{ kind: "action.result", action_id: q.id, ok: r.ok, ...(r.error ? { error: r.error } : {}), data: r.data ?? {} }]);
+    } else if (a.kind === "soul.lease.step") {
+      const s = { lease_id: a.lease_id, step: a.step, params: a.params ?? {} };
+      this.steps.push(s);
+      const r = this.stepResult(s);
+      await this.send([{ kind: "action.result", action_id: q.id, ok: r.ok, ...(r.error ? { error: r.error } : {}), data: r.data ?? {} }]);
     } else if (a.kind === "soul.lease.cancel") {
       this.cancels.push(a.lease_id);
+    } else {
+      this.actions.push(a);
+      if (q.action.ack || (q as { ack?: boolean }).ack) {
+        const r = this.actionResult(a);
+        await this.send([{ kind: "action.result", action_id: q.id, ok: r.ok, ...(r.error ? { error: r.error } : {}), data: r.data ?? {} }]);
+      }
     }
   }
 
@@ -133,4 +152,15 @@ export function lookupStub(souls: Record<number, number>): Hono {
     return c.json({ soul_id: souls[Number(body.character_guid)] ?? null });
   });
   return route;
+}
+
+/** Await `p` while answering the fake engine (observes, lease starts and steps wait on it). */
+export async function until<T>(e: FakeEngine, p: Promise<T>): Promise<T> {
+  let done = false, value!: T, error: unknown = null;
+  p.then((v) => { done = true; value = v; }, (err) => { done = true; error = err ?? new Error("rejected"); });
+  for (let i = 0; i < 2000 && !done; i++) await e.pump(3);
+  if (!done) throw new Error("until: promise never settled");
+  if (error) throw error;
+  await e.pump();
+  return value;
 }

@@ -130,6 +130,8 @@ const questFields = {
   level: z.number().int().min(0).max(255).optional(),
   xp: z.number().int().min(0).optional(),
   lease_id: uuid.optional(),
+  // F6: the owned quest lease's native completion observation at the reward (with lease_id).
+  objective_complete_at_ms: z.number().int().min(0).optional(),
   witnesses: WitnessesSchema.optional(),
 };
 
@@ -393,6 +395,13 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
       party_departure: z.boolean(),
       party_departure_guids: z.array(guid).max(100),
     }).optional(),
+    // F11 gathering: the native gathering switch and load gate (AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS).
+    soul_gathering: z.object({
+      enabled: z.boolean(),
+      max_tick_ms: z.number().int().positive().max(500).optional(),
+    }).optional(),
+    // v2 F17: AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED and the exact fixed duel cohort's soul-mapped bodies.
+    soul_duel: z.object({ enabled: z.boolean(), guids: z.array(guid).max(100) }).optional(),
   }),
   z.object({ kind: z.literal("unit.say"), unit: UnitTargetSchema, text: text.min(1) }),
   z.object({
@@ -553,6 +562,8 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group.invite"), leader: guid, member: guid }),
   z.object({ kind: z.literal("group.remove"), player: guid }),
   z.object({ kind: z.literal("bot.duel_challenge"), bot: guid, target: guid, decision_id: z.string().uuid() }),
+  // v2 F17: RevokeSoulDuel for one cancelled/suspended plan's duel lease (exact lease and native generation).
+  z.object({ kind: z.literal("bot.duel_revoke"), bot: guid, lease_id: uuid, native_generation: z.number().int().positive() }),
   // interrupts: ask the engine for player.give_xp events (off by default).
   z.object({ kind: z.literal("interrupts.config"), give_xp: z.boolean() }),
   // zone_assist: teleport a bot to `near` (a human) + (dx, dy), z and map of the human; never a soul-lease-held body.

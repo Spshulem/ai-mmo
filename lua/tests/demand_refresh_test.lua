@@ -9,7 +9,7 @@ local function load()
     timer=nil;requests={}
     AI_MMO={item_demand={publish=function(actor,item,count)requests[#requests+1]={actor.soul,item,count};return true end},
         native_sessions={ready=true,enrolled=function(id)return id==7 or id==8 end,confirmed=function()return true end},
-        chat_runtime={actor_kind=function()return 'playerbot' end},cached_playerbot_soul=function(actor)return actor.soul end}
+        chat_runtime={MAX_PLAYERS=3200,SCAN_WINDOW=1200,actor_kind=function()return 'playerbot' end},cached_playerbot_soul=function(actor)return actor.soul end}
     assert(loadfile('lua/scripts/19_demand_refresh.lua'))()
 end
 load();assert(timer==nil,'disabled by default')

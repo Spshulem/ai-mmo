@@ -4,6 +4,7 @@ import { AuctionCollectionOfferSchema } from './auction-collection-choice.ts';
 import { AuctionPurchaseOfferSchema } from './auction-purchase.ts';
 import { AuctionPickupOfferSchema } from './auction-pickup.ts';
 import { ChatObservationSchema } from './chat-delivery.ts';
+import { resolveCoreDialect } from '../core-dialect.ts';
 
 export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
@@ -138,3 +139,11 @@ Native execution has not happened yet: describe an accepted action as an attempt
 Do not invent a quest, meeting place, location, agreement, experience or outcome. Use the supplied facts.
 Keep say to one or two brief natural sentences. reason is a short evidence-based summary, not hidden reasoning.
 If no capabilities are offered, talk naturally or explain what is missing, without promising execution.`;
+
+/**
+ * The prompt for the realm. 3.3.5's Warsong queue pops at its configured 5v5; on Forever the team sizes come from
+ * the battleground template, so the Warsong controller states them in the decision context instead.
+ */
+export function authorityPrompt(dialect = resolveCoreDialect().dialect): string {
+  return dialect === 'forever' ? AUTHORITY_PROMPT.replace('until a\n5v5 match starts', 'until a\nmatch starts') : AUTHORITY_PROMPT;
+}

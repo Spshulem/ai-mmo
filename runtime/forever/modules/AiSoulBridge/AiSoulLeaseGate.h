@@ -31,6 +31,7 @@
 #include "AiSoulLeases.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -122,6 +123,11 @@ struct SoulFamilyConfig
 };
 
 SoulFamilyConfig const& FamilyConfig();
+/**
+ * Extra standing-fence classes a family puts on one body (0 = none), applied by the fence sweep on top of soul_fence
+ * to bodies PvP does not own, whether or not soul_fence is enabled (F17: the duel cohort's `social`).
+ */
+void RegisterFenceClasses(std::function<std::uint32_t(Player* body)> classes);
 /** adapter.config action JSON (the whole action object). */
 void ConfigureSoulFamilies(std::string const& configJson);
 /** Every world update (world thread): tick-load window, fence sweep, party absence. */

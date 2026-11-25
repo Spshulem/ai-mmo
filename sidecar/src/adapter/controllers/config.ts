@@ -10,6 +10,7 @@
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../../db.ts";
 import { cohortMembers, lifeCohortSouls, livingWorldCohortSouls } from "../cohort.ts";
+import { soulDuelConfig } from "../duel-cohort.ts";
 import type { Core } from "../protocol.ts";
 import type { Controller } from "../runtime.ts";
 
@@ -58,6 +59,22 @@ export function continuousExecutionEnabled(source: Record<string, string | undef
   return source.AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED === "1";
 }
 
+/**
+ * soul_gathering for the engine (F11): the 3.3.5 realm's AI_MMO_SOUL_GATHERING_ENABLED and the native load gate
+ * AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS (the engine parses it as 3.3.5's LoadLimit does).
+ */
+export function soulGatheringConfig(source: Record<string, string | undefined> = process.env) {
+  const raw = source.AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS;
+  const ms = raw !== undefined && /^[1-9][0-9]{0,15}$/.test(raw) ? Number(raw) : undefined;
+  return { enabled: source.AI_MMO_SOUL_GATHERING_ENABLED === "1", ...(ms !== undefined && ms <= 500 ? { max_tick_ms: ms } : {}) };
+}
+
+/** The standing fence; with soul gathering on, the souls own herb / mining too (PlayerbotV2's `gather` class). */
+export function soulFenceClasses(source: Record<string, string | undefined> = process.env): string[] {
+  const classes = fenceClasses(source.AI_MMO_SOUL_FENCE_CLASSES);
+  return source.AI_MMO_SOUL_GATHERING_ENABLED === "1" && !classes.includes("gather") ? [...classes, "gather"] : classes;
+}
+
 export function partyDepartureEnabled(source: Record<string, string | undefined> = process.env): boolean {
   return continuousExecutionEnabled(source) && source.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED === "1";
 }
@@ -94,12 +111,14 @@ async function configFor(core: Core) {
     ...base,
     cohort_guids: bodies.cohort_guids,
     // 3.3.5 13_continuous_quest_execution.lua fences soul bodies only while continuous execution runs.
-    soul_fence: { enabled: execution, classes: fenceClasses() },
+    soul_fence: { enabled: execution, classes: soulFenceClasses() },
     soul_execution: {
       enabled: execution,
       party_departure: partyDepartureEnabled(),
       party_departure_guids: bodies.party_departure_guids,
     },
+    soul_gathering: soulGatheringConfig(),
+    soul_duel: await soulDuelConfig(),
   };
 }
 

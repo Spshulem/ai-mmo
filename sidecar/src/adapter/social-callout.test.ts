@@ -39,6 +39,8 @@ beforeEach(() => {
   delete process.env.AI_MMO_FIXED_COHORT_SIZE;
   authority = [];
   setCalloutHooks({
+    // Freshness is the F6 quest family's (quest-execution.ts installs it on import); these cases are about the callouts.
+    freshSnapshot: null,
     // soul authority stub: decide, deliver through the witnessed path, report the witness.
     authority: async (_ctx, req) => {
       authority.push(req);

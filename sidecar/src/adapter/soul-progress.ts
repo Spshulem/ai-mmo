@@ -265,7 +265,8 @@ export function describe(ctx: AdapterContext, guid: number): string {
 
 /** The continuous quest hub decorates a completion with its owned lease (F6); default: none. */
 export const questCompletionHooks: {
-  decorate: (ctx: AdapterContext, guid: number, questId: number, payload: Record<string, unknown>, observedAt: number) => void;
+  decorate: (ctx: AdapterContext, guid: number, questId: number, payload: Record<string, unknown>, observedAt: number,
+    event?: EventOf<"player.quest_complete">) => void;
 } = { decorate: () => {} };
 
 function onQuestReward(ctx: AdapterContext, event: EventOf<"player.quest_complete">): void {
@@ -286,7 +287,7 @@ function onQuestReward(ctx: AdapterContext, event: EventOf<"player.quest_complet
     outcome: "completed", evidence_source: "native_quest_reward",
   };
   try {
-    questCompletionHooks.decorate(ctx, p.guid, event.quest_id, payload, occurred);
+    questCompletionHooks.decorate(ctx, p.guid, event.quest_id, payload, occurred, event);
   } catch (err) {
     console.error("[adapter] quest completion decoration failed:", err);
   }

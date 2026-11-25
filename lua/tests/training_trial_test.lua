@@ -7,7 +7,7 @@ function GetPlayersInWorld()return {{soul=8},bot}end
 local function load()
     timer=nil;calls=0;callback=nil
     AI_MMO={native_sessions={ready=true,enrolled=function(id)return id==7 end,confirmed=function()return true end},
-        chat_runtime={actor_kind=function()return 'playerbot'end},cached_playerbot_soul=function(p)return p.soul end,
+        chat_runtime={MAX_PLAYERS=3200,SCAN_WINDOW=1200,actor_kind=function()return 'playerbot'end},cached_playerbot_soul=function(p)return p.soul end,
         craft_training={train=function(p,npc,spell,cap,reserve,cb)
             assert(p==bot and spell==2330 and cap==100 and reserve==50);calls=calls+1
             if eligible then callback=cb;return true end;return false

@@ -116,6 +116,8 @@ configure_worldserver() {
   setkey "$f" Classic.Shop.Enabled 1
   setkey "$f" AccountInstancesPerHour 5
   setkey "$f" PlayerSave.Stats.MinLevel 1
+  # Warsong PvP (F18): the soul's match completion is read from pvpstats_battlegrounds / pvpstats_players.
+  setkey "$f" Battleground.StoreStatistics.Enable 1
 
   mkdir -p "$CONF_D"
   if [ ! -f "$CONF_D/playerbot.conf" ] && [ -f "$CONF_D/playerbot.conf.dist" ]; then
@@ -197,6 +199,12 @@ case "${1:-worldserver}" in
     wait_for_mysql
     ensure_playerbot_shared_db
     update_realmlist_async
+    if [ -z "${AI_MMO_SOUL_NATIVE_CONSENT_IPV4:-}" ]; then
+      AI_MMO_SOUL_NATIVE_CONSENT_IPV4="$(getent ahostsv4 ai-mmo-forever-sidecar 2>/dev/null | awk '{print $1; exit}' || true)"
+      export AI_MMO_SOUL_NATIVE_CONSENT_IPV4
+    fi
+    : "${AI_MMO_SOUL_NATIVE_CONSENT_PORT:=8788}"
+    export AI_MMO_SOUL_NATIVE_CONSENT_PORT
     exec "$ROOT/bin/worldserver" "$@"
     ;;
   bnetserver)

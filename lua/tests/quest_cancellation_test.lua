@@ -32,7 +32,7 @@ function GetPlayersInWorld()return {a,b}end
 local function tick(ms)local copy={};for _,t in ipairs(timers) do copy[#copy+1]=t end;for _,t in ipairs(copy) do if t.ms==ms then t.fn() end end end
 local function setup(value)
     timers={};sent={};intents=0;acks=0;removed=0;mode=value;now=100;released=false;prepared=false;settled=false
-    AI_MMO={chat_runtime={capture=function(p)return p end,resolve=function(p)return p end,actor_kind=function()return 'playerbot' end},
+    AI_MMO={chat_runtime={MAX_PLAYERS=3200,SCAN_WINDOW=1200,capture=function(p)return p end,resolve=function(p)return p end,actor_kind=function()return 'playerbot' end},
       native_sessions={ready=true,boot_id=boot,enrolled=function()return true end,generation=function()return mode=='generation' and 2 or 1 end},
       cached_playerbot_soul=function(p)return p.soul end,json_get_string=function(s,key)return (s or ''):match('"'..key..'"%s*:%s*"([^"]+)"')end,
       sidecar_request_async=function(_,_,_,_,callback)

@@ -47,6 +47,7 @@ SoulFamilyConfig g_config;
 Recovery::WorldTickWindow g_ticks;
 std::uint64_t g_nextFenceSweepMs = 0;
 std::unordered_set<std::uint64_t> g_fenced;   // bots whose fence this module set
+std::vector<std::function<std::uint32_t(Player*)>> g_fenceClasses;   // RegisterFenceClasses
 
 struct NamedClass { std::uint32_t bit; char const* name; };
 constexpr NamedClass kNames[] = {
@@ -84,10 +85,15 @@ void SweepFence()
             continue;
         Player* p = Adapter::Instance().FindPlayer(id);
         bool const want = g_config.fence_enabled && p && Bridge::Instance().IsSoulBot(id) && !PvpProtected(p);
-        if (want)
+        std::uint32_t extra = 0;
+        if (p && !PvpProtected(p))
+            for (auto const& classes : g_fenceClasses)
+                extra |= classes(p);
+        std::uint32_t const mask = ((want ? g_config.fence_mask : 0u) | extra) & ~SoulClass::kMotor;
+        if (mask)
         {
-            if (ai->soul_lease().fence() != g_config.fence_mask)
-                ai->soul_lease().set_fence(g_config.fence_mask);
+            if (ai->soul_lease().fence() != mask)
+                ai->soul_lease().set_fence(mask);
             fenced.insert(id);
         }
         else if (g_fenced.count(id) && ai->soul_lease().fence())
@@ -217,6 +223,11 @@ std::optional<LeaseOutcome> SoulHeldLease::Terminal(std::string phase, std::stri
 {
     DropHold();
     return LeaseOutcome{ std::move(phase), true, std::move(reason), std::move(receiptJson) };
+}
+
+void RegisterFenceClasses(std::function<std::uint32_t(Player* body)> classes)
+{
+    g_fenceClasses.push_back(std::move(classes));
 }
 
 SoulFamilyConfig const& FamilyConfig()
