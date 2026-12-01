@@ -46,6 +46,7 @@ source = r'''
 #include <map>
 #include <optional>
 #include <sstream>
+#include <type_traits>
 #include <variant>
 #include <vector>
 constexpr int LANG_UNIVERSAL=0;
@@ -112,14 +113,21 @@ struct Spell{
  SpellInfo const* GetSpellInfo()const{return info;}bool IsTriggered()const{return triggered;}
  uint64_t AiMmoCreatedSteady()const{return created;}
 };
-using Value=std::variant<std::string,uint64_t,Player*>;
+using Value=std::variant<std::string,uint64_t,double,Player*>;
 struct lua_State{std::map<int,Value> args;std::string snapshot,pendingText;double observed=0;bool result=false,text=false;int nils=0,tables=0;
  std::map<std::string,std::string> strings;std::map<std::string,double> numbers;};
 void lua_pushnil(lua_State* l){++l->nils;}void lua_pushnumber(lua_State* l,double n){l->observed=n;l->text=false;}
 void lua_newtable(lua_State* l){++l->tables;}void lua_pushstring(lua_State* l,char const* s){l->pendingText=s;l->text=true;}
 void lua_setfield(lua_State* l,int,char const* key){if(l->text)l->strings[key]=l->pendingText;else l->numbers[key]=l->observed;}
 namespace ALE{
- template<class T>T CHECKVAL(lua_State* l,int i){return std::get<T>(l->args.at(i));}
+ template<class T>T CHECKVAL(lua_State* l,int i){
+  auto const& value=l->args.at(i);
+  if constexpr(std::is_same_v<T,double>){
+   if(auto* number=std::get_if<double>(&value))return *number;
+   if(auto* integer=std::get_if<uint64_t>(&value))return static_cast<double>(*integer);
+  }
+  return std::get<T>(value);
+ }
  template<class T>T* CHECKOBJ(lua_State* l,int i){return std::get<T*>(l->args.at(i));}
  void Push(lua_State* l,bool v){l->result=v;}void Push(lua_State* l,std::string const& v){l->snapshot=v;}
 }
