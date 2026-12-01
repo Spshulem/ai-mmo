@@ -24,7 +24,7 @@
   "dependencies": {
     "@hono/zod-validator": "0.7.6",
     "dotenv": "^16.4.5",
-    "hono": "^4.13.11",
+    "hono": "^4.13.16",
     "mysql2": "^3.24.3",
     "openai": "6.49.0",
     "zod": "4.6.6"
