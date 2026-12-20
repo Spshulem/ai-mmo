@@ -314,6 +314,23 @@ public:
     }
     bool AllowsAcceptance() const {return current && current->acquire && !acceptanceUsed;}
     void Accepted() {acceptanceUsed=true;}
+    // Release a rewarded quest's active slot so the actor can admit subsequent quests while keeping seen anti-replay.
+    bool Complete(Request const& r)
+    {
+        if(!current || current->commitment!=r.commitment || current->quest!=r.quest ||
+            current->group!=r.group || current->expires!=r.expires || current->acquire!=r.acquire) return false;
+        retirementReasons.emplace(r.commitment,"quest_rewarded");
+        current.reset();
+        return true;
+    }
+    // Retire any expired active lease even if the focus pointer was already cleared.
+    bool RetireAnyExpired(uint64_t now)
+    {
+        if(!current || now<current->expires) return false;
+        retirementReasons.emplace(current->commitment,"lease_expired");
+        current.reset();
+        return true;
+    }
     // Keep seen receipts: retiring an expired owner must not permit replay.
     bool RetireExpired(uint64_t now,uint64_t quest,uint64_t group,std::string const& owner)
     {

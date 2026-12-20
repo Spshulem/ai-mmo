@@ -106,6 +106,23 @@ async function startedMsFor(bootId: string, now: number): Promise<number> {
   return now;
 }
 
+interface SeqRow extends RowDataPacket {
+  max_seq: number | string | null;
+}
+
+async function maxSequenceFor(bootId: string): Promise<number> {
+  try {
+    const [rows] = await pool().execute<SeqRow[]>(
+      "SELECT COALESCE(MAX(sequence_number), 0) AS max_seq FROM soul_native_actor_session WHERE boot_id=?",
+      [bootId]
+    );
+    const n = Number(rows[0]?.max_seq ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function backoff(attempts: number): number {
   return Math.min(2 ** Math.min(attempts, 6), 60) * 1000;
 }
@@ -118,6 +135,16 @@ function registerBoot(ctx: AdapterContext, st: SessionsState): void {
     let ok = false;
     try {
       const started = await startedMsFor(boot, bg.now());
+      const floorSeq = await maxSequenceFor(boot);
+      if (st.bootId === boot && floorSeq > st.sequence) {
+        st.sequence = floorSeq;
+        for (const [soul, ev] of st.pending) {
+          if (ev.boot_id === boot && ev.sequence_number <= st.sequence) {
+            st.sequence += 1;
+            st.pending.set(soul, { ...ev, sequence_number: st.sequence });
+          }
+        }
+      }
       st.sends += 1;
       const res = await callRoute(featureRoutes.livingWorld, "/native/boot", { boot_id: boot, started_ms: started });
       st.lastStatus = res.status;

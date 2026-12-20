@@ -111,7 +111,9 @@ async function configFor(core: Core) {
     ...base,
     cohort_guids: bodies.cohort_guids,
     // 3.3.5 13_continuous_quest_execution.lua fences soul bodies only while continuous execution runs.
-    soul_fence: { enabled: execution, classes: soulFenceClasses() },
+    soul_fence: process.env.AI_MMO_SOUL_FENCE_CLASSES?.trim().toLowerCase() === "none"
+      ? { enabled: false, classes: [] }
+      : { enabled: execution, classes: soulFenceClasses() },
     soul_execution: {
       enabled: execution,
       party_departure: partyDepartureEnabled(),

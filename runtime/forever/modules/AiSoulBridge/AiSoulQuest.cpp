@@ -795,6 +795,8 @@ private:
         if (b.focus.quest && b.focus.ledger && b.focus.request &&
             b.activity.RetireExpired(now, b.focus.quest, b.focus.request->group, b.focus.commitment))
             ClearFocus(p, b);
+        else if (!b.focus.quest && b.activity.RetireAnyExpired(now))
+            ClearFocus(p, b);
         if (b.focus.quest && FocusLive(p, b) && (b.focus.commitment != commitment_ || b.focus.quest != quest_))
             return Denied("commitment_held");
         // A new soul-approved lease may finish an unrewarded quest after an earlier attempt expired; acquisition needs a
@@ -866,8 +868,10 @@ private:
         Observe(p, b, *call.lease_id);
         if (p->GetQuestRewardStatus(quest_))
         {
+            std::string receipt = Receipt(p, b, r);
+            b.activity.Complete(r);
             ClearFocus(p, b, *call.lease_id);
-            return Terminal("completed", "quest_rewarded", Receipt(p, b, r));
+            return Terminal("completed", "quest_rewarded", std::move(receipt));
         }
         bool const owned = b.focus.holder == *call.lease_id && FocusLive(p, b);
         QuestStatus const status = p->GetQuestStatus(quest_);

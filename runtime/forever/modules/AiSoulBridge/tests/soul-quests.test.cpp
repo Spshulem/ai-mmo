@@ -360,6 +360,28 @@ void QuestFocus()
 
 } // namespace
 
+void CompleteReleasesNextAdmit()
+{
+    QuestActivity::Lease lease;
+    auto r1 = QuestFamily::ActivityRequest(false, "11111111-1111-4111-8111-111111111111", 13, 0, 100000);
+    auto r2 = QuestFamily::ActivityRequest(false, "22222222-2222-4222-8222-222222222222", 890, 0, 200000);
+    assert(r1 && r2);
+    assert(lease.Admit(*r1, 1000, true, 13, 0, r1->commitment));
+    assert(std::string(lease.Observe(*r1)) == "admitted");
+    // Before completion, second quest is blocked.
+    assert(!lease.Admit(*r2, 2000, true, 890, 0, r2->commitment));
+    // Completing r1 releases the active slot while preserving anti-replay on r1.
+    assert(lease.Complete(*r1));
+    assert(!lease.Admit(*r1, 2000, true, 13, 0, r1->commitment));
+    assert(lease.Admit(*r2, 2000, true, 890, 0, r2->commitment));
+    assert(std::string(lease.Observe(*r2)) == "admitted");
+    // Belt-and-suspenders: RetireAnyExpired clears an expired active lease even without focus pointer.
+    assert(!lease.RetireAnyExpired(199999));
+    assert(lease.RetireAnyExpired(200000));
+    auto r3 = QuestFamily::ActivityRequest(false, "33333333-3333-4333-8333-333333333333", 892, 0, 300000);
+    assert(r3 && lease.Admit(*r3, 200001, true, 892, 0, r3->commitment));
+}
+
 int main()
 {
     QuestAcquisition();
@@ -368,6 +390,7 @@ int main()
     OwnedTarget();
     ForeverGlue();
     QuestFocus();
+    CompleteReleasesNextAdmit();
     std::cout << "soul-quests: all tests passed\n";
     return 0;
 }
