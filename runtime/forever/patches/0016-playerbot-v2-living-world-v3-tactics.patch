@@ -1,0 +1,336 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.h b/src/modules/PlayerbotV2/Bot/BotAI.h
+--- a/src/modules/PlayerbotV2/Bot/BotAI.h
++++ b/src/modules/PlayerbotV2/Bot/BotAI.h
+@@ -4889,6 +4889,65 @@
+         SellPriceMemo& m = sell_price_memo_[entry];
+         m.external_bias_pct = int16(std::clamp<int32>(pct, -50, 50));
+     }
++
++    // Living World v3.1: online-adapted tactical knobs (bounded, human-fair ranges; atomic for worker/world thread safety).
++    void set_tactics(uint8 risk_tol, uint8 opener_aggr, uint8 flee_hp_pct, uint8 health_pot_pct,
++                     uint8 mana_pot_pct, uint8 pull_recovery_pct, int8 skill_pace_bonus_pct)
++    {
++        uint8 const rt = std::min<uint8>(risk_tol, 3u);
++        uint8 const ag = std::min<uint8>(opener_aggr, 3u);
++        tactics_risk_tol_.store(rt, std::memory_order_relaxed);
++        tactics_opener_aggr_.store(ag, std::memory_order_relaxed);
++        tactics_flee_hp_pct_.store(flee_hp_pct == 0 ? 0u : std::clamp<uint8>(flee_hp_pct, 12u, 55u), std::memory_order_relaxed);
++        tactics_health_pot_pct_.store(health_pot_pct == 0 ? 0u : std::clamp<uint8>(health_pot_pct, 15u, 60u), std::memory_order_relaxed);
++        tactics_mana_pot_pct_.store(mana_pot_pct == 0 ? 0u : std::clamp<uint8>(mana_pot_pct, 10u, 50u), std::memory_order_relaxed);
++        tactics_pull_recovery_pct_.store(pull_recovery_pct == 0 ? 0u : std::clamp<uint8>(pull_recovery_pct, 40u, 92u), std::memory_order_relaxed);
++        tactics_skill_pace_bonus_pct_.store(std::clamp<int8>(skill_pace_bonus_pct, int8(-12), int8(12)), std::memory_order_relaxed);
++        tactics_set_.store(true, std::memory_order_relaxed);
++        personality_.risk_tolerance = static_cast<RiskTolerance>(rt);
++        personality_.aggression     = static_cast<Aggression>(ag);
++    }
++    bool  tactics_set() const { return tactics_set_.load(std::memory_order_relaxed); }
++    uint8 tactics_risk_tolerance() const { return tactics_set() ? tactics_risk_tol_.load(std::memory_order_relaxed) : static_cast<uint8>(personality_.risk_tolerance); }
++    uint8 tactics_opener_aggression() const { return tactics_set() ? tactics_opener_aggr_.load(std::memory_order_relaxed) : static_cast<uint8>(personality_.aggression); }
++    uint8 tactics_flee_hp_pct() const { return tactics_flee_hp_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_health_pot_pct() const { return tactics_health_pot_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_mana_pot_pct() const { return tactics_mana_pot_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_pull_recovery_pct() const { return tactics_pull_recovery_pct_.load(std::memory_order_relaxed); }
++    int8  tactics_skill_pace_bonus_pct() const { return tactics_skill_pace_bonus_pct_.load(std::memory_order_relaxed); }
++
++    // Living World v3.1: real live combat outcome counters (world thread / worker thread safe).
++    void note_pve_kill(bool is_boss)
++    {
++        stat_pve_kills_.fetch_add(1u, std::memory_order_relaxed);
++        if (is_boss) stat_boss_kills_.fetch_add(1u, std::memory_order_relaxed);
++        uint32 const s = stat_combat_streak_.fetch_add(1u, std::memory_order_relaxed) + 1u;
++        uint32 best = stat_best_streak_.load(std::memory_order_relaxed);
++        while (s > best && !stat_best_streak_.compare_exchange_weak(best, s, std::memory_order_relaxed)) {}
++    }
++    void note_pvp_kill()
++    {
++        stat_pvp_kills_.fetch_add(1u, std::memory_order_relaxed);
++        uint32 const s = stat_combat_streak_.fetch_add(1u, std::memory_order_relaxed) + 1u;
++        uint32 best = stat_best_streak_.load(std::memory_order_relaxed);
++        while (s > best && !stat_best_streak_.compare_exchange_weak(best, s, std::memory_order_relaxed)) {}
++    }
++    void note_combat_death()
++    {
++        stat_deaths_.fetch_add(1u, std::memory_order_relaxed);
++        stat_combat_streak_.store(0u, std::memory_order_relaxed);
++    }
++    void note_flee_save()   { stat_flee_saves_.fetch_add(1u, std::memory_order_relaxed); }
++    void note_potion_used() { stat_potions_used_.fetch_add(1u, std::memory_order_relaxed); }
++
++    uint32 stat_pve_kills()     const { return stat_pve_kills_.load(std::memory_order_relaxed); }
++    uint32 stat_boss_kills()    const { return stat_boss_kills_.load(std::memory_order_relaxed); }
++    uint32 stat_pvp_kills()     const { return stat_pvp_kills_.load(std::memory_order_relaxed); }
++    uint32 stat_deaths()        const { return stat_deaths_.load(std::memory_order_relaxed); }
++    uint32 stat_flee_saves()    const { return stat_flee_saves_.load(std::memory_order_relaxed); }
++    uint32 stat_potions_used()  const { return stat_potions_used_.load(std::memory_order_relaxed); }
++    uint32 stat_combat_streak() const { return stat_combat_streak_.load(std::memory_order_relaxed); }
++    uint32 stat_best_streak()   const { return stat_best_streak_.load(std::memory_order_relaxed); }
+     // Fold a previous-listing outcome into the streak. `expired_unsold` is true
+     // when an owned listing of this entry expired with no bidder; false means
+     // it cleared (sold or no longer present). No-op if we never listed it.
+@@ -5081,6 +5140,22 @@
+     // inventory; the AhPostItem 5-min retry lockout limits churn so this map
+     // stays small (a few dozen entries at most over a bot's lifetime).
+     std::unordered_map<uint32, SellPriceMemo> sell_price_memo_;
++    std::atomic<bool>   tactics_set_{false};
++    std::atomic<uint8>  tactics_risk_tol_{2};
++    std::atomic<uint8>  tactics_opener_aggr_{2};
++    std::atomic<uint8>  tactics_flee_hp_pct_{0};
++    std::atomic<uint8>  tactics_health_pot_pct_{0};
++    std::atomic<uint8>  tactics_mana_pot_pct_{0};
++    std::atomic<uint8>  tactics_pull_recovery_pct_{0};
++    std::atomic<int8>   tactics_skill_pace_bonus_pct_{0};
++    std::atomic<uint32> stat_pve_kills_{0};
++    std::atomic<uint32> stat_boss_kills_{0};
++    std::atomic<uint32> stat_pvp_kills_{0};
++    std::atomic<uint32> stat_deaths_{0};
++    std::atomic<uint32> stat_flee_saves_{0};
++    std::atomic<uint32> stat_potions_used_{0};
++    std::atomic<uint32> stat_combat_streak_{0};
++    std::atomic<uint32> stat_best_streak_{0};
+     // Pet-summon backoff. When MaintainPet keeps casting Call Pet / Raise
+     // Dead but the bot stays petless (no tamed pet in stable, etc.), the
+     // rule re-emits every tick and dispatch never reaches movement /
+diff --git a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
+--- a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
++++ b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
+@@ -1389,10 +1389,11 @@
+     return {};
+ }
+ 
+-uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g)
++uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g, int32 threshold_pct_override)
+ {
+     int32 const hp = s.hp_pct();
+-    if (hp > kCombatHealthItemPct || hp <= 0 || s.is_casting() || !ConsumablesAllowed(s))
++    int32 const thr = threshold_pct_override > 0 ? std::clamp<int32>(threshold_pct_override, 15, 60) : kCombatHealthItemPct;
++    if (hp > thr || hp <= 0 || s.is_casting() || !ConsumablesAllowed(s))
+         return 0;
+     // A heal is about to land: keep the item unless the bot is critical.
+     if (hp > 20 && HealIncoming(s, g))
+@@ -1404,19 +1405,17 @@
+     return BestConsumable(s, ConsumableKind::HealingPotion);
+ }
+ 
+-uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g, bool while_casting)
++uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g, bool while_casting, int32 threshold_pct_override)
+ {
+     if (s.max_power(POWER_MANA) <= 0 || (s.is_casting() && !while_casting) || !ConsumablesAllowed(s))
+         return 0;
+     int32 const mana = s.power_pct(POWER_MANA);
+     // A healer in a boss fight, or in any fight of a raid (the trash packs
+     // run for minutes), drinks early (its mana is the raid's health);
+-    // everyone else at 20%.
++    // everyone else at 20% (or adapted per-bot mana_pot_pct).
+     bool const raid_healer = g && IsGroupHealer(s, g) && (BossFight(s) || s.is_in_raid());
+-    // A raid healer uses an item whenever it is ready and the restore fits in what the pool is missing: the items are limited by their
+-    // 2-minute cooldown, not by stock, and a bot that waits for 35% fires them late (MC Geddon n8 run 3: potion and rune both at 33% about
+-    // 60 s in, the next ones ready at 180 s, the kill at 159 s, four healers dry for the last 30 s).
+-    int32 const ceiling = raid_healer ? kHealerManaItemCeilingPct : 20;
++    int32 const learned_mana_thr = threshold_pct_override > 0 ? std::clamp<int32>(threshold_pct_override, 10, 50) : 20;
++    int32 const ceiling = raid_healer ? std::max<int32>(kHealerManaItemCeilingPct, learned_mana_thr) : learned_mana_thr;
+     if (mana > ceiling)
+         return 0;
+     if (CombatConsumableUsedRecently(s))
+diff --git a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h
+--- a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h
++++ b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h
+@@ -424,7 +424,7 @@
+ // In-combat emergency heal item (the owner's UsePotionsStrategy): at 30% health
+ // or below, healthstone first, then a healing potion; kept while a heal is
+ // about to land unless the bot is at 20% or below. 0 = nothing to use.
+-uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g);
++uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g, int32 threshold_pct_override = 0);
+ 
+ // In-combat mana item: at 20% mana or below (a group healer in a boss fight,
+ // BossFight: 35%), a conjured mana gem, then a mana potion, then a Dark /
+@@ -432,7 +432,7 @@
+ // cooldown and the runes' own cooldown are read separately per item (an item
+ // on cooldown is skipped), so a healer drinks a potion and later a rune.
+ // <while_casting> asks whether an item would be due if no cast were running (the mana break: the caster stops starting casts).
+-uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g = nullptr, bool while_casting = false);
++uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g = nullptr, bool while_casting = false, int32 threshold_pct_override = 0);
+ 
+ // Health % at or below which PickCombatHealthItem uses an item.
+ constexpr int32 kCombatHealthItemPct = 30;
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+@@ -592,14 +592,19 @@
+ 
+ static IdleConsumeThresholds GetIdleConsumeThresholds(BotAI const& ai)
+ {
+-    switch (ai.personality().risk_tolerance)
++    IdleConsumeThresholds t{60, 50, 30};
++    switch (static_cast<RiskTolerance>(ai.tactics_risk_tolerance()))
+     {
+-        case RiskTolerance::Cautious: return {90, 70, 50};
+-        case RiskTolerance::Careful:  return {75, 60, 40};
+-        case RiskTolerance::Normal:   return {60, 50, 30};
+-        case RiskTolerance::Reckless: return {40, 30, 15};
++        case RiskTolerance::Cautious: t = {90, 70, 50}; break;
++        case RiskTolerance::Careful:  t = {75, 60, 40}; break;
++        case RiskTolerance::Normal:   t = {60, 50, 30}; break;
++        case RiskTolerance::Reckless: t = {40, 30, 15}; break;
+     }
+-    return {60, 50, 30};
++    if (uint8 const rec = ai.tactics_pull_recovery_pct(); rec > 0)
++        t.food_floor = int32(std::clamp<uint8>(rec, 40u, 92u));
++    if (uint8 const hpot = ai.tactics_health_pot_pct(); hpot > 0)
++        t.potion_below = int32(std::clamp<uint8>(hpot, 15u, 60u));
++    return t;
+ }
+ 
+ // OOC eat / drink to top off HP / mana between pulls (the owner's
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp b/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp
+@@ -148,12 +148,13 @@
+ // mid-cast (a healer finishes its heal first), at most one combat consumable
+ // per 2.5 s, and only items off cooldown, so a potion on its shared cooldown
+ // never blocks the rotation. Returns true if an item was emitted.
+-bool MaybeUseSurvivalItem(BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
++bool MaybeUseSurvivalItem(BotAI& ai, BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
+ {
+-    uint32 const item = Classic::PickCombatHealthItem(s, g);
++    uint32 const item = Classic::PickCombatHealthItem(s, g, int32(ai.tactics_health_pot_pct()));
+     if (!item)
+         return false;
+     emit.emit(UseItemByEntryIntent{item, ObjectGuid::Empty});
++    ai.note_potion_used();
+     Classic::NoteConsumableUse(s, item, Classic::IsHealthstoneItem(item) ? "healthstone" : "healing potion");
+     return true;
+ }
+@@ -522,14 +523,13 @@
+ // a boss fight: 35%) a conjured mana gem, then the best mana potion for the
+ // level, then a Dark / Demonic Rune. Same cast / spacing / cooldown gates as
+ // the healing item above.
+-bool MaybeUseManaPotion(BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
++bool MaybeUseManaPotion(BotAI& ai, BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
+ {
+-    uint32 const item = Classic::PickCombatManaItem(s, &g);
++    int32 const mana_ov = int32(ai.tactics_mana_pot_pct());
++    uint32 const item = Classic::PickCombatManaItem(s, &g, false, mana_ov);
+     if (!item)
+     {
+-        // Due but a cast is running: a healer chaining heals has no idle tick, so stop it starting the next cast. The item goes out
+-        // on the tick after this cast ends.
+-        if (s.is_casting() && Classic::PickCombatManaItem(s, &g, /*while_casting=*/true))
++        if (s.is_casting() && Classic::PickCombatManaItem(s, &g, /*while_casting=*/true, mana_ov))
+             emit.hold_casts_for_mana_item();
+         else
+             Classic::NoteManaItemRefused(s);
+@@ -537,6 +537,7 @@
+     }
+     emit.end_mana_break();
+     emit.emit(UseItemByEntryIntent{item, ObjectGuid::Empty});
++    ai.note_potion_used();
+     Classic::NoteConsumableUse(s, item, "mana item");
+     return true;
+ }
+@@ -1868,9 +1869,12 @@
+             case CLASS_WARRIOR: case CLASS_PALADIN: thr = 25; break;
+             default: thr = 30; break;
+         }
++        uint8 const learned_flee = ai.tactics_flee_hp_pct();
++        if (learned_flee > 0)
++            thr = int32(std::clamp<uint8>(learned_flee, 12u, 55u));
+         bool const heals = (s.cls() == CLASS_PRIEST || s.cls() == CLASS_PALADIN || s.cls() == CLASS_DRUID ||
+                             s.cls() == CLASS_SHAMAN) && s.power_pct(POWER_MANA) >= 20 && n == 1;
+-        if (heals) thr = std::min(thr, 15);
++        if (heals && learned_flee == 0) thr = std::min(thr, 15);
+         if (s.hp_pct() > thr) return false;
+         if (max_hp_pct <= 25) return false;   // it is about to die: finish it
+         // A paladin's Lay on Hands is the survival tool: heal to full and fight on.
+@@ -1898,6 +1902,8 @@
+                 SoloFleeClock& c = g_solo_flee[key];
+                 c.active = false; c.last_end_ms = now;
+             }
++            if (s.is_alive() && !any_near25)
++                ai.note_flee_save();
+             TC_LOG_INFO("playerbot.v2", "[solo_flee] {} ends after {:.1f}s hp={}% attackers_near={}",
+                 s.name(), ran / 1000.f, s.hp_pct(), int(any_near25));
+             return false;
+@@ -2456,7 +2462,7 @@
+     // healthstone until it arrived. It also goes out ahead of a raid move
+     // (a bot running out of Inferno still uses its healthstone). Without a
+     // move it still consumes the tick at its old place below.
+-    const bool survival_item_used = MaybeUseSurvivalItem(snapshot, group, emit);
++    const bool survival_item_used = MaybeUseSurvivalItem(ai, snapshot, group, emit);
+ 
+     // The raid's resistance potion goes out the same way: alongside any raid move, not after it. It sat below the raid dispatch, which
+     // returns on every tick a bot has a move, a wait or a job, so only the bots the raid left idle ever drank it (Geddon, MC 2026-10-13:
+@@ -4010,7 +4016,7 @@
+ 
+     // Mana refill for low-mana casters. Shares the potion CD with the
+     // healing potion above; one will block the other in the API layer.
+-    if (MaybeUseManaPotion(snapshot, group, emit)) return;
++    if (MaybeUseManaPotion(ai, snapshot, group, emit)) return;
+ 
+     // Defensive racial — Stoneform-style debuff clears.
+     if (MaybeUseDefensiveRacial(snapshot, emit)) return;
+diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -773,13 +773,20 @@
+ // applied core-side to this bot's cast time and GCD (API::set_cast_speed_multiplier).
+ // Rewritten only when the value changes, and logged once per change. World thread
+ // (post-barrier publish pass).
+-void UpdateCastSpeed(Player* p, BotSnapshot const& snap, ConfigReader::CastPacing const& cfg)
++void UpdateCastSpeed(Player* p, BotAI const* ai, BotSnapshot const& snap, ConfigReader::CastPacing const& cfg)
+ {
+     if (!p)
+         return;
+     BotSnapshotView const view(snap);
+     CastContext const ctx = ClassifyCastContext(view);
+-    float const want = CastSpeedMultiplier(cfg, ctx, snap.guid);
++    float want = CastSpeedMultiplier(cfg, ctx, snap.guid);
++    if (cfg.enabled && ai && ai->tactics_skill_pace_bonus_pct() != 0)
++    {
++        int32 const base_pct = int32(std::lround(want * 100.0f));
++        int32 const adj_pct = std::clamp<int32>(base_pct + int32(ai->tactics_skill_pace_bonus_pct()),
++                                                int32(cfg.min_pct), int32(cfg.max_pct));
++        want = float(adj_pct) / 100.0f;
++    }
+     API api(p);
+     if (api.cast_speed_multiplier() == want)
+         return;
+@@ -2536,7 +2543,7 @@
+             t_group_build_ms += getMSTimeDiff(group_t0, getMSTime());
+ 
+             UpdateTankThreatMultiplier(id, p, bs.ai, *snap, threat_cfg);
+-            UpdateCastSpeed(p, *snap, cast_pacing_cfg);
++            UpdateCastSpeed(p, bs.ai, *snap, cast_pacing_cfg);
+             UpdatePvpFloor(id, p, *snap, pvp_floor_ms, total);
+ 
+             pub.publish(id, std::move(snap));
+@@ -3617,6 +3624,15 @@
+         {
+             const uint32 now = GameTime::GetGameTimeMS();
+             vai->set_died_at_ms(now ? now : 1u);
++            vai->note_combat_death();
++        }
++        if (killer && killer != vp)
++        {
++            if (Player* kp = killer->GetCharmerOrOwnerPlayerOrPlayerItself(); kp && kp != vp)
++            {
++                if (BotAI* kai = Services::Registry().ai(kp->GetGUID().GetCounter()))
++                    kai->note_pvp_kill();
++            }
+         }
+         // Open-world deaths by a creature feed the hotspot map (quest pursuit avoids places that keep killing peers).
+         if (vai && killer && killer != vp && killer->GetTypeId() == TYPEID_UNIT && vp->GetMap() && !vp->GetMap()->IsDungeon()
+@@ -3658,11 +3674,14 @@
+     if (tap.empty()) return;
+     auto& reg = Services::Registry();
+     const ObjectGuid corpse_guid = c->GetGUID();
++    bool const is_boss_kill = c && (c->IsDungeonBoss() || c->isWorldBoss());
+     for (ObjectGuid const& guid : tap)
+     {
+         if (!guid.IsPlayer()) continue;
+         const BotId id = guid.GetCounter();
+         if (!reg.has(id)) continue;
++        if (BotAI* tai = reg.ai(id))
++            tai->note_pve_kill(is_boss_kill);
+         // Queue the corpse onto the bot's pending-loot list. State_Idle
+         // walks the bot to the closest entry and emits a LootIntent each
+         // tick; the entry is popped on success. The push helper is mutex-
