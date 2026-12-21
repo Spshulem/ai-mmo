@@ -20,6 +20,12 @@ interface V3RuntimeState {
   lastMarketMs: number;
   lastSummaryBucket: number;
   steppingSinceMs: number;
+  bgQueueTimes: number[];
+  dungeonLaunchTimes: number[];
+  botBgCooldown: Map<number, number>;
+  botDungeonCooldown: Map<number, number>;
+  bgThrottled: number;
+  dungeonThrottled: number;
   decisions: number;
   httpDecisions: number;
   outcomesSent: number;
@@ -41,6 +47,12 @@ const BOTS_PER_TICK = 60;
 const STEP_CONCURRENCY = 8;
 const STEP_STALE_LOCK_MS = 25_000;
 const MARKET_SCAN_MS = 15_000;
+const MAX_ACTIVE_PVP_BOTS = 36;
+const MAX_BG_QUEUES_PER_MIN = 3;
+const MAX_ACTIVE_DUNGEON_BOTS = 50;
+const MAX_DUNGEON_LAUNCHES_PER_MIN = 2;
+const BOT_BG_COOLDOWN_MS = 300_000;
+const BOT_DUNGEON_COOLDOWN_MS = 300_000;
 
 export function livingWorldV3Enabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.AI_MMO_LIVING_WORLD_V3 === "1";
@@ -57,6 +69,12 @@ function getState(ctx: AdapterContext): V3RuntimeState {
     lastMarketMs: 0,
     lastSummaryBucket: 0,
     steppingSinceMs: 0,
+    bgQueueTimes: [],
+    dungeonLaunchTimes: [],
+    botBgCooldown: new Map(),
+    botDungeonCooldown: new Map(),
+    bgThrottled: 0,
+    dungeonThrottled: 0,
     decisions: 0,
     httpDecisions: 0,
     outcomesSent: 0,
@@ -187,16 +205,36 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
       if (intent.xp_lock !== undefined) life.xpLocked = intent.xp_lock;
     }
   } else if (intent.kind === "pvp_queue") {
-    const r = await acked(ctx, { kind: "v3.pvp_queue", bot: guid, bg_type: intent.bg_type });
-    if (r?.ok) {
-      st.bgQueues += 1;
-      life.lastActionLabel = `queued for ${intent.bg_name}`;
+    const botsNow = worldView(ctx).current.bots;
+    const activePvp = botsNow.filter((b) => b.in_battleground || b.in_bg_queue || b.bg_queued).length;
+    st.bgQueueTimes = st.bgQueueTimes.filter((t) => now - t < 60_000);
+    const botCd = st.botBgCooldown.get(guid) ?? 0;
+    if (activePvp >= MAX_ACTIVE_PVP_BOTS || st.bgQueueTimes.length >= MAX_BG_QUEUES_PER_MIN || now - botCd < BOT_BG_COOLDOWN_MS) {
+      st.bgThrottled += 1;
+    } else {
+      st.bgQueueTimes.push(now);
+      st.botBgCooldown.set(guid, now);
+      const r = await acked(ctx, { kind: "v3.pvp_queue", bot: guid, bg_type: intent.bg_type });
+      if (r?.ok) {
+        st.bgQueues += 1;
+        life.lastActionLabel = `queued for ${intent.bg_name}`;
+      }
     }
   } else if (intent.kind === "instance_launch") {
-    const r = await acked(ctx, { kind: "v3.instance_launch", bot: guid, activity: intent.activity });
-    if (r?.ok) {
-      st.dungeonLaunches += 1;
-      life.lastActionLabel = `launched ${intent.dungeon_name}`;
+    const botsNow = worldView(ctx).current.bots;
+    const activeDungeon = botsNow.filter((b) => b.in_dungeon).length;
+    st.dungeonLaunchTimes = st.dungeonLaunchTimes.filter((t) => now - t < 60_000);
+    const botCd = st.botDungeonCooldown.get(guid) ?? 0;
+    if (activeDungeon >= MAX_ACTIVE_DUNGEON_BOTS || st.dungeonLaunchTimes.length >= MAX_DUNGEON_LAUNCHES_PER_MIN || now - botCd < BOT_DUNGEON_COOLDOWN_MS) {
+      st.dungeonThrottled += 1;
+    } else {
+      st.dungeonLaunchTimes.push(now);
+      st.botDungeonCooldown.set(guid, now);
+      const r = await acked(ctx, { kind: "v3.instance_launch", bot: guid, activity: intent.activity });
+      if (r?.ok) {
+        st.dungeonLaunches += 1;
+        life.lastActionLabel = `launched ${intent.dungeon_name}`;
+      }
     }
   } else if (intent.kind === "market_bias") {
     const r = await acked(ctx, { kind: "v3.market_bias", bot: guid, item_entry: intent.item_entry, bias_pct: intent.bias_pct });
@@ -264,7 +302,7 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
           st.lastSummaryBucket = bucket;
           const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
           console.log(
-            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches} bg=${st.bgQueues} ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} avg_ms=${avgMs}`,
+            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} avg_ms=${avgMs}`,
           );
         }
       } finally {
