@@ -1,4 +1,10 @@
-// Living World v3: universal, open-ended character life types (model-agnostic).
+// Living World v3 shared types — strictly model-agnostic (zero proprietary internals).
+
+export interface ProfessionSkill {
+  skill_id: number;
+  value: number;
+  max: number;
+}
 
 export interface EligibleDungeon {
   activity: number;
@@ -9,18 +15,7 @@ export interface EligibleDungeon {
   name: string;
 }
 
-export interface EligibleBg {
-  bg_type: number;
-  name: string;
-}
-
-export interface ProfessionSkill {
-  skill_id: number;
-  value: number;
-  max: number;
-}
-
-export interface NearbyPlayer {
+export interface NearbyPlayerV3 {
   guid: number;
   name: string;
   level: number;
@@ -28,16 +23,43 @@ export interface NearbyPlayer {
   dist: number;
 }
 
+export interface CombatStatsV3 {
+  pve_kills: number;
+  boss_kills: number;
+  pvp_kills: number;
+  deaths: number;
+  flee_saves: number;
+  potions_used: number;
+  combat_streak: number;
+  best_streak: number;
+}
+
+export interface TacticsV3 {
+  stance?: string;
+  stance_id?: number;
+  risk_tolerance: number;
+  opener_aggression: number;
+  flee_hp_pct: number;
+  health_pot_pct: number;
+  mana_pot_pct: number;
+  pull_recovery_pct: number;
+  skill_pace_bonus_pct: number;
+  predicted_reward?: number;
+  epistemic_sigma?: number;
+  encounters?: number;
+}
+
 export interface BodyV3State {
   guid: number;
   name: string;
   level: number;
+  xp: number;
+  xp_next: number;
+  xp_locked: boolean;
   class_id: number;
   race_id: number;
-  team: "alliance" | "horde";
-  xp: number;
-  xp_locked: boolean;
   gold_copper: number;
+  bag_free: number;
   map: number;
   zone: number;
   area: number;
@@ -46,6 +68,8 @@ export interface BodyV3State {
   z: number;
   alive: boolean;
   in_combat: boolean;
+  hp_pct?: number;
+  mana_pct?: number;
   in_bg: boolean;
   in_bg_queue: boolean;
   in_dungeon: boolean;
@@ -57,36 +81,47 @@ export interface BodyV3State {
   guild_id: number;
   guild_name: string;
   professions: ProfessionSkill[];
-  eligible_bgs: EligibleBg[];
-  eligible_dungeons?: EligibleDungeon[];
-  nearby_players: NearbyPlayer[];
-  posture?: {
-    archetype_id: number;
-    econ_profile: number;
+  archetype?: {
+    id: number;
+    name: string;
     solo: number;
     group: number;
     pvp: number;
     profession: number;
     social: number;
+    econ_profile: number;
   };
+  combat?: CombatStatsV3;
+  tactics?: TacticsV3;
+  posture?: {
+    solo: number;
+    group: number;
+    pvp: number;
+    profession: number;
+    social: number;
+    econ_profile: number;
+  };
+  eligible_bgs?: Array<{ bg_type: number; name: string }>;
+  eligible_dungeons?: EligibleDungeon[];
+  nearby_players: NearbyPlayerV3[];
 }
 
 export interface DriveVector {
-  progression: number;  // XP, quests, leveling
-  wealth: number;       // gold maximizing, AH flipping, crafting profit
-  pvp: number;          // BGs, twinking, dueling, world PvP
-  pve_group: number;    // 5-man dungeons, raids, group mastery
-  social_guild: number; // guild leadership, parties, chat
-  chill_explore: number;// towns, campfires, fishing, casual wandering
+  progression: number;
+  wealth: number;
+  pvp: number;
+  pve_group: number;
+  social_guild: number;
+  chill_explore: number;
 }
 
 export type LifeArc =
   | "leveler"
   | "twink_pvp"
-  | "ah_goblin"
   | "dungeon_runner"
-  | "guild_social"
+  | "ah_goblin"
   | "gatherer_crafter"
+  | "guild_social"
   | "chill_explorer";
 
 export interface SoulLifeV3 {
@@ -100,12 +135,37 @@ export interface SoulLifeV3 {
   lastLevel: number;
   lastXp: number;
   lastGold: number;
+  lastPveKills: number;
+  lastBossKills: number;
+  lastPvpKills: number;
+  lastDeaths: number;
+  lastFleeSaves: number;
+  lastPotionsUsed: number;
+  lastTacticsKey: string;
+  lastTacticalStance: string;
   lastSeenMs: number;
   stagnantTicks: number;
   bgTicks: number;
   dungeonTicks: number;
   lastActionLabel: string;
   lastDecisionMs: number;
+}
+
+export interface OutcomeDeltaV3 {
+  soul_id: number;
+  dt_sec: number;
+  xp_delta: number;
+  level_delta: number;
+  gold_delta: number;
+  pve_kills_delta: number;
+  boss_kills_delta: number;
+  pvp_kills_delta: number;
+  deaths_delta: number;
+  flee_saves_delta: number;
+  potions_used_delta: number;
+  combat_streak: number;
+  stagnant_ticks: number;
+  has_signal: boolean;
 }
 
 export interface MarketQuote {
@@ -121,9 +181,7 @@ export interface MarketQuote {
 export interface MarketItemState {
   item_entry: number;
   ewmaListings: number;
-  ewmaUnits: number;
   ewmaMinUnit: number;
-  samples: number;
   lastBiasPct: number;
   lastQuoteAtMs: number;
 }
@@ -154,6 +212,7 @@ export interface ExecutiveContext {
 
 export interface ExecutiveDecision {
   intent: V3Intent;
+  tactics?: TacticsV3;
   source: "local_v3" | "http_executive";
   latencyMs: number;
 }
@@ -161,5 +220,5 @@ export interface ExecutiveDecision {
 export interface ExecutiveRouter {
   readonly name: string;
   decide(ctx: ExecutiveContext): Promise<ExecutiveDecision>;
-  observe?(event: Record<string, unknown>): Promise<void>;
+  observe?(event: Record<string, unknown>): Promise<boolean>;
 }

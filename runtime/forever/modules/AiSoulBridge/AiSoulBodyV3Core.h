@@ -60,6 +60,29 @@ inline std::int32_t DynamicSellAdjustPct(std::uint16_t miss_streak, std::uint16_
     return std::clamp<std::int32_t>(pct + econ_bias + ext, -50, 50);
 }
 
+struct TacticsSpec
+{
+    std::uint8_t risk_tolerance = 2;       // 0=Cautious, 1=Careful, 2=Normal, 3=Reckless
+    std::uint8_t opener_aggression = 2;    // 0=Passive, 1=Defensive, 2=Normal, 3=Aggressive
+    std::uint8_t flee_hp_pct = 0;          // 0=class default, else 12..55
+    std::uint8_t health_pot_pct = 0;       // 0=default 30%, else 15..60
+    std::uint8_t mana_pot_pct = 0;         // 0=default 20%, else 10..50
+    std::uint8_t pull_recovery_pct = 0;    // 0=risk-tier default, else 40..92
+    std::int8_t  skill_pace_bonus_pct = 0; // -12..+12 within human CastPacing bounds
+};
+
+inline TacticsSpec SanitizeTactics(TacticsSpec t)
+{
+    if (t.risk_tolerance > 3) t.risk_tolerance = 2;
+    if (t.opener_aggression > 3) t.opener_aggression = 2;
+    if (t.flee_hp_pct != 0) t.flee_hp_pct = std::clamp<std::uint8_t>(t.flee_hp_pct, 12u, 55u);
+    if (t.health_pot_pct != 0) t.health_pot_pct = std::clamp<std::uint8_t>(t.health_pot_pct, 15u, 60u);
+    if (t.mana_pot_pct != 0) t.mana_pot_pct = std::clamp<std::uint8_t>(t.mana_pot_pct, 10u, 50u);
+    if (t.pull_recovery_pct != 0) t.pull_recovery_pct = std::clamp<std::uint8_t>(t.pull_recovery_pct, 40u, 92u);
+    t.skill_pace_bonus_pct = std::clamp<std::int8_t>(t.skill_pace_bonus_pct, std::int8_t(-12), std::int8_t(12));
+    return t;
+}
+
 inline bool ValidBgType(std::uint16_t bg_type, std::uint8_t level)
 {
     if (bg_type == 2) return level >= 10; // Warsong Gulch

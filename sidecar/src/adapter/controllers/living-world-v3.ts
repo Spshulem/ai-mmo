@@ -1,10 +1,10 @@
-// Living World v3 Controller: universal, open-ended life loop over AiSoulBodyV3.
+// Living World v3.1 Controller: universal, open-ended macro + tactical learning loop over AiSoulBodyV3.
 // Enabled via AI_MMO_LIVING_WORLD_V3=1 (works for ALL online bots, zero hardcoded rails).
 
 import { applyObservedOutcomes, createLifeState, rememberLifeV3 } from "../../living-world-v3/drives.ts";
 import { createExecutiveRouter } from "../../living-world-v3/executive-router.ts";
 import { updateMarketItem, WATCHED_MARKET_ITEMS } from "../../living-world-v3/market.ts";
-import type { BodyV3State, ExecutiveRouter, MarketItemState, MarketQuote, SoulLifeV3 } from "../../living-world-v3/types.ts";
+import type { BodyV3State, ExecutiveRouter, MarketItemState, MarketQuote, SoulLifeV3, TacticsV3 } from "../../living-world-v3/types.ts";
 import { acked } from "../chat-observe.ts";
 import type { AdapterContext, Controller } from "../runtime.ts";
 import { observe, sessionOf } from "../v2.ts";
@@ -20,14 +20,23 @@ interface V3RuntimeState {
   lastMarketMs: number;
   lastSummaryBucket: number;
   decisions: number;
+  httpDecisions: number;
+  outcomesSent: number;
+  tacticsUpdates: number;
   postureUpdates: number;
   dungeonLaunches: number;
   bgQueues: number;
   marketBiases: number;
+  totalPveKills: number;
+  totalBossKills: number;
+  totalPvpKills: number;
+  totalDeaths: number;
+  totalFleeSaves: number;
+  totalLatencyMs: number;
 }
 
-const TICK_MS = 10_000;
-const BOTS_PER_TICK = 15;
+const TICK_MS = 5_000;
+const BOTS_PER_TICK = 40;
 const MARKET_SCAN_MS = 15_000;
 
 export function livingWorldV3Enabled(env: Record<string, string | undefined> = process.env): boolean {
@@ -45,11 +54,24 @@ function getState(ctx: AdapterContext): V3RuntimeState {
     lastMarketMs: 0,
     lastSummaryBucket: 0,
     decisions: 0,
+    httpDecisions: 0,
+    outcomesSent: 0,
+    tacticsUpdates: 0,
     postureUpdates: 0,
     dungeonLaunches: 0,
     bgQueues: 0,
     marketBiases: 0,
+    totalPveKills: 0,
+    totalBossKills: 0,
+    totalPvpKills: 0,
+    totalDeaths: 0,
+    totalFleeSaves: 0,
+    totalLatencyMs: 0,
   }));
+}
+
+function tacticsKey(t: TacticsV3): string {
+  return `${t.risk_tolerance}:${t.opener_aggression}:${t.flee_hp_pct}:${t.health_pot_pct}:${t.mana_pot_pct}:${t.pull_recovery_pct}:${t.skill_pace_bonus_pct}`;
 }
 
 async function scanOneMarketItem(ctx: AdapterContext, st: V3RuntimeState, now: number): Promise<void> {
@@ -85,7 +107,23 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     life = createLifeState(body, now);
     st.lives.set(guid, life);
   } else {
-    applyObservedOutcomes(life, body, now);
+    const delta = applyObservedOutcomes(life, body, now);
+    st.totalPveKills += delta.pve_kills_delta;
+    st.totalBossKills += delta.boss_kills_delta;
+    st.totalPvpKills += delta.pvp_kills_delta;
+    st.totalDeaths += delta.deaths_delta;
+    st.totalFleeSaves += delta.flee_saves_delta;
+
+    // Stream real resolved gameplay outcomes back to the external learning router!
+    if (delta.has_signal && st.router.observe) {
+      const ok = await st.router.observe({
+        ...delta,
+        body,
+        drives: life.drives,
+        arc: life.arc,
+      });
+      if (ok) st.outcomesSent += 1;
+    }
   }
   rememberLifeV3(life);
 
@@ -98,9 +136,35 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
 
   const decision = await st.router.decide({ body, life, marketHints, nowMs: now });
   st.decisions += 1;
+  st.totalLatencyMs += decision.latencyMs;
+  if (decision.source === "http_executive") st.httpDecisions += 1;
   life.lastDecisionMs = now;
-  const intent = decision.intent;
 
+  // Apply learned combat/recovery tactics whenever they change for this soul
+  if (decision.tactics) {
+    const t = decision.tactics;
+    const key = tacticsKey(t);
+    if (key !== life.lastTacticsKey) {
+      const tr = await acked(ctx, {
+        kind: "v3.set_tactics",
+        bot: guid,
+        risk_tolerance: t.risk_tolerance,
+        opener_aggression: t.opener_aggression,
+        flee_hp_pct: t.flee_hp_pct,
+        health_pot_pct: t.health_pot_pct,
+        mana_pot_pct: t.mana_pot_pct,
+        pull_recovery_pct: t.pull_recovery_pct,
+        skill_pace_bonus_pct: t.skill_pace_bonus_pct,
+      });
+      if (tr?.ok) {
+        st.tacticsUpdates += 1;
+        life.lastTacticsKey = key;
+        if (t.stance) life.lastTacticalStance = t.stance;
+      }
+    }
+  }
+
+  const intent = decision.intent;
   if (intent.kind === "set_posture") {
     const r = await acked(ctx, {
       kind: "v3.set_posture",
@@ -187,11 +251,12 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
       for (const guid of batch) {
         await stepOneBot(bg, st, guid, now);
       }
-      const bucket = Math.floor(st.decisions / 30);
+      const bucket = Math.floor(st.decisions / 60);
       if (bucket > st.lastSummaryBucket) {
         st.lastSummaryBucket = bucket;
+        const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
         console.log(
-          `[living_world_v3] summary tracked=${st.lives.size} decisions=${st.decisions} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches} bg_queues=${st.bgQueues} market_biases=${st.marketBiases}`,
+          `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches} bg=${st.bgQueues} ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} avg_ms=${avgMs}`,
         );
       }
     });

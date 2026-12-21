@@ -3,7 +3,7 @@
 // local drive engine (<1 ms, $0) OR to any external HTTP executive service via JSON.
 
 import { selectLocalIntent } from "./drives.ts";
-import type { ExecutiveContext, ExecutiveDecision, ExecutiveRouter, V3Intent } from "./types.ts";
+import type { ExecutiveContext, ExecutiveDecision, ExecutiveRouter, TacticsV3, V3Intent } from "./types.ts";
 
 export class LocalDriveRouter implements ExecutiveRouter {
   readonly name = "local_v3";
@@ -17,6 +17,30 @@ export class LocalDriveRouter implements ExecutiveRouter {
       latencyMs: Math.max(0.01, Number((performance.now() - t0).toFixed(3))),
     };
   }
+
+  async observe(_event: Record<string, unknown>): Promise<boolean> {
+    return false;
+  }
+}
+
+function parseTactics(raw: unknown): TacticsV3 | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.risk_tolerance !== "number" || typeof r.opener_aggression !== "number") return undefined;
+  return {
+    stance: typeof r.stance === "string" ? r.stance : undefined,
+    stance_id: typeof r.stance_id === "number" ? r.stance_id : undefined,
+    risk_tolerance: r.risk_tolerance,
+    opener_aggression: r.opener_aggression,
+    flee_hp_pct: typeof r.flee_hp_pct === "number" ? r.flee_hp_pct : 0,
+    health_pot_pct: typeof r.health_pot_pct === "number" ? r.health_pot_pct : 0,
+    mana_pot_pct: typeof r.mana_pot_pct === "number" ? r.mana_pot_pct : 0,
+    pull_recovery_pct: typeof r.pull_recovery_pct === "number" ? r.pull_recovery_pct : 0,
+    skill_pace_bonus_pct: typeof r.skill_pace_bonus_pct === "number" ? r.skill_pace_bonus_pct : 0,
+    predicted_reward: typeof r.predicted_reward === "number" ? r.predicted_reward : undefined,
+    epistemic_sigma: typeof r.epistemic_sigma === "number" ? r.epistemic_sigma : undefined,
+    encounters: typeof r.encounters === "number" ? r.encounters : undefined,
+  };
 }
 
 export class HttpExecutiveRouter implements ExecutiveRouter {
@@ -26,7 +50,7 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
-    private readonly timeoutMs = 400,
+    private readonly timeoutMs = 450,
   ) {}
 
   async decide(ctx: ExecutiveContext): Promise<ExecutiveDecision> {
@@ -51,10 +75,11 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
       });
       clearTimeout(timer);
       if (res.ok) {
-        const json = (await res.json()) as { intent?: V3Intent };
+        const json = (await res.json()) as { intent?: V3Intent; tactics?: unknown };
         if (json?.intent && typeof json.intent.kind === "string") {
           return {
             intent: json.intent,
+            tactics: parseTactics(json.tactics),
             source: "http_executive",
             latencyMs: Number((performance.now() - t0).toFixed(3)),
           };
@@ -64,6 +89,26 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
       // Fail-open to fast local router so the living world never stalls.
     }
     return this.fallback.decide(ctx);
+  }
+
+  async observe(event: Record<string, unknown>): Promise<boolean> {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+      const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/v3/outcome`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+        },
+        body: JSON.stringify(event),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 }
 

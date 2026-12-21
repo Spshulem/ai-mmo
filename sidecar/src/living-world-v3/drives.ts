@@ -2,7 +2,7 @@
 // Playstyles (twink, AH goblin, dungeon runner, guildie, leveler, explorer) emerge
 // from continuous drives shaped by real lived outcomes.
 
-import type { BodyV3State, DriveVector, LifeArc, SoulLifeV3, V3Intent } from "./types.ts";
+import type { BodyV3State, DriveVector, LifeArc, OutcomeDeltaV3, SoulLifeV3, V3Intent } from "./types.ts";
 
 const TWINK_BRACKETS = new Set([19, 29, 39, 49]);
 
@@ -83,6 +83,14 @@ export function createLifeState(body: BodyV3State, nowMs: number): SoulLifeV3 {
     lastLevel: body.level,
     lastXp: body.xp,
     lastGold: body.gold_copper,
+    lastPveKills: body.combat?.pve_kills ?? 0,
+    lastBossKills: body.combat?.boss_kills ?? 0,
+    lastPvpKills: body.combat?.pvp_kills ?? 0,
+    lastDeaths: body.combat?.deaths ?? 0,
+    lastFleeSaves: body.combat?.flee_saves ?? 0,
+    lastPotionsUsed: body.combat?.potions_used ?? 0,
+    lastTacticsKey: "",
+    lastTacticalStance: "default",
     lastSeenMs: nowMs,
     stagnantTicks: 0,
     bgTicks: 0,
@@ -93,11 +101,26 @@ export function createLifeState(body: BodyV3State, nowMs: number): SoulLifeV3 {
 }
 
 /** Update character drives organically from observed real-world deltas. */
-export function applyObservedOutcomes(life: SoulLifeV3, body: BodyV3State, nowMs: number): void {
+export function applyObservedOutcomes(life: SoulLifeV3, body: BodyV3State, nowMs: number): OutcomeDeltaV3 {
   const d = { ...life.drives };
-  const leveledUp = body.level > life.lastLevel;
-  const gainedXp = body.xp > life.lastXp || leveledUp;
+  const dtSec = Math.max(1, Math.round((nowMs - life.lastSeenMs) / 1000));
+  const levelDelta = Math.max(0, body.level - life.lastLevel);
+  const leveledUp = levelDelta > 0;
+  const xpDelta = leveledUp ? Math.max(body.xp, 500) : Math.max(0, body.xp - life.lastXp);
+  const gainedXp = xpDelta > 0 || leveledUp;
   const goldDelta = body.gold_copper - life.lastGold;
+  const curPve = body.combat?.pve_kills ?? life.lastPveKills;
+  const curBoss = body.combat?.boss_kills ?? life.lastBossKills;
+  const curPvp = body.combat?.pvp_kills ?? life.lastPvpKills;
+  const curDeaths = body.combat?.deaths ?? life.lastDeaths;
+  const curFlee = body.combat?.flee_saves ?? life.lastFleeSaves;
+  const curPots = body.combat?.potions_used ?? life.lastPotionsUsed;
+  const pveKillsDelta = Math.max(0, curPve - life.lastPveKills);
+  const bossKillsDelta = Math.max(0, curBoss - life.lastBossKills);
+  const pvpKillsDelta = Math.max(0, curPvp - life.lastPvpKills);
+  const deathsDelta = Math.max(0, curDeaths - life.lastDeaths);
+  const fleeSavesDelta = Math.max(0, curFlee - life.lastFleeSaves);
+  const potionsUsedDelta = Math.max(0, curPots - life.lastPotionsUsed);
 
   if (leveledUp) {
     d.progression += 0.04;
@@ -156,14 +179,55 @@ export function applyObservedOutcomes(life: SoulLifeV3, body: BodyV3State, nowMs
     d.progression += 0.025;
   }
 
+  if (bossKillsDelta > 0) d.pve_group += 0.04;
+  if (pvpKillsDelta > 0) d.pvp += 0.025;
+  if (deathsDelta > 0) {
+    d.pve_group += 0.015;
+    d.wealth += 0.01;
+  }
+
   life.drives = normalizeDrives(d);
   life.lastLevel = body.level;
   life.lastXp = body.xp;
   life.lastGold = body.gold_copper;
+  life.lastPveKills = curPve;
+  life.lastBossKills = curBoss;
+  life.lastPvpKills = curPvp;
+  life.lastDeaths = curDeaths;
+  life.lastFleeSaves = curFlee;
+  life.lastPotionsUsed = curPots;
   life.lastSeenMs = nowMs;
   life.xpLocked = body.xp_locked;
   life.econProfile = life.drives.wealth >= 0.26 ? 2 : life.drives.wealth <= 0.12 ? 0 : 1;
   life.arc = classifyArc(life.drives, body, life.xpLocked);
+
+  const hasSignal =
+    pveKillsDelta > 0 ||
+    bossKillsDelta > 0 ||
+    pvpKillsDelta > 0 ||
+    deathsDelta > 0 ||
+    fleeSavesDelta > 0 ||
+    xpDelta > 0 ||
+    levelDelta > 0 ||
+    Math.abs(goldDelta) >= 100 ||
+    life.stagnantTicks >= 4;
+
+  return {
+    soul_id: life.guid,
+    dt_sec: dtSec,
+    xp_delta: xpDelta,
+    level_delta: levelDelta,
+    gold_delta: goldDelta,
+    pve_kills_delta: pveKillsDelta,
+    boss_kills_delta: bossKillsDelta,
+    pvp_kills_delta: pvpKillsDelta,
+    deaths_delta: deathsDelta,
+    flee_saves_delta: fleeSavesDelta,
+    potions_used_delta: potionsUsedDelta,
+    combat_streak: body.combat?.combat_streak ?? 0,
+    stagnant_ticks: life.stagnantTicks,
+    has_signal: hasSignal,
+  };
 }
 
 /** Decide whether to lock or unlock XP organically (emergent L19/29/39/49 twinking). */
@@ -242,8 +306,9 @@ export function selectLocalIntent(
   }
 
   // 4. Queue ANY eligible Battleground when PvP drive is high
-  if (life.drives.pvp >= 0.26 && !body.in_bg_queue && body.eligible_bgs.length > 0) {
-    const pick = body.eligible_bgs[(life.guid + life.bgTicks) % body.eligible_bgs.length]!;
+  const bgs = body.eligible_bgs ?? [];
+  if (life.drives.pvp >= 0.26 && !body.in_bg_queue && bgs.length > 0) {
+    const pick = bgs[(life.guid + life.bgTicks) % bgs.length]!;
     return {
       kind: "pvp_queue",
       bg_type: pick.bg_type,

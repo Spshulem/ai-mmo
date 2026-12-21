@@ -136,6 +136,10 @@ ReaderResult ReadBodyV3(ReaderCall const& call)
     w.Key("z");              w.Double(p->GetPositionZ());
     w.Key("alive");          w.Bool(p->IsAlive());
     w.Key("in_combat");      w.Bool(p->IsInCombat());
+    std::uint32_t const maxHp = std::max<std::uint32_t>(1u, p->GetMaxHealth());
+    std::uint32_t const maxMp = p->GetMaxPower(POWER_MANA);
+    w.Key("hp_pct");         w.Uint(std::min<std::uint32_t>(100u, (p->GetHealth() * 100u) / maxHp));
+    w.Key("mana_pct");       w.Uint(maxMp > 0 ? std::min<std::uint32_t>(100u, (p->GetPower(POWER_MANA) * 100u) / maxMp) : 100u);
     w.Key("in_bg");          w.Bool(p->InBattleground());
     w.Key("in_bg_queue");    w.Bool(p->InBattlegroundQueue());
     Map const* m = p->GetMap();
@@ -212,6 +216,37 @@ ReaderResult ReadBodyV3(ReaderCall const& call)
             }
         }
         w.EndArray();
+    }
+#endif
+
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+    if (Playerbot::Services::Initialized())
+    {
+        if (Playerbot::BotAI const* bai = Playerbot::Services::Registry().ai(p->GetGUID().GetCounter()))
+        {
+            w.Key("combat");
+            w.StartObject();
+            w.Key("pve_kills");     w.Uint(bai->stat_pve_kills());
+            w.Key("boss_kills");    w.Uint(bai->stat_boss_kills());
+            w.Key("pvp_kills");     w.Uint(bai->stat_pvp_kills());
+            w.Key("deaths");        w.Uint(bai->stat_deaths());
+            w.Key("flee_saves");    w.Uint(bai->stat_flee_saves());
+            w.Key("potions_used");  w.Uint(bai->stat_potions_used());
+            w.Key("combat_streak"); w.Uint(bai->stat_combat_streak());
+            w.Key("best_streak");   w.Uint(bai->stat_best_streak());
+            w.EndObject();
+
+            w.Key("tactics");
+            w.StartObject();
+            w.Key("risk_tolerance");       w.Uint(bai->tactics_risk_tolerance());
+            w.Key("opener_aggression");    w.Uint(bai->tactics_opener_aggression());
+            w.Key("flee_hp_pct");          w.Uint(bai->tactics_flee_hp_pct());
+            w.Key("health_pot_pct");       w.Uint(bai->tactics_health_pot_pct());
+            w.Key("mana_pot_pct");         w.Uint(bai->tactics_mana_pot_pct());
+            w.Key("pull_recovery_pct");    w.Uint(bai->tactics_pull_recovery_pct());
+            w.Key("skill_pace_bonus_pct"); w.Int(bai->tactics_skill_pace_bonus_pct());
+            w.EndObject();
+        }
     }
 #endif
 
@@ -461,16 +496,57 @@ Adapter::ActionOutcome HandleMarketBias(std::string const& json)
 
 } // namespace
 
+Adapter::ActionOutcome HandleSetTactics(std::string const& json)
+{
+    Doc d;
+    if (d.Parse(json.c_str()).HasParseError() || !d.IsObject()) return Fail("invalid_json");
+    std::uint64_t const guid = U64(d, "bot");
+    if (guid == 0) return Fail("missing_bot");
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+    if (!Playerbot::Services::Initialized()) return Fail("services_uninitialized");
+    Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(guid);
+    if (!ai) return Fail("no_bot_ai");
+    BodyV3Core::TacticsSpec spec;
+    spec.risk_tolerance       = static_cast<std::uint8_t>(U64(d, "risk_tolerance", ai->tactics_risk_tolerance()));
+    spec.opener_aggression    = static_cast<std::uint8_t>(U64(d, "opener_aggression", ai->tactics_opener_aggression()));
+    spec.flee_hp_pct          = static_cast<std::uint8_t>(U64(d, "flee_hp_pct", ai->tactics_flee_hp_pct()));
+    spec.health_pot_pct       = static_cast<std::uint8_t>(U64(d, "health_pot_pct", ai->tactics_health_pot_pct()));
+    spec.mana_pot_pct         = static_cast<std::uint8_t>(U64(d, "mana_pot_pct", ai->tactics_mana_pot_pct()));
+    spec.pull_recovery_pct    = static_cast<std::uint8_t>(U64(d, "pull_recovery_pct", ai->tactics_pull_recovery_pct()));
+    spec.skill_pace_bonus_pct = static_cast<std::int8_t>(std::clamp<std::int64_t>(I64(d, "skill_pace_bonus_pct", ai->tactics_skill_pace_bonus_pct()), -12, 12));
+    spec = BodyV3Core::SanitizeTactics(spec);
+    ai->set_tactics(spec.risk_tolerance, spec.opener_aggression, spec.flee_hp_pct, spec.health_pot_pct,
+                    spec.mana_pot_pct, spec.pull_recovery_pct, spec.skill_pace_bonus_pct);
+    rapidjson::StringBuffer buf;
+    Writer w(buf);
+    w.StartObject();
+    w.Key("ok");                   w.Bool(true);
+    w.Key("bot");                  w.Uint64(guid);
+    w.Key("risk_tolerance");       w.Uint(spec.risk_tolerance);
+    w.Key("opener_aggression");    w.Uint(spec.opener_aggression);
+    w.Key("flee_hp_pct");          w.Uint(spec.flee_hp_pct);
+    w.Key("health_pot_pct");       w.Uint(spec.health_pot_pct);
+    w.Key("mana_pot_pct");         w.Uint(spec.mana_pot_pct);
+    w.Key("pull_recovery_pct");    w.Uint(spec.pull_recovery_pct);
+    w.Key("skill_pace_bonus_pct"); w.Int(spec.skill_pace_bonus_pct);
+    w.EndObject();
+    return OkJson(buf);
+#else
+    return Fail("playerbot_v2_unavailable");
+#endif
+}
+
 void Register(Adapter& adapter)
 {
     adapter.Protocol().RegisterReader("body_v3", &ReadBodyV3);
     adapter.RegisterAction("v3.set_posture",     &HandleSetPosture);
+    adapter.RegisterAction("v3.set_tactics",     &HandleSetTactics);
     adapter.RegisterAction("v3.travel",          &HandleTravel);
     adapter.RegisterAction("v3.pvp_queue",       &HandlePvpQueue);
     adapter.RegisterAction("v3.instance_launch", &HandleInstanceLaunch);
     adapter.RegisterAction("v3.market_quote",    &HandleMarketQuote);
     adapter.RegisterAction("v3.market_bias",     &HandleMarketBias);
-    TC_LOG_INFO("server.worldserver", "[body_v3] registered universal reader body_v3 and 6 v3 motor verbs");
+    TC_LOG_INFO("server.worldserver", "[body_v3] registered universal reader body_v3 and 7 v3 motor verbs");
 }
 
 } // namespace AiSoul::BodyV3

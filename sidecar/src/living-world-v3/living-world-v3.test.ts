@@ -153,3 +153,33 @@ describe("Living World v3 drives & open-ended agency", () => {
     expect(findNearestBotForSay(ctx, speaker, 5)).toBeNull();
   });
 });
+
+describe("Living World v3.1 combat outcomes & tactics", () => {
+  test("tracks combat outcome deltas and flags has_signal=true on real kills/deaths/flee_saves", () => {
+    const baseBody: BodyV3State = {
+      guid: 777, name: "Aldric", level: 24, xp: 1000, xp_next: 10000, xp_locked: false,
+      class_id: 8, race_id: 1, gold_copper: 5000, bag_free: 12,
+      map: 0, zone: 40, area: 100, x: 0, y: 0, z: 0,
+      alive: true, in_combat: false, hp_pct: 95, mana_pct: 90,
+      in_bg: false, in_bg_queue: false, in_dungeon: false, in_raid: false, in_town: false,
+      grouped: false, group_size: 0, group_leader: 0, guild_id: 0, guild_name: "",
+      professions: [], nearby_players: [],
+      combat: { pve_kills: 2, boss_kills: 0, pvp_kills: 0, deaths: 1, flee_saves: 0, potions_used: 1, combat_streak: 2, best_streak: 2 },
+    };
+    const life = createLifeState(baseBody, 10_000);
+    const nextBody: BodyV3State = {
+      ...baseBody,
+      xp: 1750,
+      combat: { pve_kills: 5, boss_kills: 1, pvp_kills: 1, deaths: 1, flee_saves: 2, potions_used: 2, combat_streak: 6, best_streak: 6 },
+    };
+    const delta = applyObservedOutcomes(life, nextBody, 25_000);
+    expect(delta.has_signal).toBe(true);
+    expect(delta.pve_kills_delta).toBe(3);
+    expect(delta.boss_kills_delta).toBe(1);
+    expect(delta.pvp_kills_delta).toBe(1);
+    expect(delta.deaths_delta).toBe(0);
+    expect(delta.flee_saves_delta).toBe(2);
+    expect(delta.xp_delta).toBe(750);
+    expect(life.lastPveKills).toBe(5);
+  });
+});
