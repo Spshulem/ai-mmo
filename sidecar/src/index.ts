@@ -46,10 +46,17 @@ app.use("*", async (c, next) => {
     c.header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   }
 });
-app.use("*", bodyLimit({
+const defaultBodyLimit = bodyLimit({
   maxSize: 256 * 1024,
   onError: (c) => c.json({ error: "payload_too_large" }, 413),
-}));
+});
+const adapterBodyLimit = bodyLimit({
+  maxSize: 4 * 1024 * 1024,
+  onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+app.use("*", (c, next) =>
+  c.req.path.startsWith("/adapter/") ? adapterBodyLimit(c, next) : defaultBodyLimit(c, next),
+);
 app.use("*", createSidecarAuthMiddleware(env.SIDECAR_INTERNAL_TOKEN));
 
 app.route("/healthz", healthRoute);

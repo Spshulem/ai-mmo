@@ -19,6 +19,7 @@ interface V3RuntimeState {
   lastTickMs: number;
   lastMarketMs: number;
   lastSummaryBucket: number;
+  steppingSinceMs: number;
   decisions: number;
   httpDecisions: number;
   outcomesSent: number;
@@ -36,7 +37,9 @@ interface V3RuntimeState {
 }
 
 const TICK_MS = 5_000;
-const BOTS_PER_TICK = 40;
+const BOTS_PER_TICK = 60;
+const STEP_CONCURRENCY = 8;
+const STEP_STALE_LOCK_MS = 25_000;
 const MARKET_SCAN_MS = 15_000;
 
 export function livingWorldV3Enabled(env: Record<string, string | undefined> = process.env): boolean {
@@ -53,6 +56,7 @@ function getState(ctx: AdapterContext): V3RuntimeState {
     lastTickMs: 0,
     lastMarketMs: 0,
     lastSummaryBucket: 0,
+    steppingSinceMs: 0,
     decisions: 0,
     httpDecisions: 0,
     outcomesSent: 0,
@@ -219,6 +223,7 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
     }
 
     if (now - st.lastTickMs < TICK_MS) return;
+    if (st.steppingSinceMs > 0 && now - st.steppingSinceMs < STEP_STALE_LOCK_MS) return;
     st.lastTickMs = now;
     const bots = worldView(ctx).current.bots;
     if (bots.length === 0) return;
@@ -247,17 +252,23 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
     }
     st.cursor = (st.cursor + Math.max(1, advanced)) % bots.length;
 
+    st.steppingSinceMs = now;
     ctx.background("living-world-v3-step", async (bg) => {
-      for (const guid of batch) {
-        await stepOneBot(bg, st, guid, now);
-      }
-      const bucket = Math.floor(st.decisions / 60);
-      if (bucket > st.lastSummaryBucket) {
-        st.lastSummaryBucket = bucket;
-        const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
-        console.log(
-          `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches} bg=${st.bgQueues} ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} avg_ms=${avgMs}`,
-        );
+      try {
+        for (let i = 0; i < batch.length; i += STEP_CONCURRENCY) {
+          const chunk = batch.slice(i, i + STEP_CONCURRENCY);
+          await Promise.all(chunk.map((guid) => stepOneBot(bg, st, guid, now)));
+        }
+        const bucket = Math.floor(st.decisions / 60);
+        if (bucket > st.lastSummaryBucket) {
+          st.lastSummaryBucket = bucket;
+          const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
+          console.log(
+            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches} bg=${st.bgQueues} ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} avg_ms=${avgMs}`,
+          );
+        }
+      } finally {
+        st.steppingSinceMs = 0;
       }
     });
   },
