@@ -484,6 +484,12 @@ ActionResult Say(Doc const& a)
         if (!by || SelectedPlayer(by) != bot->GetGUID().GetCounter() || !Near(by, bot, kSelectRange))
             return Fail("not_selected");
     }
+    else if (a.HasMember("near_player"))
+    {
+        Player* by = Find(GuidOf(a, "near_player"));
+        if (!by || !Near(by, bot, kSelectRange))
+            return Fail("not_near");
+    }
 #ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
     Playerbot::API(bot).say(text);
 #else

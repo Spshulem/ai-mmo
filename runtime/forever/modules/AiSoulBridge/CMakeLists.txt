@@ -33,6 +33,7 @@ add_library(ai-soul-bridge STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulAuction.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulDungeon.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulDungeonEncounter.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/AiSoulBodyV3.cpp
 )
 
 target_include_directories(ai-soul-bridge

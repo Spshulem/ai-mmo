@@ -16,6 +16,7 @@
 #include "AiSoulProfessions.h"
 #include "AiSoulRendezvous.h"
 #include "AiSoulWarsong.h"
+#include "AiSoulBodyV3.h"
 #include "AiSoulAuction.h"
 #include "AiSoulDungeon.h"
 #include "AiSoulDungeonEncounter.h"
@@ -390,6 +391,7 @@ void Adapter::RegisterBuiltins()
     RegisterAuctionFamily(protocol_);
     RegisterDungeonFamily(protocol_);
     RegisterDungeonEncounterFamily(protocol_);
+    BodyV3::Register(*this);
 }
 
 void Adapter::RegisterAction(std::string kind, ActionHandler handler)

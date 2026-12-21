@@ -1,0 +1,860 @@
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
+@@ -520,9 +520,22 @@
+ bool FidgetFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&,
+                 BotIntentEmitter& emit, uint32)
+ {
++    // Living World v3: restrict dancing/silly emotes to towns/inns/sanctuaries (no mid-road dancing).
++    const bool in_town = s.is_sanctuary() || s.is_indoors()
++        || s.nearest_npc_with_flag(UNIT_NPC_FLAG_INNKEEPER) != nullptr
++        || s.nearest_npc_with_flag(UNIT_NPC_FLAG_AUCTIONEER) != nullptr;
+     const uint32 now_ms = s.published_at_ms();
+     const uint32 h = ((s.bot_id() + 1u) * 2654435761u) ^ ((now_ms / 20000u) * 3266489917u);
+     const uint32 pick = (h >> 11) % 20u;
++    if (!in_town)
++    {
++        if (pick < 3)
++            emit.perform_emote(6 /*QUESTION*/, ObjectGuid::Empty);
++        else
++            return false;
++        ai.set_last_rule_fired("idle:fidget");
++        return true;
++    }
+     if (pick < 5)
+         emit.jump(2.0f);                                          // a little hop
+     else if (pick < 8)
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.h b/src/modules/PlayerbotV2/Bot/BotAI.h
+--- a/src/modules/PlayerbotV2/Bot/BotAI.h
++++ b/src/modules/PlayerbotV2/Bot/BotAI.h
+@@ -4875,6 +4875,8 @@
+     {
+         uint32 last_listed_ms        = 0;
+         uint16 relisted_unsold_count = 0;   // consecutive expire-unsold streak
++        uint16 fast_sell_streak      = 0;   // Living World v3: consecutive clean-sale streak (scales ask UP)
++        int16  external_bias_pct     = 0;   // Living World v3: external executive pricing bias (-50..+50)
+     };
+     // Record that we just (re)listed `entry`.
+     void note_item_listed(uint32 entry, uint32 now_ms)
+@@ -4882,6 +4884,11 @@
+         SellPriceMemo& m = sell_price_memo_[entry];
+         m.last_listed_ms = now_ms;
+     }
++    void set_market_price_bias(uint32 entry, int32 pct)
++    {
++        SellPriceMemo& m = sell_price_memo_[entry];
++        m.external_bias_pct = int16(std::clamp<int32>(pct, -50, 50));
++    }
+     // Fold a previous-listing outcome into the streak. `expired_unsold` is true
+     // when an owned listing of this entry expired with no bidder; false means
+     // it cleared (sold or no longer present). No-op if we never listed it.
+@@ -4891,29 +4898,32 @@
+         if (it == sell_price_memo_.end()) return;
+         if (expired_unsold)
+         {
++            it->second.fast_sell_streak = 0;
+             if (it->second.relisted_unsold_count < 12)
+                 ++it->second.relisted_unsold_count;
+         }
+         else
+         {
+             it->second.relisted_unsold_count = 0;
++            if (it->second.fast_sell_streak < 6)
++                ++it->second.fast_sell_streak;
+         }
+     }
+     // Signed percent to apply to the computed buyout BEFORE the floor clamp.
+-    // Negative = discount (item keeps expiring), positive = premium (cleared
+-    // fast, headroom to ask more). Each unsold relist shaves 8% (capped at
+-    // -48%); a clean clear lets the next ask sit 5% above band. `reseller_bias`
+-    // makes Resellers undercut a touch harder and Hoarders hold a higher floor.
++    // Scales DOWN -8% per unsold cycle (to -48%) and UP +6% per consecutive clear (to +36%),
++    // plus reseller/hoarder bias and any external executive pricing bias.
+     int32 sell_price_adjust_pct(uint32 entry, int32 reseller_bias) const
+     {
+         auto it = sell_price_memo_.find(entry);
+-        const uint16 streak = (it == sell_price_memo_.end()) ? 0 : it->second.relisted_unsold_count;
++        const uint16 miss = (it == sell_price_memo_.end()) ? 0 : it->second.relisted_unsold_count;
++        const uint16 hits = (it == sell_price_memo_.end()) ? 0 : it->second.fast_sell_streak;
++        const int32  ext  = (it == sell_price_memo_.end()) ? 0 : int32(it->second.external_bias_pct);
+         int32 pct;
+-        if (streak == 0)
+-            pct = 5;                                   // fresh / just cleared — slight premium
++        if (miss > 0)
++            pct = -std::min<int32>(48, int32(miss) * 8);
+         else
+-            pct = -std::min<int32>(48, int32(streak) * 8);   // each miss: -8%, floor -48%
+-        return pct + reseller_bias;
++            pct = 4 + std::min<int32>(32, int32(hits) * 6);
++        return std::clamp<int32>(pct + reseller_bias + ext, -50, 50);
+     }
+     bool item_listed_recently(uint32 entry, uint32 now_ms, uint32 within_ms) const
+     {
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/RpgRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/RpgRules.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/RpgRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/RpgRules.cpp
+@@ -83,7 +83,7 @@
+ constexpr uint32 kApproachTimeout = 40u * 1000u;
+ constexpr uint32 kStaleVisitMs    = 120u * 1000u;
+ constexpr uint32 kTripTimeout     = 20u * 60u * 1000u;
+-constexpr uint8  kAhPostMinLevel  = 25;      // idle:ah_post_surplus lists from this level
++constexpr uint8  kAhPostMinLevel  = 10;      // Living World v3: bots L10+ participate in AH (sellers & buyers)
+ constexpr uint32 kMin             = 60u * 1000u;
+ 
+ float Dist2d(float ax, float ay, float bx, float by)
+@@ -369,9 +369,10 @@
+ bool VisitGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, uint32 now_ms)
+ {
+     if (!WorldBotFree(s, ai, now_ms)) return false;
+-    // In a capital the town errands (idle:town_errand) take the bot across the city; these visits hop between the NPCs within 60 y.
+-    if (::Playerbot::V2::TownErrand::Cfg().errands && ::Playerbot::V2::World::IsVanillaCapitalZone(s.zone_id())) return false;
+     auto const& st = ai.rpg();
++    // Living World v3: never block an active Auctioneer approach handed off by idle:rpg_ah_trip inside capitals!
++    const bool active_ah_visit = (st.phase != 0) && ((st.npc_flags & UNIT_NPC_FLAG_AUCTIONEER) != 0);
++    if (!active_ah_visit && ::Playerbot::V2::TownErrand::Cfg().errands && ::Playerbot::V2::World::IsVanillaCapitalZone(s.zone_id())) return false;
+     // A live trip owns the bot's movement; one abandoned long ago (quest work
+     // took over) no longer does.
+     if (st.trip != 0 && now_ms - st.trip_start_ms <= kTripTimeout) return false;
+@@ -551,8 +552,10 @@
+     if (st.trip != kTripNone) return false;
+     if (s.level() < kAhPostMinLevel || now_ms < st.next_ah_trip_ms) return false;
+     if (!MayIdle(s, now_ms) || s.is_moving()) return false;
+-    if (s.gold() < 10000) return false;                    // listing deposits
+-    return AhListableCount(s) >= 2;
++    if (!Services::Config().economy_bot_auctions_enabled()) return false;
++    if (s.gold() < 5000) return false;                     // listing deposits or shopping budget
++    // Living World v3: visit AH to sell surplus OR shop upgrades/reagents with spare gold
++    return AhListableCount(s) >= 1 || s.gold() >= 25000;
+ }
+ 
+ bool AhTripFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, BotIntentEmitter& emit, uint32 now_ms)
+@@ -560,7 +563,8 @@
+     auto& st = ai.rpg();
+     if (st.trip == kTripNone)
+     {
+-        st.next_ah_trip_ms = now_ms + 45u * kMin;
++        const uint32 ah_wait_min = (s.archetype_econ_profile() == 2 /*Reseller*/) ? 5u : 15u;
++        st.next_ah_trip_ms = now_ms + ah_wait_min * kMin;
+         float bx, by, bz; s.position(bx, by, bz);
+         TownNpc const* ah = TownNpcIndex::Instance().Nearest(s.map_id(), bx, by, bz, UNIT_NPC_FLAG_AUCTIONEER,
+                                                               s.is_alliance(), kAhTripMaxDist);
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/AuctionRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/AuctionRules.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/AuctionRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/AuctionRules.cpp
+@@ -17,6 +17,7 @@
+ #include "ObjectMgr.h"
+ #include "SpellInfo.h"
+ #include "SpellMgr.h"
++#include "Log.h"
+ 
+ #include <algorithm>
+ 
+@@ -24,7 +25,7 @@
+ 
+ namespace {
+ 
+-constexpr float kInteractSq = 5.0f * 5.0f;
++constexpr float kInteractSq = 12.0f * 12.0f;
+ 
+ // EconProfile underlying values mirrored into ArchetypeState::econ_profile.
+ // (See BotArchetype.h EconProfile: 0=Hoarder, 1=Balanced, 2=Reseller.)
+@@ -40,7 +41,7 @@
+ // path. Hoarders keep a fatter reserve; Resellers run leaner working capital.
+ uint64 GoldReserveFor(BotSnapshotView const& s, uint8 econ)
+ {
+-    const uint64 base = 50000ull /* 5g */ + uint64(s.level()) * 2000ull /* +20s/level */;
++    const uint64 base = 10000ull /* 1g */ + uint64(s.level()) * 1000ull /* +10s/level */;
+     switch (econ)
+     {
+         case kEconHoarder:  return base * 3;   // keep a deep cushion, buy minimally
+@@ -175,9 +176,8 @@
+ bool PostSurplusGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&,uint32)
+ {
+     if (!Services::Config().economy_bot_auctions_enabled()) return false;
+-    // Quest-first (2026-06-16): yield to a reachable quest action.
+-    if (s.has_actionable_quest()) return false;
+-    if (s.level() < 25 || s.raw().movement.is_mounted) return false;
++    // Living World v3: when already standing in range of an Auctioneer, do not let nearby capital quest offers block instant AH trades.
++    if (s.level() < 10) return false; // Living World v3: L10+ AH
+     if (s.raw().inventory.bag_items.empty()) return false;
+     return InRangeAuctioneer(s) != nullptr;
+ }
+@@ -239,6 +239,9 @@
+         // the whole bag stack at the per-unit ask, buyout only.
+         emit.emit(AuctionIntent{AuctionSellCommodityIntent{
+             npc->guid, it.guid, uint32(it.count), unit_price, /*run_time_minutes=*/24 * 60}});
++        TC_LOG_INFO("playerbot.v2", "[ah_market] POST_COMM bot={} lvl={} econ={} entry={} qty={} unit_c={} adj_pct={}",
++                    s.name(), s.level(), uint32(econ_tg), it.entry, uint32(it.count), unit_price,
++                    ai.sell_price_adjust_pct(it.entry, econ_tg == kEconReseller ? -6 : (econ_tg == kEconHoarder ? 8 : 0)));
+         ai.note_action_retry(BotAI::ActionKind::AhPostItem, ah_key, now_ms);
+         ai.note_item_listed(it.entry, now_ms);   // dynamic-pricing memory
+         ai.set_last_rule_fired("idle:ah_post_surplus");
+@@ -295,6 +298,9 @@
+         const uint64 min_bid = (buyout * 80) / 100;
+         emit.emit(AuctionIntent{AuctionSellItemIntent{
+             npc->guid, it.guid, min_bid, buyout, /*run_time_minutes=*/24 * 60}});
++        TC_LOG_INFO("playerbot.v2", "[ah_market] POST_ITEM bot={} lvl={} econ={} entry={} buyout_c={} adj_pct={}",
++                    s.name(), s.level(), uint32(econ_gear), it.entry, buyout,
++                    ai.sell_price_adjust_pct(it.entry, econ_gear == kEconReseller ? -6 : (econ_gear == kEconHoarder ? 8 : 0)));
+         ai.note_action_retry(BotAI::ActionKind::AhPostItem, ah_key, now_ms);
+         ai.note_item_listed(it.entry, now_ms);   // dynamic-pricing memory
+         ai.set_last_rule_fired("idle:ah_post_surplus");
+@@ -307,9 +313,8 @@
+ bool CancelUndercutGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&,uint32)
+ {
+     if (!Services::Config().economy_bot_auctions_enabled()) return false;
+-    // Quest-first (2026-06-16): yield to a reachable quest action.
+-    if (s.has_actionable_quest()) return false;
+-    if (s.level() < 25 || s.raw().movement.is_mounted) return false;
++    // Living World v3: when already standing in range of an Auctioneer, do not let nearby capital quest offers block instant AH trades.
++    if (s.level() < 10 || s.raw().movement.is_mounted) return false; // Living World v3: L10+ cancel
+     if (s.raw().auction.auctions_owned.empty()) return false;
+     if (s.raw().auction.ah_competing_buyout.empty()) return false;
+     return InRangeAuctioneer(s) != nullptr;
+@@ -374,9 +379,8 @@
+ bool BuyReagentsGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, uint32)
+ {
+     if (!Services::Config().economy_bot_auctions_enabled() || !Services::Config().economy_buy_enabled()) return false;
+-    // Quest-first (2026-06-16): yield to a reachable quest action.
+-    if (s.has_actionable_quest()) return false;
+-    if (s.level() < 5 || s.raw().movement.is_mounted) return false;
++    // Living World v3: when already standing in range of an Auctioneer, do not let nearby capital quest offers block instant AH trades.
++    if (s.level() < 5) return false;
+     // Either the rare non-stackable listing OR (the common case) commodity
+     // reagents must have something to buy. #4B-1 Part 3 added the commodity
+     // path; before it, the gate keyed only on buyable_listings (almost always
+@@ -452,6 +456,8 @@
+         // re-priced UP since the scan can't overspend (#4B-1 Part 3 cleanup).
+         if (emit.ah_buyout(npc->guid, bl.auction_id, bl.buyout))
+         {
++            TC_LOG_INFO("playerbot.v2", "[ah_market] BUYOUT bot={} lvl={} econ={} entry={} qty={} buyout_c={} auction_id={}",
++                        s.name(), s.level(), uint32(econ), bl.item_entry, bl.stack, bl.buyout, bl.auction_id);
+             ai.set_last_rule_fired("idle:ah_buy_reagents");
+             return true;   // one buy per fire — paces spending, respects budget
+         }
+@@ -506,6 +512,8 @@
+ 
+         if (emit.ah_buy_commodity(npc->guid, bc.item_entry, qty, max_total))
+         {
++            TC_LOG_INFO("playerbot.v2", "[ah_market] BUY_COMM bot={} lvl={} econ={} entry={} qty={} unit_c={} max_c={}",
++                        s.name(), s.level(), uint32(econ), bc.item_entry, qty, bc.unit_price, max_total);
+             ai.set_last_rule_fired("idle:ah_buy_reagents");
+             return true;   // one buy per fire — paces spending, respects budget
+         }
+diff --git a/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp b/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp
+--- a/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotSnapshotBuilder.cpp
+@@ -25,7 +25,8 @@
+ #include "Raid/RaidBrain.h"
+ #include "Dungeon/DungeonScript.h"      // DungeonScriptMgr::GetScriptFor + event_summoned_bosses()
+ #include "Player.h"
+-#include "PlayerbotAPI.h"         // IsItemRenderableInSlot (auto-equip candidate gate)
++#include "PlayerbotAPI.h"
++#include "BotItemScorer.h"         // IsItemRenderableInSlot (auto-equip candidate gate)
+ #include "Formulas.h"                 // Trinity::XP::GetGrayLevel (Fix 2 trivial-quest gate)
+ #include "Bot/World/MountsByRace.h"    // GroundMountSpellForRace — the racial mount wins an equal-speed pick
+ #include "Bot/World/ZonePicker.h"      // Classic 1.60 zone ranges / leveling towns (R7 zone-grey trigger)
+@@ -70,6 +71,28 @@
+ #include "MovementDefines.h"
+ #include "DBCEnums.h"
+ #include "DB2Stores.h"
++
++// Living World v3 (Slice 5): In WoW Classic 1.60, herbs and mining veins are GAMEOBJECT_TYPE_CHEST (3)
++// with a Herbalism/Mining LockEntry (not Retail GAMEOBJECT_TYPE_GATHERING_NODE = 50).
++static bool IsClassicGatherNodeForBot(Player const* p, GameObject const* go)
++{
++    if (!p || !go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST) return false;
++    if (go->GetGoState() != GO_STATE_READY || !go->isSpawned()) return false;
++    GameObjectTemplate const* info = go->GetGOInfo();
++    if (!info || !info->GetLootId()) return false;
++    LockEntry const* lock = sLockStore.LookupEntry(info->GetLockId());
++    if (!lock) return false;
++    for (uint8 j = 0; j < MAX_LOCK_CASE; ++j)
++    {
++        if (lock->Type[j] != LOCK_KEY_SKILL) continue;
++        SkillType const sk = SkillByLockType(LockType(lock->Index[j]));
++        if (sk != SKILL_HERBALISM && sk != SKILL_MINING) continue;
++        uint16 const have = const_cast<Player*>(p)->GetSkillValue(sk);
++        if (have > 0 && have >= lock->Skill[j]) return true;
++    }
++    return false;
++}
++
+ #include "GossipDef.h"
+ #include "ReputationMgr.h"
+ #include "LFGMgr.h"
+@@ -2554,15 +2577,15 @@
+     const bool near_auctioneer_spawn = V2::Travel::TownNpcIndex::Instance().IsInitialized()
+         ? V2::Travel::TownNpcIndex::Instance().AuctioneerNear(p->GetMapId(), p->GetPositionX(), p->GetPositionY(), 25.0f)
+         : snap->area.is_indoors;
+-    if (has_postable_item && near_auctioneer_spawn)
++    (void)has_postable_item;
++    Creature* nearby_auctioneer_npc = nullptr;
++    if (near_auctioneer_spawn)
+     {
+-        // Cheap auctioneer-proximity check: walk nearby_npcs_with_flag
+-        // wouldn't be ready until later in the build, so use the same
+-        // Cell visitor pattern that drives `nearest_npc_with_flag`.
++        // Living World v3: scan AH for both buyers (gear upgrades/reagents) and trade-good/BoE sellers.
+         bool at_auctioneer = false;
+         uint32 auctioneer_faction = 0;
+         {
+-            constexpr float kAuctioneerRange = 10.0f;
++            constexpr float kAuctioneerRange = 15.0f;
+             std::list<Creature*> creatures;
+             Trinity::AnyUnitInObjectRangeCheck check(p, kAuctioneerRange);
+             Trinity::CreatureListSearcher<Trinity::AnyUnitInObjectRangeCheck>
+@@ -2570,9 +2593,9 @@
+             Cell::VisitAllObjects(p, searcher, kAuctioneerRange);
+             for (Creature* c : creatures)
+             {
+-                if (!c) continue;
++                if (!c || !c->IsAlive()) continue;
+                 if (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER)
+-                { at_auctioneer = true; auctioneer_faction = c->GetFaction(); break; }
++                { at_auctioneer = true; auctioneer_faction = c->GetFaction(); nearby_auctioneer_npc = c; break; }
+             }
+         }
+         if (at_auctioneer)
+@@ -2593,8 +2616,9 @@
+             for (auto const& it : snap->inventory.bag_items)
+             {
+                 if (it.is_quest_item) continue;
+-                if (it.quality < 2 || it.quality > 4) continue;
+                 if (it.stats.is_soulbound || it.stats.bonding == 1) continue;
++                bool const is_trade_good = (it.item_class == 7 && it.quality >= 1 && it.quality <= 4);
++                if (!is_trade_good && (it.quality < 2 || it.quality > 4)) continue;
+                 lowest.emplace(it.entry, 0ULL);   // sentinel; fill below
+             }
+             // Also include item entries the bot already has listed —
+@@ -2765,6 +2789,59 @@
+                         { entry, c.unit_price, c.available_qty, ceiling });
+                 }
+             }
++
++            // Living World v3: BoE gear upgrade shopping at the AH (creates real demand across all levels/twinks).
++            if (Services::Config().economy_bot_auctions_enabled() && Services::Config().economy_buy_enabled()
++                && snap->auction.buyable_listings.size() < AuctionState::kMaxBuyableListings)
++            {
++                Player* mp = const_cast<Player*>(p);
++                const uint64 money = mp->GetMoney();
++                const uint8 lvl = mp->GetLevel();
++                struct GearPick { uint32 auction_id = 0; uint32 entry = 0; uint64 buyout = 0; int32 delta = 0; };
++                std::unordered_map<uint8, GearPick> bestBySlot;
++                uint32 scanned = 0;
++                for (uint32 house_id : houses)
++                {
++                    AuctionHouseObject* aho = sAuctionMgr->GetAuctionsById(house_id);
++                    if (!aho) continue;
++                    for (auto it = aho->GetAuctionsBegin(); it != aho->GetAuctionsEnd(); ++it)
++                    {
++                        if (++scanned > 4000) break;
++                        AuctionPosting const& a = it->second;
++                        if (a.IsCommodity() || a.Items.empty()) continue;
++                        if (a.Owner == p->GetGUID()) continue;
++                        const uint64 buyout = a.BuyoutOrUnitPrice;
++                        if (buyout == 0 || buyout > money) continue;
++                        Item const* item = a.Items.front();
++                        if (!item) continue;
++                        ItemTemplate const* tpl = item->GetTemplate();
++                        if (!tpl) continue;
++                        if (tpl->GetQuality() < ITEM_QUALITY_UNCOMMON) continue;
++                        if (tpl->GetClass() != ITEM_CLASS_WEAPON && tpl->GetClass() != ITEM_CLASS_ARMOR) continue;
++                        if (tpl->GetBaseRequiredLevel() > lvl) continue;
++                        uint16 dest = 0;
++                        if (mp->CanEquipNewItem(NULL_SLOT, dest, tpl->GetId(), false) != EQUIP_ERR_OK) continue;
++                        const uint8 slot = dest & 0xFF;
++                        if (slot >= EQUIPMENT_SLOT_END) continue;
++                        const int32 candScore = Playerbot::Gear::ScoreItemForBot(tpl, mp);
++                        if (candScore <= 0) continue;
++                        Item const* cur = mp->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
++                        const int32 curScore = cur ? Playerbot::Gear::ScoreItemForBot(cur->GetTemplate(), mp) : 0;
++                        const int32 delta = candScore - curScore;
++                        if (cur && delta < 25) continue;
++                        auto& slotBest = bestBySlot[slot];
++                        if (slotBest.auction_id == 0 || delta > slotBest.delta || (delta == slotBest.delta && buyout < slotBest.buyout))
++                            slotBest = GearPick{ a.Id, tpl->GetId(), buyout, delta };
++                    }
++                }
++                size_t added = 0;
++                for (auto const& [slot, gp] : bestBySlot)
++                {
++                    if (added >= 4 || snap->auction.buyable_listings.size() >= AuctionState::kMaxBuyableListings) break;
++                    snap->auction.buyable_listings.push_back({ gp.auction_id, gp.entry, gp.buyout, 1u, 0ull });
++                    ++added;
++                }
++            }
+         }
+     }
+     // A pending invite whose leader is this player is its own outgoing invite (Group::AddLeaderInvite parks the group on the inviter
+@@ -5099,6 +5176,26 @@
+             snap->combat.nearby_friends.push_back(u);
+         }
+     }
++    // Living World v3: never let the 12-unit nearby_friends cap evict an in-range Auctioneer in crowded capitals.
++    if (nearby_auctioneer_npc)
++    {
++        bool has_ah = false;
++        for (auto const& nf : snap->combat.nearby_friends)
++            if (nf.guid == nearby_auctioneer_npc->GetGUID()) { has_ah = true; break; }
++        if (!has_ah)
++        {
++            NearbyUnit u{};
++            u.guid      = nearby_auctioneer_npc->GetGUID();
++            u.entry     = nearby_auctioneer_npc->GetEntry();
++            u.level     = nearby_auctioneer_npc->GetLevelForTarget(p);
++            u.x         = nearby_auctioneer_npc->GetPositionX();
++            u.y         = nearby_auctioneer_npc->GetPositionY();
++            u.z         = nearby_auctioneer_npc->GetPositionZ();
++            u.o         = nearby_auctioneer_npc->GetOrientation();
++            u.npc_flags = uint32(nearby_auctioneer_npc->GetNpcFlags());
++            snap->combat.nearby_friends.push_back(u);
++        }
++    }
+ 
+     // ---- Hub-aware extended quest-giver scan ----
+     // The 40y nearby_friends scan above caps at 12 entries, sorted by
+@@ -5195,7 +5292,7 @@
+                 // visible in the wide scan so a bot in profession mode
+                 // can walk across the city to reach one.
+                 constexpr uint32 kQuestGiverFlagMask =
+-                    uint32(UNIT_NPC_FLAG_QUESTGIVER) | uint32(UNIT_NPC_FLAG_TRAINER);
++                    uint32(UNIT_NPC_FLAG_QUESTGIVER) | uint32(UNIT_NPC_FLAG_TRAINER) | uint32(UNIT_NPC_FLAG_AUCTIONEER);
+                 size_t appended = 0;
+                 constexpr size_t kMaxAppend = 64;
+                 for (Creature* c : creatures)
+@@ -8159,6 +8256,8 @@
+                         p->GetPositionX(), p->GetPositionY(), p->GetPositionZ());
+                 }
+             }
++            if (n.go_type == GAMEOBJECT_TYPE_CHEST && IsClassicGatherNodeForBot(p, go))
++                n.go_type = GAMEOBJECT_TYPE_GATHERING_NODE;
+             n.x = go->GetPositionX();
+             n.y = go->GetPositionY();
+             n.z = go->GetPositionZ();
+@@ -8444,8 +8543,10 @@
+             {
+                 if (!go) continue;
+                 const uint8 t = uint8(go->GetGoType());
++                const bool classicGather = (t == GAMEOBJECT_TYPE_CHEST && IsClassicGatherNodeForBot(p, go));
+                 if (t != GAMEOBJECT_TYPE_GATHERING_NODE &&
+-                    t != GAMEOBJECT_TYPE_FISHINGHOLE) continue;
++                    t != GAMEOBJECT_TYPE_FISHINGHOLE &&
++                    !classicGather) continue;
+                 if (ext_seen.count(go->GetGUID())) continue;
+                 const float dx = go->GetPositionX() - p->GetPositionX();
+                 const float dy = go->GetPositionY() - p->GetPositionY();
+@@ -8460,7 +8561,8 @@
+                 BotSnapshot::NearbyObject n{};
+                 n.guid    = go->GetGUID();
+                 n.entry   = go->GetEntry();
+-                n.go_type = go->GetGoType();
++                n.go_type = (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && IsClassicGatherNodeForBot(p, go))
++                    ? uint8(GAMEOBJECT_TYPE_GATHERING_NODE) : uint8(go->GetGoType());
+                 n.x = go->GetPositionX();
+                 n.y = go->GetPositionY();
+                 n.z = go->GetPositionZ();
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp
+@@ -122,8 +122,7 @@
+ // left untouched.
+ bool GatherFullGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& g, uint32 now_ms)
+ {
+-    // Quest-first (2026-06-16): yield to a reachable quest action.
+-    if (s.has_actionable_quest()) return false;
++    // Living World v3: once within 5y of a gather node (often reached via gather_detour), harvest it instead of walking away.
+     return GatherGate(s, ai, g, now_ms);
+ }
+ 
+@@ -145,7 +144,7 @@
+     float bx, by, bz; s.position(bx, by, bz);
+     constexpr float kInteract = 5.0f;
+     constexpr float kInt2 = kInteract * kInteract;
+-    constexpr float kDetour = 12.0f;
++    constexpr float kDetour = 55.0f;
+     constexpr float kDet2 = kDetour * kDetour;
+     NearbyObject const* best = nullptr;
+     float best_dsq = kDet2;
+@@ -161,7 +160,7 @@
+         best = &obj; best_dsq = dsq;
+     }
+     if (!best) return false;
+-    emit.move_to(best->x, best->y, best->z, /*run*/ false);
++    emit.move_to(best->x, best->y, best->z, /*run*/ best_dsq > 15.0f * 15.0f);
+     ai.set_last_rule_fired("idle:gather_detour");
+     return true;
+ }
+diff --git a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+--- a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
++++ b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+@@ -9488,6 +9488,9 @@
+ {
+     if (!p_) return Result::Other;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+ 
+     // Mirror the live handler's price gating: silver-aligned, > 0, Ã¢Â‰Â¤ cap.
+@@ -9562,6 +9565,9 @@
+     if (count == 0 || unit_price == 0 || unit_price > MAX_MONEY_AMOUNT) return Result::Locked;
+     if (!IsValidAuctionRunTime(run_time_minutes)) return Result::Locked;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+     uint32 houseId = 0;
+     if (!AuctionHouseMgr::GetAuctionHouseEntry(npc->GetFaction(), &houseId)) return Result::Locked;
+@@ -9628,6 +9634,9 @@
+ {
+     if (!p_) return Result::Other;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+ 
+     AuctionHouseObject* auction_house = sAuctionMgr->GetAuctionsMap(npc->GetFaction());
+@@ -9658,6 +9667,9 @@
+ {
+     if (!p_) return Result::Other;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+ 
+     AuctionHouseObject* auction_house = sAuctionMgr->GetAuctionsMap(npc->GetFaction());
+@@ -9698,6 +9710,9 @@
+     // auction_cancel above.
+     if (!p_) return Result::Other;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+ 
+     AuctionHouseObject* auction_house = sAuctionMgr->GetAuctionsMap(npc->GetFaction());
+@@ -9754,6 +9769,9 @@
+     // live handler). Session-side throttle / criteria / packets omitted.
+     if (!p_) return Result::Other;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+ 
+     // Auction house does not deal in copper-level increments.
+@@ -9845,6 +9863,9 @@
+     if (!p_) return Result::Other;
+     if (quantity == 0) return Result::NotKnown;
+     Creature* npc = p_->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER, UNIT_NPC_FLAG_2_NONE);
++    if (!npc)
++        if (Creature* c = ObjectAccessor::GetCreature(*p_, auctioneer); c && c->IsAlive() && (c->GetNpcFlags() & UNIT_NPC_FLAG_AUCTIONEER) && p_->IsWithinDistInMap(c, 12.0f))
++            npc = c;
+     if (!npc) return Result::InvalidTarget;
+ 
+     // The item must actually be a commodity (stackable). A single-item entry
+diff --git a/src/modules/PlayerbotV2/LfgBotFill.h b/src/modules/PlayerbotV2/LfgBotFill.h
+--- a/src/modules/PlayerbotV2/LfgBotFill.h
++++ b/src/modules/PlayerbotV2/LfgBotFill.h
+@@ -60,5 +60,8 @@
+ DungeonFinderState DungeonFinderStatus(Player* player);
+ DungeonFinderState DungeonFinderStatusOf(uint64 guidLow);
+ void DungeonFinderTick(uint32 nowMs);
++// Living World v3: autonomously fill & launch a 5-bot dungeon party into ANY Classic dungeon (activityId 0 = level-matched).
++bool DungeonFinderLaunchAutonomous(Player* leader, uint32 activityId, std::string& msg);
++uint32 DungeonFinderActiveBotRuns();
+ 
+ } // namespace Playerbot::V2
+diff --git a/src/modules/PlayerbotV2/DungeonFinder.cpp b/src/modules/PlayerbotV2/DungeonFinder.cpp
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -29,6 +29,8 @@
+ #include "Util/ConfigReader.h"
+ 
+ #include <unordered_map>
++#include <unordered_set>
++#include "Bot/BotRegistry.h"
+ 
+ namespace Playerbot::V2
+ {
+@@ -64,6 +66,13 @@
+     // keyed by the player's guid counter
+     std::unordered_map<uint64, FinderRun> g_runs;
+     std::unordered_map<uint64, ReturnSpot> g_returns;
++    struct ActiveBotDungeonRun
++    {
++        uint32 map = 0;
++        uint32 startedMs = 0;
++        std::string name;
++    };
++    std::unordered_map<uint64, ActiveBotDungeonRun> g_botRuns;
+     uint32 g_lastTickMs = 0;
+ 
+     void Tell(Player* player, std::string const& text)
+@@ -370,9 +379,37 @@
+ 
+ void DungeonFinderTick(uint32 nowMs)
+ {
+-    if (g_runs.empty() || getMSTimeDiff(g_lastTickMs, nowMs) < 1000)
++    if ((g_runs.empty() && g_botRuns.empty()) || getMSTimeDiff(g_lastTickMs, nowMs) < 1000)
+         return;
+     g_lastTickMs = nowMs;
++    // Living World v3: reap finished or timed-out (20 min) autonomous bot dungeon runs.
++    constexpr uint32 kBotRunMaxMs = 20u * 60u * IN_MILLISECONDS;
++    for (auto bit = g_botRuns.begin(); bit != g_botRuns.end();)
++    {
++        Player* leader = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(bit->first));
++        if (!leader || !leader->IsInWorld())
++        {
++            bit = g_botRuns.erase(bit);
++            continue;
++        }
++        uint32 const elapsed = getMSTimeDiff(bit->second.startedMs, nowMs);
++        bool const inTarget = leader->GetMapId() == bit->second.map;
++        if (!inTarget && elapsed > 45u * IN_MILLISECONDS)
++        {
++            bit = g_botRuns.erase(bit);
++            continue;
++        }
++        if (inTarget && elapsed >= kBotRunMaxMs && !leader->IsInCombat() && leader->IsAlive())
++        {
++            std::string leaveMsg;
++            DungeonFinderLeave(leader, leaveMsg);
++            TC_LOG_INFO("playerbot.v2", "[dungeon_v3] autonomous run {} for {} completed/returned after {}s",
++                        bit->second.name, leader->GetName(), elapsed / 1000u);
++            bit = g_botRuns.erase(bit);
++            continue;
++        }
++        ++bit;
++    }
+     for (auto it = g_runs.begin(); it != g_runs.end();)
+     {
+         Player* player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(it->first));
+@@ -612,5 +649,194 @@
+     msg = name;
+     return true;
+ }
++
++
++uint32 DungeonFinderActiveBotRuns()
++{
++    return uint32(g_botRuns.size());
++}
++
++bool DungeonFinderLaunchAutonomous(Player* leader, uint32 activityId, std::string& msg)
++{
++    if (!Playerbot::Services::Initialized())
++    { msg = "Playerbot services not initialized."; return false; }
++    auto const& config = Playerbot::Services::Config();
++    if (!config.lfg_finder_enable())
++    { msg = "Dungeon finder disabled."; return false; }
++    if (!leader || !leader->IsInWorld() || !leader->GetSession() || !leader->GetSession()->IsBot())
++    { msg = "Leader must be an online bot."; return false; }
++    uint64 const leaderLow = leader->GetGUID().GetCounter();
++    if (Playerbot::Services::Owners().GetOwner(leaderLow).account_id != 0)
++    { msg = "Leader is an owned companion."; return false; }
++    if (g_runs.contains(leaderLow) || g_botRuns.contains(leaderLow))
++    { msg = "Leader already in a dungeon run."; return false; }
++    if (!StateRefusal(leader).empty() || (leader->GetMap() && leader->GetMap()->IsDungeon()))
++    { msg = "Leader busy or already in an instance."; return false; }
++
++    auto const& activities = config.lfg_bot_groups_activities();
++    ListedActivity const* chosen = nullptr;
++    if (activityId != 0)
++    {
++        for (ListedActivity const& a : activities)
++            if (a.activity == activityId && a.size <= 5 && FinderDungeonFor(a.activity))
++            { chosen = &a; break; }
++    }
++    else
++    {
++        std::vector<ListedActivity const*> fit;
++        for (ListedActivity const& a : activities)
++            if (a.size <= 5 && FinderDungeonFor(a.activity) &&
++                leader->GetLevel() >= a.levelMin && leader->GetLevel() <= a.levelMax)
++                fit.push_back(&a);
++        if (!fit.empty())
++            chosen = fit[urand(0, uint32(fit.size() - 1))];
++    }
++    if (!chosen)
++    { msg = "No eligible Classic 5-man dungeon for leader level."; return false; }
++
++    std::string const name = NameOf(*chosen);
++    AreaTriggerTeleport const* door = DoorOf(*chosen);
++    if (!door)
++    { msg = "No entrance known for " + name + "."; return false; }
++
++    std::vector<Player*> roster;
++    std::unordered_set<uint64> seen;
++    roster.push_back(leader);
++    seen.insert(leaderLow);
++
++    Group* group = leader->GetGroup();
++    if (group)
++    {
++        if (group->isRaidGroup() || group->isBGGroup() || group->isBFGroup() ||
++            group->GetLeaderGUID() != leader->GetGUID())
++        { msg = "Leader is not leader of a normal party."; return false; }
++        for (GroupReference const& ref : group->GetMembers())
++        {
++            Player* m = ref.GetSource();
++            if (!m || m == leader) continue;
++            if (!m->GetSession() || !m->GetSession()->IsBot())
++            { msg = "Party contains a human player."; return false; }
++            if (!m->IsInWorld() || !StateRefusal(m).empty() || (m->GetMap() && m->GetMap()->IsDungeon()))
++                continue;
++            if (m->GetLevel() < chosen->levelMin || m->GetLevel() > chosen->levelMax)
++                continue;
++            if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, m))
++                continue;
++            if (seen.insert(m->GetGUID().GetCounter()).second)
++                roster.push_back(m);
++        }
++    }
++
++    bool hasTank = false, hasHealer = false;
++    for (Player* p : roster)
++    {
++        auto r = Playerbot::BotCommandParser::BotRole(p);
++        if (r == Playerbot::Role::Tank) hasTank = true;
++        if (r == Playerbot::Role::Healer) hasHealer = true;
++    }
++    if (roster.size() < 5)
++    {
++        std::vector<Player*> poolTanks, poolHealers, poolDps;
++        Playerbot::Services::Registry().for_each([&](Playerbot::BotId id, Playerbot::BotRegistryEntry const&)
++        {
++            if (seen.contains(uint64(id))) return;
++            Player* p = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(id));
++            if (!p || !p->IsInWorld() || !p->GetSession() || !p->GetSession()->IsBot()) return;
++            if (p->GetTeamId() != leader->GetTeamId()) return;
++            if (p->GetGroup() || p->InBattleground() || p->InBattlegroundQueue()) return;
++            if (p->GetMap() && (p->GetMap()->IsDungeon() || p->GetMap()->IsBattlegroundOrArena())) return;
++            if (Playerbot::Services::Owners().GetOwner(id).account_id != 0) return;
++            if (p->GetLevel() < chosen->levelMin || p->GetLevel() > chosen->levelMax) return;
++            if (!StateRefusal(p).empty()) return;
++            if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, p)) return;
++            auto r = Playerbot::BotCommandParser::BotRole(p);
++            if (r == Playerbot::Role::Tank) poolTanks.push_back(p);
++            else if (r == Playerbot::Role::Healer) poolHealers.push_back(p);
++            else poolDps.push_back(p);
++        });
++        auto takeOne = [&](std::vector<Player*>& vec) -> bool {
++            while (!vec.empty() && roster.size() < 5)
++            {
++                size_t idx = urand(0, uint32(vec.size() - 1));
++                Player* pick = vec[idx];
++                vec[idx] = vec.back();
++                vec.pop_back();
++                if (seen.insert(pick->GetGUID().GetCounter()).second)
++                {
++                    roster.push_back(pick);
++                    return true;
++                }
++            }
++            return false;
++        };
++        if (!hasTank) takeOne(poolTanks);
++        if (!hasHealer) takeOne(poolHealers);
++        while (roster.size() < 5)
++        {
++            if (takeOne(poolDps)) continue;
++            if (takeOne(poolTanks)) continue;
++            if (takeOne(poolHealers)) continue;
++            break;
++        }
++    }
++
++    if (roster.size() < 4)
++    { msg = "Not enough free level-matched bots for " + name + " (" + std::to_string(roster.size()) + "/5)."; return false; }
++
++    if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, leader))
++    { msg = leader->GetName() + " cannot enter " + name + ": " + Fleet::TransferAbortName(denied.Reason); return false; }
++
++    bool created = false;
++    if (!group)
++    {
++        group = new Group();
++        if (!group->Create(leader))
++        {
++            delete group;
++            msg = "Failed to create party for " + name + ".";
++            return false;
++        }
++        sGroupMgr->AddGroup(group);
++        created = true;
++    }
++    for (size_t i = 1; i < roster.size(); ++i)
++    {
++        Player* m = roster[i];
++        if (m->GetGroup() != group)
++        {
++            if (m->GetGroup()) continue;
++            group->AddMember(m);
++        }
++    }
++    for (Player* p : roster)
++    {
++        uint8 roleMask = kLfgRoleDamage;
++        switch (Playerbot::BotCommandParser::BotRole(p))
++        {
++            case Playerbot::Role::Tank:   roleMask = kLfgRoleTank; break;
++            case Playerbot::Role::Healer: roleMask = kLfgRoleHealer; break;
++            default:                      roleMask = kLfgRoleDamage; break;
++        }
++        group->SetLfgRoles(p->GetGUID(), roleMask);
++    }
++    group->BroadcastGroupUpdate();
++
++    uint32 const now = getMSTime();
++    FinderRun run{ Phase::Forming, chosen->activity, chosen->map, uint32(roster.size()), door->Loc, now, name, true };
++    std::string enterMsg;
++    if (!Enter(leader, run, now, enterMsg))
++    {
++        if (created)
++            group->Disband();
++        msg = enterMsg;
++        return false;
++    }
++    g_runs[leaderLow] = std::move(run);
++    g_botRuns[leaderLow] = ActiveBotDungeonRun{ chosen->map, now, name };
++    TC_LOG_INFO("playerbot.v2", "[dungeon_v3] autonomous {} party ({} bots) led by {} entering map {} (activity {} active_runs={})",
++                name, roster.size(), leader->GetName(), chosen->map, chosen->activity, g_botRuns.size());
++    msg = name;
++    return true;
++}
+ 
+ } // namespace Playerbot::V2
+diff --git a/src/modules/PlayerbotV2/LfgBotFill.cpp b/src/modules/PlayerbotV2/LfgBotFill.cpp
+--- a/src/modules/PlayerbotV2/LfgBotFill.cpp
++++ b/src/modules/PlayerbotV2/LfgBotFill.cpp
+@@ -15,6 +15,7 @@
+ #include "Util.h"
+ #include "WorldSession.h"
+ #include "Bot/BotAI.h"
++#include "Config.h"
+ #include "Bot/BotArchetype.h"
+ #include "Bot/BotRegistry.h"
+ #include "Fleet/BotGroupBuilder.h"
+@@ -695,6 +696,16 @@
+         }
+         if (action == ListedGroupAction::Handover)
+             HandOverToPlayer(group, guid);
++        else if (action == ListedGroupAction::Expire && leader && group
++                 && sConfigMgr->GetBoolDefault("Playerbot.Lfg.BotGroups.AutoLaunch", false, true)
++                 && DungeonFinderActiveBotRuns() < uint32(std::clamp<int32>(
++                        sConfigMgr->GetIntDefault("Playerbot.Lfg.BotGroups.AutoLaunchMaxRuns", 4, true), 0, 12)))
++        {
++            GroupFinderListings::RemoveBotListing(leader);
++            std::string launchMsg;
++            if (!DungeonFinderLaunchAutonomous(leader, it->activity, launchMsg))
++                EndListedGroup(*it, ("expired (" + launchMsg + ")").c_str());
++        }
+         else
+             EndListedGroup(*it, action == ListedGroupAction::Expire ? "expired" : "group gone");
+         it = g_botGroups.erase(it);

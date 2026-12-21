@@ -25,6 +25,7 @@ import { authorityEnabled, handleAuthority } from "../soul-authority.ts";
 import { handleDuel } from "../soul-duel.ts";
 import { observe } from "../v2.ts";
 import { distance, worldView } from "../world-state.ts";
+import { describeLifeV3 } from "../../living-world-v3/drives.ts";
 
 export const MAX_CHAT_QUEUE_DEPTH = 4;
 export const MAX_CHAT_QUEUED = 32;
@@ -169,8 +170,10 @@ async function chatBody(
   };
   const lines = await heardContext(ctx, bot);
   const describe = activityDescriber(ctx);
-  if (describe) {
-    const activity = await describe(ctx, bot);
+  const v3Life = describeLifeV3(bot.guid);
+  const baseActivity = describe ? await describe(ctx, bot) : "";
+  const activity = [baseActivity, v3Life].filter(Boolean).join(" ").trim();
+  if (activity) {
     body.hint = activity;
     body.activity_context = activity;
     if (lines.length >= 8) lines.shift();
@@ -200,14 +203,39 @@ async function stillSelected(ctx: AdapterContext, player: PlayerRef, bot: Player
   return !!auth && auth.peer_selected_guid === bot.guid && auth.near25 === true;
 }
 
-function reemitDirectedSay(ctx: AdapterContext, bot: PlayerRef, player: PlayerRef, text: string): void {
-  // selected_by: the engine delivers only while the human still has the bot selected within 25 yd.
-  ctx.emit({ kind: "bot.say", bot: bot.guid, text, selected_by: player.guid });
+const PROXIMITY_SAY_RANGE = 18;
+
+function reemitDirectedSay(ctx: AdapterContext, bot: PlayerRef, player: PlayerRef, text: string, proximity = false): void {
+  // Living World v3: targeted /say guards on selected_by; untargeted /say guards on near_player within 25 yd.
+  if (proximity) {
+    ctx.emit({ kind: "bot.say", bot: bot.guid, text, near_player: player.guid });
+  } else {
+    ctx.emit({ kind: "bot.say", bot: bot.guid, text, selected_by: player.guid });
+  }
+}
+
+export function findNearestBotForSay(ctx: AdapterContext, speaker: PlayerRef, maxRange = PROXIMITY_SAY_RANGE): PlayerRef | null {
+  let best: PlayerRef | null = null;
+  let bestDist = maxRange;
+  for (const b of worldView(ctx).current.bots) {
+    if (b.guid === speaker.guid) continue;
+    const d = distance(speaker, b);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best;
 }
 
 async function handleHumanSay(ctx: AdapterContext, event: EventOf<"player.chat">): Promise<void> {
   const selected = event.selected_guid;
-  const target = selected && selected !== event.player.guid ? currentPlayer(ctx, selected) : null;
+  let proximity = false;
+  let target = selected && selected !== event.player.guid ? currentPlayer(ctx, selected) : null;
+  if (!target && process.env.AI_MMO_UNTARGETED_SAY_ENABLED === "1") {
+    target = findNearestBotForSay(ctx, event.player, PROXIMITY_SAY_RANGE);
+    if (target) proximity = true;
+  }
   if (!target) {
     console.log("[adapter] directed say ignored reason=no_near_selected_player");
     return;
@@ -220,14 +248,16 @@ async function handleHumanSay(ctx: AdapterContext, event: EventOf<"player.chat">
     console.log("[adapter] directed say ignored reason=human_cooldown");
     return;
   }
-  // Held while the native selection check runs, released if it fails.
   const deadline = now + DIRECTED_SAY_COOLDOWN_MS;
   next.set(human, deadline);
   const playerRef = capture(event.player);
   const botRef = capture(target);
   const message = event.text;
   ctx.background("bot-chat-say", async (bg) => {
-    if (!(await stillSelected(bg, event.player, target))) {
+    const ok = proximity
+      ? near(event.player, target!, DIRECTED_SAY_RANGE)
+      : await stillSelected(bg, event.player, target!);
+    if (!ok) {
       if (next.get(human) === deadline) next.delete(human);
       console.log("[adapter] directed say ignored reason=no_near_selected_player");
       return;
@@ -236,22 +266,22 @@ async function handleHumanSay(ctx: AdapterContext, event: EventOf<"player.chat">
     const soulId = await soulForBot(bg, botRef.guid);
     const player = resolve(bg, playerRef);
     const bot = resolve(bg, botRef);
-    if (!soulId || !player || !bot || !(await stillSelected(bg, player, bot))) return;
+    if (!soulId || !player || !bot) return;
+    if (proximity ? !near(player, bot, DIRECTED_SAY_RANGE) : !(await stillSelected(bg, player, bot))) return;
     attend(bg, bot.guid, 120);
-    console.log(`[adapter] directed say received correlation=${correlation} bot=${bot.guid} bytes=${message.length}`);
-    if (authorityEnabled(bot.guid)) {
+    console.log(`[adapter] directed say received mode=${proximity ? "proximity" : "selected"} correlation=${correlation} bot=${bot.guid} bytes=${message.length}`);
+    if (!proximity && authorityEnabled(bot.guid)) {
       await handleAuthority(bg, { player, bot, message, channel: "say", decision_id: correlation });
       return;
     }
     if (await handleDuel(bg, player, bot, message, correlation)) return;
     const status = await activityReply(bg, bot, message);
     if (status) {
-      reemitDirectedSay(bg, bot, player, status);
+      reemitDirectedSay(bg, bot, player, status, proximity);
       return;
     }
     const body = await chatBody(bg, bot, soulId, message, "say", player);
     body.conversation_id = correlation;
-    // /say stays on the public-context route, never private pair recall.
     const queued = enqueueConversation(bg, conversationKey(bot.guid, player.guid), body, async (cb, code, json) => {
       const p = resolve(cb, playerRef);
       const b = resolve(cb, botRef);
@@ -259,9 +289,9 @@ async function handleHumanSay(ctx: AdapterContext, event: EventOf<"player.chat">
         console.log("[adapter] directed say cancelled actor_or_target_changed");
         return;
       }
-      reemitDirectedSay(cb, b, p, sayText(code, json) ?? BRIDGE_LINES.missed);
+      reemitDirectedSay(cb, b, p, sayText(code, json) ?? BRIDGE_LINES.missed, proximity);
     });
-    if (!queued) reemitDirectedSay(bg, bot, player, BRIDGE_LINES.catching_up);
+    if (!queued) reemitDirectedSay(bg, bot, player, BRIDGE_LINES.catching_up, proximity);
   });
 }
 

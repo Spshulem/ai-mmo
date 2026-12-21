@@ -8,6 +8,7 @@ import type { PlayerRef } from "./protocol.ts";
 import type { AdapterContext } from "./runtime.ts";
 import { generationOf } from "./chat-observe.ts";
 import { observe } from "./v2.ts";
+import { describeLifeV3 } from "../living-world-v3/drives.ts";
 
 /** soul_progress.describe(bot): one line describing the bot's native activity. */
 export type ActivityDescriber = (ctx: AdapterContext, bot: PlayerRef) => Promise<string>;
@@ -53,7 +54,15 @@ export function asksActivity(message: string): boolean {
 export async function activityReply(ctx: AdapterContext, bot: PlayerRef, message: string): Promise<string | null> {
   if (!asksActivity(message)) return null;
   const describe = activityDescriber(ctx);
-  if (describe) return describe(ctx, bot);
+  if (describe) {
+    const base = await describe(ctx, bot);
+    const v3 = process.env.AI_MMO_LIVING_WORLD_V3 === "1" ? describeLifeV3(bot.guid) : null;
+    return v3 ? `${base} ${v3}` : base;
+  }
+  if (process.env.AI_MMO_LIVING_WORLD_V3 === "1") {
+    const v3 = describeLifeV3(bot.guid);
+    if (v3) return v3;
+  }
   try {
     const body = (await observe(ctx, bot.guid, generationOf(ctx, bot), ["body"])).body ?? {};
     if (body.alive !== true) return "I'm dead right now.";

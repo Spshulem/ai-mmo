@@ -432,7 +432,7 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     radius: z.number().min(0).max(50),
   }),
   // selected_by: deliver only while that player still has the bot selected within 25 yd.
-  z.object({ kind: z.literal("bot.say"), bot: guid, text: text.min(1), selected_by: guid.optional() }),
+  z.object({ kind: z.literal("bot.say"), bot: guid, text: text.min(1), selected_by: guid.optional(), near_player: guid.optional() }),
   z.object({ kind: z.literal("bot.whisper"), bot: guid, to: guid, text: text.min(1) }),
   z.object({ kind: z.literal("bot.party"), bot: guid, text: text.min(1) }),
   z.object({
@@ -573,6 +573,49 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
     near: guid,
     dx: z.number().min(-15).max(15),
     dy: z.number().min(-15).max(15),
+  }),
+  // Living World v3 universal motor verbs (zero hardcoded dungeon/BG/playstyle rails)
+  z.object({
+    kind: z.literal("v3.set_posture"),
+    bot: guid,
+    solo: z.number().min(0).max(10),
+    group: z.number().min(0).max(10),
+    pvp: z.number().min(0).max(10),
+    profession: z.number().min(0).max(10),
+    social: z.number().min(0).max(10),
+    econ_profile: z.number().int().min(0).max(2),
+    target_session_minutes: z.number().int().min(15).max(480).optional(),
+    xp_lock: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("v3.travel"),
+    bot: guid,
+    map: z.number().int().min(0).optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    z: z.number().optional(),
+    clear: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("v3.pvp_queue"),
+    bot: guid,
+    bg_type: z.number().int().min(1).max(32),
+  }),
+  z.object({
+    kind: z.literal("v3.instance_launch"),
+    bot: guid,
+    activity: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    kind: z.literal("v3.market_quote"),
+    item_entry: z.number().int().min(0).optional(),
+    house_id: z.number().int().min(1).max(7).optional(),
+  }),
+  z.object({
+    kind: z.literal("v3.market_bias"),
+    bot: guid,
+    item_entry: z.number().int().positive(),
+    bias_pct: z.number().int().min(-50).max(50),
   }),
 ]);
 export type ActionBody = z.infer<typeof ActionBodySchema>;
