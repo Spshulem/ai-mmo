@@ -1,0 +1,77 @@
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -4476,6 +4476,22 @@
+         Group const* g = player->GetGroup();
+         if (!g || g->GetLeaderGUID() != player->GetGUID())
+             return;
++        uint32 const max_bg_bots = uint32(std::max<int32>(0, sConfigMgr->GetIntDefault("Playerbot.Bg.MaxActiveBots", 48, true)));
++        if (max_bg_bots > 0)
++        {
++            uint32 active_bg = 0;
++            Services::Registry().for_each([&](BotId id, BotRegistryEntry const&)
++            {
++                if (Player const* bp = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(id)))
++                    if (bp->InBattleground() || bp->InBattlegroundQueue())
++                        ++active_bg;
++            });
++            if (active_bg >= max_bg_bots)
++            {
++                TC_LOG_INFO("playerbot.v2", "[bg_v3] capped bot premade BG fill: active_bg={} >= cap={}", active_bg, max_bg_bots);
++                return;
++            }
++        }
+         // fall through: bot premade leader — fill both factions below
+     }
+ 
+--- a/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
++++ b/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
+@@ -26,6 +26,7 @@
+ #include "Player.h"
+ #include "WorldSession.h"
+ #include "Log.h"
++#include "Config.h"
+ 
+ #include <algorithm>
+ 
+@@ -404,21 +405,30 @@
+                     }
+                     break;
+                 }
+-                case 4: // BgNight — queue guild group members for WSG/AB
++                case 4: // BgNight — queue guild premade cleanly via leader, respecting Playerbot.Bg.MaxActiveBots
+                 {
++                    uint32 const max_bg_bots = uint32(std::max<int32>(0, sConfigMgr->GetIntDefault("Playerbot.Bg.MaxActiveBots", 48, true)));
++                    uint32 active_bg = 0;
++                    Services::Registry().for_each([&](BotId id, BotRegistryEntry const&)
++                    {
++                        if (Player const* bp = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(id)))
++                            if (bp->InBattleground() || bp->InBattlegroundQueue())
++                                ++active_bg;
++                    });
++                    if (max_bg_bots > 0 && active_bg >= max_bg_bots)
++                    {
++                        TC_LOG_INFO("playerbot.v2", "[guild_v3] BgNight deferred for {}: active_bg={} >= cap={}",
++                            leader->GetName(), active_bg, max_bg_bots);
++                        break;
++                    }
+                     uint16 const bgType = (leader->GetLevel() >= 20 && (pf.leader_low % 2 == 0)) ? 3u : 2u;
+-                    uint32 queued = 0;
+-                    for (GroupReference const& ref : g->GetMembers())
++                    if (!leader->InBattleground() && !leader->InBattlegroundQueue())
+                     {
+-                        Player* m = ref.GetSource();
+-                        if (!m || !m->IsInWorld() || !m->GetSession() || !m->GetSession()->IsBot()) continue;
+-                        if (m->InBattleground() || m->InBattlegroundQueue()) continue;
+-                        if (Playerbot::API(m).bg_queue(ObjectGuid::Empty, bgType) == Playerbot::Result::Ok)
+-                            ++queued;
++                        auto res = Playerbot::API(leader).bg_queue(ObjectGuid::Empty, bgType);
++                        TC_LOG_INFO("playerbot.v2",
++                            "[guild_v3] BgNight premade queue (bg_type={}) led by {} result={}",
++                            bgType, leader->GetName(), int(res));
+                     }
+-                    TC_LOG_INFO("playerbot.v2",
+-                        "[guild_v3] BgNight queued {} guild members (bg_type={}) led by {}",
+-                        queued, bgType, leader->GetName());
+                     break;
+                 }
+                 case 2: // RaidNight — launch real Classic raid (UBRS/ZG/Onyxia/MC)
