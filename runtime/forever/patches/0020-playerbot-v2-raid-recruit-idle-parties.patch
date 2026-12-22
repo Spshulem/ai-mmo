@@ -1,0 +1,115 @@
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -712,29 +712,58 @@
+     uint32 const targetSize = std::clamp<uint32>(chosen->size ? chosen->size : 5u, 5u, 10u);
+     uint32 const minRequired = isRaidActivity ? 6u : 4u;
+ 
++    auto isIdleBotOpenWorldGroup = [&](Group const* pg) -> bool {
++        if (!pg || pg->isRaidGroup() || pg->isBGGroup() || pg->isBFGroup())
++            return false;
++        uint64 const gl = pg->GetLeaderGUID().GetCounter();
++        if (g_runs.contains(gl) || g_botRuns.contains(gl))
++            return false;
++        for (GroupReference const& ref : pg->GetMembers())
++        {
++            Player* gm = ref.GetSource();
++            if (!gm) continue;
++            if (!gm->GetSession() || !gm->GetSession()->IsBot())
++                return false;
++            if (gm->InBattleground() || gm->InBattlegroundQueue())
++                return false;
++            if (gm->GetMap() && (gm->GetMap()->IsDungeon() || gm->GetMap()->IsBattlegroundOrArena()))
++                return false;
++        }
++        return true;
++    };
++
+     Group* group = leader->GetGroup();
++    bool leaderLeaveIdleGroup = false;
+     if (group)
+     {
+-        if (group->isBGGroup() || group->isBFGroup() ||
++        if (isRaidActivity && group->GetLeaderGUID() != leader->GetGUID() && isIdleBotOpenWorldGroup(group))
++        {
++            leaderLeaveIdleGroup = true;
++            group = nullptr;
++        }
++        else if (group->isBGGroup() || group->isBFGroup() ||
+             (!isRaidActivity && group->isRaidGroup()) ||
+             group->GetLeaderGUID() != leader->GetGUID())
+         { msg = "Leader is not leader of an eligible party/raid."; return false; }
+-        for (GroupReference const& ref : group->GetMembers())
++        else
+         {
+-            Player* m = ref.GetSource();
+-            if (!m || m == leader) continue;
+-            if (!m->GetSession() || !m->GetSession()->IsBot())
+-            { msg = "Party contains a human player."; return false; }
+-            if (Fleet::IsSoakAnchor(m->GetName())) continue;
+-            if (!m->IsInWorld() || !StateRefusal(m).empty() || (m->GetMap() && m->GetMap()->IsDungeon()))
+-                continue;
+-            if (m->GetLevel() < chosen->levelMin || m->GetLevel() > chosen->levelMax)
+-                continue;
+-            if (!isRaidActivity)
+-                if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, m))
++            for (GroupReference const& ref : group->GetMembers())
++            {
++                Player* m = ref.GetSource();
++                if (!m || m == leader) continue;
++                if (!m->GetSession() || !m->GetSession()->IsBot())
++                { msg = "Party contains a human player."; return false; }
++                if (Fleet::IsSoakAnchor(m->GetName())) continue;
++                if (!m->IsInWorld() || !StateRefusal(m).empty() || (m->GetMap() && m->GetMap()->IsDungeon()))
++                    continue;
++                if (m->GetLevel() < chosen->levelMin || m->GetLevel() > chosen->levelMax)
+                     continue;
+-            if (seen.insert(m->GetGUID().GetCounter()).second)
+-                roster.push_back(m);
++                if (!isRaidActivity)
++                    if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, m))
++                        continue;
++                if (seen.insert(m->GetGUID().GetCounter()).second)
++                    roster.push_back(m);
++            }
+         }
+     }
+ 
+@@ -757,7 +786,9 @@
+             if (!p || !p->IsInWorld() || !p->GetSession() || !p->GetSession()->IsBot()) return;
+             if (Fleet::IsSoakAnchor(p->GetName())) return;
+             if (p->GetTeamId() != leader->GetTeamId()) return;
+-            if (p->GetGroup() || p->InBattleground() || p->InBattlegroundQueue()) return;
++            if (p->InBattleground() || p->InBattlegroundQueue()) return;
++            if (Group const* pg = p->GetGroup())
++                if (!isRaidActivity || !isIdleBotOpenWorldGroup(pg)) return;
+             if (p->GetMap() && (p->GetMap()->IsDungeon() || p->GetMap()->IsBattlegroundOrArena())) return;
+             if (Playerbot::Services::Owners().GetOwner(id).account_id != 0) return;
+             if (p->GetLevel() < chosen->levelMin || p->GetLevel() > chosen->levelMax) return;
+@@ -798,6 +829,9 @@
+     if (roster.size() < minRequired)
+     { msg = "Not enough free level-matched bots for " + name + " (" + std::to_string(roster.size()) + "/" + std::to_string(targetSize) + ")."; return false; }
+ 
++    if (leaderLeaveIdleGroup && leader->GetGroup())
++        leader->RemoveFromGroup();
++
+     bool created = false;
+     if (!group)
+     {
+@@ -825,8 +859,15 @@
+         Player* m = roster[i];
+         if (m->GetGroup() != group)
+         {
+-            if (m->GetGroup()) continue;
+-            group->AddMember(m);
++            if (Group* mg = m->GetGroup())
++            {
++                if (isRaidActivity && isIdleBotOpenWorldGroup(mg))
++                    m->RemoveFromGroup();
++                else
++                    continue;
++            }
++            if (!m->GetGroup())
++                group->AddMember(m);
+         }
+     }
+     for (Player* p : roster)
