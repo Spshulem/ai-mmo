@@ -13,6 +13,8 @@
 #include "AiSoulBodyV3Core.h"
 
 #include "AuctionHouseMgr.h"
+#include "DB2Stores.h"
+#include "World.h"
 #include "Battleground.h"
 #include "Errors.h"
 #include "Group.h"
@@ -205,13 +207,16 @@ ReaderResult ReadBodyV3(ReaderCall const& call)
             if (p->GetLevel() >= a.levelMin && p->GetLevel() <= a.levelMax)
             {
                 auto const* info = Playerbot::V2::FinderDungeonFor(a.activity);
+                MapEntry const* me = sMapStore.LookupEntry(a.map);
+                char const* dname = info ? info->name : (me ? me->MapName[sWorld->GetDefaultDbcLocale()] : "Dungeon");
                 w.StartObject();
                 w.Key("activity"); w.Uint(a.activity);
                 w.Key("map");      w.Uint(a.map);
                 w.Key("size");     w.Uint(a.size);
+                w.Key("is_raid");  w.Bool((a.size > 5) || (me && me->IsRaid()));
                 w.Key("min_lvl");  w.Uint(a.levelMin);
                 w.Key("max_lvl");  w.Uint(a.levelMax);
-                w.Key("name");     w.String(info ? info->name : "Dungeon");
+                w.Key("name");     w.String(dname ? dname : "Dungeon");
                 w.EndObject();
             }
         }

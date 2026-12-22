@@ -1,0 +1,776 @@
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -35,6 +35,11 @@
+ #include "Bot/ClassTables.h"   // MaxPlayerLevel()
+ #include "Bot/Battleground/BgTeamCoordinator.h"
+ #include "Bot/Dungeon/PveGroupCoordinator.h"
++#include "Bot/Dungeon/DungeonScript.h"
++#include "Bot/BotSnapshotView.h"
++#include "Fleet/SoakAnchors.h"
++#include "CharacterCache.h"
++#include <unordered_set>
+ #include "Bot/Raid/BossWarnings.h"
+ #include "Bot/Raid/RaidBrain.h"
+ #include "DB2Stores.h"
+@@ -1914,6 +1919,41 @@
+     //
+     // Spreading the resume kBootSpawnPerTick at a time keeps the bnet
+     // write rate well below the row-lock contention threshold.
++    // Living World v3: self-healing open-world soak anchor auto-login so the realm
++    // populates automatically after any restart without manual console commands.
++    if (boot_gate_open_ && sConfigMgr->GetBoolDefault("Playerbot.World.SoakAnchors.AutoLogin", true, true))
++    {
++        static std::chrono::milliseconds last_anchor_check{0};
++        static bool anchor_first_done = false;
++        constexpr std::chrono::milliseconds kAnchorFirstDelay{8000};
++        constexpr std::chrono::milliseconds kAnchorRecheckMs{45000};
++        if ((!anchor_first_done && total >= kAnchorFirstDelay) ||
++            (anchor_first_done && total - last_anchor_check >= kAnchorRecheckMs))
++        {
++            anchor_first_done = true;
++            last_anchor_check = total;
++            std::string const raw = sConfigMgr->GetStringDefault("Playerbot.World.SoakAnchors", "", true);
++            size_t pos = 0;
++            while (pos < raw.size())
++            {
++                size_t comma = raw.find(',', pos);
++                std::string token = (comma == std::string::npos) ? raw.substr(pos) : raw.substr(pos, comma - pos);
++                pos = (comma == std::string::npos) ? raw.size() : comma + 1;
++                size_t a = token.find_first_not_of(" \t\"\'");
++                size_t b = token.find_last_not_of(" \t\"\'");
++                if (a == std::string::npos) continue;
++                std::string const name = token.substr(a, b - a + 1);
++                if (name.empty()) continue;
++                ObjectGuid const aguid = sCharacterCache->GetCharacterGuidByName(name);
++                if (aguid.IsEmpty()) continue;
++                if (ObjectAccessor::FindConnectedPlayer(aguid)) continue;
++                auto lr = Services::SessionMgr().LoginBot(aguid);
++                if (lr.ok)
++                    TC_LOG_INFO("playerbot.v2", "[world_v3] auto-logged soak anchor {} (guid={})", name, aguid.GetCounter());
++            }
++        }
++    }
++
+     constexpr uint32 kBootResumePerTick = 5;
+     if (auto_resume_pending_ > 0 && boot_gate_open_)
+     {
+@@ -3674,7 +3714,38 @@
+     if (tap.empty()) return;
+     auto& reg = Services::Registry();
+     const ObjectGuid corpse_guid = c->GetGUID();
+-    bool const is_boss_kill = c && (c->IsDungeonBoss() || c->isWorldBoss());
++    bool is_boss_kill = c && (c->IsDungeonBoss() || c->isWorldBoss());
++    if (!is_boss_kill && c && c->GetMap() && c->GetMap()->IsDungeon())
++    {
++        auto const cls = c->GetCreatureTemplate()->Classification;
++        if (cls == CreatureClassifications::Obsolete || cls == CreatureClassifications::RareElite)
++            is_boss_kill = true;
++        else
++        {
++            static std::mutex boss_cache_mtx;
++            static std::unordered_map<uint32, std::unordered_set<uint32>> boss_cache;
++            uint32 const mid = c->GetMapId();
++            std::lock_guard<std::mutex> lk(boss_cache_mtx);
++            auto it = boss_cache.find(mid);
++            if (it == boss_cache.end())
++            {
++                std::unordered_set<uint32> entries;
++                if (DungeonScript const* ds = Services::Dungeons().GetScriptFor(mid, 0))
++                {
++                    BotSnapshot empty_snap{};
++                    BotSnapshotView empty_view(empty_snap);
++                    DungeonAdvice adv = ds->get_advice(empty_view);
++                    for (uint32_t be : adv.bosses)
++                        entries.insert(be);
++                }
++                it = boss_cache.emplace(mid, std::move(entries)).first;
++            }
++            if (it->second.contains(c->GetEntry()))
++                is_boss_kill = true;
++        }
++    }
++    if (is_boss_kill && c)
++        TC_LOG_INFO("playerbot.v2", "[boss_v3] boss killed: {} (entry={} map={}) tap_size={}", c->GetName(), c->GetEntry(), c->GetMapId(), tap.size());
+     for (ObjectGuid const& guid : tap)
+     {
+         if (!guid.IsPlayer()) continue;
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -25,6 +25,7 @@
+ #include "Fleet/BotPopulationManager.h"
+ #include "Fleet/InstanceEntry.h"
+ #include "Fleet/OwnerRegistry.h"
++#include "Fleet/SoakAnchors.h"
+ #include "Services.h"
+ #include "Util/ConfigReader.h"
+ 
+@@ -383,7 +384,7 @@
+         return;
+     g_lastTickMs = nowMs;
+     // Living World v3: reap finished or timed-out (20 min) autonomous bot dungeon runs.
+-    constexpr uint32 kBotRunMaxMs = 20u * 60u * IN_MILLISECONDS;
++    constexpr uint32 kBotRunMaxMs = 25u * 60u * IN_MILLISECONDS;
+     for (auto bit = g_botRuns.begin(); bit != g_botRuns.end();)
+     {
+         Player* leader = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(bit->first));
+@@ -668,6 +669,8 @@
+     uint64 const leaderLow = leader->GetGUID().GetCounter();
+     if (Playerbot::Services::Owners().GetOwner(leaderLow).account_id != 0)
+     { msg = "Leader is an owned companion."; return false; }
++    if (Fleet::IsSoakAnchor(leader->GetName()))
++    { msg = "Leader is an open-world anchor."; return false; }
+     if (g_runs.contains(leaderLow) || g_botRuns.contains(leaderLow))
+     { msg = "Leader already in a dungeon run."; return false; }
+     if (!StateRefusal(leader).empty() || (leader->GetMap() && leader->GetMap()->IsDungeon()))
+@@ -678,21 +681,21 @@
+     if (activityId != 0)
+     {
+         for (ListedActivity const& a : activities)
+-            if (a.activity == activityId && a.size <= 5 && FinderDungeonFor(a.activity))
++            if (a.activity == activityId && a.size <= 10 && DoorOf(a) != nullptr)
+             { chosen = &a; break; }
+     }
+     else
+     {
+         std::vector<ListedActivity const*> fit;
+         for (ListedActivity const& a : activities)
+-            if (a.size <= 5 && FinderDungeonFor(a.activity) &&
++            if (a.size <= 10 && DoorOf(a) != nullptr &&
+                 leader->GetLevel() >= a.levelMin && leader->GetLevel() <= a.levelMax)
+                 fit.push_back(&a);
+         if (!fit.empty())
+             chosen = fit[urand(0, uint32(fit.size() - 1))];
+     }
+     if (!chosen)
+-    { msg = "No eligible Classic 5-man dungeon for leader level."; return false; }
++    { msg = "No eligible Classic dungeon or raid for leader level."; return false; }
+ 
+     std::string const name = NameOf(*chosen);
+     AreaTriggerTeleport const* door = DoorOf(*chosen);
+@@ -704,18 +707,25 @@
+     roster.push_back(leader);
+     seen.insert(leaderLow);
+ 
++    MapEntry const* mapEntry = sMapStore.LookupEntry(chosen->map);
++    bool const isRaidActivity = (chosen->size > 5) || (mapEntry && mapEntry->IsRaid());
++    uint32 const targetSize = std::clamp<uint32>(chosen->size ? chosen->size : 5u, 5u, 10u);
++    uint32 const minRequired = isRaidActivity ? 6u : 4u;
++
+     Group* group = leader->GetGroup();
+     if (group)
+     {
+-        if (group->isRaidGroup() || group->isBGGroup() || group->isBFGroup() ||
++        if (group->isBGGroup() || group->isBFGroup() ||
++            (!isRaidActivity && group->isRaidGroup()) ||
+             group->GetLeaderGUID() != leader->GetGUID())
+-        { msg = "Leader is not leader of a normal party."; return false; }
++        { msg = "Leader is not leader of an eligible party/raid."; return false; }
+         for (GroupReference const& ref : group->GetMembers())
+         {
+             Player* m = ref.GetSource();
+             if (!m || m == leader) continue;
+             if (!m->GetSession() || !m->GetSession()->IsBot())
+             { msg = "Party contains a human player."; return false; }
++            if (Fleet::IsSoakAnchor(m->GetName())) continue;
+             if (!m->IsInWorld() || !StateRefusal(m).empty() || (m->GetMap() && m->GetMap()->IsDungeon()))
+                 continue;
+             if (m->GetLevel() < chosen->levelMin || m->GetLevel() > chosen->levelMax)
+@@ -727,14 +737,16 @@
+         }
+     }
+ 
+-    bool hasTank = false, hasHealer = false;
++    uint32 tanks = 0, healers = 0;
+     for (Player* p : roster)
+     {
+         auto r = Playerbot::BotCommandParser::BotRole(p);
+-        if (r == Playerbot::Role::Tank) hasTank = true;
+-        if (r == Playerbot::Role::Healer) hasHealer = true;
++        if (r == Playerbot::Role::Tank) ++tanks;
++        if (r == Playerbot::Role::Healer) ++healers;
+     }
+-    if (roster.size() < 5)
++    uint32 const wantTanks = isRaidActivity ? 2u : 1u;
++    uint32 const wantHealers = isRaidActivity ? 2u : 1u;
++    if (roster.size() < targetSize)
+     {
+         std::vector<Player*> poolTanks, poolHealers, poolDps;
+         Playerbot::Services::Registry().for_each([&](Playerbot::BotId id, Playerbot::BotRegistryEntry const&)
+@@ -742,6 +754,7 @@
+             if (seen.contains(uint64(id))) return;
+             Player* p = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(id));
+             if (!p || !p->IsInWorld() || !p->GetSession() || !p->GetSession()->IsBot()) return;
++            if (Fleet::IsSoakAnchor(p->GetName())) return;
+             if (p->GetTeamId() != leader->GetTeamId()) return;
+             if (p->GetGroup() || p->InBattleground() || p->InBattlegroundQueue()) return;
+             if (p->GetMap() && (p->GetMap()->IsDungeon() || p->GetMap()->IsBattlegroundOrArena())) return;
+@@ -755,7 +768,7 @@
+             else poolDps.push_back(p);
+         });
+         auto takeOne = [&](std::vector<Player*>& vec) -> bool {
+-            while (!vec.empty() && roster.size() < 5)
++            while (!vec.empty() && roster.size() < targetSize)
+             {
+                 size_t idx = urand(0, uint32(vec.size() - 1));
+                 Player* pick = vec[idx];
+@@ -769,9 +782,9 @@
+             }
+             return false;
+         };
+-        if (!hasTank) takeOne(poolTanks);
+-        if (!hasHealer) takeOne(poolHealers);
+-        while (roster.size() < 5)
++        while (tanks < wantTanks && takeOne(poolTanks)) ++tanks;
++        while (healers < wantHealers && takeOne(poolHealers)) ++healers;
++        while (roster.size() < targetSize)
+         {
+             if (takeOne(poolDps)) continue;
+             if (takeOne(poolTanks)) continue;
+@@ -780,8 +793,8 @@
+         }
+     }
+ 
+-    if (roster.size() < 4)
+-    { msg = "Not enough free level-matched bots for " + name + " (" + std::to_string(roster.size()) + "/5)."; return false; }
++    if (roster.size() < minRequired)
++    { msg = "Not enough free level-matched bots for " + name + " (" + std::to_string(roster.size()) + "/" + std::to_string(targetSize) + ")."; return false; }
+ 
+     if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, leader))
+     { msg = leader->GetName() + " cannot enter " + name + ": " + Fleet::TransferAbortName(denied.Reason); return false; }
+@@ -799,6 +812,8 @@
+         sGroupMgr->AddGroup(group);
+         created = true;
+     }
++    if ((isRaidActivity || roster.size() > 5) && !group->isRaidGroup())
++        group->ConvertToRaid();
+     for (size_t i = 1; i < roster.size(); ++i)
+     {
+         Player* m = roster[i];
+--- a/src/modules/PlayerbotV2/Fleet/BotGuildEventScheduler.cpp
++++ b/src/modules/PlayerbotV2/Fleet/BotGuildEventScheduler.cpp
+@@ -1,182 +1,219 @@
+-// BotGuildEventScheduler - see header.
+-
+-#include "BotGuildEventScheduler.h"
+-
+-#include "BotCoordinationBus.h"
+-#include "BotGuildEvent.h"
+-#include "BotGuildMgr.h"
+-#include "Log.h"
+-
+-#include "../Services.h"
+-
+-#include <ctime>
+-
+-namespace Playerbot::V2 {
+-
+-namespace {
+-
+-struct LocalNow
+-{
+-    uint8_t wday;     // 0=Sun..6=Sat
+-    uint8_t hour;     // 0..23
+-    uint8_t minute;   // 0..59
+-};
+-
+-LocalNow ServerLocalNow()
+-{
+-    LocalNow ln{};
+-    std::time_t t = std::time(nullptr);
+-    std::tm tm_buf{};
+-#if defined(_WIN32)
+-    localtime_s(&tm_buf, &t);
+-#else
+-    localtime_r(&t, &tm_buf);
+-#endif
+-    ln.wday   = static_cast<uint8_t>(tm_buf.tm_wday);
+-    ln.hour   = static_cast<uint8_t>(tm_buf.tm_hour);
+-    ln.minute = static_cast<uint8_t>(tm_buf.tm_min);
+-    return ln;
+-}
+-
+-bool EventActiveNow(GuildEventDescriptor const& d, LocalNow const& now,
+-                    uint16_t& out_minutes_into)
+-{
+-    if (((d.weekday_mask >> now.wday) & 1u) == 0) return false;
+-    const uint32_t now_mins   = uint32_t(now.hour) * 60u + now.minute;
+-    const uint32_t start_mins = uint32_t(d.start_hour) * 60u;
+-    if (now_mins < start_mins) return false;
+-    const uint32_t delta = now_mins - start_mins;
+-    if (delta >= d.duration_min) return false;
+-    out_minutes_into = static_cast<uint16_t>(delta);
+-    return true;
+-}
+-
+-bool EventInPreAnnounceNow(GuildEventDescriptor const& d, LocalNow const& now,
+-                           uint16_t& out_minutes_until)
+-{
+-    if (d.pre_announce_min == 0) return false;
+-    if (((d.weekday_mask >> now.wday) & 1u) == 0) return false;
+-    const uint32_t now_mins   = uint32_t(now.hour) * 60u + now.minute;
+-    const uint32_t start_mins = uint32_t(d.start_hour) * 60u;
+-    if (now_mins >= start_mins) return false;
+-    const uint32_t until = start_mins - now_mins;
+-    if (until > d.pre_announce_min) return false;
+-    out_minutes_until = static_cast<uint16_t>(until);
+-    return true;
+-}
+-
+-} // anonymous
+-
+-GuildEventKind BotGuildEventScheduler::CurrentEventNow()
+-{
+-    const LocalNow now = ServerLocalNow();
+-    for (auto const& d : kBotGuildEvents)
+-    {
+-        uint16_t mins_into = 0;
+-        if (EventActiveNow(d, now, mins_into))
+-            return d.kind;
+-    }
+-    return GuildEventKind::None;
+-}
+-
+-bool BotGuildEventScheduler::IsPreAnnounceWindow(GuildEventKind& out_kind,
+-                                                 uint16_t& out_minutes_until)
+-{
+-    const LocalNow now = ServerLocalNow();
+-    for (auto const& d : kBotGuildEvents)
+-    {
+-        uint16_t until = 0;
+-        if (EventInPreAnnounceNow(d, now, until))
+-        {
+-            out_kind = d.kind;
+-            out_minutes_until = until;
+-            return true;
+-        }
+-    }
+-    return false;
+-}
+-
+-void BotGuildEventScheduler::Tick(BotGuildMgr& mgr, uint32 now_ms)
+-{
+-    // 60s rate limit.
+-    if (last_tick_ms_ != 0 && (now_ms - last_tick_ms_) < 60u * 1000u)
+-        return;
+-    last_tick_ms_ = now_ms;
+-
+-    // Publish current active event to the manager (which the snapshot
+-    // builder reads per-bot).
+-    const GuildEventKind prev_active = static_cast<GuildEventKind>(mgr.ActiveEventKind());
+-    const GuildEventKind active = CurrentEventNow();
+-    mgr.SetActiveEventKind(active);
+-
+-    // Bus publish on edge transition None→Active for events that need
+-    // group formation (Raid/Dungeon/BG nights). TavernParty doesn't
+-    // form a group (everyone walks to the tavern individually). The
+-    // per-guild GroupBuilder picks bots; one signal per faction per
+-    // guild keeps the picker scoped.
+-    if (active != prev_active && active != GuildEventKind::None &&
+-        active != GuildEventKind::TavernParty &&
+-        Services::Initialized())
+-    {
+-        // Per-faction level brackets: raid 60+, dungeon 15+, bg 10+.
+-        // Values are placeholders; D.4 may add per-content-id tuning.
+-        uint8 lvl_min = 10;
+-        switch (active)
+-        {
+-            case GuildEventKind::RaidNight:    lvl_min = 60; break;
+-            case GuildEventKind::DungeonNight: lvl_min = 15; break;
+-            case GuildEventKind::BgNight:      lvl_min = 10; break;
+-            default: break;
+-        }
+-        for (uint8 fi = 0; fi < 2; ++fi)
+-        {
+-            for (uint64 gid : mgr.ActiveGuildIds(static_cast<BotGuildMgr::Faction>(fi)))
+-            {
+-                CoordEvent ev{};
+-                ev.kind         = CoordSignal::GuildEventForming;
+-                ev.origin_low   = gid;
+-                ev.content_id   = static_cast<uint32>(active);
+-                ev.level_min    = lvl_min;
+-                ev.level_max    = 0;
+-                ev.faction_mask = 1u << fi;
+-                ev.content_name = (active == GuildEventKind::RaidNight)    ? "raid night"
+-                                 :(active == GuildEventKind::DungeonNight) ? "dungeon night"
+-                                                                            : "BG night";
+-                Services::Coordination().Publish(ev);
+-            }
+-        }
+-    }
+-
+-    // Pre-announce: if we're in a pre-announce window AND we haven't
+-    // already announced this kind in the current window, ask the
+-    // manager to queue a callout from an online officer of each
+-    // bot-managed guild.
+-    GuildEventKind pre_kind = GuildEventKind::None;
+-    uint16_t until_min = 0;
+-    if (IsPreAnnounceWindow(pre_kind, until_min))
+-    {
+-        const uint8_t kind_byte = static_cast<uint8_t>(pre_kind);
+-        // Dedup: same kind, within the last 60 min (covers the full
+-        // pre-announce window without re-firing each tick).
+-        const bool same_window =
+-            last_pre_announce_kind_ == kind_byte &&
+-            (now_ms - last_pre_announce_ms_) < 60u * 60u * 1000u;
+-        if (!same_window)
+-        {
+-            mgr.QueueEventPreAnnounce(pre_kind, until_min);
+-            last_pre_announce_kind_ = kind_byte;
+-            last_pre_announce_ms_   = now_ms;
+-            TC_LOG_INFO("playerbot.v2",
+-                "[BotGuildEventScheduler] Pre-announced event kind={} in {} min",
+-                kind_byte, until_min);
+-        }
+-    }
+-    else
+-    {
+-        // Reset the pre-announce dedup once outside the window so the
+-        // next week's event re-arms.
+-        last_pre_announce_kind_ = 0;
+-    }
+-}
+-
+-} // namespace Playerbot::V2
++// BotGuildEventScheduler - see header.
++
++#include "BotGuildEventScheduler.h"
++
++#include "BotCoordinationBus.h"
++#include "BotGuildEvent.h"
++#include "BotGuildMgr.h"
++#include "Log.h"
++#include "Config.h"
++
++#include "../Services.h"
++
++#include <ctime>
++
++namespace Playerbot::V2 {
++
++namespace {
++
++struct LocalNow
++{
++    uint8_t wday;     // 0=Sun..6=Sat
++    uint8_t hour;     // 0..23
++    uint8_t minute;   // 0..59
++};
++
++LocalNow ServerLocalNow()
++{
++    LocalNow ln{};
++    std::time_t t = std::time(nullptr);
++    std::tm tm_buf{};
++#if defined(_WIN32)
++    localtime_s(&tm_buf, &t);
++#else
++    localtime_r(&t, &tm_buf);
++#endif
++    ln.wday   = static_cast<uint8_t>(tm_buf.tm_wday);
++    ln.hour   = static_cast<uint8_t>(tm_buf.tm_hour);
++    ln.minute = static_cast<uint8_t>(tm_buf.tm_min);
++    return ln;
++}
++
++bool EventActiveNow(GuildEventDescriptor const& d, LocalNow const& now,
++                    uint16_t& out_minutes_into)
++{
++    if (((d.weekday_mask >> now.wday) & 1u) == 0) return false;
++    const uint32_t now_mins   = uint32_t(now.hour) * 60u + now.minute;
++    const uint32_t start_mins = uint32_t(d.start_hour) * 60u;
++    if (now_mins < start_mins) return false;
++    const uint32_t delta = now_mins - start_mins;
++    if (delta >= d.duration_min) return false;
++    out_minutes_into = static_cast<uint16_t>(delta);
++    return true;
++}
++
++bool EventInPreAnnounceNow(GuildEventDescriptor const& d, LocalNow const& now,
++                           uint16_t& out_minutes_until)
++{
++    if (d.pre_announce_min == 0) return false;
++    if (((d.weekday_mask >> now.wday) & 1u) == 0) return false;
++    const uint32_t now_mins   = uint32_t(now.hour) * 60u + now.minute;
++    const uint32_t start_mins = uint32_t(d.start_hour) * 60u;
++    if (now_mins >= start_mins) return false;
++    const uint32_t until = start_mins - now_mins;
++    if (until > d.pre_announce_min) return false;
++    out_minutes_until = static_cast<uint16_t>(until);
++    return true;
++}
++
++} // anonymous
++
++GuildEventKind BotGuildEventScheduler::CurrentEventNow()
++{
++    int32 const cycle = sConfigMgr->GetIntDefault("PlayerbotV2.Guilds.EventCycleMinutes", 0, true);
++    if (cycle >= 20)
++    {
++        static constexpr GuildEventKind kOrder[4] = {
++            GuildEventKind::DungeonNight,
++            GuildEventKind::BgNight,
++            GuildEventKind::RaidNight,
++            GuildEventKind::TavernParty,
++        };
++        uint64_t const epoch_min = static_cast<uint64_t>(std::time(nullptr)) / 60ull;
++        uint32_t const c = static_cast<uint32_t>(cycle);
++        uint32_t const active_len = std::min<uint32_t>(25u, c - 8u);
++        if ((epoch_min % c) < active_len)
++            return kOrder[(epoch_min / c) % 4u];
++        return GuildEventKind::None;
++    }
++    const LocalNow now = ServerLocalNow();
++    for (auto const& d : kBotGuildEvents)
++    {
++        uint16_t mins_into = 0;
++        if (EventActiveNow(d, now, mins_into))
++            return d.kind;
++    }
++    return GuildEventKind::None;
++}
++
++bool BotGuildEventScheduler::IsPreAnnounceWindow(GuildEventKind& out_kind,
++                                                 uint16_t& out_minutes_until)
++{
++    int32 const cycle = sConfigMgr->GetIntDefault("PlayerbotV2.Guilds.EventCycleMinutes", 0, true);
++    if (cycle >= 20)
++    {
++        static constexpr GuildEventKind kOrder[4] = {
++            GuildEventKind::DungeonNight,
++            GuildEventKind::BgNight,
++            GuildEventKind::RaidNight,
++            GuildEventKind::TavernParty,
++        };
++        uint64_t const epoch_min = static_cast<uint64_t>(std::time(nullptr)) / 60ull;
++        uint32_t const c = static_cast<uint32_t>(cycle);
++        uint32_t const rem = c - static_cast<uint32_t>(epoch_min % c);
++        if (rem >= 1u && rem <= 5u)
++        {
++            out_kind = kOrder[((epoch_min / c) + 1u) % 4u];
++            out_minutes_until = static_cast<uint16_t>(rem);
++            return true;
++        }
++        return false;
++    }
++    const LocalNow now = ServerLocalNow();
++    for (auto const& d : kBotGuildEvents)
++    {
++        uint16_t until = 0;
++        if (EventInPreAnnounceNow(d, now, until))
++        {
++            out_kind = d.kind;
++            out_minutes_until = until;
++            return true;
++        }
++    }
++    return false;
++}
++
++void BotGuildEventScheduler::Tick(BotGuildMgr& mgr, uint32 now_ms)
++{
++    // 60s rate limit.
++    if (last_tick_ms_ != 0 && (now_ms - last_tick_ms_) < 60u * 1000u)
++        return;
++    last_tick_ms_ = now_ms;
++
++    // Publish current active event to the manager (which the snapshot
++    // builder reads per-bot).
++    const GuildEventKind prev_active = static_cast<GuildEventKind>(mgr.ActiveEventKind());
++    const GuildEventKind active = CurrentEventNow();
++    mgr.SetActiveEventKind(active);
++
++    // Bus publish on edge transition None→Active for events that need
++    // group formation (Raid/Dungeon/BG nights). TavernParty doesn't
++    // form a group (everyone walks to the tavern individually). The
++    // per-guild GroupBuilder picks bots; one signal per faction per
++    // guild keeps the picker scoped.
++    if (active != prev_active && active != GuildEventKind::None &&
++        active != GuildEventKind::TavernParty &&
++        Services::Initialized())
++    {
++        // Per-faction level brackets: raid 60+, dungeon 15+, bg 10+.
++        // Values are placeholders; D.4 may add per-content-id tuning.
++        uint8 lvl_min = 10;
++        switch (active)
++        {
++            case GuildEventKind::RaidNight:    lvl_min = 60; break;
++            case GuildEventKind::DungeonNight: lvl_min = 15; break;
++            case GuildEventKind::BgNight:      lvl_min = 10; break;
++            default: break;
++        }
++        for (uint8 fi = 0; fi < 2; ++fi)
++        {
++            for (uint64 gid : mgr.ActiveGuildIds(static_cast<BotGuildMgr::Faction>(fi)))
++            {
++                CoordEvent ev{};
++                ev.kind         = CoordSignal::GuildEventForming;
++                ev.origin_low   = gid;
++                ev.content_id   = static_cast<uint32>(active);
++                ev.level_min    = lvl_min;
++                ev.level_max    = 0;
++                ev.faction_mask = 1u << fi;
++                ev.content_name = (active == GuildEventKind::RaidNight)    ? "raid night"
++                                 :(active == GuildEventKind::DungeonNight) ? "dungeon night"
++                                                                            : "BG night";
++                Services::Coordination().Publish(ev);
++            }
++        }
++    }
++
++    // Pre-announce: if we're in a pre-announce window AND we haven't
++    // already announced this kind in the current window, ask the
++    // manager to queue a callout from an online officer of each
++    // bot-managed guild.
++    GuildEventKind pre_kind = GuildEventKind::None;
++    uint16_t until_min = 0;
++    if (IsPreAnnounceWindow(pre_kind, until_min))
++    {
++        const uint8_t kind_byte = static_cast<uint8_t>(pre_kind);
++        // Dedup: same kind, within the last 60 min (covers the full
++        // pre-announce window without re-firing each tick).
++        const bool same_window =
++            last_pre_announce_kind_ == kind_byte &&
++            (now_ms - last_pre_announce_ms_) < 60u * 60u * 1000u;
++        if (!same_window)
++        {
++            mgr.QueueEventPreAnnounce(pre_kind, until_min);
++            last_pre_announce_kind_ = kind_byte;
++            last_pre_announce_ms_   = now_ms;
++            TC_LOG_INFO("playerbot.v2",
++                "[BotGuildEventScheduler] Pre-announced event kind={} in {} min",
++                kind_byte, until_min);
++        }
++    }
++    else
++    {
++        // Reset the pre-announce dedup once outside the window so the
++        // next week's event re-arms.
++        last_pre_announce_kind_ = 0;
++    }
++}
++
++} // namespace Playerbot::V2
+--- a/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
++++ b/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
+@@ -12,6 +12,9 @@
+ #include "BotGuildMgr.h"
+ #include "BotAccountMgr.h"          // companion (non-pool account) exemption
+ #include "OwnerRegistry.h"          // companion (owner-bound) exemption
++#include "SoakAnchors.h"
++#include "../LfgBotFill.h"
++#include "../Util/ConfigReader.h"
++#include "../Api/PlayerbotAPI.h"
+ 
+ #include "DB2Stores.h"
+ #include "GameTime.h"
+@@ -153,6 +156,7 @@
+         // Same exemptions as the queue filler: a player's own companion or alt, and a bot inside a dungeon or raid, are not
+         // drafted into a premade (audit B 1.2).
+         if (p->GetMap() && p->GetMap()->IsDungeon()) return;
++        if (Fleet::IsSoakAnchor(p->GetName())) return;
+         if (Services::Owners().GetOwner(id).account_id != 0) return;
+         if (WorldSession const* bsess = p->GetSession())
+             if (!Services::Accounts().is_pool_account(bsess->GetAccountId())) return;
+@@ -384,59 +388,58 @@
+             //   2 = RaidNight, 3 = DungeonNight, 4 = BgNight.
+             switch (pf.content_id)
+             {
+-                case 3: // DungeonNight
++                case 3: // DungeonNight — launch real Classic dungeon
+                 {
+-                    Intent it{};
+-                    it.bot_id = pf.leader_low;
+-                    LfgQueueIntent lfg{};
+-                    lfg.dungeon_or_bg_id = PickDungeonForLevel(pf.level_min);
+-                    lfg.role             = Role::Dps;  // leader queues as DPS by default
+-                    it.body = QueueIntent{lfg};
+-                    Services::Intents(pf.leader_low).push(std::move(it));
+-                    TC_LOG_INFO("playerbot.v2",
+-                        "[BotGroupBuilder] DrainPending: DungeonNight queue dungeon_id={} leader_low={}",
+-                        lfg.dungeon_or_bg_id, pf.leader_low);
++                    std::string launchMsg;
++                    if (DungeonFinderLaunchAutonomous(leader, 0, launchMsg))
++                    {
++                        TC_LOG_INFO("playerbot.v2",
++                            "[guild_v3] DungeonNight launched {} led by {}", launchMsg, leader->GetName());
++                    }
++                    else
++                    {
++                        TC_LOG_INFO("playerbot.v2",
++                            "[guild_v3] DungeonNight launch deferred for {}: {}", leader->GetName(), launchMsg);
++                    }
+                     break;
+                 }
+-                case 4: // BgNight — pick WSG (bg_type_id=2) as default
++                case 4: // BgNight — queue guild group members for WSG/AB
+                 {
+-                    Intent it{};
+-                    it.bot_id = pf.leader_low;
+-                    BgQueueIntent bg{};
+-                    bg.battlemaster = ObjectGuid::Empty;  // queue-from-anywhere
+-                    bg.bg_type_id   = 2;                  // WSG (BattlegroundTypeId)
+-                    it.body = QueueIntent{bg};
+-                    Services::Intents(pf.leader_low).push(std::move(it));
++                    uint16 const bgType = (leader->GetLevel() >= 20 && (pf.leader_low % 2 == 0)) ? 3u : 2u;
++                    uint32 queued = 0;
++                    for (GroupReference const& ref : g->GetMembers())
++                    {
++                        Player* m = ref.GetSource();
++                        if (!m || !m->IsInWorld() || !m->GetSession() || !m->GetSession()->IsBot()) continue;
++                        if (m->InBattleground() || m->InBattlegroundQueue()) continue;
++                        if (Playerbot::API(m).bg_queue(ObjectGuid::Empty, bgType) == Playerbot::Result::Ok)
++                            ++queued;
++                    }
+                     TC_LOG_INFO("playerbot.v2",
+-                        "[BotGroupBuilder] DrainPending: BgNight queue (WSG) leader_low={}",
+-                        pf.leader_low);
++                        "[guild_v3] BgNight queued {} guild members (bg_type={}) led by {}",
++                        queued, bgType, leader->GetName());
+                     break;
+                 }
+-                case 2: // RaidNight — leader walks to a raid entrance
++                case 2: // RaidNight — launch real Classic raid (UBRS/ZG/Onyxia/MC)
+                 {
+-                    // Pick a faction-appropriate iconic raid: ICC (mapId
+-                    // 631) for Alliance/Horde alike. sMapStore exposes
+-                    // the entrance via GetEntrancePos.
+-                    if (MapEntry const* me = sMapStore.LookupEntry(631))
++                    uint32 raidAct = 0;
++                    auto const& acts = Services::Config().lfg_bot_groups_activities();
++                    std::vector<uint32> raidActs;
++                    for (auto const& a : acts)
++                        if (a.size > 5 && leader->GetLevel() >= a.levelMin && leader->GetLevel() <= a.levelMax)
++                            raidActs.push_back(a.activity);
++                    if (!raidActs.empty())
++                        raidAct = raidActs[pf.leader_low % raidActs.size()];
++                    std::string launchMsg;
++                    if (raidAct && DungeonFinderLaunchAutonomous(leader, raidAct, launchMsg))
++                    {
++                        TC_LOG_INFO("playerbot.v2",
++                            "[guild_v3] RaidNight launched {} (activity={}) led by {}", launchMsg, raidAct, leader->GetName());
++                    }
++                    else
+                     {
+-                        int32 ent_map = 0; float ex = 0, ey = 0;
+-                        if (me->GetEntrancePos(ent_map, ex, ey) && ent_map >= 0)
+-                        {
+-                            float ez = leader->GetPositionZ();
+-                            // Update Z via Map::GetHeight is preferable
+-                            // but for D.4 the snap-to-ground in the bot's
+-                            // path planner handles the Z fix.
+-                            Intent it{};
+-                            it.bot_id = pf.leader_low;
+-                            MoveToIntent mv{};
+-                            mv.x = ex; mv.y = ey; mv.z = ez; mv.run = true;
+-                            it.body = mv;
+-                            Services::Intents(pf.leader_low).push(std::move(it));
+-                            TC_LOG_INFO("playerbot.v2",
+-                                "[BotGroupBuilder] DrainPending: RaidNight walk-to-ICC-entrance "
+-                                "leader_low={} ent_map={} pos=({:.1f},{:.1f})",
+-                                pf.leader_low, ent_map, ex, ey);
+-                        }
++                        TC_LOG_INFO("playerbot.v2",
++                            "[guild_v3] RaidNight launch deferred for {}: {}", leader->GetName(), launchMsg);
+                     }
+                     break;
+                 }
