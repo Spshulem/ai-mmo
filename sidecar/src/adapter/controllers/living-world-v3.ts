@@ -250,12 +250,15 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
       if (activeRaid >= MAX_ACTIVE_RAID_BOTS || st.raidLaunchTimes.length >= MAX_RAID_LAUNCHES_PER_MIN || now - botCd < BOT_RAID_COOLDOWN_MS) {
         st.raidThrottled += 1;
       } else {
-        st.raidLaunchTimes.push(now);
         st.botRaidCooldown.set(guid, now);
         const r = await acked(ctx, { kind: "v3.instance_launch", bot: guid, activity: intent.activity });
         if (r?.ok) {
+          st.raidLaunchTimes.push(now);
           st.raidLaunches += 1;
           life.lastActionLabel = `launched raid ${intent.dungeon_name}`;
+          console.log(`[living_world_v3] raid_launched bot=${guid} activity=${intent.activity} name=${intent.dungeon_name}`);
+        } else {
+          console.log(`[living_world_v3] raid_launch_refused bot=${guid} activity=${intent.activity} name=${intent.dungeon_name} err=${r?.error ?? "no_ack"}`);
         }
       }
     } else {
