@@ -3,6 +3,13 @@
 import type { MarketItemState, MarketQuote } from "./types.ts";
 
 export const WATCHED_MARKET_ITEMS: ReadonlyArray<{ entry: number; name: string }> = [
+  { entry: 2996, name: "Bolt of Linen Cloth" },
+  { entry: 2318, name: "Light Leather" },
+  { entry: 2840, name: "Copper Bar" },
+  { entry: 2997, name: "Bolt of Woolen Cloth" },
+  { entry: 3575, name: "Iron Bar" },
+  { entry: 4305, name: "Bolt of Silk Cloth" },
+  { entry: 4339, name: "Bolt of Mageweave" },
   { entry: 2770, name: "Copper Ore" },
   { entry: 2589, name: "Linen Cloth" },
   { entry: 2447, name: "Peacebloom" },
