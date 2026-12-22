@@ -69,6 +69,10 @@ struct TacticsSpec
     std::uint8_t mana_pot_pct = 0;         // 0=default 20%, else 10..50
     std::uint8_t pull_recovery_pct = 0;    // 0=risk-tier default, else 40..92
     std::int8_t  skill_pace_bonus_pct = 0; // -12..+12 within human CastPacing bounds
+    std::uint8_t target_focus = 0;         // 0=default_nearest, 1=execute_low_hp, 2=focus_healer_caster, 3=focus_assist_team
+    std::uint8_t defensive_hp_pct = 0;     // 0=default_off, else 20..65
+    std::int8_t  pull_level_offset = 0;    // -3..+2 relative open-world pull cap
+    std::uint8_t avoid_packs = 0;          // 0=default, 1=strict_isolated_pull
 };
 
 inline TacticsSpec SanitizeTactics(TacticsSpec t)
@@ -80,6 +84,10 @@ inline TacticsSpec SanitizeTactics(TacticsSpec t)
     if (t.mana_pot_pct != 0) t.mana_pot_pct = std::clamp<std::uint8_t>(t.mana_pot_pct, 10u, 50u);
     if (t.pull_recovery_pct != 0) t.pull_recovery_pct = std::clamp<std::uint8_t>(t.pull_recovery_pct, 40u, 92u);
     t.skill_pace_bonus_pct = std::clamp<std::int8_t>(t.skill_pace_bonus_pct, std::int8_t(-12), std::int8_t(12));
+    if (t.target_focus > 3) t.target_focus = 0;
+    if (t.defensive_hp_pct != 0) t.defensive_hp_pct = std::clamp<std::uint8_t>(t.defensive_hp_pct, 20u, 65u);
+    t.pull_level_offset = std::clamp<std::int8_t>(t.pull_level_offset, std::int8_t(-3), std::int8_t(2));
+    t.avoid_packs = t.avoid_packs ? 1u : 0u;
     return t;
 }
 

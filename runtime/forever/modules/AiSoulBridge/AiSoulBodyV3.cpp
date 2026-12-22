@@ -231,9 +231,10 @@ ReaderResult ReadBodyV3(ReaderCall const& call)
             w.Key("pvp_kills");     w.Uint(bai->stat_pvp_kills());
             w.Key("deaths");        w.Uint(bai->stat_deaths());
             w.Key("flee_saves");    w.Uint(bai->stat_flee_saves());
-            w.Key("potions_used");  w.Uint(bai->stat_potions_used());
-            w.Key("combat_streak"); w.Uint(bai->stat_combat_streak());
-            w.Key("best_streak");   w.Uint(bai->stat_best_streak());
+            w.Key("potions_used");     w.Uint(bai->stat_potions_used());
+            w.Key("defensive_casts");  w.Uint(bai->stat_defensive_casts());
+            w.Key("combat_streak");    w.Uint(bai->stat_combat_streak());
+            w.Key("best_streak");      w.Uint(bai->stat_best_streak());
             w.EndObject();
 
             w.Key("tactics");
@@ -245,6 +246,10 @@ ReaderResult ReadBodyV3(ReaderCall const& call)
             w.Key("mana_pot_pct");         w.Uint(bai->tactics_mana_pot_pct());
             w.Key("pull_recovery_pct");    w.Uint(bai->tactics_pull_recovery_pct());
             w.Key("skill_pace_bonus_pct"); w.Int(bai->tactics_skill_pace_bonus_pct());
+            w.Key("target_focus");         w.Uint(bai->tactics_target_focus());
+            w.Key("defensive_hp_pct");     w.Uint(bai->tactics_defensive_hp_pct());
+            w.Key("pull_level_offset");    w.Int(bai->tactics_pull_level_offset());
+            w.Key("avoid_packs");          w.Uint(bai->tactics_avoid_packs());
             w.EndObject();
         }
     }
@@ -514,9 +519,14 @@ Adapter::ActionOutcome HandleSetTactics(std::string const& json)
     spec.mana_pot_pct         = static_cast<std::uint8_t>(U64(d, "mana_pot_pct", ai->tactics_mana_pot_pct()));
     spec.pull_recovery_pct    = static_cast<std::uint8_t>(U64(d, "pull_recovery_pct", ai->tactics_pull_recovery_pct()));
     spec.skill_pace_bonus_pct = static_cast<std::int8_t>(std::clamp<std::int64_t>(I64(d, "skill_pace_bonus_pct", ai->tactics_skill_pace_bonus_pct()), -12, 12));
+    spec.target_focus         = static_cast<std::uint8_t>(U64(d, "target_focus", ai->tactics_target_focus()));
+    spec.defensive_hp_pct     = static_cast<std::uint8_t>(U64(d, "defensive_hp_pct", ai->tactics_defensive_hp_pct()));
+    spec.pull_level_offset    = static_cast<std::int8_t>(std::clamp<std::int64_t>(I64(d, "pull_level_offset", ai->tactics_pull_level_offset()), -3, 2));
+    spec.avoid_packs          = static_cast<std::uint8_t>(U64(d, "avoid_packs", ai->tactics_avoid_packs()));
     spec = BodyV3Core::SanitizeTactics(spec);
     ai->set_tactics(spec.risk_tolerance, spec.opener_aggression, spec.flee_hp_pct, spec.health_pot_pct,
-                    spec.mana_pot_pct, spec.pull_recovery_pct, spec.skill_pace_bonus_pct);
+                    spec.mana_pot_pct, spec.pull_recovery_pct, spec.skill_pace_bonus_pct,
+                    spec.target_focus, spec.defensive_hp_pct, spec.pull_level_offset, spec.avoid_packs);
     rapidjson::StringBuffer buf;
     Writer w(buf);
     w.StartObject();
@@ -529,6 +539,10 @@ Adapter::ActionOutcome HandleSetTactics(std::string const& json)
     w.Key("mana_pot_pct");         w.Uint(spec.mana_pot_pct);
     w.Key("pull_recovery_pct");    w.Uint(spec.pull_recovery_pct);
     w.Key("skill_pace_bonus_pct"); w.Int(spec.skill_pace_bonus_pct);
+    w.Key("target_focus");         w.Uint(spec.target_focus);
+    w.Key("defensive_hp_pct");     w.Uint(spec.defensive_hp_pct);
+    w.Key("pull_level_offset");    w.Int(spec.pull_level_offset);
+    w.Key("avoid_packs");          w.Uint(spec.avoid_packs);
     w.EndObject();
     return OkJson(buf);
 #else

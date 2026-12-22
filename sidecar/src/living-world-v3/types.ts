@@ -30,6 +30,7 @@ export interface CombatStatsV3 {
   deaths: number;
   flee_saves: number;
   potions_used: number;
+  defensive_casts?: number;
   combat_streak: number;
   best_streak: number;
 }
@@ -44,6 +45,10 @@ export interface TacticsV3 {
   mana_pot_pct: number;
   pull_recovery_pct: number;
   skill_pace_bonus_pct: number;
+  target_focus?: number;
+  defensive_hp_pct?: number;
+  pull_level_offset?: number;
+  avoid_packs?: number;
   predicted_reward?: number;
   epistemic_sigma?: number;
   encounters?: number;
@@ -141,6 +146,7 @@ export interface SoulLifeV3 {
   lastDeaths: number;
   lastFleeSaves: number;
   lastPotionsUsed: number;
+  lastDefensiveCasts: number;
   lastTacticsKey: string;
   lastTacticalStance: string;
   lastSeenMs: number;
@@ -163,6 +169,7 @@ export interface OutcomeDeltaV3 {
   deaths_delta: number;
   flee_saves_delta: number;
   potions_used_delta: number;
+  defensive_casts_delta: number;
   combat_streak: number;
   stagnant_ticks: number;
   has_signal: boolean;

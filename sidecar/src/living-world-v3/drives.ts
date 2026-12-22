@@ -89,6 +89,7 @@ export function createLifeState(body: BodyV3State, nowMs: number): SoulLifeV3 {
     lastDeaths: body.combat?.deaths ?? 0,
     lastFleeSaves: body.combat?.flee_saves ?? 0,
     lastPotionsUsed: body.combat?.potions_used ?? 0,
+    lastDefensiveCasts: body.combat?.defensive_casts ?? 0,
     lastTacticsKey: "",
     lastTacticalStance: "default",
     lastSeenMs: nowMs,
@@ -115,12 +116,14 @@ export function applyObservedOutcomes(life: SoulLifeV3, body: BodyV3State, nowMs
   const curDeaths = body.combat?.deaths ?? life.lastDeaths;
   const curFlee = body.combat?.flee_saves ?? life.lastFleeSaves;
   const curPots = body.combat?.potions_used ?? life.lastPotionsUsed;
+  const curDef = body.combat?.defensive_casts ?? life.lastDefensiveCasts;
   const pveKillsDelta = Math.max(0, curPve - life.lastPveKills);
   const bossKillsDelta = Math.max(0, curBoss - life.lastBossKills);
   const pvpKillsDelta = Math.max(0, curPvp - life.lastPvpKills);
   const deathsDelta = Math.max(0, curDeaths - life.lastDeaths);
   const fleeSavesDelta = Math.max(0, curFlee - life.lastFleeSaves);
   const potionsUsedDelta = Math.max(0, curPots - life.lastPotionsUsed);
+  const defensiveCastsDelta = Math.max(0, curDef - life.lastDefensiveCasts);
 
   if (leveledUp) {
     d.progression += 0.04;
@@ -196,6 +199,7 @@ export function applyObservedOutcomes(life: SoulLifeV3, body: BodyV3State, nowMs
   life.lastDeaths = curDeaths;
   life.lastFleeSaves = curFlee;
   life.lastPotionsUsed = curPots;
+  life.lastDefensiveCasts = curDef;
   life.lastSeenMs = nowMs;
   life.xpLocked = body.xp_locked;
   life.econProfile = life.drives.wealth >= 0.26 ? 2 : life.drives.wealth <= 0.12 ? 0 : 1;
@@ -224,6 +228,7 @@ export function applyObservedOutcomes(life: SoulLifeV3, body: BodyV3State, nowMs
     deaths_delta: deathsDelta,
     flee_saves_delta: fleeSavesDelta,
     potions_used_delta: potionsUsedDelta,
+    defensive_casts_delta: defensiveCastsDelta,
     combat_streak: body.combat?.combat_streak ?? 0,
     stagnant_ticks: life.stagnantTicks,
     has_signal: hasSignal,

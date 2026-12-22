@@ -39,6 +39,7 @@ interface V3RuntimeState {
   totalPvpKills: number;
   totalDeaths: number;
   totalFleeSaves: number;
+  totalDefensiveCasts: number;
   totalLatencyMs: number;
 }
 
@@ -88,12 +89,13 @@ function getState(ctx: AdapterContext): V3RuntimeState {
     totalPvpKills: 0,
     totalDeaths: 0,
     totalFleeSaves: 0,
+    totalDefensiveCasts: 0,
     totalLatencyMs: 0,
   }));
 }
 
 function tacticsKey(t: TacticsV3): string {
-  return `${t.risk_tolerance}:${t.opener_aggression}:${t.flee_hp_pct}:${t.health_pot_pct}:${t.mana_pot_pct}:${t.pull_recovery_pct}:${t.skill_pace_bonus_pct}`;
+  return `${t.risk_tolerance}:${t.opener_aggression}:${t.flee_hp_pct}:${t.health_pot_pct}:${t.mana_pot_pct}:${t.pull_recovery_pct}:${t.skill_pace_bonus_pct}:${t.target_focus ?? 0}:${t.defensive_hp_pct ?? 0}:${t.pull_level_offset ?? 0}:${t.avoid_packs ?? 0}`;
 }
 
 async function scanOneMarketItem(ctx: AdapterContext, st: V3RuntimeState, now: number): Promise<void> {
@@ -135,6 +137,7 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     st.totalPvpKills += delta.pvp_kills_delta;
     st.totalDeaths += delta.deaths_delta;
     st.totalFleeSaves += delta.flee_saves_delta;
+    st.totalDefensiveCasts += delta.defensive_casts_delta;
 
     // Stream real resolved gameplay outcomes back to the external learning router!
     if (delta.has_signal && st.router.observe) {
@@ -177,6 +180,10 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
         mana_pot_pct: t.mana_pot_pct,
         pull_recovery_pct: t.pull_recovery_pct,
         skill_pace_bonus_pct: t.skill_pace_bonus_pct,
+        target_focus: t.target_focus ?? 0,
+        defensive_hp_pct: t.defensive_hp_pct ?? 0,
+        pull_level_offset: t.pull_level_offset ?? 0,
+        avoid_packs: t.avoid_packs ?? 0,
       });
       if (tr?.ok) {
         st.tacticsUpdates += 1;
@@ -302,7 +309,7 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
           st.lastSummaryBucket = bucket;
           const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
           console.log(
-            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} avg_ms=${avgMs}`,
+            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} def_casts=${st.totalDefensiveCasts} avg_ms=${avgMs}`,
           );
         }
       } finally {
