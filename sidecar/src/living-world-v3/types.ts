@@ -10,6 +10,7 @@ export interface EligibleDungeon {
   activity: number;
   map: number;
   size: number;
+  is_raid?: boolean;
   min_lvl: number;
   max_lvl: number;
   name: string;
@@ -207,7 +208,7 @@ export type V3Intent =
       reason: string;
     }
   | { kind: "pvp_queue"; bg_type: number; bg_name: string; reason: string }
-  | { kind: "instance_launch"; activity: number; dungeon_name: string; reason: string }
+  | { kind: "instance_launch"; activity: number; dungeon_name: string; is_raid?: boolean; reason: string }
   | { kind: "market_bias"; item_entry: number; bias_pct: number; reason: string };
 
 export interface ExecutiveContext {

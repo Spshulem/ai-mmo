@@ -22,16 +22,20 @@ interface V3RuntimeState {
   steppingSinceMs: number;
   bgQueueTimes: number[];
   dungeonLaunchTimes: number[];
+  raidLaunchTimes: number[];
   botBgCooldown: Map<number, number>;
   botDungeonCooldown: Map<number, number>;
+  botRaidCooldown: Map<number, number>;
   bgThrottled: number;
   dungeonThrottled: number;
+  raidThrottled: number;
   decisions: number;
   httpDecisions: number;
   outcomesSent: number;
   tacticsUpdates: number;
   postureUpdates: number;
   dungeonLaunches: number;
+  raidLaunches: number;
   bgQueues: number;
   marketBiases: number;
   totalPveKills: number;
@@ -52,8 +56,12 @@ const MAX_ACTIVE_PVP_BOTS = 36;
 const MAX_BG_QUEUES_PER_MIN = 3;
 const MAX_ACTIVE_DUNGEON_BOTS = 72;
 const MAX_DUNGEON_LAUNCHES_PER_MIN = 3;
+const MAX_ACTIVE_RAID_BOTS = 24;
+const MAX_RAID_LAUNCHES_PER_MIN = 1;
+const CLASSIC_RAID_MAPS = new Set([229, 309, 249, 409, 469, 509, 531, 533]);
 const BOT_BG_COOLDOWN_MS = 300_000;
 const BOT_DUNGEON_COOLDOWN_MS = 300_000;
+const BOT_RAID_COOLDOWN_MS = 600_000;
 
 export function livingWorldV3Enabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.AI_MMO_LIVING_WORLD_V3 === "1";
@@ -72,16 +80,20 @@ function getState(ctx: AdapterContext): V3RuntimeState {
     steppingSinceMs: 0,
     bgQueueTimes: [],
     dungeonLaunchTimes: [],
+    raidLaunchTimes: [],
     botBgCooldown: new Map(),
     botDungeonCooldown: new Map(),
+    botRaidCooldown: new Map(),
     bgThrottled: 0,
     dungeonThrottled: 0,
+    raidThrottled: 0,
     decisions: 0,
     httpDecisions: 0,
     outcomesSent: 0,
     tacticsUpdates: 0,
     postureUpdates: 0,
     dungeonLaunches: 0,
+    raidLaunches: 0,
     bgQueues: 0,
     marketBiases: 0,
     totalPveKills: 0,
@@ -229,18 +241,37 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     }
   } else if (intent.kind === "instance_launch") {
     const botsNow = worldView(ctx).current.bots;
-    const activeDungeon = botsNow.filter((b) => b.in_dungeon).length;
-    st.dungeonLaunchTimes = st.dungeonLaunchTimes.filter((t) => now - t < 60_000);
-    const botCd = st.botDungeonCooldown.get(guid) ?? 0;
-    if (activeDungeon >= MAX_ACTIVE_DUNGEON_BOTS || st.dungeonLaunchTimes.length >= MAX_DUNGEON_LAUNCHES_PER_MIN || now - botCd < BOT_DUNGEON_COOLDOWN_MS) {
-      st.dungeonThrottled += 1;
+    const matchedAct = body.eligible_dungeons?.find((d) => d.activity === intent.activity);
+    const isRaid = Boolean(intent.is_raid || matchedAct?.is_raid || (matchedAct && matchedAct.size > 5));
+    if (isRaid) {
+      const activeRaid = botsNow.filter((b) => CLASSIC_RAID_MAPS.has(b.map)).length;
+      st.raidLaunchTimes = st.raidLaunchTimes.filter((t) => now - t < 60_000);
+      const botCd = st.botRaidCooldown.get(guid) ?? 0;
+      if (activeRaid >= MAX_ACTIVE_RAID_BOTS || st.raidLaunchTimes.length >= MAX_RAID_LAUNCHES_PER_MIN || now - botCd < BOT_RAID_COOLDOWN_MS) {
+        st.raidThrottled += 1;
+      } else {
+        st.raidLaunchTimes.push(now);
+        st.botRaidCooldown.set(guid, now);
+        const r = await acked(ctx, { kind: "v3.instance_launch", bot: guid, activity: intent.activity });
+        if (r?.ok) {
+          st.raidLaunches += 1;
+          life.lastActionLabel = `launched raid ${intent.dungeon_name}`;
+        }
+      }
     } else {
-      st.dungeonLaunchTimes.push(now);
-      st.botDungeonCooldown.set(guid, now);
-      const r = await acked(ctx, { kind: "v3.instance_launch", bot: guid, activity: intent.activity });
-      if (r?.ok) {
-        st.dungeonLaunches += 1;
-        life.lastActionLabel = `launched ${intent.dungeon_name}`;
+      const activeDungeon = botsNow.filter((b) => b.in_dungeon && !CLASSIC_RAID_MAPS.has(b.map)).length;
+      st.dungeonLaunchTimes = st.dungeonLaunchTimes.filter((t) => now - t < 60_000);
+      const botCd = st.botDungeonCooldown.get(guid) ?? 0;
+      if (activeDungeon >= MAX_ACTIVE_DUNGEON_BOTS || st.dungeonLaunchTimes.length >= MAX_DUNGEON_LAUNCHES_PER_MIN || now - botCd < BOT_DUNGEON_COOLDOWN_MS) {
+        st.dungeonThrottled += 1;
+      } else {
+        st.dungeonLaunchTimes.push(now);
+        st.botDungeonCooldown.set(guid, now);
+        const r = await acked(ctx, { kind: "v3.instance_launch", bot: guid, activity: intent.activity });
+        if (r?.ok) {
+          st.dungeonLaunches += 1;
+          life.lastActionLabel = `launched ${intent.dungeon_name}`;
+        }
       }
     }
   } else if (intent.kind === "market_bias") {
@@ -309,7 +340,7 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
           st.lastSummaryBucket = bucket;
           const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
           console.log(
-            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} def_casts=${st.totalDefensiveCasts} avg_ms=${avgMs}`,
+            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) raids=${st.raidLaunches}(thr=${st.raidThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} def_casts=${st.totalDefensiveCasts} avg_ms=${avgMs}`,
           );
         }
       } finally {

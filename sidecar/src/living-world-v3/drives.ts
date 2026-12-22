@@ -306,6 +306,7 @@ export function selectLocalIntent(
       kind: "instance_launch",
       activity: pick.activity,
       dungeon_name: pick.name,
+      is_raid: Boolean(pick.is_raid || pick.size > 5),
       reason: `pve_drive_launch_${pick.name}`,
     };
   }
