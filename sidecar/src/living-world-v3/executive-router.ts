@@ -3,7 +3,7 @@
 // local drive engine (<1 ms, $0) OR to any external HTTP executive service via JSON.
 
 import { selectLocalIntent } from "./drives.ts";
-import type { ExecutiveContext, ExecutiveDecision, ExecutiveRouter, TacticsV3, V3Intent } from "./types.ts";
+import type { AuctionOutcomeEvent, ExecutiveContext, ExecutiveDecision, ExecutiveRouter, TacticsV3, V3Intent } from "./types.ts";
 
 export class LocalDriveRouter implements ExecutiveRouter {
   readonly name = "local_v3";
@@ -19,6 +19,10 @@ export class LocalDriveRouter implements ExecutiveRouter {
   }
 
   async observe(_event: Record<string, unknown>): Promise<boolean> {
+    return false;
+  }
+
+  async observeAuction(_event: AuctionOutcomeEvent): Promise<boolean> {
     return false;
   }
 }
@@ -79,11 +83,22 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
       });
       clearTimeout(timer);
       if (res.ok) {
-        const json = (await res.json()) as { intent?: V3Intent; tactics?: unknown };
+        const json = (await res.json()) as {
+          intent?: V3Intent;
+          tactics?: unknown;
+          pricing_bias_pct?: unknown;
+          pricing_arm?: unknown;
+        };
         if (json?.intent && typeof json.intent.kind === "string") {
+          const pricingBias =
+            typeof json.pricing_bias_pct === "number" && Number.isFinite(json.pricing_bias_pct)
+              ? Math.max(-50, Math.min(50, Math.round(json.pricing_bias_pct)))
+              : undefined;
           return {
             intent: json.intent,
             tactics: parseTactics(json.tactics),
+            ...(pricingBias !== undefined ? { pricing_bias_pct: pricingBias } : {}),
+            ...(typeof json.pricing_arm === "string" ? { pricing_arm: json.pricing_arm } : {}),
             source: "http_executive",
             latencyMs: Number((performance.now() - t0).toFixed(3)),
           };
@@ -100,6 +115,26 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
       const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/v3/outcome`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+        },
+        body: JSON.stringify(event),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async observeAuction(event: AuctionOutcomeEvent): Promise<boolean> {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+      const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/v3/auction_outcome`, {
         method: "POST",
         headers: {
           "content-type": "application/json",

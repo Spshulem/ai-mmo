@@ -75,6 +75,7 @@ export function createLifeState(body: BodyV3State, nowMs: number): SoulLifeV3 {
   return {
     guid: body.guid,
     name: body.name,
+    classId: body.class_id,
     drives,
     arc,
     econProfile,

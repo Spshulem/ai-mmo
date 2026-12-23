@@ -629,7 +629,7 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("v3.market_bias"),
     bot: guid,
-    item_entry: z.number().int().positive(),
+    item_entry: z.number().int().min(0),
     bias_pct: z.number().int().min(-50).max(50),
   }),
 ]);

@@ -10,6 +10,7 @@ import {
   selectLocalIntent,
 } from "./drives.ts";
 import { HttpExecutiveRouter, LocalDriveRouter } from "./executive-router.ts";
+import { AuctionLedger, parseAuctionMailSubject, parseAuctionSoldBody } from "./auction-ledger.ts";
 import { updateMarketItem } from "./market.ts";
 import type { BodyV3State, MarketQuote } from "./types.ts";
 
@@ -181,5 +182,99 @@ describe("Living World v3.1 combat outcomes & tactics", () => {
     expect(delta.flee_saves_delta).toBe(2);
     expect(delta.xp_delta).toBe(750);
     expect(life.lastPveKills).toBe(5);
+  });
+});
+
+describe("Living World v3.5 direct listing-ID auction ledger", () => {
+  test("parses TrinityCore AH mail subjects and immutable sold bodies", () => {
+    const sub = parseAuctionMailSubject("4306:0:2:7837:10:0:0:0:0:0:0:0:");
+    expect(sub).toEqual({ itemEntry: 4306, actionCode: 2, auctionId: 7837, qty: 10 });
+
+    const ahbotBody = parseAuctionSoldBody("Player-70-00000009:2500:250:900:125:0");
+    expect(ahbotBody).toEqual({
+      bidderGuidLow: 9,
+      grossCopper: 2500,
+      unitOrBuyout: 250,
+      depositCopper: 900,
+      ahCutCopper: 125,
+      buyerIsAhbot: true,
+    });
+
+    const realBotBody = parseAuctionSoldBody("Player-70-00000699:500:250:300:25:0");
+    expect(realBotBody?.buyerIsAhbot).toBe(false);
+    expect(realBotBody?.grossCopper).toBe(500);
+  });
+
+  test("matches posted listings by auction_id and FIFO commodity key and emits sold/expired events", async () => {
+    let stage = 0;
+    const mockDb = {
+      async query(sql: string) {
+        if (sql.includes("GROUP BY ii.itemEntry")) {
+          return [[{ itemEntry: 4306, cnt: 4 }, { itemEntry: 6337, cnt: 1 }], []];
+        }
+        if (sql.includes("MAX(id)")) {
+          return [[{ maxId: 100 }], []];
+        }
+        if (sql.includes("FROM `characters`.auctionhouse")) {
+          if (stage === 0) return [[], []];
+          if (stage === 1) {
+            return [[
+              { id: 101, auctionHouseId: 1, owner: 201, buyoutOrUnitPrice: 250, deposit: 50, startTime: 1000, endTime: 8200, itemEntry: 4306, count: 10, level: 40, classId: 8 },
+              { id: 102, auctionHouseId: 1, owner: 203, buyoutOrUnitPrice: 22000, deposit: 200, startTime: 1000, endTime: 8200, itemEntry: 6337, count: 1, level: 35, classId: 1 },
+            ], []];
+          }
+          return [[], []];
+        }
+        if (sql.includes("FROM `characters`.mail")) {
+          if (stage === 1) {
+            return [[
+              { id: 101, receiver: 201, subject: "4306:0:2:0:10:0:0:", body: "Player-70-00000005:2750:275:50:137:0", money: 0, deliver_time: 5200, level: 40, classId: 8, now_ts: 1600 },
+              { id: 102, receiver: 203, subject: "6337:0:3:102:1:0:0:", body: "", money: 0, deliver_time: 8200, level: 35, classId: 1, now_ts: 8210 },
+            ], []];
+          }
+          return [[], []];
+        }
+        return [[], []];
+      },
+    };
+
+    const ledger = new AuctionLedger(() => mockDb, "characters");
+    const lives = new Map();
+    const l201 = createLifeState(makeBody({ guid: 201, level: 40, class_id: 8 }), 1000);
+    l201.lastAppliedBiasPct = 10;
+    const l203 = createLifeState(makeBody({ guid: 203, level: 35, class_id: 1 }), 1000);
+    l203.lastAppliedBiasPct = 22;
+    lives.set(201, l201);
+    lives.set(203, l203);
+
+    const emitted: Array<Record<string, unknown>> = [];
+    const router = {
+      name: "test_router",
+      async decide() { throw new Error("unused"); },
+      async observeAuction(ev: Record<string, unknown>) {
+        emitted.push(ev);
+        return true;
+      },
+    };
+
+    // Bootstrap poll sets watermarks
+    await ledger.poll(lives, router as never);
+    expect(emitted.length).toBe(0);
+
+    // Next poll ingests both listings and resolves 1 commodity sale (auctionId=0 FIFO) + 1 gear expiry (exact auctionId=102)
+    stage = 1;
+    const n = await ledger.poll(lives, router as never);
+    expect(n).toBe(2);
+    expect(emitted.length).toBe(2);
+    expect(emitted[0]?.outcome).toBe("sold");
+    expect(emitted[0]?.bias_pct_at_post).toBe(10);
+    expect(emitted[0]?.net_copper).toBe(2613);
+    expect(emitted[0]?.matched_listing).toBe(true);
+    expect(emitted[0]?.buyer_is_ahbot).toBe(true);
+    expect(emitted[1]?.outcome).toBe("expired");
+    expect(emitted[1]?.auction_id).toBe(102);
+    expect(emitted[1]?.bias_pct_at_post).toBe(22);
+    expect(emitted[1]?.matched_listing).toBe(true);
+    expect(emitted[1]?.time_to_clear_sec).toBe(7200);
   });
 });

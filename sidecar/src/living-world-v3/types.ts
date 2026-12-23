@@ -133,6 +133,7 @@ export type LifeArc =
 export interface SoulLifeV3 {
   guid: number;
   name: string;
+  classId?: number;
   drives: DriveVector;
   arc: LifeArc;
   econProfile: 0 | 1 | 2;
@@ -154,8 +155,33 @@ export interface SoulLifeV3 {
   stagnantTicks: number;
   bgTicks: number;
   dungeonTicks: number;
+  lastAppliedBiasPct?: number;
+  lastAppliedBiasAtMs?: number;
   lastActionLabel: string;
   lastDecisionMs: number;
+}
+
+export interface AuctionOutcomeEvent {
+  event_kind: "auction_outcome";
+  outcome: "sold" | "expired" | "cancelled";
+  mail_id: number;
+  auction_id: number;
+  seller_guid: number;
+  item_entry: number;
+  qty: number;
+  gross_copper: number;
+  net_copper: number;
+  unit_price_copper: number;
+  deposit_copper: number;
+  bias_pct_at_post: number;
+  scarcity_at_post: number;
+  listings_at_post: number;
+  house_id: number;
+  time_to_clear_sec: number;
+  buyer_is_ahbot: boolean;
+  matched_listing: boolean;
+  seller_level: number;
+  seller_class_id: number;
 }
 
 export interface OutcomeDeltaV3 {
@@ -221,6 +247,8 @@ export interface ExecutiveContext {
 export interface ExecutiveDecision {
   intent: V3Intent;
   tactics?: TacticsV3;
+  pricing_bias_pct?: number;
+  pricing_arm?: string;
   source: "local_v3" | "http_executive";
   latencyMs: number;
 }
@@ -229,4 +257,5 @@ export interface ExecutiveRouter {
   readonly name: string;
   decide(ctx: ExecutiveContext): Promise<ExecutiveDecision>;
   observe?(event: Record<string, unknown>): Promise<boolean>;
+  observeAuction?(event: AuctionOutcomeEvent): Promise<boolean>;
 }

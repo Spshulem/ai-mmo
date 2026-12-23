@@ -1,6 +1,7 @@
 // Living World v3.1 Controller: universal, open-ended macro + tactical learning loop over AiSoulBodyV3.
 // Enabled via AI_MMO_LIVING_WORLD_V3=1 (works for ALL online bots, zero hardcoded rails).
 
+import { AuctionLedger } from "../../living-world-v3/auction-ledger.ts";
 import { applyObservedOutcomes, createLifeState, rememberLifeV3 } from "../../living-world-v3/drives.ts";
 import { createExecutiveRouter } from "../../living-world-v3/executive-router.ts";
 import { updateMarketItem, WATCHED_MARKET_ITEMS } from "../../living-world-v3/market.ts";
@@ -12,12 +13,14 @@ import { worldView } from "../world-state.ts";
 
 interface V3RuntimeState {
   router: ExecutiveRouter;
+  auctionLedger: AuctionLedger;
   lives: Map<number, SoulLifeV3>;
   market: Map<number, MarketItemState>;
   cursor: number;
   marketCursor: number;
   lastTickMs: number;
   lastMarketMs: number;
+  lastAuctionPollMs: number;
   lastSummaryBucket: number;
   steppingSinceMs: number;
   bgQueueTimes: number[];
@@ -56,8 +59,9 @@ const MAX_ACTIVE_PVP_BOTS = 36;
 const MAX_BG_QUEUES_PER_MIN = 3;
 const MAX_ACTIVE_DUNGEON_BOTS = 72;
 const MAX_DUNGEON_LAUNCHES_PER_MIN = 3;
-const MAX_ACTIVE_RAID_BOTS = 24;
-const MAX_RAID_LAUNCHES_PER_MIN = 1;
+const AUCTION_POLL_MS = 15_000;
+const MAX_ACTIVE_RAID_BOTS = 48;
+const MAX_RAID_LAUNCHES_PER_MIN = 2;
 const CLASSIC_RAID_MAPS = new Set([229, 309, 249, 409, 469, 509, 531, 533]);
 const BOT_BG_COOLDOWN_MS = 300_000;
 const BOT_DUNGEON_COOLDOWN_MS = 300_000;
@@ -70,12 +74,14 @@ export function livingWorldV3Enabled(env: Record<string, string | undefined> = p
 function getState(ctx: AdapterContext): V3RuntimeState {
   return ctx.state<V3RuntimeState>("living-world-v3", () => ({
     router: createExecutiveRouter(),
+    auctionLedger: new AuctionLedger(),
     lives: new Map(),
     market: new Map(),
     cursor: 0,
     marketCursor: 0,
     lastTickMs: 0,
     lastMarketMs: 0,
+    lastAuctionPollMs: 0,
     lastSummaryBucket: 0,
     steppingSinceMs: 0,
     bgQueueTimes: [],
@@ -205,6 +211,24 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     }
   }
 
+  // Apply orthogonal bot-wide AH pricing bias (item_entry = 0) whenever it changes for this soul
+  if (
+    decision.pricing_bias_pct !== undefined &&
+    decision.pricing_bias_pct !== life.lastAppliedBiasPct
+  ) {
+    const br = await acked(ctx, {
+      kind: "v3.market_bias",
+      bot: guid,
+      item_entry: 0,
+      bias_pct: decision.pricing_bias_pct,
+    });
+    if (br?.ok) {
+      st.marketBiases += 1;
+      life.lastAppliedBiasPct = decision.pricing_bias_pct;
+      life.lastAppliedBiasAtMs = now;
+    }
+  }
+
   const intent = decision.intent;
   if (intent.kind === "set_posture") {
     const r = await acked(ctx, {
@@ -281,6 +305,10 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     const r = await acked(ctx, { kind: "v3.market_bias", bot: guid, item_entry: intent.item_entry, bias_pct: intent.bias_pct });
     if (r?.ok) {
       st.marketBiases += 1;
+      if (intent.item_entry === 0 || life.lastAppliedBiasPct === undefined) {
+        life.lastAppliedBiasPct = intent.bias_pct;
+        life.lastAppliedBiasAtMs = now;
+      }
       life.lastActionLabel = `adjusted AH pricing (${intent.bias_pct > 0 ? "+" : ""}${intent.bias_pct}%)`;
     }
   }
@@ -298,6 +326,13 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
       st.lastMarketMs = now;
       ctx.background("living-world-v3-market", async (bg) => {
         await scanOneMarketItem(bg, st, now);
+      });
+    }
+
+    if (now - st.lastAuctionPollMs >= AUCTION_POLL_MS) {
+      st.lastAuctionPollMs = now;
+      ctx.background("living-world-v3-auction-ledger", async () => {
+        await st.auctionLedger.poll(st.lives, st.router);
       });
     }
 
@@ -343,7 +378,7 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
           st.lastSummaryBucket = bucket;
           const avgMs = (st.totalLatencyMs / Math.max(1, st.decisions)).toFixed(2);
           console.log(
-            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) raids=${st.raidLaunches}(thr=${st.raidThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} def_casts=${st.totalDefensiveCasts} avg_ms=${avgMs}`,
+            `[living_world_v3] summary router=${st.router.name} tracked=${st.lives.size} decisions=${st.decisions} http_ok=${st.httpDecisions} outcomes=${st.outcomesSent} tactics=${st.tacticsUpdates} posture=${st.postureUpdates} dungeons=${st.dungeonLaunches}(thr=${st.dungeonThrottled}) raids=${st.raidLaunches}(thr=${st.raidThrottled}) bg=${st.bgQueues}(thr=${st.bgThrottled}) ah=${st.marketBiases} ah_sold=${st.auctionLedger.soldCount} ah_exp=${st.auctionLedger.expiredCount} ah_can=${st.auctionLedger.cancelledCount} kills=${st.totalPveKills}/${st.totalPvpKills}pvp/${st.totalBossKills}boss deaths=${st.totalDeaths} flee_saves=${st.totalFleeSaves} def_casts=${st.totalDefensiveCasts} avg_ms=${avgMs}`,
           );
         }
       } finally {
