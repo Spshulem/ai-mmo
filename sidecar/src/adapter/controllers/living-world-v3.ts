@@ -60,7 +60,8 @@ const MAX_BG_QUEUES_PER_MIN = 3;
 const MAX_ACTIVE_DUNGEON_BOTS = 72;
 const MAX_DUNGEON_LAUNCHES_PER_MIN = 3;
 const AUCTION_POLL_MS = 15_000;
-const MAX_ACTIVE_RAID_BOTS = 48;
+const MAX_ACTIVE_RAID_BOTS = 60;
+const MAX_UBRS_BOTS = 10;
 const MAX_RAID_LAUNCHES_PER_MIN = 2;
 const CLASSIC_RAID_MAPS = new Set([229, 309, 249, 409, 469, 509, 531, 533]);
 const BOT_BG_COOLDOWN_MS = 300_000;
@@ -269,9 +270,16 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     const isRaid = Boolean(intent.is_raid || matchedAct?.is_raid || (matchedAct && matchedAct.size > 5));
     if (isRaid) {
       const activeRaid = botsNow.filter((b) => CLASSIC_RAID_MAPS.has(b.map)).length;
+      const activeUbrs = botsNow.filter((b) => b.map === 229).length;
+      const isUbrs = intent.activity === 214272;
       st.raidLaunchTimes = st.raidLaunchTimes.filter((t) => now - t < 60_000);
       const botCd = st.botRaidCooldown.get(guid) ?? 0;
-      if (activeRaid >= MAX_ACTIVE_RAID_BOTS || st.raidLaunchTimes.length >= MAX_RAID_LAUNCHES_PER_MIN || now - botCd < BOT_RAID_COOLDOWN_MS) {
+      if (
+        activeRaid >= MAX_ACTIVE_RAID_BOTS ||
+        (isUbrs && activeUbrs >= MAX_UBRS_BOTS) ||
+        st.raidLaunchTimes.length >= MAX_RAID_LAUNCHES_PER_MIN ||
+        now - botCd < BOT_RAID_COOLDOWN_MS
+      ) {
         st.raidThrottled += 1;
       } else {
         st.botRaidCooldown.set(guid, now);
