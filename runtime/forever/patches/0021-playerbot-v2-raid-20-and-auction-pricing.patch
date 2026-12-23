@@ -1,0 +1,121 @@
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -681,14 +681,14 @@
+     if (activityId != 0)
+     {
+         for (ListedActivity const& a : activities)
+-            if (a.activity == activityId && a.size <= 10 && DoorOf(a) != nullptr)
++            if (a.activity == activityId && a.size <= 20 && DoorOf(a) != nullptr)
+             { chosen = &a; break; }
+     }
+     else
+     {
+         std::vector<ListedActivity const*> fit;
+         for (ListedActivity const& a : activities)
+-            if (a.size <= 10 && DoorOf(a) != nullptr &&
++            if (a.size <= 20 && DoorOf(a) != nullptr &&
+                 leader->GetLevel() >= a.levelMin && leader->GetLevel() <= a.levelMax)
+                 fit.push_back(&a);
+         if (!fit.empty())
+@@ -709,8 +709,8 @@
+ 
+     MapEntry const* mapEntry = sMapStore.LookupEntry(chosen->map);
+     bool const isRaidActivity = (chosen->size > 5) || (mapEntry && mapEntry->IsRaid());
+-    uint32 const targetSize = std::clamp<uint32>(chosen->size ? chosen->size : 5u, 5u, 10u);
+-    uint32 const minRequired = isRaidActivity ? 6u : 4u;
++    uint32 const targetSize = std::clamp<uint32>(chosen->size ? chosen->size : 5u, 5u, 20u);
++    uint32 const minRequired = (targetSize >= 15u) ? 12u : (isRaidActivity ? 6u : 4u);
+ 
+     auto isIdleBotOpenWorldGroup = [&](Group const* pg) -> bool {
+         if (!pg || pg->isRaidGroup() || pg->isBGGroup() || pg->isBFGroup())
+@@ -774,8 +774,8 @@
+         if (r == Playerbot::Role::Tank) ++tanks;
+         if (r == Playerbot::Role::Healer) ++healers;
+     }
+-    uint32 const wantTanks = isRaidActivity ? 2u : 1u;
+-    uint32 const wantHealers = isRaidActivity ? 2u : 1u;
++    uint32 const wantTanks = (targetSize >= 15u) ? 3u : (isRaidActivity ? 2u : 1u);
++    uint32 const wantHealers = (targetSize >= 15u) ? 5u : (isRaidActivity ? 2u : 1u);
+     if (roster.size() < targetSize)
+     {
+         std::vector<Player*> poolTanks, poolHealers, poolDps;
+--- a/src/modules/PlayerbotV2/Bot/BotAI.h
++++ b/src/modules/PlayerbotV2/Bot/BotAI.h
+@@ -4886,9 +4886,16 @@
+     }
+     void set_market_price_bias(uint32 entry, int32 pct)
+     {
++        int16 const clamped = int16(std::clamp<int32>(pct, -50, 50));
++        if (entry == 0)
++        {
++            default_external_bias_pct_ = clamped;
++            return;
++        }
+         SellPriceMemo& m = sell_price_memo_[entry];
+-        m.external_bias_pct = int16(std::clamp<int32>(pct, -50, 50));
++        m.external_bias_pct = clamped;
+     }
++    int32 default_market_price_bias_pct() const { return int32(default_external_bias_pct_); }
+ 
+     // Living World v3.2: bounded, human-fair tactical knobs (atomic for worker/world thread safety).
+     void set_tactics(uint8 risk_tol, uint8 opener_aggr, uint8 flee_hp_pct, uint8 health_pot_pct,
+@@ -4989,7 +4996,7 @@
+         auto it = sell_price_memo_.find(entry);
+         const uint16 miss = (it == sell_price_memo_.end()) ? 0 : it->second.relisted_unsold_count;
+         const uint16 hits = (it == sell_price_memo_.end()) ? 0 : it->second.fast_sell_streak;
+-        const int32  ext  = (it == sell_price_memo_.end()) ? 0 : int32(it->second.external_bias_pct);
++        const int32  ext  = (it != sell_price_memo_.end() && it->second.external_bias_pct != 0) ? int32(it->second.external_bias_pct) : int32(default_external_bias_pct_);
+         int32 pct;
+         if (miss > 0)
+             pct = -std::min<int32>(48, int32(miss) * 8);
+@@ -5153,6 +5160,7 @@
+     // inventory; the AhPostItem 5-min retry lockout limits churn so this map
+     // stays small (a few dozen entries at most over a bot's lifetime).
+     std::unordered_map<uint32, SellPriceMemo> sell_price_memo_;
++    int16 default_external_bias_pct_ = 0;
+     std::atomic<bool>   tactics_set_{false};
+     std::atomic<uint8>  tactics_risk_tol_{2};
+     std::atomic<uint8>  tactics_opener_aggr_{2};
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/AuctionRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/AuctionRules.cpp
+@@ -164,10 +164,11 @@
+     const int32 pct = ai.sell_price_adjust_pct(entry, bias);   // signed, e.g. -32..+13
+     // buyout * (100 + pct) / 100 with overflow-safe int64 math.
+     int64 adjusted = int64(buyout) + (int64(buyout) * pct) / 100;
+-    if (adjusted < int64(floor)) adjusted = int64(floor);
++    const int64 hard_min = std::max<int64>(100, int64(floor / 2));
++    if (adjusted < hard_min) adjusted = hard_min;
+     uint64 result = uint64(adjusted);
+     result -= (result % 100);                 // silver-align
+-    if (result < floor) result = floor;       // floor may already be silver-aligned
++    if (result < uint64(hard_min)) result = uint64(hard_min);
+     if (result < 100) result = 100;
+     return result;
+ }
+@@ -196,7 +197,7 @@
+         if (it.guid.IsEmpty()) continue;
+         if (it.is_quest_item) continue;
+         if (it.item_class != kItemClassTradeGoods) continue;   // only genuine trade goods
+-        if (it.count <= 1) continue;                            // a lone unit is not worth a listing
++        if (it.count == 0) continue;
+         if (it.stats.is_soulbound || it.stats.bonding == 1) continue;
+         if (IsOwnReagent(s, it.entry)) continue;                // kept for the bot's own crafting
+ 
+@@ -238,7 +239,7 @@
+         // auction_sell_commodity, the core's CMSG_AUCTION_SELL_COMMODITY):
+         // the whole bag stack at the per-unit ask, buyout only.
+         emit.emit(AuctionIntent{AuctionSellCommodityIntent{
+-            npc->guid, it.guid, uint32(it.count), unit_price, /*run_time_minutes=*/24 * 60}});
++            npc->guid, it.guid, uint32(it.count), unit_price, /*run_time_minutes=*/120}});
+         TC_LOG_INFO("playerbot.v2", "[ah_market] POST_COMM bot={} lvl={} econ={} entry={} qty={} unit_c={} adj_pct={}",
+                     s.name(), s.level(), uint32(econ_tg), it.entry, uint32(it.count), unit_price,
+                     ai.sell_price_adjust_pct(it.entry, econ_tg == kEconReseller ? -6 : (econ_tg == kEconHoarder ? 8 : 0)));
+@@ -297,7 +298,7 @@
+ 
+         const uint64 min_bid = (buyout * 80) / 100;
+         emit.emit(AuctionIntent{AuctionSellItemIntent{
+-            npc->guid, it.guid, min_bid, buyout, /*run_time_minutes=*/24 * 60}});
++            npc->guid, it.guid, min_bid, buyout, /*run_time_minutes=*/120}});
+         TC_LOG_INFO("playerbot.v2", "[ah_market] POST_ITEM bot={} lvl={} econ={} entry={} buyout_c={} adj_pct={}",
+                     s.name(), s.level(), uint32(econ_gear), it.entry, buyout,
+                     ai.sell_price_adjust_pct(it.entry, econ_gear == kEconReseller ? -6 : (econ_gear == kEconHoarder ? 8 : 0)));

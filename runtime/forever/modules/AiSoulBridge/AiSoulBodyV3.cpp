@@ -485,7 +485,7 @@ Adapter::ActionOutcome HandleMarketBias(std::string const& json)
     std::uint64_t const guid = U64(d, "bot");
     std::uint32_t const entry = static_cast<std::uint32_t>(U64(d, "item_entry", 0));
     std::int32_t const pct = static_cast<std::int32_t>(I64(d, "bias_pct", 0));
-    if (entry == 0) return Fail("missing_item_entry");
+    // entry == 0 sets the bot-wide default pricing bias across all listed items.
 #ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
     if (!Playerbot::Services::Initialized()) return Fail("services_uninitialized");
     Playerbot::BotAI* ai = Playerbot::Services::Registry().ai(guid);
