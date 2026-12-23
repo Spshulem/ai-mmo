@@ -1,0 +1,20 @@
+--- a/src/modules/PlayerbotV2/BotListedGroupPlan.h
++++ b/src/modules/PlayerbotV2/BotListedGroupPlan.h
+@@ -66,7 +66,7 @@
+         uint32 lo = std::clamp<uint32>(field[2], 1, 80), hi = std::clamp<uint32>(field[3], 1, 80);
+         if (lo > hi)
+             std::swap(lo, hi);
+-        out.push_back(ListedActivity{ field[0], field[1], uint8(lo), uint8(hi), uint8(n == 5 ? std::clamp<uint32>(field[4], 5, 10) : 5) });
++        out.push_back(ListedActivity{ field[0], field[1], uint8(lo), uint8(hi), uint8(n == 5 ? std::clamp<uint32>(field[4], 5, 20) : 5) });
+     }
+     return out;
+ }
+@@ -88,7 +88,7 @@
+ }
+ 
+ // The party size of a listed group from a player limit, held to 5-10 (raid-size listings come later); the listed dungeons carry their own size.
+-constexpr uint32 kListedGroupMaxSize = 10;
++constexpr uint32 kListedGroupMaxSize = 20;
+ inline uint32 ListedGroupSize(uint32 mapMaxPlayers)
+ {
+     return std::clamp<uint32>(mapMaxPlayers, 5, kListedGroupMaxSize);
