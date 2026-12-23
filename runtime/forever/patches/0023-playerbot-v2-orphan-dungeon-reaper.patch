@@ -76,7 +76,7 @@
 +            if (p->GetGroup())
 +                p->RemoveFromGroup();
 +            g_orphanSinceMs.erase(p->GetGUID().GetCounter());
-+            p->TeleportTo(p->m_homebindMapId, p->m_homebindX, p->m_homebindY, p->m_homebindZ, 0.0f);
++            p->TeleportTo(p->m_homebind);
 +            TC_LOG_INFO("playerbot.v2", "[dungeon_v3] reaped orphaned bot {} from map {} back to homebind",
 +                        p->GetName(), oldMap);
 +        }
