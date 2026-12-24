@@ -155,6 +155,7 @@ export interface SoulLifeV3 {
   stagnantTicks: number;
   bgTicks: number;
   dungeonTicks: number;
+  lastSessionGen?: number;
   lastAppliedBiasPct?: number;
   lastAppliedBiasAtMs?: number;
   lastActionLabel: string;

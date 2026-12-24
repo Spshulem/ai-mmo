@@ -148,8 +148,15 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
   let life = st.lives.get(guid);
   if (!life) {
     life = createLifeState(body, now);
+    life.lastSessionGen = sess.generation;
     st.lives.set(guid, life);
   } else {
+    // If bot relogged or worldserver restarted (generation changed), force re-sync of in-memory tactics & AH pricing bias.
+    if (life.lastSessionGen !== sess.generation) {
+      life.lastSessionGen = sess.generation;
+      life.lastTacticsKey = "";
+      life.lastAppliedBiasPct = undefined;
+    }
     const delta = applyObservedOutcomes(life, body, now);
     st.totalPveKills += delta.pve_kills_delta;
     st.totalBossKills += delta.boss_kills_delta;
