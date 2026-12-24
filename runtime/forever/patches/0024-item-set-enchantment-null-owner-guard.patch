@@ -1,0 +1,38 @@
+--- a/src/server/game/Entities/Item/Item.cpp
++++ b/src/server/game/Entities/Item/Item.cpp
+@@ -1525,7 +1525,7 @@
+         return;
+ 
+     Player* owner = GetOwner();
+-    if (slot < MAX_INSPECTED_ENCHANTMENT_SLOT)
++    if (slot < MAX_INSPECTED_ENCHANTMENT_SLOT && owner && owner->GetSession())
+     {
+         if (SpellItemEnchantmentEntry const* oldEnchant = sSpellItemEnchantmentStore.LookupEntry(GetEnchantmentId(slot)))
+             if (!oldEnchant->GetFlags().HasFlag(SpellItemEnchantmentFlags::DoNotLog))
+@@ -1536,8 +1536,11 @@
+                 owner->GetSession()->SendEnchantmentLog(GetOwnerGUID(), caster, GetGUID(), GetEntry(), id, slot);
+     }
+ 
+-    ApplyArtifactPowerEnchantmentBonuses(slot, GetEnchantmentId(slot), false, owner);
+-    ApplyArtifactPowerEnchantmentBonuses(slot, id, true, owner);
++    if (owner)
++    {
++        ApplyArtifactPowerEnchantmentBonuses(slot, GetEnchantmentId(slot), false, owner);
++        ApplyArtifactPowerEnchantmentBonuses(slot, id, true, owner);
++    }
+ 
+     auto enchantmentField = m_values.ModifyValue(&Item::m_itemData).ModifyValue(&UF::ItemData::Enchantment, slot);
+     SetUpdateFieldValue(enchantmentField.ModifyValue(&UF::ItemEnchantment::ID), id);
+--- a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
++++ b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+@@ -4131,8 +4131,9 @@
+             if (a.kind == AlwaysKind::Stone)
+             {
+                 // The temporary enchantment on the main hand (a stone lasts an hour; two here, so it is not renewed every tick).
++                if (!p_->IsInWorld() || p_->IsBeingTeleported() || !p_->GetSession()) continue;
+                 Item* mh = p_->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+-                if (!mh) continue;
++                if (!mh || !mh->GetOwner()) continue;
+                 uint32 const now = mh->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+                 if (on ? now != 0 : now != id) continue;   // already on / another oil or stone is on / ours is not there to take off
+                 p_->ApplyEnchantment(mh, TEMP_ENCHANTMENT_SLOT, false);
