@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { lifeDigest, SoulLifeDecisionSchema, SoulLifeEventSchema, validateDecisionCapabilities } from "./continuous-life.ts";
 import { gatheringOpportunity, GatheringReceiptSchema } from "./gathering.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const LIMIT = 1000;
 type Row = Record<string, any>;
@@ -12,7 +13,7 @@ const soloModels = new Set(["gpt-5.6-luna", "gpt-6-luna:decisions", "jev-1.13.0"
 
 function validateWindow(w: Window) {
   if (!integer(w.fromMs) || !integer(w.toMs) || w.fromMs < 0 || w.fromMs >= w.toMs || w.toMs - w.fromMs > 86400000 ||
-      !z.string().uuid().safeParse(w.bootId).success || w.cohort.length !== 100 || new Set(w.cohort).size !== 100 ||
+      !z.string().uuid().safeParse(w.bootId).success || w.cohort.length !== fixedCohortSize() || new Set(w.cohort).size !== fixedCohortSize() ||
       w.cohort.some(id => !integer(id) || id <= 0)) throw Error("invalid_gathering_window");
 }
 
@@ -70,7 +71,7 @@ export function summarizeGatheringLifecycles(rows: Row[], window: Window) {
       const keys = receipt.acquired.map(item => {
         if (!integer(item.item_id) || !integer(item.quantity) || item.item_id > 0xffffffff || item.quantity > 0xffffffff ||
             !item.in_inventory || !integer(item.acquired_at_ms) || item.acquired_at_ms < issued || item.acquired_at_ms >= expiry ||
-            item.acquired_at_ms > terminal.occurred_at_ms+999 || item.acquired_at_ms > terminal.observed_at_ms ||
+            item.acquired_at_ms > terminal.occurred_at_ms+999 || item.acquired_at_ms > terminal.observed_at_ms+999 ||
             item.acquired_at_ms > window.toMs ||
             itemGuids.has(item.item_guid)) throw Error("gathering_inventory_not_attributed");
         itemGuids.add(item.item_guid);

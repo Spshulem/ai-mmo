@@ -31,6 +31,8 @@ const snapshot=():PurchaseSnapshot=>({nowMs:101000,auctions:[],items:[{guid:20,o
 describe('independent exact auction purchase',()=>{
   test('measured use, exact whole lot and excess are strict facts, never implicit consent',()=>{
     expect(AuctionPurchaseOfferSchema.parse(offer)).toEqual(offer);
+    const heavyOffer={...offer,recipe_spell_id:3276 as const,output_item_id:2581 as const,required_reagent_count:2,deficit_count:2,excess_quantity:0};
+    expect(AuctionPurchaseOfferSchema.parse(heavyOffer)).toEqual(heavyOffer);
     expect(AuctionPurchaseWitnessSchema.parse(witness)).toEqual(witness);
     expect(AuthorityRequestSchema.safeParse(request).success).toBe(true);
     for(const changed of [{character_guid:102},{required_reagent_count:0},{deficit_count:2},

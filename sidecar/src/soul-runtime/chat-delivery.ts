@@ -95,7 +95,14 @@ export function summarizeChatDeliveries(rows:Record<string,any>[],window:{fromMs
 export async function inspectChatDeliveries(db:Pick<Pool,'query'>,window:{fromMs:number;toMs:number;bootId:string;cohort:number[]},
   attack={native_target_impacts:0,own_committed_reassessments:0,grounded_action_links:0,rejected_witnesses:0,truncated:false}){
   const [rows]=await db.query<RowDataPacket[]>(CHAT_DELIVERY_SQL,[window.toMs,window.toMs,window.cohort,window.fromMs,window.toMs]);
-  const speech=summarizeChatDeliveries(rows,window),follow=await inspectCoordinationFollows(db,window);
+  const bootRows=rows.filter(row=>{
+    try{
+      const q=decode(row.request_json),result=decode(row.result_json),w=result?.chat_native_delivery,o=q?.chat_observation;
+      if(w&&o&&z.string().uuid().safeParse(w.boot_id).success&&w.boot_id===o.boot_id&&w.boot_id!==window.bootId)return false;
+    }catch{}
+    return true;
+  });
+  const speech={...summarizeChatDeliveries(bootRows,window),truncated:rows.length>1000},follow=await inspectCoordinationFollows(db,window);
   const complete=speech.targeted_whisper_native_dispatches>0&&speech.public_say_native_dispatches>0&&
     speech.own_committed_reassessments===speech.targeted_whisper_native_dispatches+speech.public_say_native_dispatches&&
     follow.grounded_action_links+attack.grounded_action_links>0&&!speech.truncated&&!follow.truncated&&!attack.truncated&&

@@ -1,5 +1,5 @@
 local enabled=false
-os.getenv=function()return enabled and '1' or nil end
+os.getenv=function(key)if key=='AI_MMO_FIXED_COHORT_SIZE' then return nil end;return enabled and '1' or nil end
 local hooks,timers={},{}
 function RegisterPlayerEvent(id,fn)hooks[id]=fn end
 function CreateLuaEvent(fn)timers[#timers+1]=fn end
@@ -74,19 +74,21 @@ local function fresh()
 end
 local T=fresh()
 p.human=true;assert(not T.observe(p,item,3,now));p.human=nil
-for _,skill in ipairs({164,165,171,197,202,333,755,773}) do
-    p.skills={[skill]=80};assert(T.observe(p,item,3,now))
-    assert(not T.request(p,auctioneer,now,claim),'profession protection is checked at decision time')
+p.skills={[197]=74};assert(T.observe(p,item,3,now))
+assert(not T.request(p,auctioneer,now,claim),'linen-stage tailoring protection is checked at decision time')
+for _,skill in ipairs({164,165,171,202,333,755,773}) do
+    p.skills={[skill]=80};assert(T.observe(p,item,3,now),'non-linen professions must not exclude seller')
 end
 p.skills={[129]=79};assert(T.observe(p,item,3,now));assert(not T.request(p,auctioneer,now,claim))
-p.skills={[129]=80,[182]=50,[186]=100,[393]=90}
-assert(T.observe(p,item,3,now),'gathering and advanced First Aid must not exclude seller')
+p.skills={[129]=80,[197]=75,[182]=50,[186]=100,[393]=90}
+assert(T.observe(p,item,3,now),'gathering, non-linen tailoring and advanced First Aid must not exclude seller')
 p.quest=true;assert(T.observe(p,item,3,now));assert(not T.request(p,auctioneer,now,claim));p.quest=nil
 assert(not T.observe(p,item,2,now),'merged preexisting stack is not freshly earned')
 assert(not T.attempt(p,auctioneer,now,claim),'attempt requires accepted, claimed decision')
 item.count=4;assert(not T.request(p,auctioneer,now,claim));item.count=3
 T=fresh();T.observe(p,item,3,now);now=3611;assert(not T.request(p,auctioneer,now,claim));now=10
-T=fresh();T.observe(p,item,3,now);p.linen=42;assert(not T.request(p,auctioneer,now,claim));p.linen=43
+T=fresh();T.observe(p,item,3,now);p.linen=4;assert(not T.request(p,auctioneer,now,claim));p.linen=43
+T=fresh();item.count=1;T.observe(p,item,1,now);assert(not T.request(p,auctioneer,now,claim));item.count=3
 p.money=100;assert(not T.request(p,auctioneer,now,claim));p.money=2000
 for _,refusal in ipairs({'decline','clarify','continue'}) do
     T=fresh();T.observe(p,item,3,now);choice=refusal;T.poll(now,claim)

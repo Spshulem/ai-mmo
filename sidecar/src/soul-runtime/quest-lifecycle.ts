@@ -1,12 +1,14 @@
 import { z } from "zod";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { lifeDigest, SoulLifeDecisionSchema } from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const LIMIT = 1000;
 type Row = Record<string, any>;
 type Window = { fromMs: number; toMs: number; bootId: string; cohort: number[] };
 const decode = (value: any): any => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
 const integer = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
+const soloModels = new Set(["gpt-5.6-luna", "gpt-6-luna:decisions", "jev-1.13.0"]);
 const Reward = z.object({
   lease_id: z.string().uuid(), quest_id: z.number().int().positive(),
   character_guid: z.number().int().positive(), actor_generation: z.number().int().nonnegative(),
@@ -25,6 +27,7 @@ function bound(row: Row, window: Window) {
       row.actor_generation == null || !Number.isSafeInteger(Number(row.actor_generation)) || Number(row.actor_generation)<0 ||
       Number(row.expiry_ms) - Number(row.issued_ms) > 900000 || row.boot_id !== window.bootId ||
       !window.cohort.includes(Number(row.soul_id)) || row.adapter !== "quest" ||
+      (row.consent_model != null && !soloModels.has(row.consent_model)) ||
       row.parent_id !== row.decision_id || decision.decision_id !== row.decision_id ||
       decision.disposition !== "commit" || decision.activity?.adapter !== "quest" ||
       decision.activity.activity_id !== row.activity_id ||
@@ -54,7 +57,7 @@ function terminalBound(row: Row, window: Window) {
 function validateWindow(window: Window) {
   if (!Number.isSafeInteger(window.fromMs) || !Number.isSafeInteger(window.toMs) || window.fromMs >= window.toMs ||
       window.toMs - window.fromMs > 86400000 || !z.string().uuid().safeParse(window.bootId).success ||
-      window.cohort.length !== 100 || new Set(window.cohort).size !== 100 ||
+      window.cohort.length !== fixedCohortSize() || new Set(window.cohort).size !== fixedCohortSize() ||
       window.cohort.some(id => !Number.isSafeInteger(id) || id <= 0)) throw Error("invalid_quest_window");
 }
 
@@ -129,7 +132,7 @@ export function summarizeQuestLifecycles(rows: Row[], window: Window) {
 }
 
 export const QUEST_LIFECYCLE_SQL = `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,
-  UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,d.result_json consent_json,
+  UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,d.result_json consent_json,d.model consent_model,
   UNIX_TIMESTAMP(d.committed_at)*1000 consent_ms,p.scope_json plan_scope,p.parent_decision_id parent_id,
   t.event_id trigger_id,t.occurred_at_ms trigger_ms,t.source_boot_id trigger_boot,t.actor_soul_id trigger_actor,
   t.actor_generation trigger_generation,t.source_identity trigger_source,t.source_kind trigger_kind,t.authority trigger_authority,
@@ -168,6 +171,10 @@ export const QUEST_LIFECYCLE_SQL = `SELECT l.*,UNIX_TIMESTAMP(l.issued_at)*1000 
   LEFT JOIN acore_characters.characters c ON c.guid=l.character_guid
   WHERE l.adapter='quest' AND l.boot_id=? AND l.soul_id IN (?)
     AND l.issued_at>=FROM_UNIXTIME(?/1000) AND l.issued_at<=FROM_UNIXTIME(?/1000)
+    AND (l.state='completed' OR EXISTS(SELECT 1 FROM soul_life_event a WHERE a.source_kind='native'
+      AND a.source_identity='worldserver.quest' AND a.source_boot_id=l.boot_id AND a.actor_soul_id=l.soul_id
+      AND a.actor_generation=l.actor_generation AND a.authority='observed' AND a.audience='self'
+      AND a.event_kind='quest.accepted' AND JSON_UNQUOTE(JSON_EXTRACT(a.payload_json,'$.execution_lease_id'))=l.lease_id))
   ORDER BY l.issued_at,l.lease_id LIMIT 1001`;
 
 export async function inspectQuestLifecycles(db: Pick<Pool, "query">, window: Window) {

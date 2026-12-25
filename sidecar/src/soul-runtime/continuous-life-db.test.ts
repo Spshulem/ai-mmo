@@ -106,13 +106,17 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     const lease=crypto.randomUUID();
     await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
       soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,issued_at,expires_at)
-      VALUES(?,?,1,?,92,'quest',45,'boot-1',192,1,'issued',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
+      VALUES(?,?,1,?,92,'quest',45,'boot-1',192,1,'expired',FROM_UNIXTIME(?/1000),FROM_UNIXTIME(?/1000))`,
       [lease,planned.activity!.activity_id,planned.decision_id,now-5000,now+295000]);
+    await db.query("UPDATE soul_activity_plan SET state='failed' WHERE activity_id=?",[planned.activity!.activity_id]);
     const ended={...observed,event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),kind:"quest.execution.failed",
       payload:{...observed.payload,quest_id:45,execution_lease_id:lease,activity_id:planned.activity!.activity_id,
         activity_version:1,reason:"native_lease_retired",native_retirement_reason:"objective_poi_unavailable",
         native_objective_clear_observed_at_ms:now-1000}};
     await store.ingest(ended);
+    const [[settledPlan]]=await db.query<any[]>("SELECT state,terminal_event_id FROM soul_activity_plan WHERE activity_id=?",
+      [planned.activity!.activity_id]);
+    expect(settledPlan).toEqual({state:"failed",terminal_event_id:ended.event_id});
     expect((await deferUnavailableQuestRoutes(db,observed,192)).payload.eligible_target_ids).toEqual([]);
     for(const change of [{actor_generation:2},{source:{...observed.source,boot_id:"other-boot"}},{soul_id:2,actor_soul_id:2}])
       expect((await deferUnavailableQuestRoutes(db,{...observed,...change},192)).payload.eligible_target_ids).toEqual([45]);
@@ -232,6 +236,53 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(plans[0].state).toBe("failed");
     expect(leases[0].state).toBe("indeterminate");
     expect(lives[0].active_activity_id).toBeNull();
+  });
+
+  test("an approved quest whose trigger aged out unclaimed is retired and its soul can be observed again", async () => {
+    const [[prior]] = await db.query<any[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1");
+    const boot = crypto.randomUUID(), store = new ContinuousLifeStore(db);
+    await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [boot]);
+    try {
+      await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+        VALUES(81,81,81,'StaleApprovalFixture','{}','alliance','fixture'),(82,82,82,'LeasedApprovalFixture','{}','alliance','fixture')`);
+      const plans = new Map<number, { activity: string; event: string }>();
+      for (const soul of [81, 82]) {
+        const at = Date.now() - 280_000;
+        const observed = { ...event(crypto.randomUUID(), soul), kind: "quest.snapshot", audience: "self" as const,
+          source: { kind: "native" as const, identity: "worldserver.quest", boot_id: boot }, occurred_at_ms: at, observed_at_ms: at };
+        await store.ingest(observed);
+        const planned = decision(observed.event_id);
+        planned.attention.review_after_ms = 86_400_000;
+        planned.activity!.review_after_ms = planned.activity!.expires_after_ms = 86_400_000;
+        expect((await store.commit((await store.claim("stale-approval", soul))!, planned)).committed).toBe(true);
+        plans.set(soul, { activity: planned.activity!.activity_id, event: observed.event_id });
+        if (soul === 82) {
+          await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
+            soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
+            VALUES(?,?,1,?,82,'quest',45,?,182,1,'issued',TIMESTAMPADD(MINUTE,5,NOW(3)))`,
+          [crypto.randomUUID(), planned.activity!.activity_id, planned.decision_id, boot]);
+          await db.query("UPDATE soul_activity_plan SET state='active' WHERE activity_id=?", [planned.activity!.activity_id]);
+        }
+      }
+      const read = async (soul: number) => (await db.query<any[]>(`SELECT a.state,s.active_activity_id,s.state_version,
+        t.review_at<=NOW(3) review_due FROM soul_activity_plan a JOIN soul_life_state s ON s.soul_id=a.soul_id
+        JOIN soul_attention_schedule t ON t.soul_id=a.soul_id WHERE a.activity_id=?`, [plans.get(soul)!.activity]))[0][0];
+      // Still claimable: a sweep must not take the plan away early.
+      await new ContinuousLifeStore(db).claim("fresh-sweep", 81);
+      const before = await read(81);
+      expect(before).toMatchObject({ state: "approved", active_activity_id: plans.get(81)!.activity, review_due: 0 });
+      await db.query("UPDATE soul_life_event SET occurred_at_ms=occurred_at_ms-20000 WHERE event_id IN (?)",
+        [[...plans.values()].map(p => p.event)]);
+      await new ContinuousLifeStore(db).claim("stale-sweep", 81);
+      expect(await read(81)).toMatchObject({ state: "expired", active_activity_id: null,
+        state_version: Number(before.state_version) + 1, review_due: 1 });
+      // Work already issued to the native world keeps its own lease deadline.
+      expect(await read(82)).toMatchObject({ state: "active", active_activity_id: plans.get(82)!.activity, review_due: 0 });
+      await new ContinuousLifeStore(db).claim("repeat-sweep", 81);
+      expect((await read(81)).state_version).toBe(Number(before.state_version) + 1);
+    } finally {
+      await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [prior.boot_id]);
+    }
   });
 
   test("walking recovery settles only a correlated native arrival and returns to the inbox", async () => {
@@ -363,6 +414,10 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
       await store.ingest(preserved);
       const claim = await new ContinuousLifeStore(db).claim("durable-evidence", 1);
       expect(claim?.event.event_id).toBe(preserved.event_id);
+      if (kind === "quest.completed") {
+        expect(claim?.event.payload.available_adapters).toEqual([]);
+        expect(claim?.event.payload.eligible_target_ids).toEqual([]);
+      }
       await store.commit(claim!, decision(preserved.event_id, "wait"));
     }
   });

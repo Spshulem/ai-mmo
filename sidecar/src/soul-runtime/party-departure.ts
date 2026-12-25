@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SoulLifeDecision, SoulLifeEvent } from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 // Self-only recovery, not dungeon success, peer removal or party disbanding.
 // Dormant until the native producer, claimed lease and settlement consume it.
@@ -55,7 +56,7 @@ export function validatePartyDepartureClaim(input: {
   const origin = validatePartyDepartureScope(decision, event);
   const fresh = PartyDepartureObservationSchema.parse(input.fresh);
   if (input.model !== "gpt-5.6-luna" || decision.disposition !== "commit" ||
-      cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
+      cohort.size !== fixedCohortSize() || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       !cohort.has(event.soul_id) || input.bootId !== origin.boot_id ||
       !decision.evidence.includes(event.event_id)) throw new Error("party_departure_independent_consent_required");
   if (![nowMs, input.committedAtMs, input.expiresAtMs].every(Number.isSafeInteger) ||

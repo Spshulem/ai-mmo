@@ -1,4 +1,5 @@
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
+import { jevConfig, fixedCohortSize } from "../jev.ts";
 import { readDecisionProfile } from "./decision-profile.ts";
 import {recordAppraisalInterruption, type AppraisalFailureStage} from "./recovery-evidence.ts";
 import { readExecutionExperience } from "./execution-experience.ts";
@@ -134,6 +135,27 @@ async function ensureLifeState(connection: PoolConnection, soulId: number): Prom
 }
 
 function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
+  const payload = json(row.payload_json);
+  const occurredAtMs = Number(row.occurred_at_ms), nowMs = Date.now();
+  const obj = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? payload as Record<string, unknown> : null;
+  const staleQuestOffer = row.source_kind === "native" && row.source_identity === "worldserver.quest" &&
+    row.event_kind !== "quest.snapshot" && nowMs - occurredAtMs > 240_000 && Boolean(obj);
+  const expiredOffer = (key: string) => {
+    const offer = obj?.[key];
+    return Boolean(offer && typeof offer === "object" && !Array.isArray(offer) &&
+      typeof (offer as { expires_at_ms?: unknown }).expires_at_ms === "number" &&
+      nowMs + 3_000 > Number((offer as { expires_at_ms: number }).expires_at_ms));
+  };
+  const stalePrep = expiredOffer("dungeon_preparation_offer");
+  const staleEncounter = expiredOffer("dungeon_encounter_offer");
+  const staleLoot = expiredOffer("dungeon_loot_offer");
+  const stripped = new Set([
+    ...(staleQuestOffer ? ["quest", "gather"] : []),
+    ...(stalePrep ? ["dungeon"] : []),
+    ...(staleEncounter ? ["dungeon_encounter"] : []),
+    ...(staleLoot ? ["dungeon_loot"] : []),
+  ]);
   return SoulLifeEventSchema.parse({
     event_id: row.event_id,
     soul_id: soulId,
@@ -142,14 +164,28 @@ function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
     kind: row.event_kind,
     actor_soul_id: row.actor_soul_id == null ? null : Number(row.actor_soul_id),
     actor_generation: row.actor_generation == null ? null : Number(row.actor_generation),
-    occurred_at_ms: Number(row.occurred_at_ms),
+    occurred_at_ms: occurredAtMs,
     observed_at_ms: Number(row.observed_at_ms),
     audience: row.audience,
     authority: row.authority,
     payload_version: Number(row.payload_version),
-    payload: json(row.payload_json),
+    payload: obj && stripped.size > 0 ? {
+      ...obj,
+      ...(staleQuestOffer ? { eligible_target_ids: [] } : {}),
+      ...(stalePrep ? { dungeon_preparation_offer: null } : {}),
+      ...(staleEncounter ? { dungeon_encounter_offer: null } : {}),
+      ...(staleLoot ? { dungeon_loot_offer: null } : {}),
+      available_adapters: Array.isArray(obj.available_adapters)
+        ? (obj.available_adapters as unknown[]).filter(a => typeof a !== "string" || !stripped.has(a))
+        : [],
+    } : payload,
   });
 }
+
+// A quest or gather plan is only claimable while its trigger is this fresh.
+// Selection, claiming and retirement must agree, or a plan can become
+// unclaimable while still occupying its soul.
+const EXECUTION_TRIGGER_MAX_AGE_MS = 298_000;
 
 export class ContinuousLifeStore {
   private reconciledBootId: string | null = null;
@@ -204,6 +240,20 @@ export class ContinuousLifeStore {
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
         WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon','dungeon_encounter','dungeon_loot') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+      // An approved plan that was never leased before its trigger aged out can
+      // no longer be claimed. Retire it, release the soul and make its review
+      // due in one statement, so the next bootstrap page takes a fresh snapshot
+      // instead of waiting for the plan's own expiry.
+      await connection.execute(`UPDATE soul_activity_plan a
+        JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+        JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+        LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
+        LEFT JOIN soul_life_state s ON s.soul_id=a.soul_id AND s.active_activity_id=a.activity_id
+        LEFT JOIN soul_attention_schedule t ON t.soul_id=s.soul_id
+        SET a.state='expired',s.active_activity_id=NULL,s.state_version=s.state_version+1,
+          t.review_at=LEAST(t.review_at,NOW(3))
+        WHERE a.adapter IN ('quest','gather') AND a.state='approved' AND l.lease_id IS NULL
+          AND e.source_boot_id=? AND e.occurred_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-${EXECUTION_TRIGGER_MAX_AGE_MS}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
         SET l.state=IF(l.boot_id=?,'expired','indeterminate')
         WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
@@ -339,12 +389,16 @@ export class ContinuousLifeStore {
             SET l.state=?,l.terminal_event_id=?
             WHERE l.lease_id=? AND l.activity_id=? AND l.soul_id=? AND l.target_id=?
               AND l.boot_id=? AND l.actor_generation=? AND l.character_guid=p.character_guid
-              AND l.adapter=? AND l.activity_version=? AND l.state IN ('issued','acknowledged')`, [terminalState, event.event_id, leaseId,
+              AND l.adapter=? AND l.activity_version=? AND l.terminal_event_id IS NULL
+              AND (l.state IN ('issued','acknowledged')
+                OR (l.state='expired' AND ? >= UNIX_TIMESTAMP(l.issued_at)*1000
+                  AND (? = 'failed' OR ? < UNIX_TIMESTAMP(l.expires_at)*1000)))`, [terminalState, event.event_id, leaseId,
             activityId, event.soul_id, questId, event.source.boot_id, event.actor_generation,
-            gathering ? "gather" : recovery ? walking ? "leave_instance" : "return_home" : "quest", Number(event.payload.activity_version)]);
+            gathering ? "gather" : recovery ? walking ? "leave_instance" : "return_home" : "quest",
+            Number(event.payload.activity_version), event.occurred_at_ms, terminalState, event.occurred_at_ms]);
           if (settled.affectedRows === 1) {
             await connection.execute(`UPDATE soul_activity_plan SET state=?,terminal_event_id=?
-              WHERE activity_id=? AND soul_id=? AND state='active'`, [terminalState, event.event_id, activityId, event.soul_id]);
+              WHERE activity_id=? AND soul_id=? AND state IN ('active','failed') AND terminal_event_id IS NULL`, [terminalState, event.event_id, activityId, event.soul_id]);
             await connection.execute(`UPDATE soul_life_state SET active_activity_id=NULL
               WHERE soul_id=? AND active_activity_id=?`, [event.soul_id, activityId]);
           }
@@ -377,7 +431,7 @@ export class ContinuousLifeStore {
   }
 
   async listQuestExecutionCandidates(bootId: string, cohortSoulIds: number[] = []): Promise<QuestExecutionCandidate[]> {
-    const cohort = cohortSoulIds.length === 100 && new Set(cohortSoulIds).size === 100 &&
+    const cohort = cohortSoulIds.length === fixedCohortSize() && new Set(cohortSoulIds).size === fixedCohortSize() &&
       cohortSoulIds.every(id => Number.isSafeInteger(id) && id > 0) ? cohortSoulIds : [];
     const read = async (filter: string, ids: number[], limit: 5 | 15 | 20) => {
       const [rows] = await this.db.execute<RowDataPacket[]>(`SELECT a.soul_id,a.adapter,a.scope_json,p.character_guid,e.actor_generation,
@@ -389,6 +443,7 @@ export class ContinuousLifeStore {
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
+        AND (a.adapter IN ('return_home','leave_instance','leave_party') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-${EXECUTION_TRIGGER_MAX_AGE_MS})
       ${filter} ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT ${limit}`, [bootId, bootId, ...ids]);
       return rows;
     };
@@ -443,8 +498,9 @@ export class ContinuousLifeStore {
     // while the rest of the population never reaches its first appraisal.
     // Due fixed-cohort reassessment must precede the wider population's first
     // observations, or thousands of unseen bodies starve living cohort reviews.
-    const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
+    const reviewIds = [...new Set(planReviewSoulIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, fixedCohortSize());
     const reviewSet = reviewIds.length ? `p.soul_id IN (${reviewIds.map(() => "?").join(",")})` : "FALSE";
+    const cohortOnlyBootstrap = process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1" && reviewIds.length === fixedCohortSize();
     // Activity review and general attention are independent commitments. A
     // later routine-attention deadline must not hide an earlier plan review.
     const reviewDue = "(attention.review_at<=NOW(3) OR current_plan.review_at<=NOW(3))";
@@ -477,7 +533,7 @@ export class ContinuousLifeStore {
         WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel') AND a.state IN ('approved','active') AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
       ) current_plan ON current_plan.soul_id=p.soul_id
-      WHERE (current_plan.soul_id IS NULL OR (current_plan.adapter IN ('quest','gather') AND ${reviewSet}
+      WHERE ${cohortOnlyBootstrap ? `${reviewSet} AND ` : ""}(current_plan.soul_id IS NULL OR (current_plan.adapter IN ('quest','gather') AND ${reviewSet}
         AND ${reviewDue}
         AND NOT EXISTS (SELECT 1 FROM soul_life_event recent
           WHERE recent.source_kind='native' AND recent.source_identity='worldserver.quest'
@@ -500,7 +556,7 @@ export class ContinuousLifeStore {
             AND pe.source_boot_id=?
         )
       ORDER BY bootstrap_priority,COALESCE(last_snapshot_ms,0),p.soul_id LIMIT 20`,
-      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, ...reviewIds, bootId, bootId]);
+      [...reviewIds, ...reviewIds, ...reviewIds, bootId, bootId, ...(cohortOnlyBootstrap ? reviewIds : []), ...reviewIds, bootId, bootId]);
     return rows.map((row) => ({ soul_id: Number(row.soul_id), character_guid: Number(row.character_guid),
       ...(reviewIds.includes(Number(row.soul_id)) && [-1, 1].includes(Number(row.bootstrap_priority)) && Number(row.review_due) === 1
         ? { due_cohort_review: true as const } : {}) }))
@@ -517,13 +573,14 @@ export class ContinuousLifeStore {
         "SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE",
       );
       const [plans] = await connection.execute<RowDataPacket[]>(`SELECT a.activity_id,a.version,a.parent_decision_id,
-        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,p.character_guid,e.payload_json
+        a.scope_json,a.expires_at,e.source_boot_id,e.actor_generation,e.occurred_at_ms,p.character_guid,e.payload_json
         FROM soul_activity_plan a
         JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
         JOIN soul_life_event e ON e.event_id=d.trigger_event_id
         JOIN soul_playerbot p ON p.soul_id=a.soul_id
         WHERE a.soul_id=? AND a.adapter=? AND a.state='approved' AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
+          AND (a.adapter IN ('return_home','leave_instance') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-${EXECUTION_TRIGGER_MAX_AGE_MS})
         ORDER BY a.created_at,a.activity_id LIMIT 1 FOR UPDATE`, [input.soul_id, adapter, input.boot_id]);
       const plan = plans[0];
       if (!plan) throw new LifeClaimError("execution_unavailable");
@@ -589,8 +646,13 @@ export class ContinuousLifeStore {
         input.character_guid, input.actor_generation, plan.expires_at, adapter === "gather" ? 120 : adapter === "return_home" ? 60 : 300]);
       await connection.execute("UPDATE soul_activity_plan SET state='active' WHERE activity_id=? AND version=? AND state='approved'",
         [plan.activity_id, plan.version]);
-      const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
+      const [issued] = await connection.execute<RowDataPacket[]>(`SELECT UNIX_TIMESTAMP(issued_at)*1000 issued_ms,
+        UNIX_TIMESTAMP(expires_at)*1000 expires_at_ms
         FROM soul_activity_execution_lease WHERE lease_id=?`, [leaseId]);
+      if ((adapter === "quest" || adapter === "gather") && plan.occurred_at_ms != null && issued[0]?.issued_ms != null &&
+          Number(issued[0].issued_ms) - Number(plan.occurred_at_ms) > 300_000) {
+        throw new LifeClaimError("execution_unavailable");
+      }
       await connection.commit();
       return { accept_quest: acceptQuest, lease_id: leaseId, activity_id: String(plan.activity_id), activity_version: Number(plan.version),
         adapter, target_id: targetId, expires_at_ms: Number(issued[0].expires_at_ms) };
@@ -602,7 +664,7 @@ export class ContinuousLifeStore {
 
   async claim(workerId: string, soulId?: number, reviewSoulIds?: readonly number[]): Promise<LifeClaim | null> {
     // Extra drain lanes are restricted to the exact fixed hybrid cohort.
-    if (reviewSoulIds && (reviewSoulIds.length !== 100 || new Set(reviewSoulIds).size !== 100 ||
+    if (reviewSoulIds && (reviewSoulIds.length !== fixedCohortSize() || new Set(reviewSoulIds).size !== fixedCohortSize() ||
         reviewSoulIds.some(id => !Number.isSafeInteger(id) || id <= 0))) return null;
     const connection = await this.db.getConnection();
     try {
@@ -623,11 +685,18 @@ export class ContinuousLifeStore {
         await connection.commit();
         return null;
       }
+      const cfg = !reviewSoulIds && soulId === undefined && process.env.AI_MMO_COHORT_ONLY_APPRAISAL === "1"
+        ? jevConfig() : null;
+      const cohortOnlyIds = cfg && cfg.mode === "hybrid" && cfg.samplePercent === 0 && cfg.cohort.length === fixedCohortSize() &&
+        new Set(cfg.cohort).size === fixedCohortSize() ? cfg.cohort : [];
+      const restrictToCohort = cohortOnlyIds.length === fixedCohortSize();
       const where = (soulId === undefined ? "" : "AND i.soul_id=?") + (reviewSoulIds
-        ? ` AND i.soul_id IN (${reviewSoulIds.map(() => "?").join(",")}) AND e.source_kind='native'
-          AND e.source_identity='worldserver.quest' AND e.source_boot_id=?` : "");
+        ? ` AND i.soul_id IN (${reviewSoulIds.map(() => "?").join(",")}) AND (e.source_kind='system' OR (e.source_kind='native'
+          AND (e.source_identity='worldserver.quest' OR e.source_identity IN ('worldserver.duel','worldserver.dungeon','worldserver.dungeon_encounter','worldserver.dungeon_loot'))
+          AND e.source_boot_id=?))`
+        : restrictToCohort ? ` AND i.soul_id IN (${cohortOnlyIds.map(() => "?").join(",")})` : "");
       const values = [...(soulId === undefined ? [] : [soulId]),
-        ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : [])];
+        ...(reviewSoulIds ? [...reviewSoulIds, reconciliation.bootId] : restrictToCohort ? cohortOnlyIds : [])];
       const eligible = `i.state IN ('pending','deferred','degraded') AND i.not_before<=NOW(3) ${where}
         AND NOT EXISTS (SELECT 1 FROM soul_event_inbox occupied WHERE occupied.soul_id=i.soul_id
           AND occupied.state='claimed' AND occupied.lease_until>NOW(3))` + (reviewSoulIds
@@ -717,100 +786,112 @@ export class ContinuousLifeStore {
     if (claim.expected_motivation_version === 0 && decision.motivation.change !== "revise") {
       throw new Error("initial_self_assessment_required");
     }
-    const connection = await this.db.getConnection();
-    try {
-      await connection.beginTransaction();
-      const [inboxes] = await connection.execute<InboxRow[]>(`SELECT *,lease_until<=NOW(3) lease_expired
-        FROM soul_event_inbox WHERE inbox_id=? FOR UPDATE`, [claim.inbox_id]);
-      const inbox = inboxes[0];
-      if (!inbox || inbox.state !== "claimed" || inbox.claim_token !== claim.claim_token || inbox.lease_expired) {
-        throw new LifeClaimError("claim_not_current");
-      }
-      const life = await ensureLifeState(connection, Number(inbox.soul_id));
-      const stale = Number(life.state_version) !== claim.expected_state_version ||
-        Number(life.motivation_version) !== claim.expected_motivation_version;
-      await connection.execute(`INSERT INTO soul_life_decision(decision_id,soul_id,inbox_id,trigger_event_id,
-        expected_state_version,expected_motivation_version,result_json,result_hash,state,model,tokens_in,tokens_out,committed_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,${stale ? "NULL" : "NOW(3)"})`, [decision.decision_id, inbox.soul_id, claim.inbox_id,
-        claim.event.event_id, claim.expected_state_version, claim.expected_motivation_version, JSON.stringify(decision),
-        lifeDigest(decision), stale ? "stale" : "committed", usage.model ?? null, usage.tokens_in ?? null, usage.tokens_out ?? null]);
-      if (stale) {
-        await connection.execute(`UPDATE soul_event_inbox SET state='pending',claimed_by=NULL,claim_token=NULL,
-          lease_until=NULL,decision_id=? WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
+    for (let attempt = 1; ; attempt++) {
+      const connection = await this.db.getConnection();
+      try {
+        await connection.beginTransaction();
+        let life = await ensureLifeState(connection, Number(claim.event.soul_id));
+        const [inboxes] = await connection.execute<InboxRow[]>(`SELECT *,lease_until<=NOW(3) lease_expired
+          FROM soul_event_inbox WHERE inbox_id=? FOR UPDATE`, [claim.inbox_id]);
+        const inbox = inboxes[0];
+        if (!inbox || inbox.state !== "claimed" || inbox.claim_token !== claim.claim_token || inbox.lease_expired) {
+          throw new LifeClaimError("claim_not_current");
+        }
+        if (Number(inbox.soul_id) !== Number(claim.event.soul_id)) {
+          life = await ensureLifeState(connection, Number(inbox.soul_id));
+        }
+        const stale = Number(life.state_version) !== claim.expected_state_version ||
+          Number(life.motivation_version) !== claim.expected_motivation_version;
+        await connection.execute(`INSERT INTO soul_life_decision(decision_id,soul_id,inbox_id,trigger_event_id,
+          expected_state_version,expected_motivation_version,result_json,result_hash,state,model,tokens_in,tokens_out,committed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,${stale ? "NULL" : "NOW(3)"})`, [decision.decision_id, inbox.soul_id, claim.inbox_id,
+          claim.event.event_id, claim.expected_state_version, claim.expected_motivation_version, JSON.stringify(decision),
+          lifeDigest(decision), stale ? "stale" : "committed", usage.model ?? null, usage.tokens_in ?? null, usage.tokens_out ?? null]);
+        if (stale) {
+          await connection.execute(`UPDATE soul_event_inbox SET state='pending',claimed_by=NULL,claim_token=NULL,
+            lease_until=NULL,decision_id=? WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
+          await connection.commit();
+          return { committed: false, stale: true, state_version: Number(life.state_version) };
+        }
+        let motivationVersion = Number(life.motivation_version);
+        if (decision.motivation.change === "revise") {
+          motivationVersion += 1;
+          await connection.execute(`INSERT INTO soul_motivation_revision(soul_id,version,prior_version,decision_id,
+            cause_event_id,state_json) VALUES(?,?,?,?,?,?)`, [inbox.soul_id, motivationVersion,
+            Number(life.motivation_version) || null, decision.decision_id, claim.event.event_id,
+            JSON.stringify(decision.motivation.state)]);
+        }
+        const opportunity = refusalOpportunity(claim.event);
+        if (opportunity) {
+          if (decision.disposition === "wait" && decision.activity === null) {
+            await connection.execute(`INSERT INTO soul_refusal_context(soul_id,opportunity_fingerprint,motivation_version,
+              evidence_version,decision_id,reconsider_after,state) VALUES(?,?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)),'active')
+              ON DUPLICATE KEY UPDATE motivation_version=VALUES(motivation_version),evidence_version=VALUES(evidence_version),
+              decision_id=VALUES(decision_id),reconsider_after=VALUES(reconsider_after),state='active'`, [inbox.soul_id,
+              opportunity.fingerprint, motivationVersion, opportunity.evidenceVersion, decision.decision_id,
+              decision.attention.review_after_ms * 1_000]);
+          } else {
+            await connection.execute(`UPDATE soul_refusal_context SET state='superseded' WHERE soul_id=?
+              AND opportunity_fingerprint=? AND state='active'`, [inbox.soul_id, opportunity.fingerprint]);
+          }
+        }
+        for (const relationship of decision.relationships) {
+          const [versions] = await connection.execute<Array<RowDataPacket & { version: number | string }>>(
+            `SELECT COALESCE(MAX(version),0) version FROM soul_relationship_revision
+             WHERE owner_soul_id=? AND counterpart_soul_id=?`, [inbox.soul_id, relationship.counterpart_soul_id],
+          );
+          const prior = Number(versions[0]?.version ?? 0), version = prior + 1;
+          await connection.execute(`INSERT INTO soul_relationship_revision(owner_soul_id,counterpart_soul_id,version,
+            prior_version,decision_id,cause_event_id,state_json) VALUES(?,?,?,?,?,?,?)`, [inbox.soul_id,
+            relationship.counterpart_soul_id, version, prior || null, decision.decision_id, claim.event.event_id,
+            JSON.stringify(relationship)]);
+        }
+        let activeActivityId = life.active_activity_id;
+        if (decision.disposition === "cancel" || decision.disposition === "suspend") {
+          if (activeActivityId) await connection.execute("UPDATE soul_activity_plan SET state=? WHERE activity_id=? AND soul_id=?",
+            [decision.disposition === "cancel" ? "cancelled" : "suspended", activeActivityId, inbox.soul_id]);
+          activeActivityId = null;
+        } else if (decision.activity && decision.disposition === "commit") {
+          if (activeActivityId && activeActivityId !== decision.activity.activity_id) {
+            await connection.execute("UPDATE soul_activity_plan SET state='suspended' WHERE activity_id=? AND soul_id=?", [activeActivityId, inbox.soul_id]);
+          }
+          await connection.execute(`INSERT INTO soul_activity_plan(activity_id,soul_id,parent_decision_id,purpose_text,
+            adapter,scope_json,state,review_at,expires_at) VALUES(?,?,?,?,?,?,'approved',
+            TIMESTAMPADD(MICROSECOND,?,NOW(3)),TIMESTAMPADD(MICROSECOND,?,NOW(3)))`, [decision.activity.activity_id,
+            inbox.soul_id, decision.decision_id, decision.activity.purpose, decision.activity.adapter,
+            JSON.stringify(decision.activity.scope), decision.activity.review_after_ms * 1_000,
+            decision.activity.expires_after_ms * 1_000]);
+          activeActivityId = decision.activity.activity_id;
+        } else if (decision.activity && decision.disposition === "continue" && decision.activity.activity_id !== activeActivityId) {
+          throw new LifeClaimError("life_state_stale");
+        }
+        const nextStateVersion = Number(life.state_version) + 1;
+        const nextAttentionVersion = Number(life.attention_version) + 1;
+        await connection.execute(`INSERT INTO soul_attention_schedule(soul_id,version,decision_id,routine_event_kinds,
+          review_at) VALUES(?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)))
+          ON DUPLICATE KEY UPDATE version=VALUES(version),decision_id=VALUES(decision_id),
+            routine_event_kinds=VALUES(routine_event_kinds),review_at=VALUES(review_at)`, [inbox.soul_id,
+          nextAttentionVersion, decision.decision_id, JSON.stringify(decision.attention.routine_event_kinds),
+          decision.attention.review_after_ms * 1_000]);
+        await connection.execute(`UPDATE soul_life_state SET state_version=?,motivation_version=?,attention_version=?,
+          active_activity_id=? WHERE soul_id=? AND state_version=?`, [nextStateVersion, motivationVersion,
+          nextAttentionVersion, activeActivityId, inbox.soul_id, claim.expected_state_version]);
+        await connection.execute(`UPDATE soul_event_inbox SET state='considered',decision_id=?,claimed_by=NULL,
+          claim_token=NULL,lease_until=NULL WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
         await connection.commit();
-        return { committed: false, stale: true, state_version: Number(life.state_version) };
-      }
-      let motivationVersion = Number(life.motivation_version);
-      if (decision.motivation.change === "revise") {
-        motivationVersion += 1;
-        await connection.execute(`INSERT INTO soul_motivation_revision(soul_id,version,prior_version,decision_id,
-          cause_event_id,state_json) VALUES(?,?,?,?,?,?)`, [inbox.soul_id, motivationVersion,
-          Number(life.motivation_version) || null, decision.decision_id, claim.event.event_id,
-          JSON.stringify(decision.motivation.state)]);
-      }
-      const opportunity = refusalOpportunity(claim.event);
-      if (opportunity) {
-        if (decision.disposition === "wait" && decision.activity === null) {
-          await connection.execute(`INSERT INTO soul_refusal_context(soul_id,opportunity_fingerprint,motivation_version,
-            evidence_version,decision_id,reconsider_after,state) VALUES(?,?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)),'active')
-            ON DUPLICATE KEY UPDATE motivation_version=VALUES(motivation_version),evidence_version=VALUES(evidence_version),
-            decision_id=VALUES(decision_id),reconsider_after=VALUES(reconsider_after),state='active'`, [inbox.soul_id,
-            opportunity.fingerprint, motivationVersion, opportunity.evidenceVersion, decision.decision_id,
-            decision.attention.review_after_ms * 1_000]);
-        } else {
-          await connection.execute(`UPDATE soul_refusal_context SET state='superseded' WHERE soul_id=?
-            AND opportunity_fingerprint=? AND state='active'`, [inbox.soul_id, opportunity.fingerprint]);
+        return { committed: true, stale: false, state_version: nextStateVersion };
+      } catch (error) {
+        await connection.rollback();
+        const deadlock = (error as { errno?: number })?.errno === 1213 ||
+          (error as { code?: string })?.code === "ER_LOCK_DEADLOCK" ||
+          (error instanceof Error && error.message.includes("Deadlock found when trying to get lock"));
+        if (deadlock && attempt < 3) {
+          await new Promise(resolve => setTimeout(resolve, 25 * attempt));
+          continue;
         }
-      }
-      for (const relationship of decision.relationships) {
-        const [versions] = await connection.execute<Array<RowDataPacket & { version: number | string }>>(
-          `SELECT COALESCE(MAX(version),0) version FROM soul_relationship_revision
-           WHERE owner_soul_id=? AND counterpart_soul_id=?`, [inbox.soul_id, relationship.counterpart_soul_id],
-        );
-        const prior = Number(versions[0]?.version ?? 0), version = prior + 1;
-        await connection.execute(`INSERT INTO soul_relationship_revision(owner_soul_id,counterpart_soul_id,version,
-          prior_version,decision_id,cause_event_id,state_json) VALUES(?,?,?,?,?,?,?)`, [inbox.soul_id,
-          relationship.counterpart_soul_id, version, prior || null, decision.decision_id, claim.event.event_id,
-          JSON.stringify(relationship)]);
-      }
-      let activeActivityId = life.active_activity_id;
-      if (decision.disposition === "cancel" || decision.disposition === "suspend") {
-        if (activeActivityId) await connection.execute("UPDATE soul_activity_plan SET state=? WHERE activity_id=? AND soul_id=?",
-          [decision.disposition === "cancel" ? "cancelled" : "suspended", activeActivityId, inbox.soul_id]);
-        activeActivityId = null;
-      } else if (decision.activity && decision.disposition === "commit") {
-        if (activeActivityId && activeActivityId !== decision.activity.activity_id) {
-          await connection.execute("UPDATE soul_activity_plan SET state='suspended' WHERE activity_id=? AND soul_id=?", [activeActivityId, inbox.soul_id]);
-        }
-        await connection.execute(`INSERT INTO soul_activity_plan(activity_id,soul_id,parent_decision_id,purpose_text,
-          adapter,scope_json,state,review_at,expires_at) VALUES(?,?,?,?,?,?,'approved',
-          TIMESTAMPADD(MICROSECOND,?,NOW(3)),TIMESTAMPADD(MICROSECOND,?,NOW(3)))`, [decision.activity.activity_id,
-          inbox.soul_id, decision.decision_id, decision.activity.purpose, decision.activity.adapter,
-          JSON.stringify(decision.activity.scope), decision.activity.review_after_ms * 1_000,
-          decision.activity.expires_after_ms * 1_000]);
-        activeActivityId = decision.activity.activity_id;
-      } else if (decision.activity && decision.disposition === "continue" && decision.activity.activity_id !== activeActivityId) {
-        throw new LifeClaimError("life_state_stale");
-      }
-      const nextStateVersion = Number(life.state_version) + 1;
-      const nextAttentionVersion = Number(life.attention_version) + 1;
-      await connection.execute(`INSERT INTO soul_attention_schedule(soul_id,version,decision_id,routine_event_kinds,
-        review_at) VALUES(?,?,?,?,TIMESTAMPADD(MICROSECOND,?,NOW(3)))
-        ON DUPLICATE KEY UPDATE version=VALUES(version),decision_id=VALUES(decision_id),
-          routine_event_kinds=VALUES(routine_event_kinds),review_at=VALUES(review_at)`, [inbox.soul_id,
-        nextAttentionVersion, decision.decision_id, JSON.stringify(decision.attention.routine_event_kinds),
-        decision.attention.review_after_ms * 1_000]);
-      await connection.execute(`UPDATE soul_life_state SET state_version=?,motivation_version=?,attention_version=?,
-        active_activity_id=? WHERE soul_id=? AND state_version=?`, [nextStateVersion, motivationVersion,
-        nextAttentionVersion, activeActivityId, inbox.soul_id, claim.expected_state_version]);
-      await connection.execute(`UPDATE soul_event_inbox SET state='considered',decision_id=?,claimed_by=NULL,
-        claim_token=NULL,lease_until=NULL WHERE inbox_id=?`, [decision.decision_id, claim.inbox_id]);
-      await connection.commit();
-      return { committed: true, stale: false, state_version: nextStateVersion };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally { connection.release(); }
+        throw error;
+      } finally { connection.release(); }
+    }
   }
 
   async deferForBudget(inboxId: number, claimToken: string): Promise<boolean> {

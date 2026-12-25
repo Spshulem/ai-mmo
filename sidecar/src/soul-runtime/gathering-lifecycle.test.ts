@@ -57,6 +57,15 @@ test("historical acquisition stays bounded even if its native terminal exports a
   expect(summarizeGatheringLifecycles([row], window).lifecycle_certified).toBe(false);
 });
 
+test("same-second Lua terminal observed_at_ms accepts sub-second native item acquisition", () => {
+  const { row, window } = fixture();
+  row.terminal_event.occurred_at_ms = 31000; row.terminal_event.observed_at_ms = 31000;
+  row.terminal_event.payload.gathering_receipt.acquired[0].acquired_at_ms = 31827;
+  expect(summarizeGatheringLifecycles([row], window).lifecycle_certified).toBe(true);
+  row.terminal_event.payload.gathering_receipt.acquired[0].acquired_at_ms = 32000;
+  expect(summarizeGatheringLifecycles([row], window).lifecycle_certified).toBe(false);
+});
+
 test("mismatched consent, scope, body, boot, node and lease cannot certify gathering", () => {
   for (const mutate of [
     (r: any) => r.soul_id = 101, (r: any) => r.character_guid++, (r: any) => r.actor_generation++,

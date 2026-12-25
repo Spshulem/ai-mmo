@@ -10,6 +10,7 @@ subprocess.run(['git','apply','--numstat',str(root/'runtime/patches/mod-ale-dire
 source=r'''
 #include "AiMmoContinuousDuel.h"
 #include <cassert>
+#include <cmath>
 #include <map>
 #include <sstream>
 #include <variant>
@@ -60,7 +61,7 @@ int main(){
   assert(sender.say+recipient.direct==before);
   auto snapshot=std::get<std::string>(read.fields["snapshot"]);
   auto now=AiMmoContinuousDuel::Now();
-  lua_State send;send.args={{2,&recipient},{3,channel},{4,std::string("fixture speech")},{5,id},{6,snapshot},{7,now}};
+  lua_State send;send.args={{2,&recipient},{3,channel},{4,std::string("fixture speech")},{5,id},{6,snapshot},{7,static_cast<double>(now)}};
   assert(LuaUnit::SendSoulDirectedChat(&send,&sender)==2&&send.accepted&&!send.nil);
   assert(sender.say+recipient.direct==before+1);
   assert(std::get<std::string>(send.fields["decision_id"])==id);
@@ -72,7 +73,7 @@ int main(){
    lua_State bad;bad.args=send.args;
    switch(change){case 0:bad.args[5]=std::string("invalid");break;case 1:bad.args[4]=std::string();break;
     case 2:bad.args[4]=std::string(1601,'x');break;case 3:bad.args[6]=std::string("other-scope");break;
-    case 4:bad.args[7]=now+100000;break;case 5:bad.args[7]=now-60000;break;
+    case 4:bad.args[7]=static_cast<double>(now+100000);break;case 5:bad.args[7]=static_cast<double>(now-60000);break;
     case 6:sender.world=false;break;case 7:recipient.world=false;break;case 8:sender.speaks=false;break;
     case 9:sender.soulChatAuthority.value++;break;case 10:recipient.soulChatAuthority.value++;break;
     case 11:sender.session.bot=false;break;case 12:sender.id=30;break;case 13:ai.real=true;break;}

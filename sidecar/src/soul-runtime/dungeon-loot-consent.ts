@@ -2,6 +2,7 @@ import {z} from "zod";
 import {lifeDigest,offeredLifeAdapters,validateDecisionForEvent,SoulLifeEventSchema,type SoulLifeDecision,type SoulLifeEvent} from "./continuous-life.ts";
 import {DungeonEncounterReceiptSchema} from "./dungeon-encounter-terminal.ts";
 import {DungeonLootReadSchema,DungeonLootRosterSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const id=z.number().int().safe().positive().max(0xffffffff);
 const time=z.number().int().safe().nonnegative();
@@ -24,7 +25,7 @@ export type DungeonLootOffer=z.infer<typeof DungeonLootOfferSchema>;
 // The lease transaction rereads the original event and exact settled run.
 export const DungeonLootOriginSchema=z.object({event:z.lazy(()=>SoulLifeEventSchema),member_character_guids:DungeonLootRosterSchema,
   map_id:z.literal(36),instance_id:id,group_guid:id,phase_mask:id,target_phase_mask:id}).strict();
-const cohortValid=(cohort:ReadonlySet<number>)=>cohort.size===100&&
+const cohortValid=(cohort:ReadonlySet<number>)=>cohort.size===fixedCohortSize()&&
   [...cohort].every(n=>Number.isSafeInteger(n)&&n>0&&n<=0xffffffff);
 const nativeOwn=(e:SoulLifeEvent,boot:string)=>e.kind==="dungeon.encounter.ended"&&
   e.source.kind==="native"&&e.source.identity==="worldserver.quest"&&e.source.boot_id===boot&&

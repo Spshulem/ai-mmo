@@ -11,11 +11,13 @@ for patch in ('azerothcore-auction-purchase.patch','mod-ale-auction-purchase.pat
 source=r'''
 #include "AiMmoAuctionPurchase.h"
 #include <cassert>
+#include <cmath>
 #include <vector>
 #include <map>
 #include <variant>
 #include <fcntl.h>
 #include <unistd.h>
+#include <type_traits>
 using uint32=uint32_t;using uint64=uint64_t;
 constexpr int UNIT_NPC_FLAG_AUCTIONEER=128,EQUIP_ERR_OK=0,SPELL_EFFECT_CREATE_ITEM=24;
 constexpr int NULL_BAG=0,NULL_SLOT=0,CMSG_AUCTION_PLACE_BID=1;
@@ -37,9 +39,10 @@ auto* sCharacterCache=&cache;
 struct Effect {uint32 Effect=SPELL_EFFECT_CREATE_ITEM,ItemType=1251;};
 struct SpellInfo {std::array<int,8> Reagent{2589};std::array<uint32,8> ReagentCount{1};std::vector<Effect> effects{{}};
  auto const& GetEffects()const{return effects;}};
-struct Spells {SpellInfo spell;bool exists=true;SpellInfo* GetSpellInfo(uint32 id){return exists&&id==3275?&spell:nullptr;}}spells;
+struct Spells {SpellInfo spell;SpellInfo heavy{std::array<int,8>{2589},std::array<uint32,8>{2},std::vector<Effect>{{SPELL_EFFECT_CREATE_ITEM,2581}}};
+ bool exists=true;SpellInfo* GetSpellInfo(uint32 id){return exists?(id==3275?&spell:(id==3276?&heavy:nullptr)):nullptr;}}spells;
 auto* sSpellMgr=&spells;
-struct Objects {ItemTemplate item;ItemTemplate* GetItemTemplate(uint32 id){return id==1251?&item:nullptr;}}objects;
+struct Objects {ItemTemplate item;ItemTemplate* GetItemTemplate(uint32 id){return (id==1251||id==2581)?&item:nullptr;}}objects;
 auto* sObjectMgr=&objects;
 using ItemPosCountVec=std::vector<int>;
 struct WorldPacket {std::vector<uint64> values;explicit WorldPacket(int){}void rpos(int){}
@@ -50,13 +53,13 @@ struct Session {Player* player=nullptr;uint32 account=1;uint32 GetAccountId(){re
  void HandleAuctionPlaceBid(WorldPacket&);};
 struct Activity {bool active=false;bool Active(){return active;}};
 struct Authority {uint64 gen=7;uint64 Generation(){return gen;}};
-struct Player {Session session;Creature* npc=nullptr;uint32 body=10,money=2000,map=0,phase=1,carried=0,output=0,skill=1;
+struct Player {Session session;Creature* npc=nullptr;uint32 body=10,money=2000,map=0,phase=1,carried=0,output=0,skill=1,spellId=3275;
  bool moving=false,loot=false,learned=true,profession=true,usable=true,space=true,interactable=true;
  Activity soulGathering;Authority soulChatAuthority;AiMmoAuctionPurchase::Ledger soulAuctionPurchase;
  Player(){session.player=this;}Guid GetGUID(){return {body};}Session* GetSession(){return &session;}
  Guid GetLootGUID(){return {loot?1u:0u};}bool isMoving(){return moving;}
  Creature* GetNPCIfCanInteractWith(Guid g,int flag){return interactable&&g.value==900&&flag==128?npc:nullptr;}
- bool HasSpell(uint32 id){return learned&&id==3275;}bool HasSkill(uint32 id){return profession&&id==129;}
+ bool HasSpell(uint32 id){return learned&&id==spellId;}bool HasSkill(uint32 id){return profession&&id==129;}
  int CanUseItem(ItemTemplate const*){return usable?0:1;}uint32 GetSkillValue(uint32){return skill;}
  uint32 GetItemCount(uint32 id,bool bank){assert(!bank);return id==2589?carried:output;}
  int CanStoreNewItem(int,int,ItemPosCountVec&,uint32 id,uint32 count){return space&&id==2589&&count==2?0:1;}
@@ -84,7 +87,7 @@ namespace ALE {
 template<class T>T* CHECKOBJ(lua_State* l,int){return l->npc;}
 template<class T>T CHECKVAL(lua_State* l,int i){
  if constexpr(std::is_same_v<T,std::string>)return i==2?l->id:l->snapshot;
- else if constexpr(std::is_same_v<T,uint64>)return l->deadline;
+ else if constexpr(std::is_same_v<T,uint64>||std::is_same_v<T,double>)return static_cast<T>(l->deadline);
  else return l->auction;
 }
 void Push(lua_State* l,bool b){l->result=b;}
@@ -100,6 +103,10 @@ int main(){
  using namespace AiMmoAuctionPurchase;auto q=Observe(&p,&npc,30);assert(q&&q->required==1&&q->quantity==2);
  lua_State l;l.npc=&npc;LuaPlayer::ReadSoulAuctionPurchaseOffer(&l,&p);
  assert(!l.nil&&std::get<double>(l.fields["excess_quantity"])==1&&std::get<double>(l.fields["deficit_count"])==1);
+ p.spellId=3276;auto heavyQ=Observe(&p,&npc,30);assert(heavyQ&&heavyQ->required==2&&heavyQ->recipeSpell==3276&&heavyQ->outputItem==2581);
+ lua_State hl;hl.npc=&npc;LuaPlayer::ReadSoulAuctionPurchaseOffer(&hl,&p);
+ assert(!hl.nil&&std::get<double>(hl.fields["recipe_spell_id"])==3276&&std::get<double>(hl.fields["output_item_id"])==2581&&std::get<double>(hl.fields["excess_quantity"])==0&&std::get<double>(hl.fields["deficit_count"])==2);
+ p.spellId=3275;
  assert(!Observe(nullptr,&npc,30));assert(!Observe(&p,nullptr,30));
  setenv("AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED","0",1);assert(!Observe(&p,&npc,30));setenv("AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED","1",1);
  for(bool* flag:{&p.learned,&p.profession,&p.usable,&p.space,&p.interactable,&npc.world,&ai.safe}){

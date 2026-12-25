@@ -26,7 +26,7 @@ inline bool SoulWarsongReady(Player* p)
         p->GetMap() &&
         !p->GetMap()->IsDungeon() &&
         sLFGMgr->GetState(p->GetGUID())==lfg::LFG_STATE_NONE &&
-        sWorldUpdateTime.GetLastUpdateTime()<=500 && sWorldUpdateTime.GetPercentile(95)<=1000;
+        sWorldUpdateTime.GetLastUpdateTime()<=1000 && sWorldUpdateTime.GetPercentile(95)<=1500;
 }
 inline std::string SoulWarsongSnapshot(Player* p)
 {

@@ -11,6 +11,18 @@ inline bool Enabled()
     auto const* value = std::getenv("AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED");
     return value && std::string(value) == "1";
 }
+// Exact certified fixed-cohort size: AI_MMO_FIXED_COHORT_SIZE (1..100, default
+// 100). An invalid value yields 0, which no non-empty cohort can match.
+inline std::size_t FixedCohortSize()
+{
+    auto const* raw = std::getenv("AI_MMO_FIXED_COHORT_SIZE");
+    std::string text = raw ? raw : "";
+    if (text.empty()) return 100;
+    if (text.size() > 3) return 0;
+    std::size_t value = 0;
+    for (char c : text) { if (c < '0' || c > '9') return 0; value = value * 10 + std::size_t(c - '0'); }
+    return value >= 1 && value <= 100 ? value : 0;
+}
 inline std::set<uint32_t> Cohort(char const* value)
 {
         std::set<uint32_t> result;
@@ -28,7 +40,7 @@ inline std::set<uint32_t> Cohort(char const* value)
             { number = 0; digit = false; }
             else return std::set<uint32_t>{};
         }
-        return result.size() == 100 ? result : std::set<uint32_t>{};
+        return result.size() == FixedCohortSize() ? result : std::set<uint32_t>{};
 }
 inline bool Selected(uint32_t guid)
 {

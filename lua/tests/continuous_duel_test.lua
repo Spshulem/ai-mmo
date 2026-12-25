@@ -1,7 +1,7 @@
 local now=1000;os.time=function()return now end
 local guids={};for i=101,200 do guids[#guids+1]=tostring(i)end
 local enabled='1'
-os.getenv=function(key)if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS' then return table.concat(guids,',')end;return enabled end
+os.getenv=function(key)if key=='AI_MMO_FIXED_COHORT_SIZE' then return nil end;if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS' then return table.concat(guids,',')end;return enabled end
 function CreateLuaEvent()end
 local boot='11111111-1111-4111-8111-111111111111'
 local calls,reads,events=0,{},{}

@@ -1,6 +1,6 @@
 import '../test-env.ts';
 import {expect,test} from 'bun:test';
-import {chatSnapshot,validateChatDelivery,chatDeliveryEvent,summarizeChatDeliveries,CHAT_DELIVERY_SQL} from './chat-delivery.ts';
+import {chatSnapshot,validateChatDelivery,chatDeliveryEvent,summarizeChatDeliveries,inspectChatDeliveries,CHAT_DELIVERY_SQL} from './chat-delivery.ts';
 import {AuthorityRequestSchema,digest} from './authority.ts';
 
 function fixture(channel:'say'|'whisper'='whisper'){
@@ -60,4 +60,18 @@ test('legacy transport acceptance, missing projection and corrupt history cannot
   expect(summarizeChatDeliveries(Array(1001).fill(legacy),f.window).truncated).toBe(true);
   expect(CHAT_DELIVERY_SQL).toContain("r.state='committed'");expect(CHAT_DELIVERY_SQL).toContain("r.model='gpt-5.6-luna'");
   expect(CHAT_DELIVERY_SQL).toContain("JSON_QUOTE(e.event_id)");
+});
+test('inspectChatDeliveries excludes prior-boot deliveries from current-boot rejected_witnesses and preserves SQL truncation',async()=>{
+  const current=fixture('whisper'),prior=fixture('say');
+  current.row.reassessed=1;
+  const db={query:async(sql:string)=>sql.includes("native_follow")?[[]]:[[current.row,prior.row]]} as any;
+  const report=await inspectChatDeliveries(db,current.window);
+  expect(report.targeted_whisper_native_dispatches).toBe(1);
+  expect(report.public_say_native_dispatches).toBe(0);
+  expect(report.rejected_witnesses).toBe(0);
+  expect(report.truncated).toBe(false);
+  const truncatedDb={query:async(sql:string)=>sql.includes("native_follow")?[[]]:[[current.row,...Array(1000).fill(prior.row)]]} as any;
+  const truncatedReport=await inspectChatDeliveries(truncatedDb,current.window);
+  expect(truncatedReport.truncated).toBe(true);
+  expect(truncatedReport.lifecycle_certified).toBe(false);
 });

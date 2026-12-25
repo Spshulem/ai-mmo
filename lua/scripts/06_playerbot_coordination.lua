@@ -54,7 +54,12 @@ local function live(p)
     local ok,value=pcall(function()return p:IsInWorld()end)
     return ok and value==true
 end
-local function guid(p)if type(p)=='number'then return p end;return p and p.GetGUIDLow and p:GetGUIDLow() or nil end
+local function guid(p)
+    if type(p)=='number'then return p end
+    if not p or not p.GetGUIDLow then return nil end
+    local ok,value=pcall(function()return p:GetGUIDLow()end)
+    return ok and value or nil
+end
 local function is_playerbot(p)return live(p) and AI_MMO.is_playerbot_session(p)end
 local function is_bot(p)return is_playerbot(p) and AI_MMO.cached_playerbot_soul(p)~=nil end
 local function eligible_reader(p,speaker,channel)
@@ -463,15 +468,15 @@ local function consent_snapshot(bot,speaker,channel,intent)
     local binding,required=native_binding(bot,speaker,intent)
     return table.concat({group_scope(group,channel,speaker),guid(bot),guid(speaker),
         bot:GetMapId(),bot:GetInstanceId(),tostring(is_leader(group,speaker)),
-        tostring(selected_guid(speaker)),tostring(selected_guid(bot)),role_name(bot),
+        tostring(intent and intent.kind=='follow_leader' and guid(speaker) or selected_guid(speaker)),'0',role_name(bot),
         tostring(intent and intent.kind),tostring(intent and intent.objective),
         tostring(intent and intent.quest_id),tostring(intent and command_for(intent,bot)),
         intent and intent.quest_id and tostring(bot:GetQuestStatus(intent.quest_id)) or '',
         table.concat(ids,','),required and (binding and binding.snapshot or 'native_relative_action_unavailable') or ''},'|'),group,members,binding,required
 end
 local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply,observedIntent)
-    local key=guid(bot)
-    if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return end
+    local key,speakerGuid=guid(bot),guid(speaker)
+    if not key or not speakerGuid or (CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time()) then return end
     local evidenceIntent=intent or observedIntent
     local snapshot,_,_,nativeBinding,bindingRequired=consent_snapshot(bot,speaker,channel,evidenceIntent)
     local botRef,speakerRef=Chat.capture(bot),Chat.capture(speaker)
@@ -491,7 +496,7 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
         if not reply then return end
         send_group_line(b,m,channel,line)
         AI_MMO.sidecar_post_async('/soul/authority/delivery',{
-            decision_id=id,character_guid=key,player_guid=guid(speaker),outcome='unknown'},nil,function()end)
+            decision_id=id,character_guid=key,player_guid=speakerGuid,outcome='unknown'},nil,function()end)
     end
     local executable=intent and (not bindingRequired or nativeBinding~=nil) and
         (command_for(intent,bot)~=nil or intent.kind=='tank_lead' and is_tank_role(bot))
@@ -499,7 +504,7 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
         ..(intent.objective and ' at '..intent.objective or '')..'. Exact native command: '
         ..(command_for(intent,bot) or 'transfer leadership to this verified tank')..'. Native eligibility will be rechecked.') or nil
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
-        decision_id=id,character_guid=key,player_guid=guid(speaker),channel=channel,message=message,
+        decision_id=id,character_guid=key,player_guid=speakerGuid,channel=channel,message=message,
         snapshot=snapshot,context=('Observed group proposal. Your role: '..role_name(bot)
             ..'. Speaker is a '..(is_playerbot(speaker) and 'playerbot' or 'human')
             ..(observedIntent and observedIntent.quest_id and ('. Native quest '..observedIntent.quest_id
@@ -636,6 +641,21 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
     end
     if issued>0 then send_group_line(bots[1],members,channel,reply)
     elseif intent.objective then send_group_line(bots[1],members,channel,"can't route that objective in this battleground") end
+end
+
+function C.propose_to_bot(bot,speaker,channel,message)
+    if not soul_controlled() or not live(bot) or not live(speaker) or guid(bot)==guid(speaker)
+        or type(message)~='string' or #message==0 or #message>500 then return false end
+    local group=group_members(speaker)
+    local botGroup=group_members(bot)
+    if not group or group~=botGroup or not is_leader(group,speaker)
+        or not eligible_reader(bot,speaker,channel) then return false end
+    local intent=C.classify(message,channel)
+    if not intent or (intent.kind~='follow_leader' and intent.kind~='attack_leader_target') then return false end
+    local key=guid(bot)
+    if CONSENT_PENDING[key] and CONSENT_PENDING[key].expires>os.time() then return false end
+    seek_consent(bot,speaker,channel,message,intent,2,1,true,intent)
+    return CONSENT_PENDING[key]~=nil
 end
 
 RegisterPlayerEvent(20,handle)

@@ -2,6 +2,7 @@ import {z} from "zod";
 import type {Pool, PoolConnection, RowDataPacket} from "mysql2/promise";
 import {recordSoulActivity} from "../activity.ts";
 import {lifeDigest, SoulLifeDecisionSchema} from "./continuous-life.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 export const AppraisalFailureStage = z.enum(["appraisal", "typed_judgment", "luna_inference", "validation", "commit", "telemetry"]);
 export type AppraisalFailureStage = z.infer<typeof AppraisalFailureStage>;
@@ -47,7 +48,7 @@ const LIMIT = 1000;
 function validateWindow(w: Window) {
   if (!integer.safeParse(w.fromMs).success || !integer.safeParse(w.toMs).success ||
       w.fromMs >= w.toMs || w.toMs-w.fromMs > 86400000 || !z.string().uuid().safeParse(w.bootId).success ||
-      w.cohort.length !== 100 || new Set(w.cohort).size !== 100 || w.cohort.some(id => !positive.safeParse(id).success))
+      w.cohort.length !== fixedCohortSize() || new Set(w.cohort).size !== fixedCohortSize() || w.cohort.some(id => !positive.safeParse(id).success))
     throw Error("invalid_recovery_window");
 }
 
@@ -123,6 +124,7 @@ export const APPRAISAL_RECOVERY_SQL = `SELECT a.event_id marker_id,a.event_type,
   LEFT JOIN soul_motivation_revision m ON m.soul_id=i.soul_id
     AND m.version=JSON_EXTRACT(a.detail_json,'$.expected_motivation_version')
   WHERE a.event_type='life.appraisal.interrupted' AND a.source='judgment' AND a.soul_id IN (?)
+    AND JSON_UNQUOTE(JSON_EXTRACT(a.detail_json,'$.stage')) IN ('luna_inference','typed_judgment')
     AND a.occurred_at>=FROM_UNIXTIME(?/1000) AND a.occurred_at<=FROM_UNIXTIME(?/1000)
     AND e.source_boot_id=?
   ORDER BY a.occurred_at,a.event_id LIMIT 1001`;
@@ -132,4 +134,136 @@ export async function inspectAppraisalRecovery(db: Pick<Pool,"query">, window: W
   const [rows] = await db.query<RowDataPacket[]>(APPRAISAL_RECOVERY_SQL,
     [window.cohort,window.fromMs,window.toMs,window.bootId]);
   return summarizeAppraisalRecovery(rows,window);
+}
+
+export const NATIVE_RECOVERY_SQL = `SELECT l.lease_id,l.activity_id,l.decision_id,l.soul_id,l.boot_id,l.state,
+  l.terminal_event_id,UNIX_TIMESTAMP(l.issued_at)*1000 issued_ms,UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,
+  p.state plan_state,s.active_activity_id,d.state decision_state,d.model decision_model,
+  d.expected_state_version,d.expected_motivation_version,m.state_json retained_motivation,
+  (SELECT COUNT(*) FROM soul_activity_execution_lease x WHERE x.decision_id=l.decision_id) lease_count,
+  COALESCE(CASE WHEN l.boot_id<>? THEN rep.total_n
+    ELSE rep.completed_n + IF(rep.max_action_ms>=UNIX_TIMESTAMP(l.expires_at)*1000,1,0) END,0) replay_events,
+  r.decision_id resumed_decision_id,r.state resumed_state,r.model resumed_model,
+  r.expected_state_version resumed_state_version,r.expected_motivation_version resumed_motivation_version,
+  UNIX_TIMESTAMP(r.committed_at)*1000 resumed_ms
+  FROM soul_activity_execution_lease l
+  JOIN soul_life_decision d ON d.decision_id=l.decision_id AND d.soul_id=l.soul_id
+  JOIN soul_activity_plan p ON p.activity_id=l.activity_id AND p.version=l.activity_version AND p.soul_id=l.soul_id
+  JOIN soul_life_state s ON s.soul_id=l.soul_id
+  LEFT JOIN soul_motivation_revision m ON m.soul_id=l.soul_id AND m.version=d.expected_motivation_version
+  LEFT JOIN (
+    SELECT JSON_UNQUOTE(JSON_EXTRACT(ne.payload_json,'$.execution_lease_id')) lease_id,
+      COUNT(*) total_n,
+      SUM(ne.event_kind IN ('quest.completed','recovery.completed','gathering.completed','party.departed','duel.completed',
+        'dungeon.run.progress','dungeon.run.completed','dungeon.loot.completed')) completed_n,
+      MAX(CASE WHEN ne.event_kind IN ('quest.accepted','quest.completed','recovery.completed','gathering.completed',
+        'party.departed','duel.completed','dungeon.run.progress','dungeon.run.completed','dungeon.loot.completed')
+        THEN ne.occurred_at_ms ELSE NULL END) max_action_ms
+    FROM soul_life_event ne FORCE INDEX (ix_life_event_runtime_actor)
+    WHERE ne.source_kind='native'
+      AND ne.source_identity IN ('worldserver.quest','worldserver.duel','worldserver.dungeon','worldserver.dungeon_encounter','worldserver.dungeon_loot')
+      AND ne.source_boot_id=?
+      AND ne.event_kind IN ('quest.accepted','quest.completed','quest.execution.failed','recovery.completed','recovery.failed',
+        'gathering.completed','gathering.failed','party.departed','party.departure.failed','duel.completed','duel.failed',
+        'dungeon.preparation.ended','dungeon.preparation.failed','dungeon.run.progress','dungeon.run.completed',
+        'dungeon.encounter.ended','dungeon.encounter.failed','dungeon.loot.completed','dungeon.loot.failed')
+      AND ne.actor_soul_id IN (?)
+    GROUP BY 1
+  ) rep ON rep.lease_id=l.lease_id
+  LEFT JOIN (
+    SELECT x.soul_id,
+      SUBSTRING_INDEX(MAX(CONCAT(LPAD(ROUND(UNIX_TIMESTAMP(x.committed_at)*1000),16,'0'),':',x.decision_id)),':',-1) decision_id
+    FROM soul_life_decision x
+    JOIN soul_life_event xe ON xe.event_id=x.trigger_event_id
+    WHERE x.soul_id IN (?) AND x.state='committed' AND x.model='gpt-5.6-luna'
+      AND xe.source_kind='native' AND xe.source_boot_id=?
+      AND x.committed_at>=FROM_UNIXTIME(?/1000) AND x.committed_at<=FROM_UNIXTIME(?/1000)
+    GROUP BY x.soul_id
+  ) latest ON latest.soul_id=l.soul_id
+  LEFT JOIN soul_life_decision r ON r.decision_id=latest.decision_id AND r.soul_id=l.soul_id
+  WHERE l.soul_id IN (?) AND l.terminal_event_id IS NULL
+    AND l.state='indeterminate' AND l.issued_at>=FROM_UNIXTIME((? - 86400000)/1000) AND l.issued_at<=FROM_UNIXTIME(?/1000)
+  ORDER BY l.issued_at DESC,l.lease_id LIMIT 1001`;
+
+export function summarizeRecoveryLifecycle(appraisalRows: Row[], nativeRows: Row[], window: Window) {
+  const base = summarizeAppraisalRecovery(appraisalRows, window);
+  const seenLeases = new Set<string>();
+  let interrupted = 0, retired = 0, resumed = 0, nativeRejected = 0, nativeDuplicates = 0, replayViolations = 0;
+  const nativeEvidence: Array<{lease_id: string; soul_id: number; lease_boot_id: string;
+    retirement_state: "indeterminate" | "expired"; resumed_decision_id: string; motivation_version: number}> = [];
+  for (const row of nativeRows.slice(0, LIMIT)) {
+    try {
+      if (!z.string().uuid().safeParse(row.lease_id).success || seenLeases.has(row.lease_id)) {
+        nativeDuplicates++; continue;
+      }
+      seenLeases.add(row.lease_id);
+      const soulId = dbInteger(row.soul_id), issuedMs = dbInteger(row.issued_ms), expiryMs = dbInteger(row.expiry_ms);
+      const leaseCount = dbInteger(row.lease_count), replayEvents = dbInteger(row.replay_events);
+      const origState = dbInteger(row.expected_state_version), origMotivation = dbInteger(row.expected_motivation_version);
+      if (!z.string().uuid().safeParse(row.decision_id).success || !z.string().uuid().safeParse(row.boot_id).success ||
+          !window.cohort.includes(soulId) || row.terminal_event_id !== null ||
+          (row.state !== "indeterminate" && !(row.state === "expired" && row.boot_id === window.bootId &&
+            issuedMs >= window.fromMs && expiryMs <= window.toMs)) ||
+          expiryMs <= issuedMs || row.decision_state !== "committed" ||
+          typeof row.decision_model !== "string" || row.decision_model.length === 0)
+        throw Error("native_recovery_lease_mismatch");
+      interrupted++;
+      if (leaseCount !== 1 || replayEvents !== 0 ||
+          !["failed", "expired", "suspended", "cancelled"].includes(row.plan_state) ||
+          row.active_activity_id === row.activity_id) {
+        replayViolations++;
+        throw Error("native_recovery_replay_or_unretired");
+      }
+      retired++;
+      if (origMotivation === 0 || !row.resumed_decision_id) continue;
+      if (!z.string().uuid().safeParse(row.resumed_decision_id).success)
+        throw Error("native_recovery_resumption_mismatch");
+      const resumedMs = dbInteger(row.resumed_ms);
+      const minResumedMs = row.boot_id === window.bootId && row.state === "expired" ? expiryMs : issuedMs;
+      if (row.resumed_decision_id === row.decision_id || resumedMs < minResumedMs) continue;
+      const resumedState = dbInteger(row.resumed_state_version);
+      const resumedMotivation = dbInteger(row.resumed_motivation_version);
+      if (row.resumed_state !== "committed" || row.resumed_model !== "gpt-5.6-luna" ||
+          !row.retained_motivation || !lifeDigest(decode(row.retained_motivation)) ||
+          resumedMs < window.fromMs || resumedMs > window.toMs ||
+          resumedState <= origState || resumedMotivation < origMotivation)
+        throw Error("native_recovery_resumption_mismatch");
+      resumed++;
+      nativeEvidence.push({lease_id: row.lease_id, soul_id: soulId, lease_boot_id: row.boot_id,
+        retirement_state: row.state, resumed_decision_id: row.resumed_decision_id, motivation_version: resumedMotivation});
+    } catch { nativeRejected++; }
+  }
+  const nativeTruncated = nativeRows.length > LIMIT;
+  const modelCertified = base.status === "model_retry_context_observed";
+  const nativeCertified = retired > 0 && resumed > 0 && nativeRejected === 0 && nativeDuplicates === 0 &&
+    replayViolations === 0 && !nativeTruncated;
+  const certified = modelCertified && nativeCertified;
+  return {
+    ...base,
+    status: certified ? "native_and_model_recovery_observed" : base.status,
+    interrupted_native_leases: interrupted,
+    retired_without_replay: retired,
+    post_retirement_luna_resumptions: resumed,
+    native_rejected_witnesses: nativeRejected,
+    native_duplicate_witnesses: nativeDuplicates,
+    native_replay_violations: replayViolations,
+    native_truncated: nativeTruncated,
+    native_evidence: nativeEvidence.slice(0, 20),
+    native_execution_certified: nativeCertified,
+    lifecycle_certified: certified,
+    missing_witnesses: certified ? [] : [
+      ...(modelCertified ? [] : ["model_failure_and_context_preserving_luna_retry"]),
+      ...(nativeCertified ? [] : ["original_native_interruption_and_safe_lease_resolution", "native_no_replay_and_retained_context"]),
+    ],
+  };
+}
+
+export async function inspectRecoveryLifecycle(db: Pick<Pool,"query">, window: Window) {
+  validateWindow(window);
+  const [appraisalRows] = await db.query<RowDataPacket[]>(APPRAISAL_RECOVERY_SQL,
+    [window.cohort, window.fromMs, window.toMs, window.bootId]);
+  const [nativeRows] = await db.query<RowDataPacket[]>(NATIVE_RECOVERY_SQL,
+    [window.bootId, window.bootId, window.cohort, window.cohort, window.bootId, window.fromMs, window.toMs,
+     window.cohort, window.fromMs, window.toMs]);
+  return summarizeRecoveryLifecycle(appraisalRows, nativeRows, window);
 }

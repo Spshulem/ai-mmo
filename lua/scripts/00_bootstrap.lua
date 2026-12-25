@@ -163,7 +163,8 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- Keep reads/strategy acknowledgements short, without cutting off valid
     -- planner responses at the ordinary 6.5-second lookup deadline.
     local planning = method == 'POST' and path == '/soul/program'
-    local timeoutMs = (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
+    local authorityDecide = method == 'POST' and path == '/soul/authority/decide'
+    local timeoutMs = authorityDecide and 36000 or (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
     -- Actor heartbeats are prerequisites for safe work. Background planners
     -- must not starve them, even while a large population is recovering.
     -- Keep the existing two directed-chat slots and total concurrency cap.
@@ -179,6 +180,12 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- traffic from starving an already-approved soul activity at realm scale.
     local cooperation = path:match('^/living%-world/native/')
         or path:match('^/soul/life/quest%-executions/')
+        or path:match('^/soul/life/')
+        -- Decisions wait up to 36 seconds for a model. They stay under the
+        -- background reserve so they cannot fill every heartbeat slot. Claims,
+        -- receipts and other short authority calls keep the reserve.
+        or not authorityDecide and path:match('^/soul/authority/')
+        or path == '/playerbot/coordination-event'
         -- Stimuli and terminal outcomes must reach the durable inbox even
         -- while background models are busy. Keep the same total/chat caps.
         or method == 'POST' and path == '/soul/life/events'

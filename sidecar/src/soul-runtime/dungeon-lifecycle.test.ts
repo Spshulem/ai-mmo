@@ -140,6 +140,13 @@ test("exact five own entries, required native defeats, earned custody and five m
   expect(result.attributed_required_encounters).toBe(2);expect(result.earned_loot_acquisitions).toBe(1);
   expect(result.own_luna_reassessments).toBe(5);expect(result.joined_reassessed_lifecycles).toBe(1);
   expect(result.lifecycle_certified).toBe(true);expect(result.evidence[0]!.defeat_event_ids).toHaveLength(2);
+  const straddling=structuredClone(f.input.observations[0]!);
+  straddling.event_json.event_id=crypto.randomUUID();
+  straddling.event_json.payload.dungeon_run_observation.run_progress.preparation_lease_id=crypto.randomUUID();
+  straddling.event_json.payload.dungeon_run_observation.run_progress.queued_at_ms=f.w.fromMs-1000;
+  const withStraddling=summarizeDungeonLifecycles({...f.input,observations:[...f.input.observations,straddling]},f.w);
+  expect(withStraddling.rejected_witnesses).toBe(0);
+  expect(withStraddling.lifecycle_certified).toBe(true);
 });
 test("no peers, old completed lockout, split run, missing boss, missing loot or missing own memory cannot pass",()=>{
   const mutations:Array<(f:ReturnType<typeof fixture>)=>void>=[

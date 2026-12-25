@@ -1,6 +1,6 @@
 local now=1000;os.time=function()return now end
 local flag='1';local ids={};for i=101,200 do ids[#ids+1]=tostring(i)end
-os.getenv=function(key)if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS'then return table.concat(ids,',')end;return flag end
+os.getenv=function(key)if key=='AI_MMO_FIXED_COHORT_SIZE' then return nil end;if key=='AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS'then return table.concat(ids,',')end;return flag end
 local function uuid(n)return string.format('00000000-0000-4000-8000-%012d',n)end
 local serial=1000;io.open=function(path)assert(path=='/proc/sys/kernel/random/uuid');return{
     read=function()serial=serial+1;return uuid(serial)end,close=function()end}end
@@ -62,7 +62,7 @@ assert(not E.observe_group(actors[102],2,boot,actors[102].o),'same actual group 
 E.observationNext={};local priorRecovery=AI_MMO.continuous_recovery.observe
 AI_MMO.continuous_recovery.observe=function(p)if p.guid==105 then return nil end;return priorRecovery(p)end
 assert(not E.observe_group(actors[101],1,boot,own) and observations==1,'missing actual recovery rejects all-five batch')
-AI_MMO.continuous_recovery.observe=priorRecovery;E.observationNext={}
+AI_MMO.continuous_recovery.observe=priorRecovery
 assert(E.observe_group(actors[101],1,boot,own));for _,fn in ipairs(timers)do fn()end
 assert(E.pending==0 and not E.observe_group(actors[101],1,boot,own),'lost observation delivery is not retried or consented')
 E.drive();assert(gets['/soul/life/dungeon-encounters/candidates?boot_id='..boot],'production candidate polling is connected')

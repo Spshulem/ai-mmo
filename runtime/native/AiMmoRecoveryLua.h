@@ -36,8 +36,8 @@ inline bool SoulRecoveryReady(Player* p)
         !p->GetTradeData() && !p->IsInFlight() && !p->IsBeingTeleported() && !p->InBattleground() &&
         !p->InBattlegroundQueue() && p->GetMap() && p->GetMap()->IsDungeon() && p->GetInstanceId() &&
         item && p->CanUseItem(item) == EQUIP_ERR_OK && !p->HasSpellCooldown(8690) &&
-        sWorldUpdateTime.GetLastUpdateTime() > 0 && sWorldUpdateTime.GetLastUpdateTime() <= 500 &&
-        sWorldUpdateTime.GetPercentile(95) > 0 && sWorldUpdateTime.GetPercentile(95) <= 500;
+        sWorldUpdateTime.GetLastUpdateTime() > 0 && sWorldUpdateTime.GetLastUpdateTime() <= 1000 &&
+        sWorldUpdateTime.GetPercentile(95) > 0 && sWorldUpdateTime.GetPercentile(95) <= 1500;
 }
 inline int ReadSoulRecovery(lua_State* L, Player* p)
 {

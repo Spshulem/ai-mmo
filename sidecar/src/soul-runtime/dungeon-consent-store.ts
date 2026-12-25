@@ -5,6 +5,7 @@ import { DungeonObservationSchema } from "./dungeon-observation.ts";
 import { validateDungeonConsentSet, type DungeonConsent } from "./dungeon-consent.ts";
 import { DungeonNativeRoleSchema, encodeDungeonPreparation, type DungeonNativeRole } from "./dungeon-native-transport.ts";
 import { DungeonPreparationOfferSchema, validateDungeonPreparationScope } from "./dungeon-offer.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 // Internal preparation only: this does not offer a gameplay adapter or certify
 // native permission. The gated producer transports persisted bindings only.
@@ -43,7 +44,7 @@ function eventFrom(row: RowDataPacket): SoulLifeEvent {
 
 async function lockedSet(connection: PoolConnection, input: DungeonRunClaim, cohort: ReadonlySet<number>, forDispatch = false,
   nativeEvents?: readonly SoulLifeEvent[]) {
-  if (cohort.size !== 100 || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
+  if (cohort.size !== fixedCohortSize() || [...cohort].some(id => !Number.isSafeInteger(id) || id <= 0) ||
       input.fresh_event_ids.length !== 5 || new Set(input.fresh_event_ids).size !== 5) deny();
   const [runtime] = await connection.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
   if (runtime[0]?.boot_id !== input.boot_id) deny();
@@ -235,7 +236,7 @@ export async function claimDungeonRunFromNative(db:Pool,input:{boot_id:string;ru
 /** Discovery only. Current exact persisted independent approvals supply every
  * member; no persona, ranking, caller roster or partial plan grants consent. */
 export async function listDungeonPreparations(db:Pool,bootId:string,cohort:ReadonlySet<number>) {
-  if(cohort.size!==100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0)) return [];
+  if(cohort.size!==fixedCohortSize() || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0)) return [];
   const [rows]=await db.query<RowDataPacket[]>(`SELECT e.*,a.activity_id,a.version,a.scope_json,a.parent_decision_id,
     d.result_json,UNIX_TIMESTAMP(d.committed_at)*1000 committed_ms,p.character_guid
     FROM soul_life_state s JOIN soul_activity_plan a ON a.activity_id=s.active_activity_id AND a.soul_id=s.soul_id
@@ -289,7 +290,7 @@ export async function commitDungeonDispatch(db: Pool, input: DungeonRunClaim & {
 export async function currentDungeonPreparation(db: Pool, input: {
   boot_id:string;run_id:string;dispatch_id:string;lease_ids:readonly string[];
 }, cohort: ReadonlySet<number>): Promise<boolean> {
-  if(cohort.size!==100 || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0) ||
+  if(cohort.size!==fixedCohortSize() || [...cohort].some(id=>!Number.isSafeInteger(id)||id<=0) ||
     input.lease_ids.length!==5 || new Set(input.lease_ids).size!==5) return false;
   const [rows]=await db.query<RowDataPacket[]>(`SELECT l.*,UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,
       m.detail_json claim_detail,x.detail_json dispatch_detail FROM soul_activity_execution_lease l

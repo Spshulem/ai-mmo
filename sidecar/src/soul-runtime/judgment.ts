@@ -81,7 +81,8 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       !["quest.snapshot", "quest.accepted"].includes(event.kind)) return null;
   // An offered shared preparation requires independent Luna appraisal. JEV
   // may not replace that consent decision with a solo-task ranking or wait.
-  if (offeredLifeAdapters(event).some(adapter => ["dungeon", "dungeon_encounter", "dungeon_loot"].includes(adapter))) return null;
+  if (offeredLifeAdapters(event).some(adapter => ["dungeon", "dungeon_encounter", "dungeon_loot"].includes(adapter)) ||
+      (offeredLifeAdapters(event).includes("duel") && Array.isArray(event.payload.duel_observations) && event.payload.duel_observations.length > 0)) return null;
   const active = awareness.current_activity as { activity_id?: unknown; state?: unknown; expires_at?: unknown } | null;
   const continuing = active && typeof active.activity_id === "string" &&
     ["approved", "active"].includes(String(active.state)) &&
@@ -201,7 +202,7 @@ export function authorityJudgment(q: AuthorityRequest, soulId: number, state: un
   if (q.channel !== "activity") return null;
   // Seller collection needs its own fresh generative choice, not inherited
   // listing consent or a typed economic shortcut.
-  if (q.options.some(o => o.action === "collect_auction" || o.action === "buy_auction" || o.action === "take_auction_item")) return null;
+  if (q.options.some(o => o.action === "collect_auction" || o.action === "buy_auction" || o.action === "take_auction_item" || o.action === "visit_auctioneer" || o.action === "visit_mailbox")) return null;
   const hasMotivation = Boolean(state && typeof state === "object" && "persistent_motivation" in state && state.persistent_motivation);
   const value = (choice: Choice["choice"], action: Choice["action"] = null): Choice => ({ choice, action, say: "",
     reason: "Typed model selected this bounded response to the native opportunity." });

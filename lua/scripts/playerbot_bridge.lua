@@ -187,6 +187,7 @@ local function SendWitnessedReply(bot,target,text,channel,context,id)
     end
     return true,witness
 end
+AI_MMO.send_witnessed_reply=SendWitnessedReply
 
 -- Report only observable present state. A profession/persona is not an active
 -- job, and movement does not establish farming or progress toward a goal.

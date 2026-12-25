@@ -19,9 +19,12 @@ inline std::optional<Receipt> Observe(Player* p,Creature* npc,uint32 auction)
         !AiMmoContinuousDuel::Selected(p->GetGUID().GetCounter())||p->soulGathering.Active()||
         p->GetLootGUID()||p->isMoving()||!npc||!npc->IsInWorld()||
         p->GetNPCIfCanInteractWith(npc->GetGUID(),UNIT_NPC_FLAG_AUCTIONEER)!=npc||
-        !p->HasSpell(3275)||!p->HasSkill(129))return {};
-    auto const* spell=sSpellMgr->GetSpellInfo(3275);
-    auto const* output=sObjectMgr->GetItemTemplate(1251);
+        !p->HasSkill(129))return {};
+    uint32 recipeSpell=p->HasSpell(3275)?3275:(p->HasSpell(3276)?3276:0);
+    uint32 outputItem=recipeSpell==3275?1251:(recipeSpell==3276?2581:0);
+    if(!recipeSpell)return {};
+    auto const* spell=sSpellMgr->GetSpellInfo(recipeSpell);
+    auto const* output=sObjectMgr->GetItemTemplate(outputItem);
     if(!spell||!output||p->CanUseItem(output)!=EQUIP_ERR_OK)return {};
     uint32 required=0,outputs=0;
     for(std::size_t i=0;i<spell->Reagent.size();++i)
@@ -32,12 +35,13 @@ inline std::optional<Receipt> Observe(Player* p,Creature* npc,uint32 auction)
     }
     for(auto const& effect:spell->GetEffects())
         if(effect.Effect==SPELL_EFFECT_CREATE_ITEM)
-        {if(effect.ItemType!=1251)return {}; ++outputs;}
+        {if(effect.ItemType!=outputItem)return {}; ++outputs;}
     auto* house=sAuctionMgr->GetAuctionsMap(npc->GetFaction());
     auto* lot=house?house->GetAuction(auction):nullptr;
     auto* item=lot?sAuctionMgr->GetAItem(lot->item_guid):nullptr;
-    uint32 carried=p->GetItemCount(2589,false),outputCarried=p->GetItemCount(1251,false);
-    if(outputs!=1||!required||required>20||carried>=required||outputCarried||!lot||!item||
+    uint32 carried=p->GetItemCount(2589,false),outputCarried=p->GetItemCount(outputItem,false);
+    uint32 expectedRequired=recipeSpell==3275?1u:2u;
+    if(outputs!=1||required!=expectedRequired||carried||outputCarried||!lot||!item||
         lot->item_template!=2589||lot->itemCount<required-carried||lot->itemCount>20||
         item->GetEntry()!=2589||item->GetCount()!=lot->itemCount||item->GetOwnerGUID()!=lot->owner||
         !lot->owner||lot->owner==p->GetGUID()||!AiMmoContinuousDuel::Selected(lot->owner.GetCounter())||lot->bidder||lot->bid||
@@ -54,11 +58,12 @@ inline std::optional<Receipt> Observe(Player* p,Creature* npc,uint32 auction)
     r.seller=lot->owner.GetCounter();r.auction=lot->Id;r.itemGuid=lot->item_guid.GetCounter();
     r.quantity=lot->itemCount;r.price=lot->buyout;r.walletBefore=p->GetMoney();
     r.required=required;r.carried=carried;r.outputCarried=outputCarried;
+    r.recipeSpell=recipeSpell;r.outputItem=outputItem;
     r.auctioneer=std::to_string(npc->GetGUID().GetRawValue());
     r.snapshot=r.boot+":"+std::to_string(r.generation)+":"+std::to_string(r.body)+":"+
         std::to_string(p->GetMapId())+":"+std::to_string(p->GetInstanceId())+":"+
         std::to_string(p->GetPhaseMask())+":"+r.auctioneer+":"+std::to_string(npc->GetPhaseMask());
-    for(auto n:{r.seller,r.auction,r.itemGuid,r.quantity,r.price,r.walletBefore,r.required,r.carried,r.outputCarried})
+    for(auto n:{r.seller,r.auction,r.itemGuid,r.quantity,r.price,r.walletBefore,r.required,r.carried,r.outputCarried,r.recipeSpell,r.outputItem})
         r.snapshot+=":"+std::to_string(n);
     r.snapshot+=":"+std::to_string(lot->expire_time)+":"+std::to_string(lot->startbid)+":"+
         std::to_string(p->GetSkillValue(129))+":"+std::to_string(sellerAccount)+":"+

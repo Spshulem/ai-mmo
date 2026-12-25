@@ -41,7 +41,7 @@ end
 local function candidates(p,b)
     local options,actions={},{}
     local g=AI_MMO.playerbot_group
-    if g then
+    if g and not (AI_MMO.is_playerbot_session and AI_MMO.is_playerbot_session(p)) then
         local s=g.snapshot(p,b)
         for _,kind in ipairs({'invite','accept','follow','leave'}) do
             local allowed=(kind=='invite' or kind=='accept') and not s.grouped and not s.bot_in_other_group

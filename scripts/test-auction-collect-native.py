@@ -12,11 +12,13 @@ subprocess.run(['git','apply','--numstat','runtime/patches/mod-ale-auction-colle
 source=r'''
 #include "AiMmoAuctionCollection.h"
 #include <cassert>
+#include <cmath>
 #include <vector>
 #include <map>
 #include <variant>
 #include <fcntl.h>
 #include <unistd.h>
+#include <type_traits>
 using uint32=uint32_t;using uint64=uint64_t;
 constexpr int MAIL_AUCTION=2,MAIL_STATE_DELETED=5,GAMEOBJECT_TYPE_MAILBOX=19,CMSG_MAIL_TAKE_MONEY=100;
 constexpr uint32 MAX_MONEY_AMOUNT=0x7fffffff;
@@ -67,7 +69,7 @@ namespace ALE {
 template<class T>T* CHECKOBJ(lua_State* l,int){return l->box;}
 template<class T>T CHECKVAL(lua_State* l,int i){
  if constexpr(std::is_same_v<T,std::string>)return i==2?l->id:l->snapshot;
- else if constexpr(std::is_same_v<T,uint64>)return l->deadline;
+ else if constexpr(std::is_same_v<T,uint64>||std::is_same_v<T,double>)return static_cast<T>(l->deadline);
  else return l->auction;
 }
 void Push(lua_State* l,bool b){l->result=b;}

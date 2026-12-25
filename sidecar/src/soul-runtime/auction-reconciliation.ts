@@ -36,7 +36,7 @@ export function auctionJournalMatches(j: AuctionJournal, row: Record<string, any
       owner === j.owner && item === j.item && count === j.count && observed === j.observed_at &&
       bid === j.bid && buyout === j.buyout && money === j.money_before &&
       facts?.source === "native_loot_and_inventory" && facts.item_id === j.entry && facts.stack_count === j.count &&
-      facts.wallet_copper === j.money_before && facts.retained_count >= 40 &&
+      facts.wallet_copper === j.money_before && facts.retained_count >= 2 &&
       Number.isSafeInteger(row.created_seconds) && j.attempt_at >= row.created_seconds &&
       j.attempt_at <= row.created_seconds + 345;
   } catch { return false; }

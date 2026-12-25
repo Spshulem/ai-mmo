@@ -13,12 +13,16 @@ fixture = r'''
 #include "AiMmoAuctionTravel.h"
 using uint32=unsigned;
 namespace G3D { struct Vector3 { float x=100,y=0,z=0; }; }
-constexpr int UNIT_NPC_FLAG_AUCTIONEER=128,REP_NEUTRAL=4,FORCED_MOVEMENT_NONE=0;
+constexpr int UNIT_NPC_FLAG_AUCTIONEER=128,GAMEOBJECT_TYPE_MAILBOX=19,REP_NEUTRAL=4,FORCED_MOVEMENT_NONE=0;
 struct CreatureData {unsigned spawnId=9,id1=10,mapid=0,phaseMask=1;float posX=100,posY=0,posZ=0;};
+struct GameObjectData {unsigned spawnId=19,id=20,mapid=0,phaseMask=1;float posX=80,posY=0,posZ=0;};
 struct Template {unsigned npcflag=128,faction=1;};
-struct Manager {CreatureData spawn;Template info;
+struct GoTemplate {unsigned type=GAMEOBJECT_TYPE_MAILBOX;};
+struct Manager {CreatureData spawn;Template info;GameObjectData boxSpawn;GoTemplate boxInfo;
  const CreatureData* GetCreatureData(unsigned id){return id==9?&spawn:nullptr;}
  const Template* GetCreatureTemplate(unsigned id){return id==10?&info:nullptr;}
+ const GameObjectData* GetGameObjectData(unsigned id){return id==19?&boxSpawn:nullptr;}
+ const GoTemplate* GetGameObjectTemplate(unsigned id){return id==20?&boxInfo:nullptr;}
 } manager;
 auto* sObjectMgr=&manager;
 struct Factions {int value=1;int* LookupEntry(unsigned){return &value;}} sFactionTemplateStore;
@@ -27,20 +31,23 @@ struct Config {bool enabled=true;template<class T>T GetOption(const char*,bool){
 auto* sConfigMgr=&config;
 struct Guid {unsigned value=55;unsigned GetCounter()const{return value;}};
 struct Creature {unsigned spawn=9;unsigned GetSpawnId(){return spawn;}Guid GetGUID(){return {};}} npc;
+struct GameObject {unsigned spawn=19;unsigned GetSpawnId(){return spawn;}Guid GetGUID(){return {77};}} mailbox;
 struct Map {bool dungeon=false;bool IsDungeon(){return dungeon;}};
 struct Epoch {uint64_t value=7;uint64_t Generation(){return value;}};
 struct Motion {unsigned moves=0,clears=0;void Clear(){++clears;}
  void MovePoint(unsigned,float,float,float,int,float,float,bool path,bool force){assert(path&&!force);++moves;}};
 struct Player {
  unsigned map=0,phase=1,instance=0;float x=0,y=0,z=0;bool moving=false,teleport=false,casting=false,flying=false,interact=true;
- Map area;Epoch soulChatAuthority;Motion motion;std::list<Creature*> nearby;
+ Map area;Epoch soulChatAuthority;Motion motion;std::list<Creature*> nearby;std::list<GameObject*> nearbyBoxes;
  unsigned GetMapId(){return map;}unsigned GetPhaseMask(){return phase;}unsigned GetInstanceId(){return instance;}
  Map* GetMap(){return &area;}bool IsBeingTeleported(){return teleport;}bool IsNonMeleeSpellCast(bool){return casting;}
  bool IsFlying(){return flying;}int* GetFactionTemplateEntry(){return &sFactionTemplateStore.value;}
  float GetDistance(float a,float b,float c){return std::sqrt((x-a)*(x-a)+(y-b)*(y-b)+(z-c)*(z-c));}
  float GetPositionX(){return x;}float GetPositionY(){return y;}float GetPositionZ(){return z;}
  void GetCreatureListWithEntryInGrid(std::list<Creature*>& result,unsigned,float){result=nearby;}
+ void GetGameObjectListWithEntryInGrid(std::list<GameObject*>& result,unsigned,float){result=nearbyBoxes;}
  Creature* GetNPCIfCanInteractWith(Guid,int){return interact?&npc:nullptr;}
+ GameObject* GetGameObjectIfCanInteractWith(Guid,int){return interact?&mailbox:nullptr;}
  void StopMoving(){moving=false;}Motion* GetMotionMaster(){return &motion;}bool isMoving(){return moving;}
 };
 namespace NewRpgInfo {struct DoQuest {std::string commitmentId;};}
@@ -48,7 +55,9 @@ struct PlayerbotAI {Player p;AiMmoAuctionTravel::Lease auctionTravel;bool safe=t
  struct {bool active=false;bool Active(){return active;}} instanceExit;
  struct {std::variant<int,NewRpgInfo::DoQuest> data;} rpgInfo;
  Player* GetBot(){return &p;}};
-struct WorldPosition {explicit WorldPosition(Player*){}auto getCreaturesNear(float){return std::vector<const CreatureData*>{&manager.spawn};}};
+struct WorldPosition {explicit WorldPosition(Player*){}
+ auto getCreaturesNear(float){return std::vector<const CreatureData*>{&manager.spawn};}
+ auto getGameObjectsNear(float){return std::vector<const GameObjectData*>{&manager.boxSpawn};}};
 namespace AiMmoInstanceExit {inline uint64_t Now(){return 100000;}inline bool Safe(PlayerbotAI* ai){return ai->safe;}
  inline bool ready=true;inline bool LoadReady(){return ready;}}
 constexpr int PATHFIND_NORMAL=1,PATHFIND_SHORTCUT=2,PATHFIND_INCOMPLETE=4,PATHFIND_NOPATH=8,PATHFIND_NOT_USING_PATH=16,PATHFIND_FARFROMPOLY=192;
@@ -85,6 +94,12 @@ int main(){
   if(fault==8)PathGenerator::type=PATHFIND_SHORTCUT;
   assert(!Drive(&ai));assert(ai.auctionTravel.phase=="failed");PathGenerator::type=PATHFIND_NORMAL;
  }
+ ai=PlayerbotAI{};assert(FindMailbox(&ai)==&manager.boxSpawn);
+ assert(MailboxSnapshot(&ai.p,&manager.boxSpawn)=="mailbox:7:0:1:19");
+ ai.auctionTravel={"box-fixture","walking",19,0,1,0,7,400000,100000,0,0,0,0,"mailbox"};
+ ai.p.x=76;ai.p.nearbyBoxes={&mailbox};
+ assert(Drive(&ai));assert(ai.auctionTravel.phase=="arrived"&&ai.auctionTravel.arrivalGuid==77);
+ Stop(&ai,"finished");assert(!Drive(&ai));
 }
 '''
 with tempfile.TemporaryDirectory(prefix="ai-mmo-auction-travel-") as directory:

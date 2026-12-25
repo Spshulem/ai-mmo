@@ -13,6 +13,7 @@ import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 import {validateDungeonRunEvent,DUNGEON_RUN_ORIGIN_SQL} from "./dungeon-run-event.ts";
 import type {CoverageWindow} from "./gameplay-coverage.ts";
 import type {DungeonProgress} from "./dungeon-progress.ts";
+import { fixedCohortSize } from "../jev.ts";
 const LIMIT=1000;
 type Row=Record<string,any>;
 const decode=(v:any):any=>typeof v==="string"?JSON.parse(v):v;
@@ -48,7 +49,7 @@ const identity=(o:Observation)=>lifeDigest({boot:o.progress.boot_id,run:o.progre
  * certifies the party. All rows retain their original finite authorities. */
 export function summarizeDungeonLifecycles(input:{origins:Row[];observations:Row[];actions:Row[]},w:CoverageWindow){
   if(!Number.isSafeInteger(w.fromMs)||!Number.isSafeInteger(w.toMs)||w.fromMs>=w.toMs||w.toMs-w.fromMs>86400000||
-    !z.string().uuid().safeParse(w.bootId).success||w.cohort.length!==100||new Set(w.cohort).size!==100||
+    !z.string().uuid().safeParse(w.bootId).success||w.cohort.length!==fixedCohortSize()||new Set(w.cohort).size!==fixedCohortSize()||
     w.cohort.some(n=>!Number.isSafeInteger(n)||n<=0))throw Error("invalid_dungeon_window");
   let rejected=0,duplicate=0,ownEntries=0,ownCompletions=0,ownMemories=0,requiredDefeats=0,earnedLoot=0;
   const origins=new Map<string,Row>(),badOrigins=new Set<string>(),observations:Observation[]=[];
@@ -60,6 +61,7 @@ export function summarizeDungeonLifecycles(input:{origins:Row[];observations:Row
   for(const row of input.observations.slice(0,LIMIT))try{
     const e=event(row),p=(e.payload.dungeon_run_observation as any)?.run_progress;
     const origin=origins.get(p?.preparation_lease_id);
+    if(!origin&&!badOrigins.has(p?.preparation_lease_id)&&p?.boot_id===w.bootId&&Number.isSafeInteger(p?.queued_at_ms)&&p.queued_at_ms<w.fromMs)continue;
     if(!origin||badOrigins.has(origin.lease_id)||e.occurred_at_ms<w.fromMs||e.observed_at_ms>w.toMs)
       throw Error("dungeon_lifecycle_observation_origin");
     const o={...validateDungeonRunEvent(e,origin),event:e,reassessed:reassessed(row,e,w),origin};

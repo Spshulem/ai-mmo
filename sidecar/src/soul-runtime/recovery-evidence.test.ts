@@ -2,7 +2,7 @@ import "../test-env.ts";
 import {expect,test} from "bun:test";
 import {lifeDigest} from "./continuous-life.ts";
 import {ContinuousLifeStore} from "./continuous-life-store.ts";
-import {APPRAISAL_RECOVERY_SQL,inspectAppraisalRecovery,summarizeAppraisalRecovery} from "./recovery-evidence.ts";
+import {APPRAISAL_RECOVERY_SQL,NATIVE_RECOVERY_SQL,inspectAppraisalRecovery,inspectRecoveryLifecycle,summarizeAppraisalRecovery,summarizeRecoveryLifecycle} from "./recovery-evidence.ts";
 
 function fixture() {
   const boot=crypto.randomUUID(), event=crypto.randomUUID(), decision=crypto.randomUUID();
@@ -131,4 +131,43 @@ test("degradation records only the original locked claim, without raw errors, cl
   expect(JSON.stringify(detail)).not.toContain(token);expect(JSON.stringify(detail)).not.toContain("private provider error");
   expect(statements.filter(s=>/INSERT INTO soul_(life_event|event_inbox|activity_execution_lease)/.test(s.sql))).toHaveLength(0);
   expect(order).toEqual(["begin","commit","release","begin","commit","release"]);
+});
+
+test("joined recovery lifecycle requires both model retry and retired no-replay native lease resumption",async()=>{
+  const {row,window}=fixture();
+  const leaseId=crypto.randomUUID(),priorBoot=crypto.randomUUID(),origDecision=crypto.randomUUID(),resumedDecision=crypto.randomUUID();
+  const nativeRow=()=>({lease_id:leaseId,activity_id:"act-1",decision_id:origDecision,soul_id:1,boot_id:priorBoot,
+    state:"indeterminate",terminal_event_id:null,issued_ms:500,expiry_ms:800,plan_state:"failed",active_activity_id:null,
+    decision_state:"committed",decision_model:"gpt-5.6-luna",expected_state_version:2,expected_motivation_version:1,
+    retained_motivation:row.retained_motivation,lease_count:1,replay_events:0,resumed_decision_id:resumedDecision,
+    resumed_state:"committed",resumed_model:"gpt-5.6-luna",resumed_state_version:3,resumed_motivation_version:1,resumed_ms:2500});
+  const modelOnly=summarizeRecoveryLifecycle([row],[],window);
+  expect(modelOnly.status).toBe("model_retry_context_observed");
+  expect(modelOnly.lifecycle_certified).toBe(false);
+  expect(modelOnly.native_execution_certified).toBe(false);
+  const full=summarizeRecoveryLifecycle([row],[nativeRow()],window);
+  expect(full.status).toBe("native_and_model_recovery_observed");
+  expect(full.lifecycle_certified).toBe(true);
+  expect(full.native_execution_certified).toBe(true);
+  expect(full.retired_without_replay).toBe(1);
+  expect(full.post_retirement_luna_resumptions).toBe(1);
+  expect(full.missing_witnesses).toEqual([]);
+  for(const ok of [{plan_state:"suspended"},{plan_state:"cancelled"},{decision_model:"gpt-6-luna:decisions"}]){
+    const r=summarizeRecoveryLifecycle([row],[{...nativeRow(),...ok}],window);
+    expect(r.lifecycle_certified).toBe(true);
+    expect(r.native_rejected_witnesses).toBe(0);
+  }
+  for(const bad of [{replay_events:1},{lease_count:2},{plan_state:"active"},{plan_state:"approved"},{active_activity_id:"act-1"},
+    {decision_model:""},{resumed_model:"gpt-6-luna:decisions"},{resumed_motivation_version:0},{resumed_state_version:2},{terminal_event_id:crypto.randomUUID()}]){
+    const r=summarizeRecoveryLifecycle([row],[{...nativeRow(),...bad}],window);
+    expect(r.lifecycle_certified).toBe(false);
+    expect(r.native_rejected_witnesses).toBe(1);
+  }
+  const queries:Array<{sql:string;args:any[]}>=[];
+  const db={query:async(sql:string,args:any[])=>{queries.push({sql,args});return sql===APPRAISAL_RECOVERY_SQL?[[row]]:[[nativeRow()]];}};
+  expect((await inspectRecoveryLifecycle(db as never,window)).lifecycle_certified).toBe(true);
+  expect(NATIVE_RECOVERY_SQL).toContain("FORCE INDEX (ix_life_event_runtime_actor)");
+  expect(queries.map(q=>q.sql)).toEqual([APPRAISAL_RECOVERY_SQL,NATIVE_RECOVERY_SQL]);
+  expect(queries[1]!.args).toEqual([window.bootId,window.bootId,window.cohort,window.cohort,window.bootId,1000,4000,
+    window.cohort,1000,4000]);
 });

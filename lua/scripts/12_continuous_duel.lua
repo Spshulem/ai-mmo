@@ -1,4 +1,5 @@
 -- Two independent plans, one consumed pair, two native actor receipts.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local D={pending={},active={},attempted={},nextPoll=0}
 AI_MMO.continuous_duel=D
 local selected,count={},0
@@ -7,7 +8,7 @@ for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]
     if not guid or guid<1 or guid>4294967295 or guid~=math.floor(guid) or selected[guid] then count=-1000;break end
     selected[guid]=true;count=count+1
 end
-local function enabled()return count==100 and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
+local function enabled()return fixedCohortSize~=nil and count==fixedCohortSize and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
     and os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED')=='1' end
 local function uuid(v)return type(v)=='string' and v:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')~=nil end
 local function same(a,b,keys)

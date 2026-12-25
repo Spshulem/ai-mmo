@@ -63,6 +63,25 @@ int main(){
   assert(!expired.questActivity.Admit(old,now,true,44,0,id));
   old.expires=now+60000;assert(!expired.questActivity.Admit(old,now,true,44,0,id));
  }
+ {
+  AI earlyRetired;AiMmoQuestActivity::Request req{id,44,0,uint64_t(now+60000)};
+  assert(earlyRetired.questActivity.Admit(req,now,true,44,0,id));
+  earlyRetired.rpgInfo.data=NewRpgInfo::DoQuest{44,id};
+  earlyRetired.eligible=false;
+  assert(run(&earlyRetired,&bot,&bot));assert(!earlyRetired.strategy);
+  assert(std::holds_alternative<std::monostate>(earlyRetired.rpgInfo.data));
+  assert(std::string(earlyRetired.questActivity.ObserveRetirementReason(req))=="native_ineligible");
+  assert(!earlyRetired.questActivity.Admit(req,now,true,44,0,id));
+ }
+ {
+  AI revokedLease;AiMmoQuestActivity::Request req{id,44,0,uint64_t(now+60000)};
+  assert(revokedLease.questActivity.Admit(req,now,true,44,0,id));
+  revokedLease.rpgInfo.data=NewRpgInfo::DoQuest{44,id};
+  assert(revokedLease.questActivity.Revoke(req));
+  assert(run(&revokedLease,&bot,&bot));assert(!revokedLease.strategy);
+  assert(std::holds_alternative<std::monostate>(revokedLease.rpgInfo.data));
+  assert(std::string(revokedLease.questActivity.ObserveRetirementReason(req))=="revoked");
+ }
  AI unknown;unknown.rpgInfo.data=NewRpgInfo::DoQuest{44,id};
  assert(run(&unknown,&bot,&bot));
  assert(std::holds_alternative<NewRpgInfo::DoQuest>(unknown.rpgInfo.data));

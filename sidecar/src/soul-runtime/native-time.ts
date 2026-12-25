@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import type {Pool,RowDataPacket} from 'mysql2/promise';
-import {jevConfig} from '../jev.ts';
+import {jevConfig, fixedCohortSize} from '../jev.ts';
 import type {DuelExecutionBinding} from './continuous-duel-receipt.ts';
 import {NativeFollowTimeActionSchema,NATIVE_FOLLOW_TIME_SQL,validateNativeFollowTime} from './native-follow-time.ts';
 import {readCurrentNativeBody} from './current-native-body.ts';
@@ -125,7 +125,7 @@ export function validateNativeTimeLease(r:NativeTime,
 /** Telemetry only: no plan, event inbox, model call or gameplay mutation. */
 export async function ingestNativeTime(db:Pool,raw:unknown,config=jevConfig(),now=Date.now(),currentBody=readCurrentNativeBody){
   const r=NativeTimeSchema.parse(raw);
-  if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==100||new Set(config.cohort).size!==100||
+  if(config.mode!=='hybrid'||config.samplePercent!==0||config.cohort.length!==fixedCohortSize()||new Set(config.cohort).size!==fixedCohortSize()||
     !config.cohort.includes(r.soul_id)||r.end_ms>now||now-r.end_ms>16*60000)
     throw new NativeTimeConflict('native_time_cohort_or_window');
   const id=nativeTimeId(r),detail=JSON.stringify(r),conn=await db.getConnection();
@@ -184,9 +184,9 @@ export const NATIVE_TIME_SQL=`SELECT soul_id,COUNT(*) buckets,
  AND correlation_id=? AND soul_id IN (?) AND occurred_at>FROM_UNIXTIME(?/1000) AND occurred_at<=FROM_UNIXTIME(?/1000)
  AND JSON_EXTRACT(detail_json,'$.start_ms')>=? GROUP BY soul_id LIMIT 101`;
 export function summarizeNativeTime(rows:Record<string,any>[],window:{fromMs:number;toMs:number;cohort:number[]}){
-  let online=0,eligible=0,productive=0,casting=0,duelCasting=0,questCasting=0,melee=0,duelMelee=0,follow=0,buckets=0,discarded=0,last=0;
+  let online=0,eligible=0,productive=0,casting=0,duelCasting=0,questCasting=0,melee=0,duelMelee=0,follow=0,buckets=0,discarded=0,first=Infinity,last=0;
   const souls=new Set<number>(),capacity=window.cohort.length*(window.toMs-window.fromMs);
-  let rejected=0;
+  let rejected=0,sustainedSouls=0;
   for(const r of rows){
     const values=['buckets','online_ms','eligible_ms','productive_ms','casting_ms','first_ms','last_ms','discarded'].map(k=>Number(k==='casting_ms'?(r[k]??0):r[k]));
     const [n,o,e,p,c,f,l,d]=values;
@@ -195,27 +195,35 @@ export function summarizeNativeTime(rows:Record<string,any>[],window:{fromMs:num
     const fn=Number(r.follow_ms??0);
     if(!window.cohort.includes(Number(r.soul_id))||souls.has(Number(r.soul_id))||values.some(v=>!Number.isSafeInteger(v)||v<0)||
       [dc,qc,m,dm,fn].some(v=>!Number.isSafeInteger(v)||v<0)||dc+qc>c||dm>m||fn>p||n>1440||n*60000>window.toMs-window.fromMs||o>n*60000||e>o||p+c+m>e||f<window.fromMs||l>window.toMs){rejected++;continue;}
-    souls.add(Number(r.soul_id));online+=o;eligible+=e;productive+=p;casting+=c;buckets+=n;discarded+=d;last=Math.max(last,l);
+    souls.add(Number(r.soul_id));online+=o;eligible+=e;productive+=p;casting+=c;buckets+=n;discarded+=d;first=Math.min(first,f);last=Math.max(last,l);
+    // Gaps are judged per soul: 99 complete souls must not hide one absent one.
+    if(n>=1430&&f<=window.fromMs+180000&&l>=window.toMs-180000)sustainedSouls++;
     duelCasting+=dc;
     questCasting+=qc;melee+=m;duelMelee+=dm;follow+=fn;
   }
-  return {status:rows.length?'partial_native_time_coverage':'coverage_gap',productive_hours:null,
+  const totalProductiveMs=productive+casting+melee;
+  const sustainedComplete=window.toMs-window.fromMs===86400000&&window.cohort.length===fixedCohortSize()&&souls.size===fixedCohortSize()&&
+    rejected===0&&sustainedSouls===fixedCohortSize()&&
+    online>0&&eligible>0&&totalProductiveMs>0&&totalProductiveMs<=eligible;
+  return {status:sustainedComplete?'sustained_native_time_observed':rows.length?'partial_native_time_coverage':'coverage_gap',
+    productive_hours:sustainedComplete?totalProductiveMs/3600000:null,
     observed_productive_navigation_hours:productive/3600000,observed_online_hours:online/3600000,
-    observed_productive_casting_hours:casting/3600000,observed_productive_hours_lower_bound:(productive+casting+melee)/3600000,
+    observed_productive_casting_hours:casting/3600000,observed_productive_hours_lower_bound:totalProductiveMs/3600000,
     observed_productive_duel_casting_hours:duelCasting/3600000,
     observed_productive_quest_casting_hours:questCasting/3600000,observed_productive_melee_hours:melee/3600000,
     observed_productive_duel_melee_hours:duelMelee/3600000,
     observed_productive_follow_navigation_hours:follow/3600000,
     observed_eligible_hours:eligible/3600000,observed_navigation_to_eligible_ratio:eligible?productive/eligible:null,
-    observed_souls:souls.size,minute_receipts:buckets,discarded_samples:discarded,rejected_aggregates:rejected,
+    observed_souls:souls.size,souls_with_sustained_coverage:sustainedSouls,minute_receipts:buckets,discarded_samples:discarded,rejected_aggregates:rejected,
+    earliest_interval_start_ms:Number.isFinite(first)?first:null,
     latest_interval_end_ms:last||null,uncovered_or_offline_soul_hours:Math.max(0,capacity-online)/3600000,
     denominator_definition:'Native alive online bot update intervals excluding teleport, flight, transport, trade and human control; independent of consent/budget. Gaps are unknown, not idle.',
     measurement:'Bounded native update lower bound; exact leased navigation, consented original-scope follow navigation, original harvest/quest/paired-duel casts and uninterrupted quest/paired-duel melee frames bounded by actual damaging strikes. Other adapters remain uncovered.',
     covered_productive_sources:['quest_navigation','gather_navigation','follow_navigation','gather_cast','duel_cast','quest_cast','quest_melee','duel_melee'],
-    missing_witnesses:[...(souls.size?[]:['native_time_receipts']),...(souls.size===100?[]:['all_fixed100_time_coverage']),
+    missing_witnesses:sustainedComplete?[]:[...(souls.size?[]:['native_time_receipts']),...(sustainedSouls===fixedCohortSize()?[]:['all_fixed100_time_coverage']),
       'other_adapter_productive_intervals','complete_24_hour_same_revision_window'],
     sustained_window_hours:(window.toMs-window.fromMs)/3600000,
-    lease_time_or_uptime_counted_as_productive:false,lifecycle_certified:false};
+    lease_time_or_uptime_counted_as_productive:false,lifecycle_certified:sustainedComplete};
 }
 export async function inspectNativeTime(db:Pick<Pool,'query'>,window:{bootId:string;fromMs:number;toMs:number;cohort:number[]}){
   const [rows]=await db.query<RowDataPacket[]>(NATIVE_TIME_SQL,[window.bootId,window.cohort,window.fromMs,window.toMs,window.fromMs]);

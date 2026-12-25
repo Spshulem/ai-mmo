@@ -1,6 +1,6 @@
 -- Bounded, independently chosen Warsong participation. No global refill toggle,
 -- generated chat, synthetic opponents, rewards, or deletion of trial evidence.
-local P={pending=0,jobs={},active={},cooldown={},recoveryCooldown={},sequence=0,cursor=0}
+local P={pending=0,jobs={},active={},cooldown={},recoveryCooldown={},reconciledBoot={},sequence=0,cursor=0}
 AI_MMO.soul_pvp=P
 local Chat=AI_MMO.chat_runtime
 local cohort={}
@@ -33,6 +33,7 @@ local function parse(value,team)
 end
 if not parse(os.getenv('AI_MMO_SOUL_PVP_ALLIANCE_GUIDS'),0) or
     not parse(os.getenv('AI_MMO_SOUL_PVP_HORDE_GUIDS'),1) then cohort={} end
+P.cohort=cohort
 
 -- Evidence calls can be retried, but a delayed callback must not settle a
 -- replacement call or revive an expired decision. Never retry queue packets.
@@ -96,7 +97,10 @@ function P.request(p,now)
         if not live() or job.stage~='deciding' then return end
         job.stage='decided'
         if code~=200 or AI_MMO.json_get_string(body or '', 'choice')~='accept' or
-            AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then finish();return end
+            AI_MMO.json_get_string(body or '', 'action')~='queue_warsong' then
+            if code==0 then P.cooldown[guid]=os.time()+60 end
+            finish();return
+        end
         job.claimDeadline=claim_deadline(body,job,os.time())
         if type(body)=='string' and body:find('"claim_expires_at_ms"',1,true) and not job.claimDeadline then finish();return end
         job.stage='accepted'
@@ -113,6 +117,7 @@ function P.request(p,now)
             if observed~=nil or not job.claimDeadline then finish() end
             return
         end
+        if (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return end
         job.stage='claiming' -- one attempt; never retry a failed/uncertain claim
         AI_MMO.sidecar_post_async('/soul/authority/claim',{
             decision_id=id,character_guid=guid,player_guid=guid,snapshot=snapshot,
@@ -121,10 +126,10 @@ function P.request(p,now)
             job.stage='claimed'
             local fresh=current()
             if status~=200 or AI_MMO.json_get_string(result or '', 'action')~='queue_warsong' then finish();return end
-            if not fresh then P.active[guid]=job;receipt('rejected');finish();return end
+            if not fresh then P.active[guid]=job;P.reconciledBoot[guid]=nil;receipt('rejected');finish();return end
             local ok,issued=pcall(function()return fresh:QueueSoulWarsong(id,snapshot)end)
             local outcome=not ok and 'unknown' or issued==true and 'issued' or 'rejected'
-            P.active[guid]=job
+            P.active[guid]=job;P.reconciledBoot[guid]=nil
             receipt(outcome)
             print('[ai-mmo] soul_pvp queue_dispatch='..outcome)
             finish()
@@ -146,7 +151,7 @@ function P.request(p,now)
         job.stage='checked'
         if status~=200 or not current_idle() then finish();return end
         if P.active[guid]~=prior then finish();return end
-        P.active[guid]=nil
+        P.active[guid]=nil;P.reconciledBoot[guid]=job.boot
         -- Reconciliation is not consent: normal model backoff and every native
         -- opportunity/claim/dispatch gate still govern any new match.
         if (P.cooldown[guid] or 0)>os.time() or not current() then finish();return end
@@ -232,7 +237,13 @@ function P.tick(players,now)
         P.cursor=P.cursor%total+1
         local p=players[P.cursor]
         local ok=pcall(function()
-            if cohort[p:GetGUIDLow()]==p:GetTeam() and AI_MMO.is_playerbot_session(p) then P.request(p,now) end
+            local guid=p:GetGUIDLow()
+            local boot=AI_MMO.native_sessions and AI_MMO.native_sessions.boot_id
+            if cohort[guid]==p:GetTeam() and AI_MMO.is_playerbot_session(p)
+                and (P.active[guid]~=nil or P.reconciledBoot[guid]~=boot
+                    or ((P.cooldown[guid] or 0)<=now and (type(p.ReadSoulWarsongOpportunity)~='function' or p:ReadSoulWarsongOpportunity()~=nil))) then
+                P.request(p,now)
+            end
         end)
         if not ok then print('[ai-mmo] soul_pvp candidate_unavailable=1') end
         if P.pending>=2 then break end

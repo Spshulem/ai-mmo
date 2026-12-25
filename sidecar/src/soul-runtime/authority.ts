@@ -5,7 +5,7 @@ import { AuctionPurchaseOfferSchema } from './auction-purchase.ts';
 import { AuctionPickupOfferSchema } from './auction-pickup.ts';
 import { ChatObservationSchema } from './chat-delivery.ts';
 
-export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong','coordinate']);
+export const CapabilitySchema = z.enum(['invite','accept','follow','leave','duel','list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong','coordinate']);
 export const ChoiceSchema = z.object({
   choice: z.enum(['accept','decline','clarify','continue']),
   action: CapabilitySchema.nullable(),
@@ -16,7 +16,7 @@ export type Choice = z.infer<typeof ChoiceSchema>;
 export const EconomicObservationSchema = z.object({
   source:z.literal('native_loot_and_inventory'),
   item_id:z.number().int().positive(),stack_count:z.number().int().min(1).max(20),
-  retained_count:z.number().int().min(40),wallet_copper:z.number().int().min(1100),
+  retained_count:z.number().int().min(2),wallet_copper:z.number().int().min(1100),
   bag_slots:z.number().int().min(16).max(160),
   occupied_slots:z.number().int().min(0).max(160),
   free_slots:z.number().int().min(0).max(160),
@@ -40,8 +40,8 @@ export const AuthorityRequestSchema = z.object({
   q.snapshot.endsWith('|'+q.chat_observation.snapshot)),'directed chat observation binding')
   .refine(q=>new Set(q.options.map(o=>o.action)).size===q.options.length,'duplicate capability')
   .refine(q=>q.channel==='activity'
-    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong'].includes(o.action))
-    : q.options.every(o=>!['list_auction','collect_auction','buy_auction','take_auction_item','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
+    ? q.character_guid===q.player_guid && q.options.every(o=>['list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong'].includes(o.action))
+    : q.options.every(o=>!['list_auction','collect_auction','buy_auction','take_auction_item','visit_auctioneer','visit_mailbox','queue_warsong'].includes(o.action)),'activity capability requires an owner-scoped native event')
   .refine(q=>!q.economic_observation || q.channel==='activity','economic observations are owner-only')
   .refine(q=>q.options.some(o=>o.action==='collect_auction')
     ? Boolean(q.channel==='activity'&&q.options.length===1&&!q.economic_observation&&q.collection_observation&&
@@ -105,9 +105,14 @@ An auction collection opportunity is a separate choice to take the exact availab
 observed nearby mailbox. Prior listing consent is not collection consent. Consider your current work
 and goals independently; you may decline or continue. This is not a purchase, another sale, permission
 to travel, or evidence of buyer need. Nothing has been collected until native and persisted receipts agree.
-Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. Consider your
-current work before accepting; availability is not a reason by itself. Players, teams, queue time,
-victory and match completion are unknown. Every subsequent queue requires your own new decision.
+Queueing Warsong is a choice to attempt one battleground, not a recurring opt-in. A solo Warsong
+queue runs in the background while you continue your current outdoor questing or gathering until a
+5v5 match starts, and native_idle_without_completion only means an earlier queue timed out waiting
+for enough players to join. Accept queue_warsong when battlegrounds, competition, or variety fit your
+profile or goals, even while working on an outdoor quest. Players, teams, queue time, victory and
+match completion are unknown. Every subsequent queue requires your own new decision.
+recent_pvp_attempts with observed_phase ended_unverified and end_reason native_idle_without_completion
+are routine queue expiries or realm resets where a match never popped, not failed matches or a penalty.
 For an economic observation, decide whether selling serves your own goal NOW. Bag pressure or eligibility
 does not instruct you to sell. You can retain supplies, decline the opportunity or continue your existing work.
 Use measured bag occupancy, retained supplies, wallet and the quote; never invent buyer demand or a full bag.

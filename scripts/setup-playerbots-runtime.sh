@@ -340,6 +340,8 @@ apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-
   "src/Bot/PlayerbotMgr.cpp" 'bool allRandomAccounts = true;'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-preserve-lfg-login.patch" \
   "src/Bot/PlayerbotMgr.cpp" 'Persisted LFG acceptance survives an offline leader at login'
+apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-cohort-lfg-login-fence.patch" \
+  "src/Bot/PlayerbotMgr.cpp" 'Stale persisted LFG groups from a prior boot have no active native'
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-collection-route.patch" \
   "src/Ai/World/Rpg/Action/NewRpgAction.cpp" "Owned collection objectives route to a real item-source spawn"
 apply_once "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-owned-quest-creature-collection-route.patch" \
@@ -507,6 +509,9 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
 apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeon-proposal-gate.patch" --unidiff-zero \
   "src/server/game/DungeonFinding/LFGQueue.cpp" 'AiMmoDungeonAuthority::AllowProposal(proposal.queues.guids, proposal.dungeonId)' \
   "src/server/game/DungeonFinding/LFGMgr.cpp" 'AiMmoDungeonAuthority::AllowProposal(soulProposalBodies, proposal.dungeonId)'
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-lfg-solo-fast-match-ready.patch" --unidiff-zero \
+  "src/server/game/DungeonFinding/LFGQueue.cpp" 'Player* newPlayer = ObjectAccessor::FindConnectedPlayer(newGuid);' \
+  "src/server/game/DungeonFinding/LFGQueue.cpp" 'Player* candidatePlayer = ObjectAccessor::FindConnectedPlayer(candidate);'
 apply_once_complete "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-dungeon-exact-join.patch" --unidiff-zero \
   "src/Ai/Base/Actions/LfgActions.cpp" '#include "AiMmoDungeonProposal.h"' \
   "src/Ai/Base/Actions/LfgActions.cpp" 'A guarded soul may submit only its one-shot exact-content adapter.'
@@ -571,6 +576,8 @@ apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-dungeo
   "src/server/game/Entities/Player/Player.h" '#include "AiMmoDungeonLoot.h"' \
   "src/server/game/Entities/Player/Player.h" 'AiMmoDungeonLoot::Mailbox soulDungeonLoot;' \
   "src/server/game/Entities/Player/Player.cpp" 'soulDungeonLoot.Acquired('
+apply_once_complete "$RUNTIME" "$PROJECT_ROOT/runtime/patches/azerothcore-owned-auction-loot-stack.patch" --unidiff-zero \
+  "src/server/game/Entities/Player/Player.cpp" 'CanStoreNewItem(INVENTORY_SLOT_BAG_0, slot, dest, item->itemid, item->count)'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoDungeonLootNative.h" "$RUNTIME/modules/mod-playerbots/src/Bot/AiMmoDungeonLootNative.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollection.h" "$RUNTIME/src/server/game/Entities/Player/AiMmoAuctionCollection.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionCollectionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionCollectionLua.h"
@@ -655,6 +662,7 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-sou
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulRecovery", &LuaPlayer::ExecuteSoulRecovery }'
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoQuestExecutionLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoQuestExecutionLua.h"
 install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionTravelLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionTravelLua.h"
+install -m 644 "$PROJECT_ROOT/runtime/native/AiMmoAuctionVisitLua.h" "$RUNTIME/modules/mod-ale/src/LuaEngine/methods/AiMmoAuctionVisitLua.h"
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-quest-execution-observation.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution }'
 apply_once_unidiff_zero "$RUNTIME/modules/mod-playerbots" "$PROJECT_ROOT/runtime/patches/mod-playerbots-native-time.patch" \
@@ -665,6 +673,13 @@ apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-que
   "src/LuaEngine/LuaFunctions.cpp" '{ "RevokeOwnedQuestExecution", &LuaPlayer::RevokeOwnedQuestExecution }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-auction-travel.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "StartOwnedAuctionTrip", &LuaPlayer::StartOwnedAuctionTrip }'
+apply_once_complete "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-mailbox-travel.patch" --unidiff-zero \
+  "src/LuaEngine/LuaFunctions.cpp" '#include "AiMmoAuctionVisitLua.h"' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedAuctioneerForLot", &LuaPlayer::ReadOwnedAuctioneerForLot }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedMailboxForAuction", &LuaPlayer::ReadOwnedMailboxForAuction }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "StartOwnedMailboxTrip", &LuaPlayer::StartOwnedMailboxTrip }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "ReadOwnedMailboxTrip", &LuaPlayer::ReadOwnedMailboxTrip }' \
+  "src/LuaEngine/LuaFunctions.cpp" '{ "EndOwnedMailboxTrip", &LuaPlayer::EndOwnedMailboxTrip }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-instance-exit.patch" \
   "src/LuaEngine/LuaFunctions.cpp" '{ "ExecuteSoulExit", &LuaPlayer::ExecuteSoulExit }'
 apply_once "$RUNTIME/modules/mod-ale" "$PROJECT_ROOT/runtime/patches/mod-ale-rendezvous.patch" \

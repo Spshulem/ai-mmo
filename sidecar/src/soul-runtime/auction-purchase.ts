@@ -11,13 +11,15 @@ const shape={
   native_snapshot:z.string().min(1).max(1000),auctioneer_guid:z.string().regex(/^[1-9]\d{0,19}$/),
   seller_character_guid:id,auction_id:id,item_guid:id,item_id:z.literal(2589),
   quantity:z.number().int().min(1).max(20),buyout_copper:z.number().int().min(1).max(10000),
-  wallet_copper:uint,reserve_copper:z.literal(1000),recipe_spell_id:z.literal(3275),output_item_id:z.literal(1251),
+  wallet_copper:uint,reserve_copper:z.literal(1000),recipe_spell_id:z.union([z.literal(3275),z.literal(3276)]),output_item_id:z.union([z.literal(1251),z.literal(2581)]),
   required_reagent_count:z.number().int().min(1).max(20),carried_reagent_count:uint,carried_output_count:z.literal(0),
   deficit_count:z.number().int().min(1).max(20),excess_quantity:z.number().int().min(0).max(19),
 };
 const offerObject=z.object(shape).strict();
 type Facts=z.infer<typeof offerObject>;
 const consistent=(o:Facts)=>o.character_guid!==o.seller_character_guid&&
+  ((o.recipe_spell_id===3275&&o.output_item_id===1251&&o.required_reagent_count===1)||
+   (o.recipe_spell_id===3276&&o.output_item_id===2581&&o.required_reagent_count===2))&&
   o.wallet_copper-o.buyout_copper>=o.reserve_copper&&
   o.required_reagent_count-o.carried_reagent_count===o.deficit_count&&
   o.quantity-o.deficit_count===o.excess_quantity;

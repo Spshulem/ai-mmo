@@ -1,0 +1,33 @@
+diff --git a/src/server/game/DungeonFinding/LFGQueue.cpp b/src/server/game/DungeonFinding/LFGQueue.cpp
+--- a/src/server/game/DungeonFinding/LFGQueue.cpp
++++ b/src/server/game/DungeonFinding/LFGQueue.cpp
+@@ -1,1 +1,3 @@
+ #include "AiMmoDungeonProposal.h"
++#include "ObjectAccessor.h"
++#include "Player.h"
+@@ -1,2 +1,14 @@
+             if (newQueue != QueueDataStore.end() && newQueue->second.roles.size() == 1)
+             {
++                Player* newPlayer = ObjectAccessor::FindConnectedPlayer(newGuid);
++                if (!newPlayer || !newPlayer->IsInWorld() || !newPlayer->IsAlive() || newPlayer->IsInCombat() ||
++                    newPlayer->InBattleground() || newPlayer->IsBeingTeleported() || newPlayer->GetGroup())
++                {
++                    uint64 selfFoundMask = 0;
++                    uint32 selfFoundCount = 0;
++                    std::set<Lfg5Guids> noPriorCombinations;
++                    return CheckCompatibility(
++                        Lfg5Guids(), newGuid, selfFoundMask, selfFoundCount, noPriorCombinations);
++                }
++                bool const newSelected = AiMmoDungeonAuthority::NativeDungeonEnabled() &&
++                    AiMmoContinuousDuel::Selected(newGuid.GetCounter());
+@@ -1,2 +1,10 @@
+                             sLFGMgr->GetState(candidate) != LFG_STATE_QUEUED)
+                             continue;
++                        if (AiMmoDungeonAuthority::NativeDungeonEnabled() &&
++                            AiMmoContinuousDuel::Selected(candidate.GetCounter()) != newSelected)
++                            continue;
++                        Player* candidatePlayer = ObjectAccessor::FindConnectedPlayer(candidate);
++                        if (!candidatePlayer || !candidatePlayer->IsInWorld() || !candidatePlayer->IsAlive() ||
++                            candidatePlayer->IsInCombat() || candidatePlayer->InBattleground() ||
++                            candidatePlayer->IsBeingTeleported() || candidatePlayer->GetGroup())
++                            continue;

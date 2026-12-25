@@ -11,11 +11,13 @@ for patch in ('azerothcore-auction-pickup.patch','mod-ale-auction-pickup.patch')
 source=r'''
 #include "AiMmoAuctionPickup.h"
 #include <cassert>
+#include <cmath>
 #include <vector>
 #include <map>
 #include <variant>
 #include <fcntl.h>
 #include <unistd.h>
+#include <type_traits>
 using uint8=uint8_t;using uint16=uint16_t;using uint32=uint32_t;using uint64=uint64_t;
 constexpr int MAIL_AUCTION=2,MAIL_STATE_DELETED=5,GAMEOBJECT_TYPE_MAILBOX=19,CMSG_MAIL_TAKE_ITEM=100,EQUIP_ERR_OK=0;
 constexpr int NULL_BAG=0,NULL_SLOT=0,INVENTORY_SLOT_BAG_0=255,INVENTORY_SLOT_ITEM_START=23,INVENTORY_SLOT_ITEM_END=39;
@@ -77,7 +79,7 @@ namespace ALE {
 template<class T>T* CHECKOBJ(lua_State* l,int){return l->box;}
 template<class T>T CHECKVAL(lua_State* l,int i){
  if constexpr(std::is_same_v<T,std::string>)return i==2?l->id:l->snapshot;
- else if constexpr(std::is_same_v<T,uint64>)return l->deadline;
+ else if constexpr(std::is_same_v<T,uint64>||std::is_same_v<T,double>)return static_cast<T>(l->deadline);
  else return l->auction;
 }
 void Push(lua_State* l,bool b){l->result=b;}

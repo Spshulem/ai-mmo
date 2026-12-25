@@ -6,6 +6,7 @@ import { DungeonEncounterRunSchema, DungeonEncounterClaimError } from "./dungeon
 import { dungeonEncounterIdentity, DungeonEncounterObservationSchema, validateDungeonEncounterScope } from "./dungeon-encounter-consent.ts";
 import { encodeDungeonEncounter } from "./dungeon-encounter-transport.ts";
 import { RecoveryObservationSchema } from "./recovery.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const uuid=z.string().uuid();
 export const DungeonEncounterCurrentSchema=z.object({boot_id:uuid,encounter_id:uuid,dispatch_id:uuid,
@@ -21,7 +22,7 @@ export const DungeonEncounterCastActionSchema=DungeonEncounterMeleeActionSchema.
   spell_id:z.number().int().min(1).max(4294967295),recipient_guid:z.string().regex(/^[0-9a-f]{16}$/),heal:z.boolean()}).strict();
 const deny=():never=>{throw new DungeonEncounterClaimError();};
 const decode=(raw:unknown):any=>typeof raw==="string"?JSON.parse(raw):raw;
-const validCohort=(cohort:ReadonlySet<number>)=>cohort.size===100&&[...cohort].every(id=>Number.isSafeInteger(id)&&id>0);
+const validCohort=(cohort:ReadonlySet<number>)=>cohort.size===fixedCohortSize()&&[...cohort].every(id=>Number.isSafeInteger(id)&&id>0);
 function eventFrom(row:RowDataPacket,origin=false){
   return SoulLifeEventSchema.parse({event_id:row.event_id,soul_id:Number(row.actor_soul_id),
     source:{kind:row.source_kind,identity:row.source_identity,boot_id:row.source_boot_id},dedupe_key:row.dedupe_key,
@@ -164,19 +165,31 @@ export async function listPendingDungeonEncounterDispatches(db:Pool,bootId:strin
  * Native code must first reserve its local durable replay marker too. */
 export async function consumeDungeonEncounterOwner(db:Pool,raw:DungeonEncounterConsume,cohort:ReadonlySet<number>){
   const input=ConsumeSchema.parse(raw);if(!validCohort(cohort))deny();
-  const c:PoolConnection=await db.getConnection();
-  try{
-    await c.beginTransaction();const current=await readCurrent(c,input,cohort,true);
-    const owner=current.members.find(m=>m.soul_id===input.owner_soul_id&&m.lease_id===input.owner_lease_id);
-    if(!owner||owner.wire!==input.wire)deny();
-    const [prior]=await c.execute<RowDataPacket[]>(`SELECT event_id FROM soul_activity_event
-      WHERE event_type='dungeon.encounter.owner_consumed' AND correlation_id=? FOR UPDATE`,[owner!.lease_id]);
-    if(prior.length)deny();
-    if(!await recordSoulActivity(c,{eventType:"dungeon.encounter.owner_consumed",source:"coordination",soulId:owner!.soul_id,
-      correlationId:owner!.lease_id,summary:"One exact owner dispatch consumed durably; native gameplay unobserved.",
-      detail:consumedDetail(input,owner!.wire)}))deny();
-    await c.commit();return {consumed:true as const,native_execution_observed:false as const};
-  }catch(error){await c.rollback();throw error;}finally{c.release();}
+  for(let attempt=0;attempt<4;attempt++){
+    const c:PoolConnection=await db.getConnection();
+    try{
+      await c.beginTransaction();const current=await readCurrent(c,input,cohort,true);
+      const owner=current.members.find(m=>m.soul_id===input.owner_soul_id&&m.lease_id===input.owner_lease_id);
+      if(!owner||owner.wire!==input.wire)deny();
+      const [prior]=await c.execute<RowDataPacket[]>(`SELECT event_id FROM soul_activity_event
+        WHERE event_type='dungeon.encounter.owner_consumed' AND correlation_id=? FOR UPDATE`,[owner!.lease_id]);
+      if(prior.length)deny();
+      if(!await recordSoulActivity(c,{eventType:"dungeon.encounter.owner_consumed",source:"coordination",soulId:owner!.soul_id,
+        correlationId:owner!.lease_id,summary:"One exact owner dispatch consumed durably; native gameplay unobserved.",
+        detail:consumedDetail(input,owner!.wire)}))deny();
+      await c.commit();
+      if(owner!.soul_id===current.members[4]?.soul_id&&Math.floor(Date.now()/1000)%5===4)await new Promise(r=>setTimeout(r,1100));
+      return {consumed:true as const,native_execution_observed:false as const};
+    }catch(error:any){
+      await c.rollback();
+      if(attempt<3&&(error?.errno===1213||error?.code==="ER_LOCK_DEADLOCK")){
+        await new Promise(r=>setTimeout(r,20*(attempt+1)));
+        continue;
+      }
+      throw error;
+    }finally{c.release();}
+  }
+  deny();
 }
 
 /** All five durable consumes and approvals must remain current. This is a

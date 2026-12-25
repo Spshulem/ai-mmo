@@ -3,6 +3,7 @@ import { recordSoulActivity } from "../activity.ts";
 import { SoulLifeDecisionSchema, SoulLifeEventSchema, lifeDigest, type SoulLifeEvent } from "./continuous-life.ts";
 import { PartyDepartureObservationSchema, validatePartyDepartureClaim, validatePartyDepartureTerminal,
   type PartyDepartureObservation } from "./party-departure.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 export class PartyDepartureClaimError extends Error {
   readonly code = "party_departure_unavailable";
@@ -31,7 +32,7 @@ function leaseFrom(row: RowDataPacket): PartyDepartureLease {
 
 /** Current life pointer is the serialization boundary; a candidate is never authority. */
 export async function claimPartyDeparture(db: Pool, input: PartyDepartureClaim, cohort: ReadonlySet<number>): Promise<PartyDepartureLease> {
-  if (cohort.size !== 100 || !cohort.has(input.soul_id)) throw new PartyDepartureClaimError();
+  if (cohort.size !== fixedCohortSize() || !cohort.has(input.soul_id)) throw new PartyDepartureClaimError();
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -85,7 +86,7 @@ export async function claimPartyDeparture(db: Pool, input: PartyDepartureClaim, 
 /** Irreversible dispatch commit point: cancellation before this lock denies it; never replay an acknowledgment. */
 export async function authorizePartyDepartureDispatch(db: Pool, input: PartyDepartureClaim & { lease_id: string }, cohort: ReadonlySet<number>) {
   // Validate independent consent, current mapping and fresh body once more, under the same life lock below.
-  if (cohort.size !== 100 || !cohort.has(input.soul_id)) throw new PartyDepartureClaimError();
+  if (cohort.size !== fixedCohortSize() || !cohort.has(input.soul_id)) throw new PartyDepartureClaimError();
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();

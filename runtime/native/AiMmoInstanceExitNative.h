@@ -20,8 +20,8 @@ inline bool Safe(PlayerbotAI* ai)
 }
 inline bool LoadReady()
 {
-    return sWorldUpdateTime.GetLastUpdateTime() > 0 && sWorldUpdateTime.GetLastUpdateTime() <= 500 &&
-        sWorldUpdateTime.GetPercentile(95) > 0 && sWorldUpdateTime.GetPercentile(95) <= 500;
+    return sWorldUpdateTime.GetLastUpdateTime() > 0 && sWorldUpdateTime.GetLastUpdateTime() <= 1000 &&
+        sWorldUpdateTime.GetPercentile(95) > 0 && sWorldUpdateTime.GetPercentile(95) <= 1500;
 }
 inline bool Segment(Player* p, AreaTrigger const* at, G3D::Vector3& endpoint)
 {

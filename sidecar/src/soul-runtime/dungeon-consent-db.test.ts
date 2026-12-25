@@ -21,7 +21,7 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     for (const table of ["soul", "soul_player_profile", "soul_playerbot", "soul_goal", "soul_commitment", "soul_commitment_participant",
       "soul_native_runtime", "soul_native_actor_session", "soul_duel_commitment", "memory", "soul_activity_event"])
       await db.query(`CREATE TABLE \`${table}\` LIKE ai_mmo.\`${table}\``);
-    for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql", "042_continuous_soul_runtime_indexes.sql"])
+    for (const name of ["040_continuous_soul_lives.sql", "041_continuous_soul_execution_leases.sql", "042_continuous_soul_runtime_indexes.sql", "043_snapshot_history_seek.sql"])
       await db.query((await Bun.file(new URL(`../../../sql/ai_mmo/${name}`, import.meta.url)).text()).replace("USE ai_mmo;", `USE \`${schema}\`;`));
     await db.query("CREATE TABLE dungeon_fixture_characters(guid BIGINT PRIMARY KEY,online TINYINT NOT NULL)");
     await db.query("INSERT INTO soul_native_runtime(singleton,boot_id,started_ms) VALUES(1,?,?)", [boot, Date.now()]);
@@ -83,6 +83,34 @@ describe.skipIf(process.env.DUNGEON_CONSENT_DB_TEST !== "1")("dungeon five-conse
     const [rows] = await db.query<any[]>("SELECT state FROM soul_activity_execution_lease WHERE activity_id IN (?) ORDER BY soul_id", [f.decisions.map(d => d.activity.activity_id)]);
     return rows.map(row => row.state);
   }
+  test("window-bounded roster lookup preserves exact historical ordering and cannot resurrect an older ready peer",async()=>{
+    const f=await approvedRun("gpt-5.6-luna",50001);
+    const scoped=new Set(Array.from({length:100},(_,i)=>50001+i));
+    const start=(Math.floor(Date.now()/300000)+1)*300000,now=start+10000;
+    const fresh=f.events.map(e=>({...structuredClone(e),event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:start+1000,observed_at_ms:start+1000}));
+    const historical=fresh.flatMap(e=>Array.from({length:20},(_,i)=>({...structuredClone(e),
+      event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),occurred_at_ms:start-(i+1)*300000,
+      observed_at_ms:start-(i+1)*300000})));
+    const insert=async(events:any[])=>db.query(`INSERT INTO soul_life_event(event_id,source_kind,source_identity,source_boot_id,
+      dedupe_key,event_kind,actor_soul_id,actor_generation,occurred_at_ms,observed_at_ms,audience,authority,
+      payload_version,payload_hash,payload_json) VALUES ?`,[events.map(e=>[e.event_id,e.source.kind,e.source.identity,
+        e.source.boot_id,e.dedupe_key,e.kind,e.actor_soul_id,e.actor_generation,e.occurred_at_ms,e.observed_at_ms,
+        e.audience,e.authority,e.payload_version,"0".repeat(64),JSON.stringify(e.payload)])]);
+    await insert([...historical,...fresh]);
+    const original={query:(sql:string,args:any[])=>fixture.query(
+      sql.replace("AND latest.observed_at_ms>=? AND latest.occurred_at_ms>=?",""),[args[0],args[3]])} as any;
+    const offer=()=>hydrateDungeonPreparationOffer(fixture,fresh[0],50101,scoped,true,now);
+    const reference=()=>hydrateDungeonPreparationOffer(original,fresh[0],50101,scoped,true,now);
+    const result=await offer();expect(result?.members.map(m=>m.soul_id)).toEqual(fresh.map(e=>e.soul_id));
+    expect(result).toEqual(await reference());expect(result?.execution_available).toBe(false);
+    // The newest peer is not currently observable. Neither implementation may
+    // look past it to the older ready observation and fabricate a roster.
+    await insert([{...structuredClone(fresh[1]),event_id:crypto.randomUUID(),dedupe_key:crypto.randomUUID(),
+      occurred_at_ms:now+1,observed_at_ms:now+1}]);
+    expect(await offer()).toBeNull();expect(await reference()).toBeNull();
+    expect(await states(f)).toEqual([]);
+  });
   test("persisted online readiness creates one shared offer without minting leases; changed epoch retires preparation",async()=>{
     const f=await approvedRun(), now=Date.now();
     const offered=await hydrateDungeonPreparationOffer(fixture,f.events[0],f.events[0].soul_id+100,cohort,true,now);

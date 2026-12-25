@@ -1,5 +1,6 @@
 #pragma once
 #include "AiMmoAuctionPurchaseNative.h"
+#include <cmath>
 namespace LuaPlayer
 {
 inline void PushAuctionPurchase(lua_State* L,AiMmoAuctionPurchase::Receipt const& r,bool witness)
@@ -11,7 +12,7 @@ inline void PushAuctionPurchase(lua_State* L,AiMmoAuctionPurchase::Receipt const
     s("auctioneer_guid",r.auctioneer);n("character_guid",r.body);n("native_generation",r.generation);
     n("observed_at_ms",r.observed);n("seller_character_guid",r.seller);n("auction_id",r.auction);
     n("item_guid",r.itemGuid);n("item_id",2589);n("quantity",r.quantity);n("buyout_copper",r.price);
-    n("wallet_copper",r.walletBefore);n("reserve_copper",1000);n("recipe_spell_id",3275);n("output_item_id",1251);
+    n("wallet_copper",r.walletBefore);n("reserve_copper",1000);n("recipe_spell_id",r.recipeSpell);n("output_item_id",r.outputItem);
     n("required_reagent_count",r.required);n("carried_reagent_count",r.carried);n("carried_output_count",r.outputCarried);
     n("deficit_count",r.required-r.carried);n("excess_quantity",r.quantity-(r.required-r.carried));
     if(witness){s("purchase_decision_id",r.decision);s("format","native-auction-purchase-v1");
@@ -27,8 +28,10 @@ inline int SubmitSoulAuctionPurchase(lua_State* L,Player* p)
 {
     auto id=ALE::CHECKVAL<std::string>(L,2);auto* npc=ALE::CHECKOBJ<Creature>(L,3);
     auto auction=ALE::CHECKVAL<uint32>(L,4);auto snapshot=ALE::CHECKVAL<std::string>(L,5);
-    auto deadline=ALE::CHECKVAL<uint64>(L,6);
-    ALE::Push(L,AiMmoAuctionPurchase::Submit(p,npc,auction,id,snapshot,deadline));return 1;
+    auto deadlineRaw=ALE::CHECKVAL<double>(L,6);
+    if(!std::isfinite(deadlineRaw)||deadlineRaw<=0||deadlineRaw>9007199254740991.0||std::floor(deadlineRaw)!=deadlineRaw)
+    {ALE::Push(L,false);return 1;}
+    ALE::Push(L,AiMmoAuctionPurchase::Submit(p,npc,auction,id,snapshot,static_cast<uint64>(deadlineRaw)));return 1;
 }
 inline int ReadSoulAuctionPurchaseWitness(lua_State* L,Player* p)
 {

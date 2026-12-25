@@ -1,6 +1,7 @@
 -- Persisted dispatch -> five own native reservations -> one-shot DB consumes.
 -- A separately gated finite action transports one exact native swing ticket;
 -- Lua never attacks, moves, loots, caches current=true permits or emits wins.
+local fixedCohortSize=(function(raw)local n=raw:match('^%d+$') and tonumber(raw);return n and n>=1 and n<=100 and n or nil end)(os.getenv('AI_MMO_FIXED_COHORT_SIZE') or '100')
 local E={active={},retired={},bodies={},seen={},seenCount=0,claimSeen={},claimCount=0,pending=0,nextPoll=0,nextDrive=0}
 AI_MMO.continuous_dungeon_encounter=E
 local selected,count={},0
@@ -10,7 +11,7 @@ for token in (os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or ''):gmatch('[^,]
     selected[id]=true;count=count+1
 end
 local function enabled()
-    return count==100 and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
+    return fixedCohortSize~=nil and count==fixedCohortSize and os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
         and os.getenv('AI_MMO_SOUL_DUNGEON_ENABLED')=='1'
 end
 local function integer(v,max,zero)
@@ -277,7 +278,6 @@ function E.observe_group(player,soul,boot,own)
     -- Bounded per boot/group. Never repeatedly submit after uncertain delivery.
     E.observationCount=E.observationCount or 0
     if E.observationCount>=12800 then return false end
-    E.observationNext[key]=os.time()+120;E.observationCount=E.observationCount+1
     local events,souls={},{}
     for i,guid in ipairs(roster)do
         local p=GetPlayerByGUID(guid);local id=eventId()
@@ -304,6 +304,7 @@ function E.observe_group(player,soul,boot,own)
             occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
             payload={recovery=recovery,dungeon_encounter_observation=row}}
     end
+    E.observationNext[key]=os.time()+120;E.observationCount=E.observationCount+1
     E.pending=E.pending+1;local finished=false
     local function done()
         if finished then return end;finished=true;E.pending=E.pending-1

@@ -3,6 +3,7 @@
 #include "Playerbots.h"
 #include "Chat.h"
 #include "SocialMgr.h"
+#include <cmath>
 #include <sstream>
 
 // Observation of the existing directed conversation, not action authority.
@@ -77,7 +78,11 @@ inline int SendSoulDirectedChat(lua_State* L, Unit* unit)
     auto* recipient=ALE::CHECKOBJ<Player>(L,2);
     auto channel=ALE::CHECKVAL<std::string>(L,3),message=ALE::CHECKVAL<std::string>(L,4);
     auto decision=ALE::CHECKVAL<std::string>(L,5),snapshot=ALE::CHECKVAL<std::string>(L,6);
-    auto observed=ALE::CHECKVAL<uint64_t>(L,7),now=AiMmoContinuousDuel::Now();
+    auto observedRaw=ALE::CHECKVAL<double>(L,7);
+    auto now=AiMmoContinuousDuel::Now();
+    bool validObserved=std::isfinite(observedRaw) && observedRaw>0 &&
+        observedRaw<=9007199254740991.0 && std::floor(observedRaw)==observedRaw;
+    auto observed=validObserved?static_cast<uint64_t>(observedRaw):uint64_t{0};
     if (!AiMmoSoulAuthority::ValidId(decision) || message.empty() || message.size()>1600 ||
         !observed || now<observed || now-observed>=60000 ||
         !AiMmoChatDelivery::Ready(sender,recipient,channel) || snapshot!=AiMmoChatDelivery::Snapshot(sender,recipient,channel))

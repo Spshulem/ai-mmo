@@ -8,6 +8,7 @@ import {encodeDungeonLoot} from "./dungeon-loot-transport.ts";
 export {DungeonLootReadSchema,validateFreshDungeonLootRead} from "./dungeon-loot-observation.ts";
 import {DungeonEncounterRunSchema} from "./dungeon-encounter-store.ts";
 import {settleDungeonEncounterTerminal} from "./dungeon-encounter-terminal-store.ts";
+import { fixedCohortSize } from "../jev.ts";
 
 const id=z.number().int().safe().positive().max(0xffffffff),epoch=z.number().int().safe().nonnegative(),uuid=z.string().uuid();
 export const DungeonLootClaimSchema=z.object({boot_id:uuid,soul_id:id,fresh_event_id:uuid}).strict();
@@ -30,10 +31,12 @@ function eventFrom(row:RowDataPacket):SoulLifeEvent{
     observed_at_ms:Number(row.observed_at_ms),audience:row.audience,authority:row.authority,
     payload_version:Number(row.payload_version),payload:decode(row.payload_json)});
 }
-async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:number,fresh_event_id?:string},cohort:ReadonlySet<number>){
-  if(cohort.size!==100||!cohort.has(input.soul_id)||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))deny();
-  const [runtime]=await c.execute<RowDataPacket[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1 FOR SHARE");
-  const [life]=await c.execute<RowDataPacket[]>("SELECT active_activity_id FROM soul_life_state WHERE soul_id=? FOR UPDATE",[input.soul_id]);
+async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:number,fresh_event_id?:string},cohort:ReadonlySet<number>,locking=true){
+  if(cohort.size!==fixedCohortSize()||!cohort.has(input.soul_id)||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))deny();
+  const lock=locking?" FOR UPDATE":"";
+  const share=locking?" FOR SHARE":"";
+  const [runtime]=await c.execute<RowDataPacket[]>(`SELECT boot_id FROM soul_native_runtime WHERE singleton=1${share}`);
+  const [life]=await c.execute<RowDataPacket[]>(`SELECT active_activity_id FROM soul_life_state WHERE soul_id=?${lock}`,[input.soul_id]);
   if(runtime[0]?.boot_id!==input.boot_id||!life[0]?.active_activity_id)deny();
   const [plans]=await c.execute<RowDataPacket[]>(`SELECT e.*,a.activity_id,a.version,a.state plan_state,a.scope_json,
     a.parent_decision_id,UNIX_TIMESTAMP(a.expires_at)*1000 plan_expiry_ms,d.model,d.result_json,d.result_hash,
@@ -43,7 +46,7 @@ async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:num
     JOIN soul_life_event e ON e.event_id=d.trigger_event_id AND e.actor_soul_id=a.soul_id
     JOIN soul_playerbot p ON p.soul_id=a.soul_id JOIN acore_characters.characters ch ON ch.guid=p.character_guid AND ch.online=1
     WHERE a.activity_id=? AND a.soul_id=? AND a.adapter='dungeon_loot' AND a.state IN ('approved','active')
-      AND a.expires_at>NOW(3) FOR UPDATE`,[life[0]!.active_activity_id,input.soul_id]);
+      AND a.expires_at>NOW(3)${lock}`,[life[0]!.active_activity_id,input.soul_id]);
   if(plans.length!==1)deny();
   const p=plans[0]!,e=eventFrom(p),d=SoulLifeDecisionSchema.parse(decode(p.result_json));
   const offer=DungeonLootOfferSchema.parse(e.payload.dungeon_loot_offer);
@@ -60,10 +63,10 @@ async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:num
     JOIN soul_activity_event m ON m.correlation_id=l.lease_id AND m.soul_id=l.soul_id AND m.event_type='dungeon.encounter.claimed'
     JOIN soul_life_event e ON e.event_id=l.terminal_event_id
     WHERE l.lease_id=? AND l.soul_id=? AND l.adapter='dungeon_encounter' AND l.state='failed'
-      AND l.terminal_event_id=? FOR UPDATE`,[offer.defeat_lease_id,input.soul_id,offer.source_event_id]);
+      AND l.terminal_event_id=?${lock}`,[offer.defeat_lease_id,input.soul_id,offer.source_event_id]);
   if(origins.length!==1)deny();
   const source=eventFrom(origins[0]!);
-  await settleDungeonEncounterTerminal(c,source);
+  if(locking)await settleDungeonEncounterTerminal(c,source);
   const run=DungeonEncounterRunSchema.parse(decode(decode(origins[0]!.detail_json).run_json));
   const roster=run.bindings.map(b=>b.observation.instance.character_guid).sort((a,b)=>a-b);
   if(e.kind==="quest.snapshot"){
@@ -78,12 +81,12 @@ async function lockedApproval(c:PoolConnection,input:{boot_id:string,soul_id:num
   const [reads]=await c.execute<RowDataPacket[]>(`SELECT * FROM soul_life_event
     WHERE actor_soul_id=? AND source_kind='native' AND source_identity='worldserver.quest'
       AND source_boot_id=? AND event_kind='quest.snapshot' AND audience='self' AND authority='observed'
-    ORDER BY occurred_at_ms DESC,observed_at_ms DESC,event_id DESC LIMIT 1 FOR SHARE`,[input.soul_id,input.boot_id]);
+    ORDER BY occurred_at_ms DESC,observed_at_ms DESC,event_id DESC LIMIT 1${share}`,[input.soul_id,input.boot_id]);
   if(!reads[0]||(input.fresh_event_id!==undefined&&reads[0].event_id!==input.fresh_event_id))deny();
   const fresh=eventFrom(reads[0]!);validateFreshDungeonLootRead(fresh,offer,roster,Date.now());
   const [other]=await c.execute<RowDataPacket[]>(`SELECT lease_id FROM soul_activity_execution_lease
     WHERE soul_id=? AND state IN ('issued','acknowledged') AND expires_at>NOW(3)
-      AND NOT(activity_id=? AND activity_version=?) FOR UPDATE`,[input.soul_id,p.activity_id,p.version]);
+      AND NOT(activity_id=? AND activity_version=?)${lock}`,[input.soul_id,p.activity_id,p.version]);
   if(other.length)deny();
   return {p,offer:approval.offer,expiry,fresh,roster};
 }
@@ -144,7 +147,7 @@ export const authorizeDungeonLootDispatch=(db:Pool,input:{boot_id:string,soul_id
 /** Bounded persisted choices only. No model invocation, permission grant,
  * lease renewal or pickup of an acknowledged/partially consumed dispatch. */
 export async function listDungeonLootCandidates(db:Pool,bootId:string,cohort:ReadonlySet<number>){
-  if(!uuid.safeParse(bootId).success||cohort.size!==100||
+  if(!uuid.safeParse(bootId).success||cohort.size!==fixedCohortSize()||
     [...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return [];
   const [rows]=await db.query<RowDataPacket[]>(`SELECT a.activity_id,a.version activity_version,a.soul_id,
       p.character_guid,e.actor_generation,f.event_id fresh_event_id
@@ -181,7 +184,7 @@ export const DungeonLootNativeCurrentSchema=DungeonLootCurrentSchema.omit({soul_
  * substitute a soul identifier to bypass persisted mapping/cohort checks. */
 export async function currentDungeonLootNative(db:Pool,raw:z.infer<typeof DungeonLootNativeCurrentSchema>,cohort:ReadonlySet<number>){
   const parsed=DungeonLootNativeCurrentSchema.safeParse(raw);
-  if(!parsed.success||cohort.size!==100||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return false;
+  if(!parsed.success||cohort.size!==fixedCohortSize()||[...cohort].some(n=>!Number.isSafeInteger(n)||n<=0||n>0xffffffff))return false;
   const input=parsed.data;try{
     const [rows]=await db.execute<RowDataPacket[]>(`SELECT soul_id FROM soul_activity_execution_lease
       WHERE lease_id=? AND boot_id=? AND character_guid=? AND adapter='dungeon_loot'
@@ -197,8 +200,9 @@ const consumedDetail=(input:DungeonLootCurrent)=>({boot_id:input.boot_id,wire_ha
 /** One own Luna approval only, never the party's combat permission. Currency
  * rereads the newest own observation; it cannot extend the defeat deadline.
  * These dormant functions do not perform or authorize an HTTP/native action. */
-async function lockedCurrent(c:PoolConnection,input:DungeonLootCurrent,cohort:ReadonlySet<number>){
-  const {p,offer,expiry,roster}=await lockedApproval(c,input,cohort);
+async function lockedCurrent(c:PoolConnection,input:DungeonLootCurrent,cohort:ReadonlySet<number>,locking=true){
+  const {p,offer,expiry,roster}=await lockedApproval(c,input,cohort,locking);
+  const lock=locking?" FOR UPDATE":"";
   const [rows]=await c.execute<RowDataPacket[]>(`SELECT l.*,UNIX_TIMESTAMP(l.expires_at)*1000 expiry_ms,
     m.detail_json claim_detail,x.detail_json dispatch_detail
     FROM soul_activity_execution_lease l
@@ -206,7 +210,7 @@ async function lockedCurrent(c:PoolConnection,input:DungeonLootCurrent,cohort:Re
     JOIN soul_activity_event x ON x.correlation_id=l.lease_id AND x.soul_id=l.soul_id AND x.event_type='dungeon.loot.dispatch_committed'
     WHERE l.lease_id=? AND l.soul_id=? AND l.activity_id=? AND l.activity_version=?
       AND l.adapter='dungeon_loot' AND l.state='acknowledged' AND l.terminal_event_id IS NULL
-      AND l.expires_at>NOW(3) FOR UPDATE`,[input.lease_id,input.soul_id,p.activity_id,p.version]);
+      AND l.expires_at>NOW(3)${lock}`,[input.lease_id,input.soul_id,p.activity_id,p.version]);
   if(rows.length!==1||p.plan_state!=="active")deny();
   const row=rows[0]!,claim=decode(row.claim_detail),dispatch=decode(row.dispatch_detail);
   const lease=DungeonLootLeaseSchema.parse(decode(claim.lease_json)),encoded=encodeDungeonLoot(lease);
@@ -238,9 +242,10 @@ export async function consumeDungeonLootOwner(db:Pool,raw:DungeonLootCurrent,coh
 export async function currentDungeonLoot(db:Pool,raw:DungeonLootCurrent,cohort:ReadonlySet<number>):Promise<boolean>{
   const parsed=DungeonLootCurrentSchema.safeParse(raw);if(!parsed.success)return false;
   let c:PoolConnection;try{c=await db.getConnection();}catch{return false;}try{
-    await c.beginTransaction();const input=parsed.data;await lockedCurrent(c,input,cohort);
+    await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await c.beginTransaction();const input=parsed.data;await lockedCurrent(c,input,cohort,false);
     const [markers]=await c.execute<RowDataPacket[]>(`SELECT detail_json FROM soul_activity_event
-      WHERE event_type='dungeon.loot.owner_consumed' AND correlation_id=? AND soul_id=? FOR UPDATE`,[input.lease_id,input.soul_id]);
+      WHERE event_type='dungeon.loot.owner_consumed' AND correlation_id=? AND soul_id=?`,[input.lease_id,input.soul_id]);
     if(markers.length!==1||lifeDigest(decode(markers[0]!.detail_json))!==lifeDigest(consumedDetail(input)))deny();
     await c.commit();return true;
   }catch{await c.rollback();return false;}finally{c.release();}
