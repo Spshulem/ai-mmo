@@ -1,0 +1,53 @@
+diff --git a/src/server/game/Spells/Spell.cpp b/src/server/game/Spells/Spell.cpp
+index 0709543..6b11139 100644
+--- a/src/server/game/Spells/Spell.cpp
++++ b/src/server/game/Spells/Spell.cpp
+@@ -4418,6 +4418,11 @@ void Spell::finish(SpellCastResult result)
+     if (m_spellState == SPELL_STATE_FINISHED)
+         return;
+     m_spellState = SPELL_STATE_FINISHED;
++    if (m_aiSoulFinish)                                     // AI MMO soul bridge: first terminal result wins
++    {
++        uint8 pending = 0;
++        m_aiSoulFinish->compare_exchange_strong(pending, result == SPELL_CAST_OK ? 1 : 2);
++    }
+ 
+     SpendPendingComboPoints();                              // a finisher that never reached its finish phase still pays
+ 
+diff --git a/src/server/game/Spells/Spell.h b/src/server/game/Spells/Spell.h
+index b570a75..9071ac8 100644
+--- a/src/server/game/Spells/Spell.h
++++ b/src/server/game/Spells/Spell.h
+@@ -18,6 +18,7 @@
+ #ifndef __SPELL_H
+ #define __SPELL_H
+ 
++#include <atomic>                                       // AI MMO soul bridge: finish observer
+ #include "Concepts.h"
+ #include "ConditionMgr.h"
+ #include "DBCEnums.h"
+@@ -510,6 +511,16 @@ class TC_GAME_API Spell
+         void update(uint32 difftime);
+         void cast(bool skipCheck = false);
+         void finish(SpellCastResult result = SPELL_CAST_OK);
++        // AI MMO soul bridge: a finish observer, attached before prepare(). finish() publishes once: 1 = SPELL_CAST_OK,
++        // 2 = any failure; a spell destroyed without finishing stays 0 (pending). Holds no Spell pointer.
++        std::shared_ptr<std::atomic<uint8> const> ObserveAiSoulFinish()
++        {
++            if (m_spellState == SPELL_STATE_FINISHED)
++                return {};
++            if (!m_aiSoulFinish)
++                m_aiSoulFinish = std::make_shared<std::atomic<uint8>>(0);
++            return m_aiSoulFinish;
++        }
+         void TakePower();
+         void RefundPower();
+ 
+@@ -1001,6 +1012,7 @@ class TC_GAME_API Spell
+         // -------------------------------------------
+ 
+         SpellState m_spellState;
++        std::shared_ptr<std::atomic<uint8>> m_aiSoulFinish; // AI MMO soul bridge
+         int32 m_timer;
+ 
+         SpellEvent* _spellEvent;

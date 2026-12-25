@@ -1,0 +1,31 @@
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -1,1 +1,2 @@
+ #include "AiMmoAuctionCollection.h"
++#include "AiMmoAuctionListing.h"
+@@ -1,1 +1,2 @@
+     AiMmoAuctionCollection::Ledger soulAuctionCollection;
++    AiMmoAuctionListing::Ledger soulAuctionListing;
+diff --git a/src/server/game/Handlers/AuctionHouseHandler.cpp b/src/server/game/Handlers/AuctionHouseHandler.cpp
+--- a/src/server/game/Handlers/AuctionHouseHandler.cpp
++++ b/src/server/game/Handlers/AuctionHouseHandler.cpp
+@@ -1,1 +1,3 @@
++        auto const soulListingBefore = _player->GetMoney();
++        auto const soulListingBoot = AiMmoAuctionCollection::Boot();
+         _player->ModifyMoney(-int32(deposit));
+@@ -1,3 +1,14 @@
+             AH->SaveToDB(trans);
+             _player->SaveInventoryAndGoldToDB(trans);
+             CharacterDatabase.CommitTransaction(trans);
++            // Exact complete-stack handler evidence, never a new transaction
++            // or an acknowledgement that the asynchronous DB commit persisted.
++            if (_player->GetSession()->IsBot() && AiMmoContinuousDuel::Selected(_player->GetGUID().GetCounter()) &&
++                soulListingBoot == AiMmoAuctionCollection::Boot())
++                _player->soulAuctionListing.Record({soulListingBoot, _player->soulChatAuthority.Generation(),
++                    AiMmoContinuousDuel::Now(), _player->GetGUID().GetCounter(), AH->Id,
++                    AH->item_guid.GetCounter(), AH->item_template, AH->itemCount,
++                    AH->startbid, AH->buyout, AH->deposit, uint32_t(soulListingBefore), _player->GetMoney()});
++
++            // Inventory, auction identity and wallet must be checked in the
++            // persisted native tables before this becomes a durable receipt.

@@ -399,6 +399,7 @@ export interface SoulCheckinResponse {
 // ---------- /soul/observe (Eluna pushes player events) ----------------------
 
 export const SoulObserveRequestSchema = z.object({
+  actor_kind: z.enum(['human', 'playerbot', 'unknown']).default('unknown'),
   player_guid: z.number().int().positive(),
   player_name: z.string().min(1).max(32),
   map: z.number().int(),
@@ -408,6 +409,13 @@ export const SoulObserveRequestSchema = z.object({
     "combat", "group", "level", "death", "quest", "first_login",
   ]),
   observation: z.string().min(1).max(200),
+  witnesses: z.object({
+    captured_at_ms: z.number().int().nonnegative().safe(),
+    instance: z.number().int().nonnegative(),
+    phase: z.number().int().min(1).max(0xffffffff),
+    character_guids: z.array(z.number().int().positive().safe()).max(20),
+    creature_guids: z.array(z.number().int().positive().safe()).max(20),
+  }).strict().optional(),
 });
 export type SoulObserveRequest = z.infer<typeof SoulObserveRequestSchema>;
 
@@ -491,13 +499,14 @@ export const PbStrategy = z.enum(PB_STRATEGY_ALLOWLIST);
 export const PB_STRATEGY_PREFERENCES = [
   "grind", "quest", "travel", "explore", "loot", "gather", "pvp",
 ] as const;
+export const PbStrategyPreference = z.enum(PB_STRATEGY_PREFERENCES);
 
 export const ReactionRule = z.union([
   z.object({ trigger: z.literal("on_attacked"), action: z.enum(["flee", "fight_back"]) }),
   z.object({ trigger: z.literal("on_low_hp"), action: z.literal("flee_if_low_hp") }),
 ]);
 
-export const RecompileTrigger = z.enum(["died_3x", "leveled_5", "daily"]);
+export const RecompileTrigger = z.enum(["died_3x", "leveled_5", "daily", "progress_stalled"]);
 
 export const SoulBehaviorProgramSchema = z.object({
   objective: z.object({
@@ -532,21 +541,40 @@ export const SoulBehaviorProgramSchema = z.object({
 export type SoulBehaviorProgram = z.infer<typeof SoulBehaviorProgramSchema>;
 
 // Stored programs retain the broad schema so old rows remain readable. New
-// model output may express preferences only: the engine-owned `new rpg`
-// scheduler is an invariant and cannot be enabled or disabled by the LLM.
-export const SoulBehaviorProgramLLMSchema = SoulBehaviorProgramSchema.superRefine(
-  (program, ctx) => {
-    for (const direction of ["enable", "disable"] as const) {
-      if (program.pb_strategies[direction].includes("new rpg")) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["pb_strategies", direction],
-          message: "new rpg is an engine baseline, not an LLM preference",
-        });
-      }
+// model output may express preferences only. The executor alone activates
+// `new rpg` for a bounded soul-owned lease, so it is unavailable to the model.
+export const SoulBehaviorProgramLLMSchema = z.object({
+  objective: z.object({
+    kind: ProgramObjectiveKind,
+    target_text: z.string().max(120),
+    target_amount: z.number().int().nonnegative(),
+    deadline_days: z.number().int().min(0).max(60),
+  }),
+  pb_strategies: z.object({
+    enable: z.array(PbStrategyPreference).max(7).describe(
+      "Optional mod-playerbots preferences to turn ON. The lease-owned new rpg scheduler is intentionally unavailable.",
+    ),
+    disable: z.array(PbStrategyPreference).max(7).describe(
+      "Optional mod-playerbots preferences to turn OFF. The lease-owned new rpg scheduler is intentionally unavailable.",
+    ),
+  }),
+  dispositions: z.object({
+    aggression: z.number().min(0).max(1),
+    bravery: z.number().min(0).max(1),
+  }),
+  reactions: z.array(ReactionRule).max(3),
+}).superRefine((program, ctx) => {
+  const enabled = new Set(program.pb_strategies.enable);
+  for (const strategy of program.pb_strategies.disable) {
+    if (enabled.has(strategy)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["pb_strategies", "disable"],
+        message: `strategy cannot be both enabled and disabled: ${strategy}`,
+      });
     }
-  },
-);
+  }
+});
 
 export const SoulProgramRequestSchema = z
   .object({
@@ -586,6 +614,23 @@ export interface SoulProgramResponse {
       enabled: boolean;
       reason: string;
     }>;
+  };
+  v2_plan?: {
+    personality: {
+      skill_tier: 0 | 1 | 2 | 3;
+      verbosity: 0 | 1 | 2 | 3 | 4;
+      aggression: 0 | 1 | 2 | 3;
+      risk_tolerance: 0 | 1 | 2 | 3;
+      politeness: 0 | 1 | 2;
+      loyalty: 0 | 1 | 2;
+      activity_pref: number;
+      response_delay_ms: number;
+      response_jitter_ms: number;
+      mistake_rate: number;
+    };
+    stance_order: "passive" | "flee" | null;
+    expected_non_combat_state: string;
+    expected_combat_state: string;
   };
   model: string;
   tokens_in?: number;

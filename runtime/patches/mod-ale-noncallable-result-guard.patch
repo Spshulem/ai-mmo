@@ -1,0 +1,13 @@
+diff --git a/src/LuaEngine/LuaEngine.cpp b/src/LuaEngine/LuaEngine.cpp
+--- a/src/LuaEngine/LuaEngine.cpp
++++ b/src/LuaEngine/LuaEngine.cpp
+@@ -858,5 +858,9 @@ bool ALE::ExecuteCall(int params, int res)
+         // Drop the non-callable value and its parameters. Asserting here
+         // restarts the entire realm and luaL_tolstring dirties the stack.
+         lua_settop(L, base - 1);
++        // Preserve the result-count contract for CallOneFunction and other
++        // callers. Returning no values shifts their retained function stack
++        // and can turn a contained stale callback into a later clean exit.
++        for (int i = 0; i < res; ++i) lua_pushnil(L);
+         return false;
+     }

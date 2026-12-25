@@ -1,0 +1,60 @@
+diff --git a/src/LuaEngine/methods/PlayerMethods.h b/src/LuaEngine/methods/PlayerMethods.h
+--- a/src/LuaEngine/methods/PlayerMethods.h
++++ b/src/LuaEngine/methods/PlayerMethods.h
+@@ -10,2 +10,4 @@
+ #include "Chat.h"
++#include "AuctionHouseMgr.h"
++#include "Config.h"
+ #include "GameTime.h"
+@@ -3796,2 +3798,44 @@
++    // Trusted world-thread Lua only. True means submitted to the native
++    // handler, not a durable listing or sale receipt. No automatic caller.
++    int SubmitOwnedAuction(lua_State* L, Player* player)
++    {
++        Creature* auctioneer = ALE::CHECKOBJ<Creature>(L, 2);
++        Item* item = ALE::CHECKOBJ<Item>(L, 3);
++        uint32 bid = ALE::CHECKVAL<uint32>(L, 4);
++        uint32 buyout = ALE::CHECKVAL<uint32>(L, 5);
++        auto reject = [&]() { ALE::Push(L, false); return 1; };
++        if (!sConfigMgr->GetOption<bool>("AiMmo.OwnedAuctionEnabled", false)
++            || !player->GetSession() || !player->GetSession()->IsBot()
++            || !player->IsInWorld() || !player->IsAlive() || player->IsInCombat()
++            || player->InBattleground() || player->GetMap()->IsDungeon())
++            return reject();
++        if (!auctioneer || !item || !auctioneer->GetSpawnId()
++            || player->GetNPCIfCanInteractWith(auctioneer->GetGUID(), UNIT_NPC_FLAG_AUCTIONEER) != auctioneer
++            || player->GetItemByGuid(item->GetGUID()) != item
++            || !Player::IsInventoryPos(item->GetBagSlot(), item->GetSlot())
++            || item->GetTemplate()->Class != ITEM_CLASS_TRADE_GOODS
++            || !item->CanBeTraded() || player->HasQuestForItem(item->GetEntry())
++            || !item->GetCount() || item->GetCount() > 1000
++            || !bid || buyout < bid || buyout > 10000)
++            return reject();
++        auto entry = AuctionHouseMgr::GetAuctionHouseEntryFromFactionTemplate(auctioneer->GetFaction());
++        if (!entry)
++            return reject();
++        uint32 deposit = sAuctionMgr->GetAuctionDeposit(entry, 12 * HOUR, item, item->GetCount());
++        // Retain one silver for ordinary play; never fund the deposit.
++        if (deposit > 1000 || player->GetMoney() < deposit + 100)
++            return reject();
++        WorldPacket packet(CMSG_AUCTION_SELL_ITEM, 36);
++        packet << auctioneer->GetGUID() << uint32(1)
++               << item->GetGUID() << uint32(item->GetCount())
++               << bid << buyout << uint32(12 * 60);
++        // The complete-stack path moves this item, avoiding stack cloning.
++        // The handler owns validation, deposit deduction and DB transaction.
++        player->GetSession()->HandleAuctionSellItem(packet);
++        // Do not dereference the item after native inventory transfer.
++        ALE::Push(L, true);
++        return 1;
++    }
++
+     int GroupInvite(lua_State* L, Player* player)
+     {
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -821,2 +821,3 @@
++    { "SubmitOwnedAuction", &LuaPlayer::SubmitOwnedAuction },
+     { "GroupInvite", &LuaPlayer::GroupInvite },
+     { "GroupCreate", &LuaPlayer::GroupCreate },

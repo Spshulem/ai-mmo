@@ -21,8 +21,11 @@ import {
 import { completeStructured } from "../llm.ts";
 import { env } from "../env.ts";
 import { pool } from "../db.ts";
-import { translateProgram } from "../playerbot-strategy.ts";
+import { continuousSoulExecutionEnabled, translateProgram } from "../playerbot-strategy.ts";
+import { translateProgramForV2 } from "../playerbot-v2-strategy.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 import { recordSoulActivity } from "../activity.ts";
+import { modelUsageDetail } from "../model-usage.ts";
 
 interface SoulRow extends RowDataPacket {
   id: number;
@@ -95,13 +98,25 @@ soulProgramRoute.post("/current", zValidator("json", SoulProgramRequestSchema), 
     ? JSON.parse(stored.program_json)
     : stored.program_json;
   const program = SoulBehaviorProgramSchema.parse(raw);
+  const dialectCfg = resolveCoreDialect();
+  const v2 = dialectCfg.dialect === "forever" ? translateProgramForV2(program) : undefined;
   return c.json({
     status: "ready",
     soul_id: soul.id,
     soul_name: soul.name,
     program,
     objective_kind: program.objective.kind,
-    strategy_plan: translateProgram(program),
+    strategy_plan: v2 ? v2.strategy_plan : translateProgram(program, continuousSoulExecutionEnabled()),
+    ...(v2
+      ? {
+          v2_plan: {
+            personality: v2.personality,
+            stance_order: v2.stance_order,
+            expected_non_combat_state: v2.expected_non_combat_state,
+            expected_combat_state: v2.expected_combat_state,
+          },
+        }
+      : {}),
     compiled_at: stored.compiled_at,
     trigger: stored.trigger,
     model: stored.model,
@@ -113,6 +128,7 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
   const db = pool();
   const soul = await resolveSoul(req);
   if (!soul) return c.json({ error: "soul not found" }, 404);
+  const dialectCfg = resolveCoreDialect();
 
   const persona = (typeof soul.persona_json === "string"
     ? JSON.parse(soul.persona_json)
@@ -126,15 +142,19 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
   const currentGoal = goalRows[0]?.goal_text ?? soul.primary_goal ?? "live your own life and pursue what your persona wants";
 
   const system = [
-    `You are the planning mind for ${soul.name}, an adventurer in WoW: WotLK who plays the game`,
+    `You are the planning mind for ${soul.name}, an adventurer in ${dialectCfg.gameLabel} who plays the game`,
     `like a real person. You do NOT control them moment-to-moment — instead you compile a BEHAVIOR`,
-    `PROGRAM that a deterministic engine (mod-playerbots) will execute on its own until something`,
+    `PROGRAM that a deterministic engine (${dialectCfg.botEngineLabel}) will execute on its own until something`,
     `meaningful changes.`,
     ``,
     `Produce a program that fits THIS character's persona and goal. Loose leash: record the objective,`,
     `choose which verified strategies to enable/disable, set persona-true aggression and bravery,`,
     `and choose only the supported attacked/low-health reactions. Let the`,
     `engine improvise the rest. Pick strategies and reactions ONLY from the allowed vocabulary.`,
+    `The \"new rpg\" scheduler is runtime-owned, not a personality preference. When the operator`,
+    `enables continuous soul execution, it stays disabled between bounded soul-issued activity leases;`,
+    `otherwise normal Playerbot autonomy is preserved. The model cannot enable or disable it:`,
+    `never include it in either pb_strategies.enable or pb_strategies.disable.`,
     ``,
     `Make dispositions reflect the persona honestly — a timid scholar has low aggression/bravery;`,
     `a reckless mercenary has high. These weights drive how the character reacts when attacked or`,
@@ -191,20 +211,29 @@ soulProgramRoute.post("/", zValidator("json", SoulProgramRequestSchema), async (
     soulId: soul.id,
     summary: `${soul.name} compiled a ${parsed.objective.kind} behavior program.`,
     detail: {
-      model: env.MODEL_CHATTER,
+      ...modelUsageDetail(env.MODEL_CHATTER, tokensIn, tokensOut),
       objective_kind: parsed.objective.kind,
       trigger: req.trigger ?? null,
-      tokens_in: tokensIn ?? 0,
-      tokens_out: tokensOut ?? 0,
     },
   });
 
+  const v2 = dialectCfg.dialect === "forever" ? translateProgramForV2(parsed) : undefined;
   const response: SoulProgramResponse = {
     soul_id: soul.id,
     soul_name: soul.name,
     program: parsed,
     objective_kind: parsed.objective.kind,
-    strategy_plan: translateProgram(parsed),
+    strategy_plan: v2 ? v2.strategy_plan : translateProgram(parsed, continuousSoulExecutionEnabled()),
+    ...(v2
+      ? {
+          v2_plan: {
+            personality: v2.personality,
+            stance_order: v2.stance_order,
+            expected_non_combat_state: v2.expected_non_combat_state,
+            expected_combat_state: v2.expected_combat_state,
+          },
+        }
+      : {}),
     model: env.MODEL_CHATTER,
     tokens_in: tokensIn,
     tokens_out: tokensOut,

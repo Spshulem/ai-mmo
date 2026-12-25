@@ -1,0 +1,315 @@
+AI MMO soul adapter: PlayerbotV2 soul dungeon finder (F7/F8).
+
+- DungeonFinderQueueSouls / DungeonFinderBringSoul (DungeonFinderPlan.h, DungeonFinder.cpp):
+  forms the exact 5-bot unowned party led by the tank, checks the dungeon door for all five,
+  sends the leader through the entrance, and brings the four members into the leader's instance
+  on arrival (and on bounded arrival retries).
+- DungeonFinderStatusOf (LfgBotFill.h, DungeonFinder.cpp): run-only finder status by guid counter
+  so an arrived leader inside the instance reports idle once its initial bring has run.
+- BotGroupBuilder::PickCandidates: explicit leader_low also honors Pool::CheckFreeBot
+  (SoulLease::kQueue exclusion).
+
+diff --git a/src/modules/PlayerbotV2/DungeonFinder.cpp b/src/modules/PlayerbotV2/DungeonFinder.cpp
+index 6b99c0f..41030c0 100644
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -10,6 +10,7 @@
+ #include "Chat.h"
+ #include "DB2Stores.h"
+ #include "Group.h"
++#include "GroupMgr.h"
+ #include "Log.h"
+ #include "Map.h"
+ #include "ObjectAccessor.h"
+@@ -19,6 +20,7 @@
+ #include "Timer.h"
+ #include "World.h"
+ #include "WorldSession.h"
++#include "Bot/BotCommandParser.h"
+ #include "DungeonFinderPlan.h"
+ #include "Fleet/BotPopulationManager.h"
+ #include "Fleet/InstanceEntry.h"
+@@ -49,6 +51,7 @@ namespace
+         WorldLocation door;
+         uint32 sinceMs = 0;
+         std::string name;
++        bool soul = false;               // AI MMO soul party: bring the unowned group bots, never companion fill
+     };
+ 
+     // Where the player stood when the group went in, and which dungeon it was, for `.bot dungeon leave`.
+@@ -145,7 +148,7 @@ namespace
+ 
+     // The player has arrived: each of their bots in the group is brought to them (revived if dead elsewhere, the door checked); the
+     // other real players of the group get a summon they can accept. Returns the bots sent.
+-    uint32 BringGroup(Player* owner, bool summonPlayers, std::string& refused)
++    uint32 BringGroup(Player* owner, bool summonPlayers, bool soul, std::string& refused)
+     {
+         Group* group = owner->GetGroup();
+         if (!group)
+@@ -157,7 +160,14 @@ namespace
+         uint32 brought = 0;
+         for (Player* member : members)
+         {
+-            if (OwnsBot(owner, member))
++            if (soul)
++            {
++                if (std::string const why = DungeonFinderBringSoul(owner, member); why.empty())
++                    ++brought;
++                else
++                    refused += " " + member->GetName() + ": " + why + ".";
++            }
++            else if (OwnsBot(owner, member))
+             {
+                 if (std::string const why = Playerbot::Services::Population().BringToOwner(owner, member, "dungeon finder"); why.empty())
+                     ++brought;
+@@ -267,6 +277,21 @@ bool DungeonFinderQueue(Player* leader, std::string const& what, Playerbot::Role
+     return true;
+ }
+ 
++DungeonFinderState DungeonFinderStatusOf(uint64 guidLow)
++{
++    DungeonFinderState st;
++    st.formSec = kFormMs / IN_MILLISECONDS;
++    if (auto const itr = g_runs.find(guidLow); itr != g_runs.end())
++    {
++        FinderRun const& run = itr->second;
++        st.phase = run.phase == Phase::Forming ? "forming" : run.phase == Phase::Entering ? "entering" : "leaving";
++        st.name = run.name;
++        st.size = run.size;
++        st.waitedSec = getMSTimeDiff(run.sinceMs, getMSTime()) / IN_MILLISECONDS;
++    }
++    return st;
++}
++
+ DungeonFinderState DungeonFinderStatus(Player* player)
+ {
+     DungeonFinderState st;
+@@ -419,13 +444,173 @@ void DungeonFinderTick(uint32 nowMs)
+             continue;
+         }
+         std::string refused;
+-        uint32 const brought = BringGroup(player, run.phase == Phase::Entering, refused);
++        uint32 const brought = BringGroup(player, run.phase == Phase::Entering && !run.soul, run.soul, refused);
+         TC_LOG_INFO("playerbot.v2", "[dungeon_finder] {} arrived on map {} ({}): {} bot(s) brought.{}", player->GetName(), run.map,
+                     run.phase == Phase::Entering ? "in" : "out", brought, refused);
+-        if (!refused.empty())
++        if (!refused.empty() && !run.soul)
+             Tell(player, "Dungeon finder: not every bot could come." + refused);
+         it = g_runs.erase(it);
+     }
+ }
+ 
++std::string DungeonFinderBringSoul(Player* leader, Player* bot)
++{
++    if (!Playerbot::Services::Initialized())
++        return "services not initialized";
++    if (!leader || !bot || leader == bot || !leader->IsInWorld() || !bot->IsInWorld())
++        return "not in the world";
++    if (!leader->GetSession() || !leader->GetSession()->IsBot() || leader->GetSession()->PlayerLogout() ||
++        !bot->GetSession() || !bot->GetSession()->IsBot() || bot->GetSession()->PlayerLogout())
++        return "not an active bot";
++    if (Playerbot::Services::Owners().GetOwner(leader->GetGUID().GetCounter()).account_id != 0 ||
++        Playerbot::Services::Owners().GetOwner(bot->GetGUID().GetCounter()).account_id != 0)
++        return "owned companion";
++    Group* group = leader->GetGroup();
++    if (!group || group != bot->GetGroup() || group->GetLeaderGUID() != leader->GetGUID() ||
++        group->isRaidGroup() || group->isBGGroup() || group->isBFGroup())
++        return "not in the leader's party";
++    Map const* leaderMap = leader->GetMap();
++    if (!leaderMap || !leaderMap->IsDungeon() || leaderMap->IsBattlegroundOrArena() ||
++        !leader->GetInstanceId() || leader->IsBeingTeleported())
++        return "leader is not in the instance";
++    if (std::string const why = StateRefusal(bot); !why.empty())
++        return why;
++    if (bot->IsDuringRemoveFromWorld() || bot->IsFalling() || bot->HasUnitState(UNIT_STATE_JUMPING))
++        return "not safe to teleport";
++    if (bot->GetMapId() == leader->GetMapId() && bot->GetInstanceId() == leader->GetInstanceId())
++        return {};
++    if (TransferAbortParams const denied = Map::PlayerCannotEnter(leader->GetMapId(), bot))
++        return Fleet::TransferAbortName(denied.Reason);
++    return Playerbot::Services::Population().BringToOwner(leader, bot, "soul dungeon finder");
++}
++
++bool DungeonFinderQueueSouls(Player* leader, std::vector<Player*> const& members, uint32 mapId, std::string& msg)
++{
++    if (!Playerbot::Services::Initialized())
++    { msg = "Playerbot services are not initialized."; return false; }
++    auto const& config = Playerbot::Services::Config();
++    if (!config.lfg_finder_enable())
++    { msg = "The dungeon finder is off on this realm (Playerbot.Lfg.Finder.Enable)."; return false; }
++    if (!leader || members.size() != 4)
++    { msg = "Exact five-bot roster (1 leader and 4 members) required."; return false; }
++
++    std::array<Player*, 5> const party = { leader, members[0], members[1], members[2], members[3] };
++    for (size_t i = 0; i < party.size(); ++i)
++    {
++        Player* p = party[i];
++        if (!p || !p->IsInWorld() || p->IsDuringRemoveFromWorld() || !p->GetSession() ||
++            !p->GetSession()->IsBot() || p->GetSession()->PlayerLogout())
++        { msg = "Every member must be an online bot."; return false; }
++        uint64 const id = p->GetGUID().GetCounter();
++        for (size_t j = 0; j < i; ++j)
++            if (party[j]->GetGUID() == p->GetGUID())
++            { msg = "Duplicate member in soul dungeon party."; return false; }
++        if (Playerbot::Services::Owners().GetOwner(id).account_id != 0)
++        { msg = p->GetName() + " is an owned companion."; return false; }
++        if (p->GetTeamId() != leader->GetTeamId())
++        { msg = p->GetName() + " is not on the leader's faction."; return false; }
++        if (g_runs.contains(id))
++        { msg = p->GetName() + " already has a finder run."; return false; }
++        if (std::string const why = StateRefusal(p); !why.empty())
++        { msg = p->GetName() + ": " + why + "."; return false; }
++        if (!p->GetMap() || p->GetMap()->IsDungeon())
++        { msg = p->GetName() + " is already in an instance."; return false; }
++    }
++
++    Group* existing = leader->GetGroup();
++    if (existing)
++    {
++        if (existing->isRaidGroup() || existing->isBGGroup() || existing->isBFGroup() ||
++            existing->GetLeaderGUID() != leader->GetGUID() || existing->GetMembersCount() != 5)
++        { msg = "Leader's existing group is not a 5-member party led by the leader."; return false; }
++        for (Player* m : members)
++            if (m->GetGroup() != existing)
++            { msg = m->GetName() + " is not in the leader's party."; return false; }
++    }
++    else
++    {
++        for (Player* m : members)
++            if (m->GetGroup())
++            { msg = m->GetName() + " is already in a group."; return false; }
++    }
++
++    ListedActivity const* chosen = nullptr;
++    for (ListedActivity const& a : config.lfg_bot_groups_activities())
++    {
++        if (a.map == mapId && a.size <= 5 && FinderDungeonFor(a.activity))
++        {
++            if (chosen)
++            { msg = "Ambiguous finder activity for map " + std::to_string(mapId) + "."; return false; }
++            chosen = &a;
++        }
++    }
++    if (!chosen)
++    { msg = "No 5-player finder dungeon on map " + std::to_string(mapId) + "."; return false; }
++
++    std::string const name = NameOf(*chosen);
++    AreaTriggerTeleport const* door = DoorOf(*chosen);
++    if (!door)
++    { msg = "No entrance of " + name + " is known on this realm."; return false; }
++
++    for (Player* p : party)
++    {
++        if (p->GetLevel() < chosen->levelMin || p->GetLevel() > chosen->levelMax)
++        { msg = p->GetName() + " is outside " + name + "'s level range."; return false; }
++        if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, p))
++        { msg = p->GetName() + " cannot enter " + name + ": " + Fleet::TransferAbortName(denied.Reason) + "."; return false; }
++    }
++
++    Group* group = existing;
++    bool created = false;
++    if (!group)
++    {
++        group = new Group();
++        if (!group->Create(leader))
++        {
++            delete group;
++            msg = "Could not create party for " + leader->GetName() + ".";
++            return false;
++        }
++        sGroupMgr->AddGroup(group);
++        created = true;
++        for (Player* m : members)
++        {
++            if (!group->AddMember(m))
++            {
++                group->Disband();
++                msg = "Could not add " + m->GetName() + " to " + leader->GetName() + "'s party.";
++                return false;
++            }
++        }
++    }
++    for (Player* p : party)
++    {
++        uint8 roleMask = kLfgRoleDamage;
++        switch (Playerbot::BotCommandParser::BotRole(p))
++        {
++            case Playerbot::Role::Tank:   roleMask = kLfgRoleTank; break;
++            case Playerbot::Role::Healer: roleMask = kLfgRoleHealer; break;
++            default:                      roleMask = kLfgRoleDamage; break;
++        }
++        group->SetLfgRoles(p->GetGUID(), roleMask);
++    }
++    group->BroadcastGroupUpdate();
++
++    uint32 const now = getMSTime();
++    FinderRun run{ Phase::Forming, chosen->activity, chosen->map, 5, door->Loc, now, name, true };
++    std::string enterMsg;
++    if (!Enter(leader, run, now, enterMsg))
++    {
++        if (created)
++            group->Disband();
++        msg = enterMsg;
++        return false;
++    }
++    g_runs[leader->GetGUID().GetCounter()] = std::move(run);
++    TC_LOG_INFO("playerbot.v2", "[dungeon_finder] soul party led by {} formed for {} (activity {} map {} entrance loc {} group {})",
++                leader->GetName(), name, chosen->activity, chosen->map, door->ID, group->GetGUID().GetCounter());
++    msg = name;
++    return true;
++}
++
+ } // namespace Playerbot::V2
+diff --git a/src/modules/PlayerbotV2/DungeonFinderPlan.h b/src/modules/PlayerbotV2/DungeonFinderPlan.h
+index e9ed214..bbf79bb 100644
+--- a/src/modules/PlayerbotV2/DungeonFinderPlan.h
++++ b/src/modules/PlayerbotV2/DungeonFinderPlan.h
+@@ -12,6 +12,8 @@
+ #include <string_view>
+ #include <vector>
+ 
++class Player;
++
+ namespace Playerbot::V2
+ {
+ 
+@@ -180,4 +182,13 @@ inline FinderFormAction DecideFinderEnter(uint32 members, uint32 partySize, uint
+     return members > 1 ? FinderFormAction::Enter : FinderFormAction::GiveUp;
+ }
+ 
++// AI MMO soul dungeon finder (patch 0014): forms the exact 5-bot party led by `leader` (if not already that party),
++// sends `leader` through `mapId`'s dungeon door, and brings the four `members` in once `leader` arrives. On success
++// returns true with `msg` set to the dungeon name; on failure returns false with `msg` saying why. World thread.
++bool DungeonFinderQueueSouls(Player* leader, std::vector<Player*> const& members, uint32 mapId, std::string& msg);
++
++// Brings one member of `leader`'s soul-formed 5-bot dungeon party into `leader`'s instance (both online, safe, door
++// checked, group's recent instance pinned to `leader`'s). Empty string = on its way; else why not. World thread.
++std::string DungeonFinderBringSoul(Player* leader, Player* bot);
++
+ } // namespace Playerbot::V2
+diff --git a/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp b/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
+index 593a10d..1ade170 100644
+--- a/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
++++ b/src/modules/PlayerbotV2/Fleet/BotGroupBuilder.cpp
+@@ -117,7 +117,8 @@ std::vector<uint64> BotGroupBuilder::PickCandidates(GroupRequest const& req)
+         if (Player* lp = ObjectAccessor::FindConnectedPlayer(
+                 ObjectGuid::Create<HighGuid::Player>(req.leader_low)))
+         {
+-            if (lp->IsInWorld() && lp->IsAlive() && !lp->GetGroup() &&
++            if (::Playerbot::Pool::CheckFreeBot(lp, req.leader_low) == ::Playerbot::Pool::Verdict::Free &&
++                lp->IsInWorld() && lp->IsAlive() && !lp->GetGroup() &&
+                 !lp->IsInCombat() && !lp->IsDeserter() &&
+                 !lp->InBattleground() && !lp->InBattlegroundQueue(/*ignoreArena*/ false))
+                 picked.push_back(req.leader_low);
+diff --git a/src/modules/PlayerbotV2/LfgBotFill.h b/src/modules/PlayerbotV2/LfgBotFill.h
+index 8bcc69e..0d913f0 100644
+--- a/src/modules/PlayerbotV2/LfgBotFill.h
++++ b/src/modules/PlayerbotV2/LfgBotFill.h
+@@ -58,6 +58,7 @@ struct DungeonFinderState
+     bool canLeave = false;
+ };
+ DungeonFinderState DungeonFinderStatus(Player* player);
++DungeonFinderState DungeonFinderStatusOf(uint64 guidLow);
+ void DungeonFinderTick(uint32 nowMs);
+ 
+ } // namespace Playerbot::V2

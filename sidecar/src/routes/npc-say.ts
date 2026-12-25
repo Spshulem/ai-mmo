@@ -5,6 +5,7 @@ import { NpcSayRequestSchema, type NpcSayResponse } from "../types.ts";
 import { complete } from "../llm.ts";
 import { TtlCache } from "../cache.ts";
 import { env } from "../env.ts";
+import { resolveCoreDialect } from "../core-dialect.ts";
 
 const cache = new TtlCache<NpcSayResponse>(60_000); // 60s
 
@@ -21,7 +22,7 @@ npcSayRoute.post("/", zValidator("json", NpcSayRequestSchema), async (c) => {
   if (cached) return c.json({ ...cached, cached: true });
 
   const system = [
-    `You are ${req.npc_name}, an NPC in World of Warcraft: Wrath of the Lich King.`,
+    `You are ${req.npc_name}, an NPC in ${resolveCoreDialect().gameName}.`,
     req.npc_persona ? `Persona: ${req.npc_persona}` : "",
     `Stay in character. Reply in 1–2 short sentences, period-appropriate fantasy speech.`,
     `Never break the fourth wall. Never mention "AI", "language model", or modern technology.`,
@@ -50,6 +51,7 @@ npcSayRoute.post("/", zValidator("json", NpcSayRequestSchema), async (c) => {
     system,
     user,
     maxTokens: 200,
+    budgetClass: "interactive",
   });
 
   const response: NpcSayResponse = {

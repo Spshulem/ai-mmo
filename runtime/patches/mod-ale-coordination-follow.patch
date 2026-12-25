@@ -1,0 +1,11 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -462,6 +462,7 @@
+     { "SendSoulDirectedChat", &LuaUnit::SendSoulDirectedChat },
+     { "ReadSoulCoordinationContext", &LuaUnit::ReadSoulCoordinationContext },
+     { "IssueSoulCoordinationCommand", &LuaUnit::IssueSoulCoordinationCommand },
++    { "ReadSoulCoordinationFollow", &LuaUnit::ReadSoulCoordinationFollow },
+     { "PerformEmote", &LuaUnit::PerformEmote },
+     { "EmoteState", &LuaUnit::EmoteState },
+     { "CountPctFromCurHealth", &LuaUnit::CountPctFromCurHealth },

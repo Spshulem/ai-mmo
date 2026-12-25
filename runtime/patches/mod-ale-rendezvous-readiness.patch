@@ -1,0 +1,6 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -648,1 +648,2 @@
++    { "ReadRendezvousReadiness", &LuaPlayer::ReadRendezvousReadiness },
+     { "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair },

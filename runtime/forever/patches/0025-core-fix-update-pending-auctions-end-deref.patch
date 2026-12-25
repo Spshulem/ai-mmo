@@ -1,0 +1,27 @@
+--- a/src/server/game/AuctionHouse/AuctionHouseMgr.cpp
++++ b/src/server/game/AuctionHouse/AuctionHouseMgr.cpp
+@@ -734,12 +734,12 @@
+         {
+             // Expire any auctions that we couldn't get a deposit for
+             TC_LOG_WARN("auctionHouse", "Player {} was offline, unable to retrieve deposit!", playerGUID.ToString());
+-            ++itr;
+             CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+             for (PendingAuctionInfo const& pendingAuction : itr->second.Auctions)
+             {
+-                if (AuctionPosting* auction = GetAuctionsById(pendingAuction.AuctionHouseId)->GetAuction(pendingAuction.AuctionId))
+-                    auction->EndTime = GameTime::GetSystemTime();
++                if (AuctionHouseObject* ah = GetAuctionsById(pendingAuction.AuctionHouseId))
++                    if (AuctionPosting* auction = ah->GetAuction(pendingAuction.AuctionId))
++                        auction->EndTime = GameTime::GetSystemTime();
+ 
+                 CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_AUCTION_EXPIRATION);
+                 stmt->setUInt32(0, uint32(GameTime::GetGameTime()));
+@@ -747,7 +747,7 @@
+                 trans->Append(stmt);
+             }
+             CharacterDatabase.CommitTransaction(trans);
+-            _pendingAuctionsByPlayer.erase(playerGUID);
++            itr = _pendingAuctionsByPlayer.erase(itr);
+         }
+     }
+ }

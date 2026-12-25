@@ -1,0 +1,10 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -24,2 +24,3 @@
+ #include "PlayerMethods.h"
++#include "AiMmoCraftCast.h"
+ #include "CreatureMethods.h"
+@@ -645,1 +646,2 @@
++    { "StartCraftRecipe", &LuaPlayer::StartCraftRecipe },
+     { "QuoteCraftRecipe", &LuaPlayer::QuoteCraftRecipe },

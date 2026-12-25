@@ -1,0 +1,132 @@
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/RpgRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/RpgRules.cpp
+@@ -51,6 +51,8 @@
+ #include "Travel/TownNpcIndex.h"
+ #include "ItemTemplate.h"
+ #include "ObjectMgr.h"
++#include "SpellInfo.h"
++#include "SpellMgr.h"
+ #include "SharedDefines.h"
+ #include "UnitDefines.h"
+ 
+@@ -142,8 +144,20 @@
+     return false;
+ }
+ 
+-// BoE gear idle:ah_post_surplus can list: one non-stackable uncommon..epic item
+-// that is not bind-on-pickup, not conjured and not already soulbound.
++bool IsOwnCraftingReagent(BotSnapshotView const& s, uint32 entry)
++{
++    for (uint32 spell_id : s.raw().spellbook.known_recipes)
++    {
++        SpellInfo const* si = sSpellMgr->GetSpellInfo(spell_id, DIFFICULTY_NONE);
++        if (!si) continue;
++        for (size_t i = 0; i < si->Reagent.size(); ++i)
++            if (si->Reagent[i] > 0 && uint32(si->Reagent[i]) == entry)
++                return true;
++    }
++    return false;
++}
++
++// Trade-good stacks and BoE gear idle:ah_post_surplus can list.
+ uint32 AhListableCount(BotSnapshotView const& s)
+ {
+     // Bot auctions are off by default (PlayerbotV2.Economy.BotAuctions): nothing is listable, so no AH errands.
+@@ -151,9 +165,16 @@
+     uint32 n = 0;
+     for (auto const& it : s.raw().inventory.bag_items)
+     {
+-        if (it.guid.IsEmpty() || it.is_quest_item || it.count != 1) continue;
++        if (it.guid.IsEmpty() || it.is_quest_item || it.count == 0) continue;
++        if (it.stats.is_soulbound || it.stats.bonding == 1) continue;
++        if (it.item_class == 7 /*ITEM_CLASS_TRADE_GOODS*/)
++        {
++            if (!IsOwnCraftingReagent(s, it.entry))
++                ++n;
++            continue;
++        }
++        if (it.count != 1) continue;
+         if (it.quality < ITEM_QUALITY_UNCOMMON || it.quality > ITEM_QUALITY_EPIC) continue;
+-        if (it.stats.is_soulbound) continue;
+         ItemTemplate const* tmpl = sObjectMgr->GetItemTemplate(it.entry);
+         if (!tmpl || tmpl->GetMaxStackSize() != 1) continue;
+         if (tmpl->GetBonding() == BIND_ON_ACQUIRE || tmpl->GetBonding() == BIND_QUEST) continue;
+@@ -591,12 +612,78 @@
+     return Approach(s, ai, emit, now_ms);
+ }
+ 
++// ---------- idle:capital_ah_errand ----------
++// A bot already inside a capital or goblin AH town stops by the Auctioneer to
++// list surplus trade goods / BoE gear (or shop as a reseller) without waiting
++// for questless idle phase, while never pulling open-world bots off quests.
++bool CapitalAhErrandGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, uint32 now_ms)
++{
++    if (!s.is_alive() || s.in_combat() || s.is_casting()) return false;
++    if (s.is_stunned() || s.is_rooted()) return false;
++    if (s.in_group()) return false;
++    if (s.is_in_instance() || s.is_in_dungeon() || s.in_battleground()) return false;
++    if (s.on_transport() || Classic::RecoverBeforeWalking(s)) return false;
++    if (!Services::Config().economy_bot_auctions_enabled()) return false;
++    if (s.level() < kAhPostMinLevel || s.gold() < 500) return false;
++
++    float bx, by, bz; s.position(bx, by, bz);
++    auto& idx = TownNpcIndex::Instance();
++    // Already standing in range of an auctioneer: let idle:ah_post_surplus (450) / ah_buy_reagents (445) run.
++    if (idx.CountNear(s.map_id(), bx, by, 10.0f, s.is_alliance(), UNIT_NPC_FLAG_AUCTIONEER) > 0)
++        return false;
++    // Only trigger when already inside a city/town with a friendly auctioneer.
++    if (idx.CountNear(s.map_id(), bx, by, 350.0f, s.is_alliance(), UNIT_NPC_FLAG_AUCTIONEER) == 0)
++        return false;
++
++    auto const& st = ai.rpg();
++    if (st.trip == kTripAh) return !s.is_moving();
++    if (st.phase == 1 && (st.npc_flags & UNIT_NPC_FLAG_AUCTIONEER) != 0) return !s.is_moving();
++    if (st.trip != kTripNone || now_ms < st.next_ah_trip_ms || s.is_moving()) return false;
++
++    const bool has_goods = AhListableCount(s) >= 1;
++    const bool shop_buyer = (s.archetype_econ_profile() == 2 && s.gold() >= 30000);
++    return has_goods || shop_buyer;
++}
++
++bool CapitalAhErrandFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const& grp, BotIntentEmitter& emit, uint32 now_ms)
++{
++    auto& st = ai.rpg();
++    if (st.trip == kTripNone && st.phase == 1 && (st.npc_flags & UNIT_NPC_FLAG_AUCTIONEER) != 0)
++        return Approach(s, ai, emit, now_ms);
++    if (st.trip == kTripNone)
++    {
++        const uint32 wait_min = (s.archetype_econ_profile() == 2) ? 4u : 8u;
++        st.next_ah_trip_ms = now_ms + wait_min * kMin;
++        float bx, by, bz; s.position(bx, by, bz);
++        TownNpc const* ah = TownNpcIndex::Instance().Nearest(s.map_id(), bx, by, bz, UNIT_NPC_FLAG_AUCTIONEER,
++                                                              s.is_alliance(), 350.0f);
++        if (!ah)
++            return false;
++        BeginTrip(s, ai, kTripAh, *ah, now_ms);
++        st.spawn_id = ah->spawn_id; st.entry = ah->entry; st.npc_flags = ah->npc_flags;
++        st.x = ah->x; st.y = ah->y; st.z = ah->z;
++    }
++    return AhTripFire(s, ai, grp, emit, now_ms);
++}
++
+ } // anonymous namespace
+ 
+ void RegisterRpgRules(IdleRuleRegistry& r)
+ {
+     // Built here, on the world thread at module init, before any bot worker ticks.
+     TownNpcIndex::Instance().Initialize();
++
++    // Capital-city AH errand sits directly beneath ah_post_surplus (450) and
++    // ah_buy_reagents (445) so bots already in town walk to the Auctioneer,
++    // post trade goods / BoEs, and return cleanly to open-world activities.
++    {
++        IdleRule rule;
++        rule.name     = "idle:capital_ah_errand";
++        rule.priority = 440;
++        rule.gate     = &CapitalAhErrandGate;
++        rule.fire     = &CapitalAhErrandFire;
++        r.register_rule(std::move(rule));
++    }
+ 
+     // All three sit below every need-driven rule (vendor 500, mail 470-480,
+     // ah 445-460, bank 360-380, homebind 238-240, trainer 228-230, the quest

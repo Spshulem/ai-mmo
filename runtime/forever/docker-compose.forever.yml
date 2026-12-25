@@ -1,0 +1,220 @@
+# Isolated WoW Forever + PlayerbotV2 + AI MMO Soul stack.
+# Uses non-colliding loopback ports so it can coexist alongside the primary
+# AzerothCore stack (3307 / 8787 / 3725 / 8086).
+name: aimmoforever
+
+x-forever-db-env: &forever-db-env
+  TZ: ${TZ:-UTC}
+  DB_HOST: forever-mysql
+  DB_PORT: "3306"
+  DB_USER: ${FOREVER_DB_USER:-trinity}
+  DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+
+services:
+  forever-mysql:
+    container_name: ai-mmo-forever-mysql
+    image: mysql:8.0
+    restart: unless-stopped
+    networks:
+      - forever-net
+    environment:
+      TZ: ${TZ:-UTC}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      DB_USER: ${FOREVER_DB_USER:-trinity}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+    command:
+      - --max-allowed-packet=1G
+      - --skip-log-bin
+      - --innodb-buffer-pool-size=${FOREVER_MYSQL_BUFFER_POOL:-512M}
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - 127.0.0.1:${FOREVER_DB_PORT:-3308}:3306
+    volumes:
+      - forever-mysql-data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  ai-mmo-forever-sidecar:
+    container_name: ai-mmo-forever-sidecar
+    build:
+      context: ../../sidecar
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - forever-net
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      AI_MMO_CORE_DIALECT: "forever"
+      AI_MMO_WORLD_DB: "world"
+      AI_MMO_CHARACTERS_DB: "characters"
+      AI_MMO_AUTH_DB: "auth"
+      AI_MMO_PLAYERBOTS_DB: "playerbot"
+      MYSQL_HOST: forever-mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_DATABASE: ai_mmo
+      SIDECAR_PORT: "8788"
+      SIDECAR_URL: "http://ai-mmo-forever-sidecar:8788"
+      SIDECAR_INTERNAL_TOKEN: ${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}
+      # The unified soul adapter reads these feature switches in the sidecar.
+      AI_MMO_PLAYERBOT_DINGS: ${AI_MMO_PLAYERBOT_DINGS:-0}
+      AI_MMO_PLAYERBOT_PUBLIC_CHAT: ${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}
+      AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: ${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}
+      AI_MMO_ECONOMY_ENABLED: ${ECONOMY_ENABLED:-0}
+      SOUL_AUTHORITY_ALLOW_ALL_MAPPED: ${SOUL_AUTHORITY_ALLOW_ALL_MAPPED:-0}
+      AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS: ${AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS:-}
+      AI_MMO_DAILY_MODEL_BUDGET_USD: ${AI_MMO_DAILY_MODEL_BUDGET_USD:-10.00}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}
+      # soul_interrupts.lua / bot_zone_assist.lua: off on 3.3.5 (00_bootstrap.lua), off here by default.
+      AI_MMO_LEGACY_INTERRUPTS: ${AI_MMO_LEGACY_INTERRUPTS:-0}
+      AI_MMO_LEGACY_PLAYERBOT_ZONE_ASSIST: ${AI_MMO_LEGACY_PLAYERBOT_ZONE_ASSIST:-0}
+      # Soul lease families (docs/ADAPTER_PROTOCOL_V2.md): the same switches the 3.3.5
+      # realm reads; cohorts are soul ids, mapped to Forever characters by soul_playerbot.
+      AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED: ${AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED:-0}
+      AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS: ${AI_MMO_CONTINUOUS_SOUL_EXECUTION_MAX_TICK_MS:-}
+      AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED: ${AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED:-0}
+      AI_MMO_SOUL_GATHERING_ENABLED: ${AI_MMO_SOUL_GATHERING_ENABLED:-0}
+      AI_MMO_SOUL_DUNGEON_ENABLED: ${AI_MMO_SOUL_DUNGEON_ENABLED:-0}
+      AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED: ${AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED:-0}
+      AI_MMO_OWNED_AUCTION_ENABLED: ${AI_MMO_OWNED_AUCTION_ENABLED:-0}
+      AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED: ${AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED:-0}
+      AI_MMO_SOUL_AUCTION_PICKUP_ENABLED: ${AI_MMO_SOUL_AUCTION_PICKUP_ENABLED:-0}
+      AI_MMO_SOUL_AUCTION_COLLECTION_ENABLED: ${AI_MMO_SOUL_AUCTION_COLLECTION_ENABLED:-0}
+      AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED: ${AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED:-0}
+      AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS: ${AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS:-}
+      AI_MMO_SOUL_PVP_ALLIANCE_GUIDS: ${AI_MMO_SOUL_PVP_ALLIANCE_GUIDS:-}
+      AI_MMO_LIVING_WORLD_V3: ${AI_MMO_LIVING_WORLD_V3:-0}
+      AI_MMO_UNTARGETED_SAY_ENABLED: ${AI_MMO_UNTARGETED_SAY_ENABLED:-0}
+      AI_MMO_V3_EXECUTIVE_URL: ${AI_MMO_V3_EXECUTIVE_URL:-}
+      AI_MMO_V3_EXECUTIVE_TOKEN: ${AI_MMO_V3_EXECUTIVE_TOKEN:-}
+      AI_MMO_SOUL_PVP_HORDE_GUIDS: ${AI_MMO_SOUL_PVP_HORDE_GUIDS:-}
+      AI_MMO_DYNAMIC_MEETINGS_ENABLED: ${AI_MMO_DYNAMIC_MEETINGS_ENABLED:-0}
+      AI_MMO_SOUL_FENCE_CLASSES: ${AI_MMO_SOUL_FENCE_CLASSES:-}
+      AI_MMO_PLAYERBOT_PROGRAM_REAPPLY_ON_LOGIN: ${AI_MMO_PLAYERBOT_PROGRAM_REAPPLY_ON_LOGIN:-1}
+      AI_MMO_FIXED_COHORT_SIZE: ${AI_MMO_FIXED_COHORT_SIZE:-}
+      LIVING_WORLD_ENABLED: ${LIVING_WORLD_ENABLED:-0}
+      LIVING_WORLD_NATIVE_EVIDENCE_ENABLED: ${LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:-0}
+      LIVING_WORLD_COHORT: ${LIVING_WORLD_COHORT:-}
+      SOUL_JEV_MODE: ${SOUL_JEV_MODE:-off}
+      SOUL_JEV_SAMPLE_PERCENT: ${SOUL_JEV_SAMPLE_PERCENT:-0}
+      SOUL_JEV_COHORT: ${SOUL_JEV_COHORT:-}
+      # F15 material trade: the trade verifier reads Forever's characters schema (AI_MMO_CHARACTERS_DB); empty here so the
+      # shared .env's 3.3.5 value never applies. The trial's other LIVING_WORLD_MATERIAL_TRADE_* come from .env.
+      LIVING_WORLD_MATERIAL_TRADE_CHARACTERS_SCHEMA: ""
+    ports:
+      - 127.0.0.1:${FOREVER_SIDECAR_PORT:-8788}:8788
+    volumes:
+      - ../../runtime-data:/runtime-data
+    depends_on:
+      forever-mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:8788/healthz');process.exit(r.ok?0:1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  forever-worldserver:
+    container_name: ai-mmo-forever-worldserver
+    build:
+      context: ${FOREVER_SOURCE_DIR:-../../forever-runtime/wow-forever-source/wow-forever-source-0.1.28.2}
+      dockerfile: ${FOREVER_DOCKERFILE_PATH:-Dockerfile.ai-mmo-forever}
+      args:
+        BUILD_JOBS: ${FOREVER_BUILD_JOBS:-4}
+        TOOLS: ${FOREVER_BUILD_TOOLS:-0}
+    image: ai-mmo-forever-trinitycore:local
+    command: ["worldserver"]
+    restart: unless-stopped
+    networks:
+      - forever-net
+    depends_on:
+      forever-mysql:
+        condition: service_healthy
+      ai-mmo-forever-sidecar:
+        condition: service_healthy
+    environment:
+      <<: *forever-db-env
+      PUBLIC_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_LOCAL_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      MMAP_PATHFINDING: ${FOREVER_MMAP_PATHFINDING:-0}
+      CLIENT_BUILD: ${FOREVER_CLIENT_BUILD:-70707}
+      AI_MMO_SIDECAR_URL: "http://ai-mmo-forever-sidecar:8788"
+      AI_MMO_SIDECAR_TOKEN: ${SIDECAR_INTERNAL_TOKEN:?set SIDECAR_INTERNAL_TOKEN in .env}
+      AI_MMO_PLAYERBOT_PUBLIC_CHAT: ${AI_MMO_PLAYERBOT_PUBLIC_CHAT:-0}
+      AI_MMO_PLAYERBOT_OVERNIGHT_CHAT: ${AI_MMO_PLAYERBOT_OVERNIGHT_CHAT:-0}
+      AI_MMO_PLAYERBOT_DINGS: ${AI_MMO_PLAYERBOT_DINGS:-0}
+      # F15 material trade native gates (AiSoulMaterialTrade.cpp), the names the 3.3.5 worldserver reads.
+      LIVING_WORLD_NATIVE_EVIDENCE_ENABLED: ${LIVING_WORLD_NATIVE_EVIDENCE_ENABLED:-0}
+      LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID: ${LIVING_WORLD_MATERIAL_TRADE_TRIAL_ID:-}
+      LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID: ${LIVING_WORLD_MATERIAL_TRADE_SUPPLIER_GUID:-}
+      LIVING_WORLD_MATERIAL_TRADE_RECIPIENT_GUID: ${LIVING_WORLD_MATERIAL_TRADE_RECIPIENT_GUID:-}
+      LIVING_WORLD_MATERIAL_TRADE_ITEM_ID: ${LIVING_WORLD_MATERIAL_TRADE_ITEM_ID:-}
+      AI_MMO_DYNAMIC_MEETINGS_ENABLED: ${AI_MMO_DYNAMIC_MEETINGS_ENABLED:-0}
+      # F13 craft lease: the engine casts only for this exact production trial with native evidence on (3.3.5 StartCraftRecipe).
+      LIVING_WORLD_PRODUCTION_TRIAL_ID: ${LIVING_WORLD_PRODUCTION_TRIAL_ID:-}
+      # F7/F8/F9/F10 dungeon + F12 auction + F18 Warsong PvP + F1-F3 chat authority native gates.
+      AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS: ${AI_MMO_SOUL_AUTHORITY_CHAT_GUIDS:-}
+      AI_MMO_SOUL_DUNGEON_ENABLED: ${AI_MMO_SOUL_DUNGEON_ENABLED:-0}
+      AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED: ${AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED:-0}
+      AI_MMO_SOUL_NATIVE_CONSENT_IPV4: ${AI_MMO_SOUL_NATIVE_CONSENT_IPV4:-}
+      AI_MMO_SOUL_NATIVE_CONSENT_PORT: ${AI_MMO_SOUL_NATIVE_CONSENT_PORT:-8788}
+      AI_MMO_OWNED_AUCTION_ENABLED: ${AI_MMO_OWNED_AUCTION_ENABLED:-0}
+      AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED: ${AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED:-0}
+      AI_MMO_SOUL_AUCTION_PICKUP_ENABLED: ${AI_MMO_SOUL_AUCTION_PICKUP_ENABLED:-0}
+      AI_MMO_SOUL_AUCTION_COLLECTION_ENABLED: ${AI_MMO_SOUL_AUCTION_COLLECTION_ENABLED:-0}
+      AI_MMO_SOUL_PVP_ALLIANCE_GUIDS: ${AI_MMO_SOUL_PVP_ALLIANCE_GUIDS:-}
+      AI_MMO_SOUL_PVP_HORDE_GUIDS: ${AI_MMO_SOUL_PVP_HORDE_GUIDS:-}
+      AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS: ${AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS:-}
+      AI_MMO_FIXED_COHORT_SIZE: ${AI_MMO_FIXED_COHORT_SIZE:-}
+    stdin_open: true
+    tty: true
+    stop_grace_period: 2m
+    ports:
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${FOREVER_WORLD_PORT:-8085}:8085
+    volumes:
+      - ${FOREVER_DATA_DIR:-../../forever-runtime/data}:/opt/trinitycore/data:ro
+      - forever-logs:/opt/trinitycore/logs
+
+  forever-bnetserver:
+    container_name: ai-mmo-forever-bnetserver
+    image: ai-mmo-forever-trinitycore:local
+    pull_policy: never
+    command: ["bnetserver"]
+    restart: unless-stopped
+    networks:
+      - forever-net
+    depends_on:
+      forever-mysql:
+        condition: service_healthy
+      forever-worldserver:
+        condition: service_started
+    environment:
+      <<: *forever-db-env
+      PUBLIC_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_LOCAL_ADDRESS: ${AIMMO_BIND_IP:-127.0.0.1}
+      REALM_NAME: ${FOREVER_REALM_NAME:-Forever Soul}
+    extra_hosts:
+      - "trinity.actual.battle.net:${AIMMO_BIND_IP:-127.0.0.1}"
+    ports:
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${FOREVER_BNET_PORT:-1119}:1119
+      - ${AIMMO_BIND_IP:-127.0.0.1}:${FOREVER_BNET_REST_PORT:-8081}:8081
+    volumes:
+      - ${FOREVER_CERTS_DIR:-../../forever-runtime/certs}:/opt/trinitycore/certs:ro
+      - forever-logs:/opt/trinitycore/logs
+
+networks:
+  forever-net:
+
+volumes:
+  forever-mysql-data:
+  forever-logs:

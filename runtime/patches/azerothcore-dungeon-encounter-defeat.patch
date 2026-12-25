@@ -1,0 +1,12 @@
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -18,1 +18,2 @@
+ #include "AiMmoDungeonEncounterCastNative.h"
++#include "AiMmoDungeonEncounterDefeatNative.h"
+@@ -13975,1 +13976,1 @@
+-void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackType attackType, SpellInfo const* /*spellProto*/, Spell const* /*spell*/ /*= nullptr*/)
++void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackType attackType, SpellInfo const* spellProto, Spell const* spell /*= nullptr*/)
+@@ -13984,1 +13985,2 @@
++    AiMmoDungeonEncounterAuthority::ScopedNativeDefeat soulNativeDefeat(killer, victim, attackType, spellProto, spell);
+     // find player: owner of controlled `this` or `this` itself maybe

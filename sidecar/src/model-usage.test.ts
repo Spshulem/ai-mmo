@@ -1,0 +1,34 @@
+import { describe, expect, test } from "bun:test";
+import { configuredChatModel, modelUsageDetail, SUPPORTED_CHAT_MODELS } from "./model-usage.ts";
+
+describe("model usage accounting", () => {
+  test("prices Luna standard input and output tokens", () => {
+    expect(modelUsageDetail("gpt-5.6-luna", 1_000_000, 1_000_000)).toEqual({
+      model: "gpt-5.6-luna",
+      tokens_in: 1_000_000,
+      tokens_out: 1_000_000,
+      estimated_cost_usd: 1.4,
+      pricing_version: "openai-standard-2026-08-30",
+    });
+  });
+
+  test("keeps unknown model usage visible without inventing a price", () => {
+    expect(modelUsageDetail("custom-model", 12, 4)).toMatchObject({
+      tokens_in: 12,
+      tokens_out: 4,
+      estimated_cost_usd: 0,
+    });
+  });
+
+  test("rejects unpriced configurable chat models at startup", () => {
+    expect(SUPPORTED_CHAT_MODELS).toEqual(["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]);
+    process.env.OPENAI_MODEL_CHATTER = "gpt-5.6-luna-2026-08-30";
+    try {
+      expect(() => configuredChatModel("OPENAI_MODEL_CHATTER", "gpt-5.6-luna")).toThrow(
+        "OPENAI_MODEL_CHATTER must be one of",
+      );
+    } finally {
+      delete process.env.OPENAI_MODEL_CHATTER;
+    }
+  });
+});

@@ -74,7 +74,23 @@ function memoryHarness() {
 }
 
 describe("directed Playerbot conversation", () => {
-  test("writes both turns, recalls them on turn two, gossips from character positions, and reflects", async () => {
+  test("reactive replies use protected capacity but proactive speech stays background", async () => {
+    for (const proactive of [false, true]) {
+      const harness = memoryHarness();
+      let observed: string | undefined;
+      await buildConversation(harness.db, {
+        soul: { id: 7, name: "Example Scout", persona_json: {} },
+        player_guid: 42, player_name: "Testplayer", player_message: "hello",
+        actionMode: "none", speakerDescriptor: "a player", proactive,
+      }, {
+        embed: async () => { throw new Error("background embedding allowance exhausted"); },
+        complete: async (input) => { observed = input.budgetClass; return { say: "hello" }; },
+        enqueueReflection: async () => undefined,
+      });
+      expect(observed).toBe(proactive ? "background" : "interactive");
+    }
+  });
+  test("writes both turns, recalls them on turn two, keeps directed speech private, and reflects", async () => {
     const harness = memoryHarness();
     const prompts: string[] = [];
     const reflections: Array<{ player_guid: number; soul_id: number; max_pairs: number }> = [];
@@ -103,10 +119,14 @@ describe("directed Playerbot conversation", () => {
       ...base,
       player_message: "Remember my blue feather.",
       correlationId: firstCorrelation,
+      commitmentContext: "Historical shared agreement: overdue; outcome unknown.",
     }, runtime);
     await buildConversation(harness.db, { ...base, player_message: "What did I ask you to remember?" }, runtime);
 
     expect(prompts[1]).toContain("Testplayer: Remember my blue feather.");
+    expect(prompts[0]).toContain("Historical shared agreement: overdue; outcome unknown.");
+    expect(prompts[1]).not.toContain("Historical shared agreement");
+    expect(harness.memories.some(row => row.content.includes("Historical shared agreement"))).toBeFalse();
     expect(prompts[1]).toContain("Example Scout: I will remember the blue feather.");
     expect(harness.memories.filter((row) => row.soul_id === 7).map((row) => row.speaker))
       .toEqual(["player", "soul", "player", "soul"]);
@@ -114,10 +134,34 @@ describe("directed Playerbot conversation", () => {
       { player_guid: 42, soul_id: 7, max_pairs: 1 },
       { player_guid: 42, soul_id: 7, max_pairs: 1 },
     ]);
-    expect(harness.gossipQueries[0]).toContain("self_ch.position_x");
-    expect(harness.gossipQueries[0]).toContain("s2_ch.position_x");
-    expect(harness.memories.some((row) => row.soul_id === 9 && row.speaker === "overheard")).toBeTrue();
+    expect(harness.gossipQueries).toEqual([]);
+    expect(harness.memories.some((row) => row.soul_id === 9)).toBeFalse();
     expect(first.correlationId).toBe(firstCorrelation);
     expect(harness.activityCorrelations.slice(0, 2)).toEqual([firstCorrelation, firstCorrelation]);
+  });
+
+  test("places a synthetic player profile in the system prompt without fantasy-only rules", async () => {
+    const harness = memoryHarness();
+    let system = "";
+    const runtime: ConversationRuntime = {
+      embed: async () => [],
+      complete: async (input) => { system = input.system; return { say: "yeah, tank works for me" }; },
+      enqueueReflection: async () => undefined,
+    };
+    await buildConversation(harness.db, {
+      soul: { id: 7, name: "Example Scout", persona_json: { occupation: "scout" } },
+      player_guid: 42, player_name: "Testplayer", player_message: "want to tank?",
+      actionMode: "none", speakerDescriptor: "a synthetic player-character",
+      systemProfile: "Use ordinary modern MMO chat. Preferred role: tank.",
+      nativeActivity: "My plan is level 31; I'm 30 now, with 120 XP gained.",
+      contextLines: [{speaker:'Otherbot',text:'anyone want to group?'}],
+    }, runtime);
+    expect(system).toContain("Use ordinary modern MMO chat. Preferred role: tank.");
+    expect(system).not.toContain("period-appropriate fantasy speech");
+    expect(system).not.toContain('Never mention "AI"');
+    expect(system).toContain('legacy fantasy biography and memories are background');
+    expect(system).toContain('Do not invent spare items');
+    expect(system).toContain("My plan is level 31; I'm 30 now, with 120 XP gained.");
+    expect(system).toContain('only authoritative present-tense objective');
   });
 });

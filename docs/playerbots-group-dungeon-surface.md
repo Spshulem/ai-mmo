@@ -17,6 +17,7 @@ that owns movement, combat, questing, roles, and dungeon mechanics.
 | Invite/form a party | `invite` | The addressed bot invites the real player when Playerbots' safety and group rules permit it. |
 | Fill a five-player party | `lfg 5` | Each command affects only its addressed bot. The adapter selects and contacts at most four eligible mapped nearby bots; Playerbots performs the final 1 tank / 1 healer / 3 damage validation. This is party formation, not a Dungeon Finder submission. |
 | Follow the player | `follow` | Secured by Playerbots `ALLOW_ALL`; the adapter issues it only after verified adapter-join ownership (or GM security), same-group membership, and player leadership. |
+| Hand dungeon lead to the tank | native `Group:SetLeader` | In party chat, the current human leader can say `tank lead`. The adapter requires one verified mapped tank, every member online and together inside the same dungeon instance, no combat, and a 2-5 player non-raid party. It observes the exact native leader change before naming the tank as the `/follow` target. |
 | Leave the party | `leave` | The addressed bot leaves its current group. |
 
 The source anchors are
@@ -36,10 +37,24 @@ world-packet path. The adapter must never synthesize arbitrary bot commands,
 claim a group-state transition before observing it, or substitute an LLM guess
 for Playerbots' class/spec role selection.
 
+Upstream `mod-playerbots` rejects a Dungeon Finder proposal when every member
+is a Playerbot. The reconstruction overlay keeps that guard by default and adds
+an explicit `AI_MMO_ALLOW_BOT_ONLY_LFG=1` autonomous-realm exception. It accepts
+only an exact five-member proposal whose current members are all live
+Playerbots; it does not bypass AzerothCore's compatibility, role assignment,
+proposal, acceptance, teleport, encounter or completion state machines.
+
 The one unavoidable UI boundary is Dungeon Finder submission itself: after the
 party is formed, the human leader selects the dungeon and presses the queue
 button in the 3.3.5a client. The pinned Playerbots packet handlers own bot role
 checks, proposal acceptance, teleport, navigation, combat, and quest behavior.
+
+After every member has entered the dungeon, the human can type `/p tank lead`.
+The native group leader becomes the single verified tank, that tank stops
+following the human, and the other Playerbots re-anchor to it. The human client
+is never automated: target the named tank and use ordinary `/follow Tankname`.
+If the party is split, in combat, outside a dungeon, missing a tank, or has
+ambiguous tanks, no leadership change occurs and party chat reports the reason.
 
 ## Runtime configuration pins
 
@@ -53,11 +68,11 @@ validating that each key exists in the pinned distribution file:
 | `AiPlayerbot.RandomBotGroupNearby` | `1` | Allow nearby random bots to group. |
 | `AiPlayerbot.RandomBotInvitePlayer` | `1` | Allow a random bot to invite a real player. |
 | `AiPlayerbot.InviteChat` | `1` | Enable invitation chat feedback. |
-| `AiPlayerbot.SummonWhenGroup` | `1` | Let grouped bots converge on their player when supported. |
+| `AiPlayerbot.SummonWhenGroup` | `0` | Preserve real travel and Dungeon Finder teleport semantics; never fake party convergence. |
 | `AiPlayerbot.SyncQuestWithPlayer` | `1` | Keep grouped quest behavior aligned with the player. |
 | `AiPlayerbot.ApplyInstanceStrategies` | `1` | Apply Playerbots' deterministic instance strategy set. |
 | `AiPlayerbot.RandomBotJoinLfg` | `1` | Enable the module's random-bot LFG behavior. |
-| `AiPlayerbot.RandomBotSuggestDungeons` | `1` | Allow Playerbots to suggest eligible dungeons. |
+| `AiPlayerbot.RandomBotSuggestDungeons` | `0` | Keep autonomous suggestions from bypassing the grounded group flow. |
 | `AiPlayerbot.EnablePeriodicOnlineOffline` | `0` | Avoid periodic removal of mapped souls during a session. |
 | `AiPlayerbot.DisabledWithoutRealPlayer` | `0` | Keep mapped bots available through player disconnect/reconnect. |
 
@@ -121,3 +136,25 @@ Repeat the observational capture with `--phase queued`, `dungeon`,
 only when every required actor and baseline is expected to be present. The
 result is structured JSON containing each pass, failure, or incomplete gate;
 it does not turn inferred chat intent into proof of an in-game transition.
+
+## Reconnection and abandoned parties
+
+Autonomous random Playerbots no longer send the native canned login/master
+greetings to every returning human. This does not manufacture a replacement
+conversation; soul chat continues to depend on actual chat events and context.
+
+Ordinary parties (including five-player LFG groups) retain a five-minute grace
+period while all human members are offline. Once that period expires, each
+autonomous bot requests a normal native group leave and its ordinary solo AI
+can resume. Any online human preserves the party, even in a different zone.
+Short reconnects reset the grace. Bots defer leaving while a live party member
+is fighting or the bot is dead or teleporting. Raids, battlegrounds, bot-only
+parties, and player-controlled alts are excluded. Unknown member accounts fail
+closed. Restarting the server starts a fresh grace period.
+
+Verification must distinguish an `AI MMO party absence leave requested` log
+from actual persisted departure and resumed activity. Test a short reconnect
+(party retained, no four canned whispers), then an absence longer than five
+minutes (native departures, solo activity), and an online second human (party
+retained). Existing online parties are never dissolved merely because this
+change was deployed.

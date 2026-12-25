@@ -1,0 +1,6 @@
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -636,1 +636,2 @@
++    AiMmoDungeonEncounterAuthority::UpdateApproachMovement(this);
+     UpdateSplineMovement(p_time);

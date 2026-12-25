@@ -1,0 +1,18 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -420,2 +420,3 @@
+         float nearest = 1500.0f;
++        bool pendingKill = false;
+         if (quest)
+@@ -426,2 +427,5 @@
+                 if (entry <= 0 || status.CreatureOrGOCount[index] >= quest->RequiredNpcOrGoCount[index]) continue;
++                // The altitude correction owns kill targets only. Collection,
++                // object and completed-kill stages must reach native quest POIs.
++                pendingKill = true;
+                 // Reuse native spawn discovery only when choosing an owned
+@@ -439,3 +443,3 @@
+-        if (data.pos == WorldPosition())
++        if (data.pos == WorldPosition() && pendingKill)
+         {
+             botAI->rpgInfo.ChangeToIdle();

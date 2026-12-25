@@ -1,0 +1,19 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -223,2 +223,10 @@ PlayerbotAI::PlayerbotAI(Player* bot) : PlayerbotAIBase(),
+     masterOutgoingPacketHandlers.AddHandler(MSG_RAID_READY_CHECK_FINISHED, "ready check finished");
++    // Observe the packet delivered to this bot as well as the legacy mirrored
++    // master stream. Autonomous and role-filled party members do not always
++    // share the human leader as their Playerbots master, but every real group
++    // member receives the native ready-check broadcast. Registering the bot
++    // stream makes each member answer from its own live session.
++    botOutgoingPacketHandlers.AddHandler(MSG_RAID_READY_CHECK, "ready check");
++    botOutgoingPacketHandlers.AddHandler(MSG_RAID_READY_CHECK_FINISHED, "ready check finished");
++
+     masterOutgoingPacketHandlers.AddHandler(SMSG_QUESTGIVER_OFFER_REWARD, "questgiver quest details");
+@@ -1494,2 +1502,3 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
+-            if (packet.GetOpcode() == SMSG_LFG_ROLE_CHECK_UPDATE || packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE)
++            if (packet.GetOpcode() == SMSG_LFG_ROLE_CHECK_UPDATE || packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE ||
++                packet.GetOpcode() == MSG_RAID_READY_CHECK || packet.GetOpcode() == MSG_RAID_READY_CHECK_FINISHED)
+                 SetNextCheckDelay(0);

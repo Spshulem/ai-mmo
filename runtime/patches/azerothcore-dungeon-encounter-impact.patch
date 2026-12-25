@@ -1,0 +1,40 @@
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -18,1 +18,2 @@
+ #include "Unit.h"
++#include "AiMmoDungeonEncounterImpact.h"
+@@ -1010,1 +1011,3 @@
++    if (!AiMmoDungeonEncounterAuthority::AllowsMeleeImpact(attacker, victim) ||
++        (AiMmoDungeonEncounterAuthority::GuardedOwner(attacker) && (damagetype != DIRECT_DAMAGE || spellProto))) return 0;
+     damage = sScriptMgr->DealDamage(attacker, victim, damage, damagetype);
+@@ -2749,1 +2752,3 @@
++    if (AiMmoDungeonEncounterAuthority::GuardedOwner(this) &&
++        (attType != BASE_ATTACK || extra || !AiMmoDungeonEncounterAuthority::AllowsMeleeImpact(this, victim))) return;
+     if (HasUnitFlag(UNIT_FLAG_PACIFIED))
+@@ -8064,2 +8069,3 @@
+ int32 Unit::DealHeal(Unit* healer, Unit* victim, uint32 addhealth)
+ {
++    if (AiMmoDungeonEncounterAuthority::GuardedOwner(healer)) return 0;
+diff --git a/src/server/game/Spells/Spell.cpp b/src/server/game/Spells/Spell.cpp
+--- a/src/server/game/Spells/Spell.cpp
++++ b/src/server/game/Spells/Spell.cpp
+@@ -18,1 +18,2 @@
+ #include "Spell.h"
++#include "AiMmoDungeonEncounterImpact.h"
+@@ -2523,2 +2524,3 @@
+ void Spell::DoAllEffectOnTarget(TargetInfo* target)
+ {
++    if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return;
+@@ -3269,2 +3271,3 @@
+ void Spell::DoAllEffectOnTarget(GOTargetInfo* target)
+ {
++    if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return;
+@@ -3298,2 +3301,3 @@
+ void Spell::DoAllEffectOnTarget(ItemTargetInfo* target)
+ {
++    if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return;
+@@ -5614,2 +5618,3 @@
+ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*param2*/)
+ {
++    if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return SPELL_FAILED_DONT_REPORT;

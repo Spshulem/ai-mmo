@@ -1,0 +1,11 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -59,3 +59,6 @@
+         const Quest* quest = sObjectMgr->GetQuestTemplate(request->quest);
+-        if (!quest || bot->GetQuestStatus(request->quest) != QUEST_STATUS_INCOMPLETE) return false;
++        // A new soul-approved lease may finish an unrewarded quest after
++        // an earlier attempt expired. Recheck the live log, not the snapshot.
++        if (!quest || (bot->GetQuestStatus(request->quest) != QUEST_STATUS_INCOMPLETE &&
++                       bot->GetQuestStatus(request->quest) != QUEST_STATUS_COMPLETE)) return false;
+         bool const alreadySelected = selected && selected->questId == request->quest && selected->commitmentId == request->commitment;

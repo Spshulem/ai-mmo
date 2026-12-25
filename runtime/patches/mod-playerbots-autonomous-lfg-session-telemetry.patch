@@ -1,0 +1,30 @@
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -1400,11 +1400,15 @@
+     uint32 tankCount = 0;
+     uint32 healerCount = 0;
+     uint32 damageCount = 0;
++    uint32 trackedCount = 0;
+-
++
+-    for (Player* player : players)
++    for (auto const& [accountId, session] : sWorldSessionMgr->GetAllSessions())
+     {
++        (void)accountId;
++        Player* player = session ? session->GetPlayer() : nullptr;
+         if (!player || !player->IsInWorld())
+             continue;
++        ++trackedCount;
+-
++
+         lfg::LfgState state = sLFGMgr->GetState(player->GetGUID());
+         switch (state)
+@@ -1433,6 +1437,6 @@
+     LOG_INFO("playerbots",
+              "LFG authoritative state: tracked={} none={} rolecheck={} queued={} proposal={} dungeon={} finished={} "
+              "raid_browser={} active_roles(tank={} healer={} damage={}) catalogs(A={} H={})",
+-             players.size(), noneCount, roleCheckCount, queuedCount, proposalCount, dungeonCount, finishedCount,
++             trackedCount, noneCount, roleCheckCount, queuedCount, proposalCount, dungeonCount, finishedCount,
+              raidBrowserCount, tankCount, healerCount, damageCount, LfgDungeons[TEAM_ALLIANCE].size(),
+              LfgDungeons[TEAM_HORDE].size());

@@ -1,0 +1,77 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -9,5 +9,17 @@
+ #include <mutex>
+ #include <sstream>
+ #include <string>
++#include <unordered_map>
++
++namespace
++{
++struct ObjectiveSnapshot
++{
++    uint32 capturedMs;
++    std::string text;
++};
++std::mutex objectiveSnapshotMutex;
++std::unordered_map<PlayerbotAI const*, ObjectiveSnapshot> objectiveSnapshots;
++}
+
+ #include "AiFactory.h"
+@@ -222,3 +234,7 @@
+ PlayerbotAI::~PlayerbotAI()
+ {
++    {
++        std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
++        objectiveSnapshots.erase(this);
++    }
+     for (uint8 i = 0; i < BOT_STATE_MAX; i++)
+@@ -261,3 +277,35 @@
+         return;
++
++    // Capture before gameplay delay gates, on the owning AI update thread.
++    // Never read the live variant from the remote-command worker thread.
++    bool captureObjective = false;
++    {
++        std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
++        auto found = objectiveSnapshots.find(this);
++        captureObjective = found == objectiveSnapshots.end()
++            ? objectiveSnapshots.size() < 4096
++            : GetMSTimeDiffToNow(found->second.capturedMs) >= 1000;
++    }
++    if (captureObjective && bot->GetMap())
++    {
++        uint32 const captured = getMSTime();
++        auto const* quest = std::get_if<NewRpgInfo::DoQuest>(&rpgInfo.data);
++        bool const target = quest && quest->pos != WorldPosition();
++        std::ostringstream out;
++        out << "format=native-objective-v1 captured_ms=" << captured
++            << " quest_id=" << (quest ? quest->questId : 0)
++            << " objective_index=" << (quest ? quest->objectiveIdx : -1)
++            << " target_set=" << target
++            << " target_distance=" << (target ? bot->GetDistance(quest->pos) : -1.0f)
++            << " moving=" << bot->isMoving()
++            << " in_combat=" << bot->IsInCombat()
++            << " strategy_new_rpg=" << HasStrategy("new rpg", BOT_STATE_NON_COMBAT)
++            << " strategy_follow=" << HasStrategy("follow", BOT_STATE_NON_COMBAT)
++            << " stuck_attempts=" << rpgInfo.stuckAttempts
++            << " summon_on_group=" << sPlayerbotAIConfig.summonWhenGroup;
++        std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
++        if (objectiveSnapshots.size() < 4096 || objectiveSnapshots.count(this))
++            objectiveSnapshots[this] = ObjectiveSnapshot{captured, out.str()};
++    }
+
+     // Handle cheat options (set bot health and power if cheats are enabled)
+@@ -5180,2 +5228,11 @@
++    else if (command == "objective")
++    {
++        std::lock_guard<std::mutex> lock(objectiveSnapshotMutex);
++        auto found = objectiveSnapshots.find(this);
++        if (found == objectiveSnapshots.end())
++            return "format=native-objective-v1 unavailable=1";
++        return found->second.text + " read_ms=" + std::to_string(getMSTime());
++    }
++
+     else if (command == "position")
+     {

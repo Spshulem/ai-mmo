@@ -1,0 +1,63 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -5,3 +5,6 @@
++#include "SpellInfo.h"
++#include "SpellMgr.h"
++#include <list>
+ #include <cmath>
+ #include <cstdlib>
+ #include <chrono>
+@@ -406,6 +409,52 @@
+ bool NewRpgDoQuestAction::DoIncompleteQuest(NewRpgInfo::DoQuest& data)
+ {
+     uint32 questId = data.questId;
++    // Soul-owned survivor rescue uses the native healing mechanic, not kill credit.
++    if (questId == 9283 && !data.commitmentId.empty())
++    {
++        if (!SoulQuestRewardAllowed(questId) || !bot->IsAlive() || bot->IsInCombat() ||
++            bot->IsNonMeleeSpellCast(false)) return false;
++        auto const* quest = sObjectMgr->GetQuestTemplate(questId);
++        auto const& status = bot->getQuestStatusMap().at(questId);
++        if (!quest || quest->RequiredNpcOrGo[0] != 16483 ||
++            status.CreatureOrGOCount[0] >= quest->RequiredNpcOrGoCount[0]) return false;
++        std::vector<uint32> healingSpells;
++        for (auto const& learned : bot->GetSpellMap())
++        {
++            if (learned.second->State == PLAYERSPELL_REMOVED || !learned.second->Active) continue;
++            auto const* spell = sSpellMgr->GetSpellInfo(learned.first);
++            // Same Gift of the Naaru family flag consumed by npc_draenei_survivor.
++            if (spell && !spell->IsPassive() && spell->IsPositive() &&
++                (spell->SpellFamilyFlags[2] & 0x80000000u))
++                healingSpells.push_back(learned.first);
++        }
++        if (healingSpells.empty()) return false;
++        std::list<Creature*> survivors;
++        bot->GetCreatureListWithEntryInGrid(survivors, 16483, 80.0f);
++        Creature* target = nullptr;
++        float nearest = 80.0f;
++        for (auto* survivor : survivors)
++        {
++            // The quest script deliberately sets its injured NPC's combat flag.
++            // Irradiation identifies an unrescued survivor; stun marks a rescue in flight.
++            if (!survivor || !survivor->IsAlive() || !survivor->IsFriendlyTo(bot) ||
++                !survivor->HasAura(35046) || survivor->HasAura(28630) ||
++                !bot->InSamePhase(survivor)) continue;
++            float const distance = bot->GetDistance(survivor);
++            if (distance >= nearest) continue;
++            nearest = distance; target = survivor;
++        }
++        if (target)
++        {
++            if (nearest > 15.0f || !bot->IsWithinLOSInMap(target))
++                return MoveWorldObjectTo(target->GetGUID());
++            for (uint32 spell : healingSpells)
++                if (botAI->CanCastSpell(spell, target, true))
++                    return botAI->CastSpell(spell, target);
++            return false;
++        }
++        // No nearby survivor: retain the existing bounded spawn-travel path.
++    }
+     if (data.pos != WorldPosition())
+     {
+         /// @TODO: extract to a new function

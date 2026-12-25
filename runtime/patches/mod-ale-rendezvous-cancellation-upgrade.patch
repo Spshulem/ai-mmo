@@ -1,0 +1,7 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -650,2 +650,3 @@
+     { "ReadRendezvousPair", &LuaPlayer::ReadRendezvousPair },
++    { "CancelRendezvousPair", &LuaPlayer::CancelRendezvousPair },
+     { "StartMaterialTrade", &LuaPlayer::StartMaterialTrade },

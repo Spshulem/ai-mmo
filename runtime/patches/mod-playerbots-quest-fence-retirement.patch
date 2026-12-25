@@ -1,0 +1,16 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -58,6 +58,12 @@
+         if (owned && botAI->questActivity.Active(now, botAI->QuestActivityEligible(),
+             owned->questId, bot->GetGroup() ? bot->GetGroup()->GetGUID().GetCounter() : 0,
+             owned->commitmentId)) return false;
++        // Expiry fencing must release the exact retired objective, not only
++        // disable its strategy. A stale owner otherwise blocks other activities
++        // indefinitely until another quest happens to replace it.
++        if (owned && botAI->questActivity.RetireExpired(now, owned->questId,
++            bot->GetGroup() ? bot->GetGroup()->GetGUID().GetCounter() : 0, owned->commitmentId))
++            botAI->rpgInfo.ChangeToIdle();
+         if (botAI->HasStrategy("new rpg", BOT_STATE_NON_COMBAT))
+             botAI->ChangeStrategy("-new rpg", BOT_STATE_NON_COMBAT);
+         return true;

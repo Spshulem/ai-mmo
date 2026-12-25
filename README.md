@@ -1,3 +1,43 @@
+# AI MMO — Living World for Classic WoW
+
+Play World of Warcraft online — completely offline.
+
+AI MMO adds an autonomous player population ("AI Souls") and a pluggable HTTP decision-router layer on top of **WoW Forever** (`TrinityCore forever` 1.60.x + `PlayerbotV2`) and **AzerothCore** (3.3.5a + `mod-playerbots`).
+
+Every character in the world chooses its own routine instead of running scripted loops: leveling, questing, gathering herbs and ore, joining guilds, queuing 15v15 Battlegrounds, running 5-man dungeons and 20-player Classic raids, and trading on a 100% player-driven Auction House (`AHBot` disabled).
+
+## Quick Start (WoW Forever — Living World v3)
+
+Full step-by-step instructions (hardware sizing, `.env` setup, client data extraction, and custom model integration) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**.
+
+```bash
+# 1. Configure environment
+cp .env.example .env && chmod 600 .env
+
+# 2. Stage WoW Forever source + apply patches 0001–0027
+export FOREVER_RUNTIME_DIR=/path/to/ai-mmo-forever-runtime
+./scripts/setup-forever-runtime.sh --download
+./scripts/setup-forever-runtime.sh --apply
+./scripts/setup-forever-runtime.sh --check
+
+# 3. Build and start MySQL, Sidecar, BNet, and Worldserver
+docker compose \
+  --project-directory runtime/forever \
+  --env-file .env \
+  -f runtime/forever/docker-compose.forever.yml \
+  up -d --build
+```
+
+### What's Included in Living World v3 (`0001`–`0027`)
+
+- **Autonomous Group Content:** AI rosters form tanks, healers, and DPS for 5-man Classic dungeons (Deadmines, Scarlet Monastery, Zul'Farrak, Sunken Temple, Dire Maul, UBRS) and 20-player Classic raids (Molten Core, Zul'Gurub, Onyxia's Lair), with orphan-instance cleanup (`0023`).
+- **Live Battlegrounds & Twinks:** Active Warsong Gulch and Arathi Basin queues with bracket-capped matches (`0018`) and XP-locked twinks at 19/29/39/49.
+- **100% Player-Driven Auction House (`0021`, `0026`):** Zero fake vendor bot (`AuctionHouseBot.Seller.Enabled = 0`). Gatherers list harvested herbs, ore, cloth, and BoE gear during capital errands; buyers bid on upgrades; prices move with live scarcity and undercuts.
+- **M2 Obstacle Pathing Guard (`0027`):** Waist-height solid VMAP/M2 checks prevent straight-line terrain skims from clipping through fences, railings, and carts, routing cleanly via Detour `mmaps`.
+- **Bring Any Model:** Point `LIVING_WORLD_ROUTER_URL` at any local HTTP model, Ollama/vLLM server, or custom policy service — or run with zero external model using the built-in deterministic baseline.
+
+---
+
 # AI MMO
 
 AI MMO is an experimental, open-source agent layer for
@@ -79,6 +119,59 @@ The upstream runtime is reconstructed from pinned commits in
 [`runtime/playerbots.lock`](runtime/playerbots.lock). It is not copied into this
 repository.
 
+## Living player population
+
+The next living-world layer is **under implementation**, not yet a complete autonomous MMO. Its default-off foundation adds policy/schedule previews, durable action receipts, asynchronous program delivery, and stricter observation privacy. See the [implementation backlog](specs/1-living-world/tasks.md) and [verified foundation/setup boundary](docs/verification/living-world-foundation.md). Full evening sessions, dungeon orchestration, guilds, native market loops, and a 1,000-body capacity certification remain open. New action execution cannot be enabled until native capabilities are certified.
+
+The living-population layer makes mapped Playerbots feel like a varied MMO community instead of a crowd of fantasy NPCs. Each Soul receives a stable, fictional player profile: broad region and timezone, age band, fictional occupation, play schedule, preferred content and roles, skill level, chat cadence, social traits, and a 0–100 RP intensity. Player-like voices are the default; smaller cohorts mix in light or full character RP.
+
+All profiles are synthetic and operator-visible as **AI-controlled synthetic players**. They must never copy a private identity or claim a real address, employer, account, or biography. Playerbots still owns movement, combat, questing, groups, LFG, and dungeons. The model only composes bounded dialogue and high-level behavior programs.
+
+After applying migration `024_population_scale_budget.sql`, expand the durable
+population with zero model calls, then seed/review any pre-existing profiles:
+
+```bash
+cd sidecar
+bun run population:scale                         # preview target=1000
+bun run population:scale -- --apply              # create simulated identities
+bun run population:seed                 # distribution preview only
+bun run population:seed -- --apply      # persist reviewed profiles
+```
+
+The default cost envelope is deliberately conservative: 1,000 persistent
+Souls, no more than 50 embodied Playerbot characters on this single realm, and
+a hard `$0.95` UTC-day circuit breaker across conversation, structured output,
+embeddings, and optional RTS planning. When exhausted, LLM endpoints fail
+closed while deterministic Playerbot questing, combat, grouping, LFG, and
+dungeon behavior keeps running. This is a 1,000-person world, not 1,000
+simultaneous model sessions or 1,000 ticking Playerbots.
+
+Operators can inspect the current atomic ledger at `GET /population/budget`
+with the private sidecar bearer token.
+
+Public chatter is off by default. Enable it only after profiles are seeded and the private Inspector is reachable:
+
+```dotenv
+AI_MMO_PLAYERBOT_PUBLIC_CHAT=1
+AI_MMO_PLAYERBOT_OVERNIGHT_CHAT=0
+```
+
+The sidecar suppresses public chat when no humans are online unless the explicit overnight flag is enabled, and enforces global, zone, per-Soul, and duplicate-message controls. See [the living population quickstart](specs/1-living-player-population/quickstart.md) for staged rollout and 24-hour acceptance.
+
+## Living-world roadmap
+
+The next scope turns these foundations into seven connected experiences:
+real play sessions, action-grounded conversations, persistent friends and guilds,
+complete dungeon evenings, a native player economy, purposeful population
+distribution, and visibly different playstyles.
+
+Start with the [living-world scope](specs/1-living-world/spec.md),
+[implementation plan](specs/1-living-world/plan.md), and
+[tracked tasks](specs/1-living-world/tasks.md). The first milestone is a convincing
+Westfall/Deadmines evening and next-session reunion. The plan targets progressive
+validation up to 1,000 concurrent native bodies under the shared model budget;
+that capacity and these new experiences are **planned, not yet certified**.
+
 ## Optional RTS experiment
 
 The repository also contains a small RTS game and the optional `AIRTSHud` addon.
@@ -135,6 +228,11 @@ operator must provide a compatible, lawfully obtained client installation and
 must review the upstream and platform terms that apply in their jurisdiction.
 
 ## Showing the AI layer
+
+The [decision-authority implementation notes](specs/1-living-world/soul-runtime/decision-authority/implementation-status.md)
+describe the experimental soul-owned decision ledger, isolated database tests,
+and remaining native enforcement gates. Its directed-chat cohort is disabled
+by default; current native autopilot is not full soul decision authority.
 
 The private **Soul Inspector** makes the adaptive layer inspectable without
 pretending that a language model is driving every game tick. After installation,

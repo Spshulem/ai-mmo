@@ -1,0 +1,43 @@
+diff --git a/src/Ai/World/Rpg/NewRpgInfo.h b/src/Ai/World/Rpg/NewRpgInfo.h
+--- a/src/Ai/World/Rpg/NewRpgInfo.h
++++ b/src/Ai/World/Rpg/NewRpgInfo.h
+@@ -51,3 +51,4 @@
+         WorldPosition pos{};
+         uint32 lastReachPOI{0};
++        uint32 creditAtArrival{0};
+     };
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -398,4 +398,15 @@
+     if (!data.lastReachPOI)
+     {
++        // Historical credit is not progress during this visit. Reset the
++        // baseline whenever a new POI is reached, including revisits.
++        auto const& status = bot->getQuestStatusMap().at(questId);
++        int32 const objective = data.objectiveIdx;
++        data.creditAtArrival = 0;
++        if (objective >= 0 && objective < QUEST_OBJECTIVES_COUNT)
++            data.creditAtArrival = status.CreatureOrGOCount[objective];
++        else if (objective >= QUEST_OBJECTIVES_COUNT &&
++                 objective < QUEST_OBJECTIVES_COUNT + QUEST_ITEM_OBJECTIVES_COUNT)
++            data.creditAtArrival = status.ItemCount[objective - QUEST_OBJECTIVES_COUNT];
++
+         data.lastReachPOI = getMSTime();
+         return true;
+@@ -411,11 +422,11 @@
+-        if (currentObjective < QUEST_OBJECTIVES_COUNT)
++        if (currentObjective >= 0 && currentObjective < QUEST_OBJECTIVES_COUNT)
+         {
+-            if (q_status.CreatureOrGOCount[currentObjective] != 0 && quest->RequiredNpcOrGoCount[currentObjective])
++            if (q_status.CreatureOrGOCount[currentObjective] > data.creditAtArrival && quest->RequiredNpcOrGoCount[currentObjective])
+                 hasProgression = true;
+         }
+-        else if (currentObjective < QUEST_OBJECTIVES_COUNT + QUEST_ITEM_OBJECTIVES_COUNT)
++        else if (currentObjective >= QUEST_OBJECTIVES_COUNT && currentObjective < QUEST_OBJECTIVES_COUNT + QUEST_ITEM_OBJECTIVES_COUNT)
+         {
+-            if (q_status.ItemCount[currentObjective - QUEST_OBJECTIVES_COUNT] != 0 &&
++            if (q_status.ItemCount[currentObjective - QUEST_OBJECTIVES_COUNT] > data.creditAtArrival &&
+                 quest->RequiredItemCount[currentObjective - QUEST_OBJECTIVES_COUNT])
+                 hasProgression = true;
+         }

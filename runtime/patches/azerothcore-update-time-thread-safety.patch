@@ -1,0 +1,90 @@
+diff --git a/src/server/game/Time/UpdateTime.cpp b/src/server/game/Time/UpdateTime.cpp
+--- a/src/server/game/Time/UpdateTime.cpp
++++ b/src/server/game/Time/UpdateTime.cpp
+@@ -22,6 +22,14 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <iterator>
++#include <mutex>
++
++namespace
++{
++// Playerbots are updated by map workers. Their load gates and objective
++// snapshots therefore read the world tick history concurrently with writes.
++std::recursive_mutex updateTimeMutex;
++}
+
+ // create instance
+ WorldUpdateTime sWorldUpdateTime;
+@@ -40,11 +48,14 @@ UpdateTime::UpdateTime()
+
+ uint32 UpdateTime::GetAverageUpdateTime() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
+     return _averageUpdateTime;
+ }
+
+ uint32 UpdateTime::GetTimeWeightedAverageUpdateTime() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
++
+     uint32 sum = 0, weightsum = 0;
+
+     for (uint32 diff : _updateTimeDataTable)
+@@ -61,26 +72,32 @@ uint32 UpdateTime::GetTimeWeightedAverageUpdateTime() const
+
+ uint32 UpdateTime::GetMaxUpdateTime() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
+     return _maxUpdateTime;
+ }
+
+ uint32 UpdateTime::GetMaxUpdateTimeOfCurrentTable() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
+     return std::max(_maxUpdateTimeOfCurrentTable, _maxUpdateTimeOfLastTable);
+ }
+
+ uint32 UpdateTime::GetLastUpdateTime() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
+     return _updateTimeDataTable[_updateTimeTableIndex != 0 ? _updateTimeTableIndex - 1 : _updateTimeDataTable.size() - 1];
+ }
+
+ uint32 UpdateTime::GetDatasetSize() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
+     return _updateTimeDataTable[_updateTimeDataTable.size() - 1] == 0 ? _updateTimeTableIndex : _orderedUpdateTimeDataTable.size();
+ }
+
+ uint32 UpdateTime::GetPercentile(uint8 p)
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
++
+     if (_needsReorder)
+         SortUpdateTimeDataTable();
+
+@@ -101,6 +118,8 @@ uint32 UpdateTime::GetPercentile(uint8 p)
+
+ void UpdateTime::UpdateWithDiff(uint32 diff)
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
++
+     _needsReorder = true;
+     _totalUpdateTime = _totalUpdateTime - _updateTimeDataTable[_updateTimeTableIndex] + diff;
+     _updateTimeDataTable[_updateTimeTableIndex] = diff;
+@@ -125,11 +144,14 @@ void UpdateTime::UpdateWithDiff(uint32 diff)
+ }
+
+ void UpdateTime::RecordUpdateTimeReset()
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
+     _recordedTime = GetTimeMS();
+ }
+
+ void UpdateTime::SortUpdateTimeDataTable()
+ {
++    std::lock_guard<std::recursive_mutex> lock(updateTimeMutex);
++
+     if (!_needsReorder)
+         return;

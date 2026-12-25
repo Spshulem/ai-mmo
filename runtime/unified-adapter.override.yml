@@ -1,0 +1,11 @@
+# Unified soul adapter (docs/UNIFIED_SOUL_ADAPTER.md) on the 3.3.5 realm.
+# The adapter owns the NPC-soul features and the player economy; this realm's own
+# scripts keep bot chat, party control (soul authority), programs, observation,
+# public chat, social whispers, and population.
+services:
+  ac-worldserver:
+    environment:
+      AI_MMO_ADAPTER_FEATURES: "${AI_MMO_ADAPTER_FEATURES:-presence,world_events,npc_chat,trade,chatter,decide,jobs,economy}"
+  ai-mmo-sidecar:
+    environment:
+      AI_MMO_ECONOMY_ENABLED: "${ECONOMY_ENABLED:-0}"

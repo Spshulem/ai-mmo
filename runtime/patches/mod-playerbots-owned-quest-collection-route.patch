@@ -1,0 +1,34 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -3,3 +3,5 @@
++#include "AiMmoOwnedQuestTarget.h"
++#include "LootValues.h"
+ #include <cmath>
+ #include <cstdlib>
+ #include <chrono>
+@@ -441,2 +443,24 @@
++    // Owned collection objectives route to a real item-source spawn, not a
++    // weighted 2D POI whose projected height can be a cave roof or upper floor.
++    if (data.pos == WorldPosition() && !data.commitmentId.empty())
++    {
++        auto const* quest = sObjectMgr->GetQuestTemplate(questId);
++        auto const& status = bot->getQuestStatusMap().at(questId);
++        float nearest = 1500.0f;
++        if (quest)
++            for (auto const* spawn : WorldPosition(bot).getGameObjectsNear(1500.0f))
++            {
++                if (!spawn || spawn->mapid != bot->GetMapId() || !(spawn->phaseMask & bot->GetPhaseMask())) continue;
++                auto const* loot = DropMapValue::GetLootTemplate(
++                    ObjectGuid::Create<HighGuid::GameObject>(spawn->id, uint32(1)), LOOT_CORPSE);
++                int const objective = AiMmoOwnedQuestTarget::CollectionIndex(*quest, status, loot);
++                if (objective < 0) continue;
++                WorldPosition position(spawn->mapid, spawn->posX, spawn->posY, spawn->posZ);
++                float const distance = bot->GetDistance(position);
++                if (distance >= nearest) continue;
++                nearest = distance; data.pos = position; data.objectiveIdx = objective;
++                data.lastReachPOI = 0;
++            }
++    }
+     // An attributed kill objective needs a real spawn altitude. Projecting a
+     // 2D quest polygon from MAX_HEIGHT puts cave objectives on the roof.

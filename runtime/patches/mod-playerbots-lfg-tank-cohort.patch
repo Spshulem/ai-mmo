@@ -1,0 +1,10 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -174,4 +174,4 @@
+-    // roles are intro-locked death knights. Convert a stable 1/16 cohort of
++    // roles are intro-locked death knights. Convert a stable 1/4 cohort of
+     // dungeon-eligible tank classes through ordinary Playerbot PvE templates.
+     // This runs once in practice because the resulting bot is already a tank;
+-    // humans, non-random characters, and the other 15/16 remain untouched.
++    // humans, non-random characters, and the other 3/4 remain untouched.

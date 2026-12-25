@@ -1,0 +1,14 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4921,6 +4921,10 @@ bool PlayerbotAI::QuestActivityEligible()
+         bot->InBattleground() || bot->InBattlegroundQueue() || HasRealPlayerMaster() ||
+         !WorldPosition(bot).isOverworld()) return false;
+     Group* group = bot->GetGroup();
++    // A continuous-soul lease may temporarily activate one otherwise-idle
++    // solo bot. Group commitments retain the exact two-member allowlist.
++    if (!group) return std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED") &&
++        std::string(std::getenv("AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED")) == "1";
+     if (!group || group->GetMembersCount() != 2 || group->isRaidGroup() || group->isLFGGroup() ||
+         group->isBGGroup() || group->isBFGroup() ||
+         sLFGMgr->GetState(group->GetGUID()) != lfg::LFG_STATE_NONE) return false;

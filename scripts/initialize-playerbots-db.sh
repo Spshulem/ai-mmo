@@ -101,13 +101,13 @@ container_running() {
 
 mysql_server_query() {
   docker exec -e MYSQL_PWD="$MYSQL_ROOT_PW" "$DB_CONTAINER" \
-    mysql -uroot --batch --skip-column-names --execute="$1"
+    mysql --default-character-set=utf8mb4 -uroot --batch --skip-column-names --execute="$1"
 }
 
 mysql_db_query() {
   local db="$1" sql="$2"
   docker exec -e MYSQL_PWD="$MYSQL_ROOT_PW" "$DB_CONTAINER" \
-    mysql -uroot --batch --skip-column-names --database="$db" --execute="$sql"
+    mysql --default-character-set=utf8mb4 -uroot --batch --skip-column-names --database="$db" --execute="$sql"
 }
 
 wait_for_database() {
@@ -209,7 +209,7 @@ import_directory() {
     [ -f "$file" ] || continue
     echo "    -> $db/$(basename "$file")"
     docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PW" "$DB_CONTAINER" \
-      mysql -uroot --database="$db" < "$file"
+      mysql --default-character-set=utf8mb4 -uroot --database="$db" < "$file"
     if [ "$record" = "yes" ]; then
       record_file "$db" "$file" "$state"
     fi
@@ -369,14 +369,24 @@ ai_mmo_ready() {
   table_exists ai_mmo schema_migration || return 1
   table_exists ai_mmo soul_activity_event || return 1
   table_exists ai_mmo demo_acceptance_evidence || return 1
-  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '021_soul_activity.sql';")" = "1" ] || return 1
+  table_exists ai_mmo soul_player_profile || return 1
+  table_exists ai_mmo soul_population_state || return 1
+  table_exists ai_mmo soul_public_chat_state || return 1
+  table_exists ai_mmo soul_public_chat_delivery || return 1
+  table_exists ai_mmo soul_public_chat_message || return 1
+  table_exists ai_mmo model_budget_daily || return 1
+  table_exists ai_mmo soul_activity_execution_lease || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '024_population_scale_budget.sql';")" = "1" ] || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '026_soul_duel_commitments.sql';")" = "1" ] || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '041_continuous_soul_execution_leases.sql';")" = "1" ] || return 1
+  [ "$(mysql_db_query ai_mmo "SELECT COUNT(*) FROM schema_migration WHERE filename = '042_continuous_soul_runtime_indexes.sql';")" = "1" ] || return 1
 }
 
 ensure_ai_mmo() {
   echo "==> applying/verifying ordered ai_mmo migrations"
   DB_CONTAINER="$DB_CONTAINER" MYSQL_ROOT_PW="$MYSQL_ROOT_PW" \
     "$PROJECT_ROOT/scripts/apply-ai-mmo-migrations.sh"
-  ai_mmo_ready || die "ordered migration runner returned without schema revision 021"
+  ai_mmo_ready || die "ordered migration runner returned without the required AI MMO schema"
 }
 
 print_dry_run() {

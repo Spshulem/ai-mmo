@@ -1,0 +1,44 @@
+diff --git a/src/server/game/Spells/Spell.h b/src/server/game/Spells/Spell.h
+--- a/src/server/game/Spells/Spell.h
++++ b/src/server/game/Spells/Spell.h
+@@ -469,1 +469,7 @@
++    bool BindSoulDungeonCastAction(std::string const& id)
++    {
++        if (!m_soulDungeonCastAction.empty() || m_spellState != SPELL_STATE_NULL || id.empty()) return false;
++        m_soulDungeonCastAction = id; return true;
++    }
++    std::string const& GetSoulDungeonCastAction() const { return m_soulDungeonCastAction; }
+     std::shared_ptr<AiMmoSpellCompletion const> ObserveAiMmoCompletion()
+@@ -798,1 +798,2 @@
+     std::shared_ptr<AiMmoSpellCompletion> m_aiMmoCompletion;
++    std::string m_soulDungeonCastAction;
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -18,1 +18,2 @@
+ #include "AiMmoDungeonEncounterImpact.h"
++#include "AiMmoDungeonEncounterCastNative.h"
+@@ -504,1 +504,2 @@
++    AiMmoDungeonEncounterAuthority::UpdateCastAction(this);
+     sScriptMgr->OnUnitUpdate(this, p_time);
+@@ -1010,2 +1010,1 @@
+-    if (!AiMmoDungeonEncounterAuthority::AllowsMeleeImpact(attacker, victim) ||
+-        (AiMmoDungeonEncounterAuthority::GuardedOwner(attacker) && (damagetype != DIRECT_DAMAGE || spellProto))) return 0;
++    if (!AiMmoDungeonEncounterAuthority::AllowsEncounterDamage(attacker, victim, damagetype, spellProto)) return 0;
+@@ -8064,1 +8064,1 @@
+-    if (AiMmoDungeonEncounterAuthority::GuardedOwner(healer)) return 0;
++    if (!AiMmoDungeonEncounterAuthority::AllowsEncounterHeal(healer, victim)) return 0;
+diff --git a/src/server/game/Spells/Spell.cpp b/src/server/game/Spells/Spell.cpp
+--- a/src/server/game/Spells/Spell.cpp
++++ b/src/server/game/Spells/Spell.cpp
+@@ -18,1 +18,2 @@
+ #include "AiMmoDungeonEncounterImpact.h"
++#include "AiMmoDungeonEncounterSpell.h"
+@@ -2523,1 +2523,2 @@
+-    if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return;
++    AiMmoDungeonEncounterAuthority::ScopedCastImpact soulCastImpact(m_caster, m_spellInfo, m_soulDungeonCastAction, target ? target->targetGUID.GetRawValue() : 0);
++    if (!soulCastImpact.allowed) return;
+@@ -5614,1 +5614,2 @@
+-    if (AiMmoDungeonEncounterAuthority::GuardedOwner(m_caster)) return SPELL_FAILED_DONT_REPORT;
++    if (!AiMmoDungeonEncounterAuthority::AllowsSpellCast(m_caster, m_spellInfo, m_soulDungeonCastAction, m_targets.GetUnitTargetGUID().GetRawValue()) ||
++        (AiMmoDungeonEncounterAuthority::EncounterSpellOwner(m_caster) && IsTriggered())) return SPELL_FAILED_DONT_REPORT;

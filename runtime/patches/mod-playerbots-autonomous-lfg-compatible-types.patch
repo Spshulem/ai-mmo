@@ -1,0 +1,23 @@
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -1327,7 +1327,10 @@ void RandomPlayerbotMgr::CheckLfgQueue()
+     // An autonomous realm may have no human already in LFG. In that state the
+     // old queue-derived catalog is empty, so every bot's LfgJoinAction returns
+     // before it can become the first queued participant. Seed both faction
+-    // catalogs from AzerothCore's authoritative DBC store. LfgJoinAction still
++    // catalogs from AzerothCore's authoritative DBC store. Only ordinary and
++    // heroic dungeon entries are compatible in one request: random entries
++    // must be selected alone, while raid entries cannot mix with dungeons.
++    // LfgJoinAction still
+     // applies native type, level, group, teleport, death, PvP and instance
+     // eligibility checks before it sends an ordinary CMSG_LFG_JOIN packet.
+     for (uint32 i = 0; i < sLFGDungeonStore.GetNumRows(); ++i)
+@@ -1336,6 +1338,5 @@ void RandomPlayerbotMgr::CheckLfgQueue()
+         if (!dungeon)
+             continue;
+-        if (dungeon->TypeID != lfg::LFG_TYPE_RANDOM && dungeon->TypeID != lfg::LFG_TYPE_DUNGEON &&
+-            dungeon->TypeID != lfg::LFG_TYPE_HEROIC && dungeon->TypeID != lfg::LFG_TYPE_RAID)
++        if (dungeon->TypeID != lfg::LFG_TYPE_DUNGEON && dungeon->TypeID != lfg::LFG_TYPE_HEROIC)
+             continue;
+         LfgDungeons[TEAM_ALLIANCE].push_back(dungeon->ID);

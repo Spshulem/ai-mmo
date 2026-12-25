@@ -1,0 +1,35 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -14,1 +14,2 @@
+ #include "AiMmoGatheringNative.h"
++#include "AiMmoContinuousDuelNative.h"
+@@ -303,1 +304,2 @@
+     if (AiMmoGathering::Drive(this)) return;
++    if (AiMmoContinuousDuel::Drive(this)) return;
+@@ -4953,2 +4955,3 @@
+ bool PlayerbotAI::QuestActivityEligible()
+ {
++    if (bot && bot->soulDuel.Active()) return false;
+@@ -4992,1 +4995,8 @@
+     // Keep only the exact two configured meeting actors hydrated while ambient
++    // A finite dual-approved fight gets normal native combat scheduling only.
++    // No general travel, rollout expansion, strategy reset or lease renewal.
++    if (AiMmoContinuousDuel::ActiveCombat(bot) &&
++        (activityType == ALL_ACTIVITY || activityType == PARTY_ACTIVITY ||
++         activityType == RPG_ACTIVITY || activityType == GRIND_ACTIVITY ||
++         activityType == DETAILED_MOVE_ACTIVITY)) return true;
++
+diff --git a/src/Ai/Base/Actions/AcceptDuelAction.cpp b/src/Ai/Base/Actions/AcceptDuelAction.cpp
+--- a/src/Ai/Base/Actions/AcceptDuelAction.cpp
++++ b/src/Ai/Base/Actions/AcceptDuelAction.cpp
+@@ -8,1 +8,2 @@
+ #include "Playerbots.h"
++#include "AiMmoContinuousDuelNative.h"
+@@ -11,2 +12,6 @@
+ bool AcceptDuelAction::Execute(Event event)
+ {
++    // Autonomous cohort acceptance belongs to the exact paired motor. The
++    // legacy strategy cannot auto-accept an arbitrary challenger or reset it.
++    if (bot->soulDuel.Active() || (AiMmoContinuousDuel::Enabled() &&
++        AiMmoContinuousDuel::Selected(bot->GetGUID().GetCounter()))) return false;

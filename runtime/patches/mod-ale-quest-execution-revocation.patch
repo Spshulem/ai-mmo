@@ -1,0 +1,6 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -503,1 +503,2 @@
++    { "RevokeOwnedQuestExecution", &LuaPlayer::RevokeOwnedQuestExecution },
+     { "ReadOwnedQuestExecution", &LuaPlayer::ReadOwnedQuestExecution },

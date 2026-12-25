@@ -40,7 +40,11 @@ git push <public-remote> codex/publication-ready:main
 ```
 
 Do not use `git push --all`, `git push --mirror`, or push local tags to the
-public remote. Recreate and rescan the clean root for each release snapshot.
+public remote. Do not change the existing private development repository's
+visibility: GitHub would expose every remote branch, including legacy history
+that is outside this publication boundary. Recreate and rescan the clean root
+for each release snapshot, and use a project or GitHub noreply author identity
+if personal commit metadata should not be part of the public artifact.
 
 ## Upstream source and binaries
 

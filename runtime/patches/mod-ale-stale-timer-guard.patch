@@ -1,0 +1,111 @@
+diff --git a/src/LuaEngine/LuaEngine.h b/src/LuaEngine/LuaEngine.h
+--- a/src/LuaEngine/LuaEngine.h
++++ b/src/LuaEngine/LuaEngine.h
+@@ -359,7 +359,7 @@
+     void FreeInstanceId(uint32 instanceId);
+-
++
+     /* Custom */
+-    void OnTimedEvent(int funcRef, uint32 delay, uint32 calls, WorldObject* obj);
++    bool OnTimedEvent(int funcRef, uint32 delay, uint32 calls, WorldObject* obj);
+     bool OnCommand(ChatHandler& handler, const char* text);
+     void OnWorldUpdate(uint32 diff);
+     void OnLootItem(Player* pPlayer, Item* pItem, uint32 count, ObjectGuid guid);
+diff --git a/src/LuaEngine/hooks/ServerHooks.cpp b/src/LuaEngine/hooks/ServerHooks.cpp
+--- a/src/LuaEngine/hooks/ServerHooks.cpp
++++ b/src/LuaEngine/hooks/ServerHooks.cpp
+@@ -64,13 +64,20 @@
+     return CallAllFunctionsBool(ServerEventBindings, key, true);
+ }
+-
++
+-void ALE::OnTimedEvent(int funcRef, uint32 delay, uint32 calls, WorldObject* obj)
++bool ALE::OnTimedEvent(int funcRef, uint32 delay, uint32 calls, WorldObject* obj)
+ {
+     LOCK_ALE;
+     ASSERT(!event_level);
+-
++
+     // Get function
+     lua_rawgeti(L, LUA_REGISTRYINDEX, funcRef);
++    if (!lua_isfunction(L, -1))
++    {
++        ALE_LOG_ERROR("[ALE]: Dropping stale timed event ref={} delay={} calls={} scope={}.", funcRef, delay, calls,
++                      obj ? "world_object" : "global");
++        lua_pop(L, 1);
++        return false;
++    }
+-
++
+     // Push parameters
+     Push(L, funcRef);
+@@ -79,10 +86,12 @@
+     Push(L, obj);
+-
++
+     // Call function
+-    ExecuteCall(4, 0);
++    bool executed = ExecuteCall(4, 0);
+-
++
+     ASSERT(!event_level);
+     InvalidateObjects();
++
++    return executed;
+ }
+-
++
+ void ALE::OnGameEventStart(uint32 eventid)
+diff --git a/src/LuaEngine/ALEEventMgr.cpp b/src/LuaEngine/ALEEventMgr.cpp
+--- a/src/LuaEngine/ALEEventMgr.cpp
++++ b/src/LuaEngine/ALEEventMgr.cpp
+@@ -58,7 +58,28 @@
+                 AddEvent(luaEvent); // Reschedule before calling incase RemoveEvents used
+-
++
+             // Call the timed event
+-            (*E)->OnTimedEvent(luaEvent->funcRef, delay, luaEvent->repeats ? luaEvent->repeats-- : luaEvent->repeats, obj);
++            bool executed = (*E)->OnTimedEvent(
++                luaEvent->funcRef, delay, luaEvent->repeats ? luaEvent->repeats-- : luaEvent->repeats, obj);
++            if (!executed)
++            {
++                // A stale Lua registry reference has already been released.
++                // Remove this scheduled copy without unrefing it again; a
++                // second luaL_unref would corrupt Lua's registry free list.
++                if (!remove)
++                {
++                    for (EventList::iterator scheduled = eventList.begin(); scheduled != eventList.end(); ++scheduled)
++                    {
++                        if (scheduled->second != luaEvent)
++                            continue;
++                        eventList.erase(scheduled);
++                        break;
++                    }
++                    eventMap.erase(luaEvent->funcRef);
++                }
++                luaEvent->SetState(LUAEVENT_STATE_ERASE);
++                RemoveEvent(luaEvent);
++                continue;
++            }
+-
++
+             if (!remove)
+                 continue;
+diff --git a/src/LuaEngine/LuaEngine.cpp b/src/LuaEngine/LuaEngine.cpp
+--- a/src/LuaEngine/LuaEngine.cpp
++++ b/src/LuaEngine/LuaEngine.cpp
+@@ -852,8 +852,11 @@
+     // Check function type
+     if (!lua_isfunction(L, base))
+     {
+-        ALE_LOG_ERROR("[ALE]: Cannot execute call: registered value is {}, not a function.", luaL_tolstring(L, base, NULL));
+-        ASSERT(false); // stack probably corrupt
++        ALE_LOG_ERROR("[ALE]: Cannot execute call: registry entry type is {}, not a function.", luaL_typename(L, base));
++        // Drop the non-callable value and its parameters. Asserting here
++        // restarts the entire realm and luaL_tolstring dirties the stack.
++        lua_settop(L, base - 1);
++        return false;
+     }
+-
++
+     bool usetrace = ALEConfig::GetInstance().IsTraceBackEnabled();

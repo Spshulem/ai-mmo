@@ -1,0 +1,618 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.h b/src/modules/PlayerbotV2/Bot/BotAI.h
+--- a/src/modules/PlayerbotV2/Bot/BotAI.h
++++ b/src/modules/PlayerbotV2/Bot/BotAI.h
+@@ -4889,6 +4889,78 @@
+         SellPriceMemo& m = sell_price_memo_[entry];
+         m.external_bias_pct = int16(std::clamp<int32>(pct, -50, 50));
+     }
++
++    // Living World v3.2: bounded, human-fair tactical knobs (atomic for worker/world thread safety).
++    void set_tactics(uint8 risk_tol, uint8 opener_aggr, uint8 flee_hp_pct, uint8 health_pot_pct,
++                     uint8 mana_pot_pct, uint8 pull_recovery_pct, int8 skill_pace_bonus_pct,
++                     uint8 target_focus = 0, uint8 defensive_hp_pct = 0,
++                     int8 pull_level_offset = 0, uint8 avoid_packs = 0)
++    {
++        uint8 const rt = std::min<uint8>(risk_tol, 3u);
++        uint8 const ag = std::min<uint8>(opener_aggr, 3u);
++        tactics_risk_tol_.store(rt, std::memory_order_relaxed);
++        tactics_opener_aggr_.store(ag, std::memory_order_relaxed);
++        tactics_flee_hp_pct_.store(flee_hp_pct == 0 ? 0u : std::clamp<uint8>(flee_hp_pct, 12u, 55u), std::memory_order_relaxed);
++        tactics_health_pot_pct_.store(health_pot_pct == 0 ? 0u : std::clamp<uint8>(health_pot_pct, 15u, 60u), std::memory_order_relaxed);
++        tactics_mana_pot_pct_.store(mana_pot_pct == 0 ? 0u : std::clamp<uint8>(mana_pot_pct, 10u, 50u), std::memory_order_relaxed);
++        tactics_pull_recovery_pct_.store(pull_recovery_pct == 0 ? 0u : std::clamp<uint8>(pull_recovery_pct, 40u, 92u), std::memory_order_relaxed);
++        tactics_skill_pace_bonus_pct_.store(std::clamp<int8>(skill_pace_bonus_pct, int8(-12), int8(12)), std::memory_order_relaxed);
++        tactics_target_focus_.store(std::min<uint8>(target_focus, 3u), std::memory_order_relaxed);
++        tactics_defensive_hp_pct_.store(defensive_hp_pct == 0 ? 0u : std::clamp<uint8>(defensive_hp_pct, 20u, 65u), std::memory_order_relaxed);
++        tactics_pull_level_offset_.store(std::clamp<int8>(pull_level_offset, int8(-3), int8(2)), std::memory_order_relaxed);
++        tactics_avoid_packs_.store(avoid_packs ? 1u : 0u, std::memory_order_relaxed);
++        tactics_set_.store(true, std::memory_order_relaxed);
++        personality_.risk_tolerance = static_cast<RiskTolerance>(rt);
++        personality_.aggression     = static_cast<Aggression>(ag);
++    }
++    bool  tactics_set() const { return tactics_set_.load(std::memory_order_relaxed); }
++    uint8 tactics_risk_tolerance() const { return tactics_set() ? tactics_risk_tol_.load(std::memory_order_relaxed) : static_cast<uint8>(personality_.risk_tolerance); }
++    uint8 tactics_opener_aggression() const { return tactics_set() ? tactics_opener_aggr_.load(std::memory_order_relaxed) : static_cast<uint8>(personality_.aggression); }
++    uint8 tactics_flee_hp_pct() const { return tactics_flee_hp_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_health_pot_pct() const { return tactics_health_pot_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_mana_pot_pct() const { return tactics_mana_pot_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_pull_recovery_pct() const { return tactics_pull_recovery_pct_.load(std::memory_order_relaxed); }
++    int8  tactics_skill_pace_bonus_pct() const { return tactics_skill_pace_bonus_pct_.load(std::memory_order_relaxed); }
++    uint8 tactics_target_focus() const { return tactics_target_focus_.load(std::memory_order_relaxed); }
++    uint8 tactics_defensive_hp_pct() const { return tactics_defensive_hp_pct_.load(std::memory_order_relaxed); }
++    int8  tactics_pull_level_offset() const { return tactics_pull_level_offset_.load(std::memory_order_relaxed); }
++    uint8 tactics_avoid_packs() const { return tactics_avoid_packs_.load(std::memory_order_relaxed); }
++    bool  tactics_defensive_ready(uint32 now_ms) const { uint32 const last = tactics_last_defensive_ms_.load(std::memory_order_relaxed); return last == 0u || (now_ms - last) >= 2500u; }
++    void  note_defensive_cast(uint32 now_ms) { tactics_last_defensive_ms_.store(now_ms ? now_ms : 1u, std::memory_order_relaxed); stat_defensive_casts_.fetch_add(1u, std::memory_order_relaxed); }
++    uint32 stat_defensive_casts() const { return stat_defensive_casts_.load(std::memory_order_relaxed); }
++
++    // Living World v3.1: real live combat outcome counters (world thread / worker thread safe).
++    void note_pve_kill(bool is_boss)
++    {
++        stat_pve_kills_.fetch_add(1u, std::memory_order_relaxed);
++        if (is_boss) stat_boss_kills_.fetch_add(1u, std::memory_order_relaxed);
++        uint32 const s = stat_combat_streak_.fetch_add(1u, std::memory_order_relaxed) + 1u;
++        uint32 best = stat_best_streak_.load(std::memory_order_relaxed);
++        while (s > best && !stat_best_streak_.compare_exchange_weak(best, s, std::memory_order_relaxed)) {}
++    }
++    void note_pvp_kill()
++    {
++        stat_pvp_kills_.fetch_add(1u, std::memory_order_relaxed);
++        uint32 const s = stat_combat_streak_.fetch_add(1u, std::memory_order_relaxed) + 1u;
++        uint32 best = stat_best_streak_.load(std::memory_order_relaxed);
++        while (s > best && !stat_best_streak_.compare_exchange_weak(best, s, std::memory_order_relaxed)) {}
++    }
++    void note_combat_death()
++    {
++        stat_deaths_.fetch_add(1u, std::memory_order_relaxed);
++        stat_combat_streak_.store(0u, std::memory_order_relaxed);
++    }
++    void note_flee_save()   { stat_flee_saves_.fetch_add(1u, std::memory_order_relaxed); }
++    void note_potion_used() { stat_potions_used_.fetch_add(1u, std::memory_order_relaxed); }
++
++    uint32 stat_pve_kills()     const { return stat_pve_kills_.load(std::memory_order_relaxed); }
++    uint32 stat_boss_kills()    const { return stat_boss_kills_.load(std::memory_order_relaxed); }
++    uint32 stat_pvp_kills()     const { return stat_pvp_kills_.load(std::memory_order_relaxed); }
++    uint32 stat_deaths()        const { return stat_deaths_.load(std::memory_order_relaxed); }
++    uint32 stat_flee_saves()    const { return stat_flee_saves_.load(std::memory_order_relaxed); }
++    uint32 stat_potions_used()  const { return stat_potions_used_.load(std::memory_order_relaxed); }
++    uint32 stat_combat_streak() const { return stat_combat_streak_.load(std::memory_order_relaxed); }
++    uint32 stat_best_streak()   const { return stat_best_streak_.load(std::memory_order_relaxed); }
+     // Fold a previous-listing outcome into the streak. `expired_unsold` is true
+     // when an owned listing of this entry expired with no bidder; false means
+     // it cleared (sold or no longer present). No-op if we never listed it.
+@@ -5081,6 +5153,28 @@
+     // inventory; the AhPostItem 5-min retry lockout limits churn so this map
+     // stays small (a few dozen entries at most over a bot's lifetime).
+     std::unordered_map<uint32, SellPriceMemo> sell_price_memo_;
++    std::atomic<bool>   tactics_set_{false};
++    std::atomic<uint8>  tactics_risk_tol_{2};
++    std::atomic<uint8>  tactics_opener_aggr_{2};
++    std::atomic<uint8>  tactics_flee_hp_pct_{0};
++    std::atomic<uint8>  tactics_health_pot_pct_{0};
++    std::atomic<uint8>  tactics_mana_pot_pct_{0};
++    std::atomic<uint8>  tactics_pull_recovery_pct_{0};
++    std::atomic<int8>   tactics_skill_pace_bonus_pct_{0};
++    std::atomic<uint8>  tactics_target_focus_{0};
++    std::atomic<uint8>  tactics_defensive_hp_pct_{0};
++    std::atomic<int8>   tactics_pull_level_offset_{0};
++    std::atomic<uint8>  tactics_avoid_packs_{0};
++    std::atomic<uint32> tactics_last_defensive_ms_{0};
++    std::atomic<uint32> stat_defensive_casts_{0};
++    std::atomic<uint32> stat_pve_kills_{0};
++    std::atomic<uint32> stat_boss_kills_{0};
++    std::atomic<uint32> stat_pvp_kills_{0};
++    std::atomic<uint32> stat_deaths_{0};
++    std::atomic<uint32> stat_flee_saves_{0};
++    std::atomic<uint32> stat_potions_used_{0};
++    std::atomic<uint32> stat_combat_streak_{0};
++    std::atomic<uint32> stat_best_streak_{0};
+     // Pet-summon backoff. When MaintainPet keeps casting Call Pet / Raise
+     // Dead but the bot stays petless (no tamed pet in stable, etc.), the
+     // rule re-emits every tick and dispatch never reaches movement /
+diff --git a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
+--- a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
++++ b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
+@@ -1389,10 +1389,11 @@
+     return {};
+ }
+ 
+-uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g)
++uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g, int32 threshold_pct_override)
+ {
+     int32 const hp = s.hp_pct();
+-    if (hp > kCombatHealthItemPct || hp <= 0 || s.is_casting() || !ConsumablesAllowed(s))
++    int32 const thr = threshold_pct_override > 0 ? std::clamp<int32>(threshold_pct_override, 15, 60) : kCombatHealthItemPct;
++    if (hp > thr || hp <= 0 || s.is_casting() || !ConsumablesAllowed(s))
+         return 0;
+     // A heal is about to land: keep the item unless the bot is critical.
+     if (hp > 20 && HealIncoming(s, g))
+@@ -1404,19 +1405,17 @@
+     return BestConsumable(s, ConsumableKind::HealingPotion);
+ }
+ 
+-uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g, bool while_casting)
++uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g, bool while_casting, int32 threshold_pct_override)
+ {
+     if (s.max_power(POWER_MANA) <= 0 || (s.is_casting() && !while_casting) || !ConsumablesAllowed(s))
+         return 0;
+     int32 const mana = s.power_pct(POWER_MANA);
+     // A healer in a boss fight, or in any fight of a raid (the trash packs
+     // run for minutes), drinks early (its mana is the raid's health);
+-    // everyone else at 20%.
++    // everyone else at 20% (or adapted per-bot mana_pot_pct).
+     bool const raid_healer = g && IsGroupHealer(s, g) && (BossFight(s) || s.is_in_raid());
+-    // A raid healer uses an item whenever it is ready and the restore fits in what the pool is missing: the items are limited by their
+-    // 2-minute cooldown, not by stock, and a bot that waits for 35% fires them late (MC Geddon n8 run 3: potion and rune both at 33% about
+-    // 60 s in, the next ones ready at 180 s, the kill at 159 s, four healers dry for the last 30 s).
+-    int32 const ceiling = raid_healer ? kHealerManaItemCeilingPct : 20;
++    int32 const learned_mana_thr = threshold_pct_override > 0 ? std::clamp<int32>(threshold_pct_override, 10, 50) : 20;
++    int32 const ceiling = raid_healer ? std::max<int32>(kHealerManaItemCeilingPct, learned_mana_thr) : learned_mana_thr;
+     if (mana > ceiling)
+         return 0;
+     if (CombatConsumableUsedRecently(s))
+diff --git a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h
+--- a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h
++++ b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.h
+@@ -424,7 +424,7 @@
+ // In-combat emergency heal item (the owner's UsePotionsStrategy): at 30% health
+ // or below, healthstone first, then a healing potion; kept while a heal is
+ // about to land unless the bot is at 20% or below. 0 = nothing to use.
+-uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g);
++uint32 PickCombatHealthItem(BotSnapshotView const& s, GroupSnapshotView const& g, int32 threshold_pct_override = 0);
+ 
+ // In-combat mana item: at 20% mana or below (a group healer in a boss fight,
+ // BossFight: 35%), a conjured mana gem, then a mana potion, then a Dark /
+@@ -432,7 +432,7 @@
+ // cooldown and the runes' own cooldown are read separately per item (an item
+ // on cooldown is skipped), so a healer drinks a potion and later a rune.
+ // <while_casting> asks whether an item would be due if no cast were running (the mana break: the caster stops starting casts).
+-uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g = nullptr, bool while_casting = false);
++uint32 PickCombatManaItem(BotSnapshotView const& s, GroupSnapshotView const* g = nullptr, bool while_casting = false, int32 threshold_pct_override = 0);
+ 
+ // Health % at or below which PickCombatHealthItem uses an item.
+ constexpr int32 kCombatHealthItemPct = 30;
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+@@ -592,14 +592,19 @@
+ 
+ static IdleConsumeThresholds GetIdleConsumeThresholds(BotAI const& ai)
+ {
+-    switch (ai.personality().risk_tolerance)
++    IdleConsumeThresholds t{60, 50, 30};
++    switch (static_cast<RiskTolerance>(ai.tactics_risk_tolerance()))
+     {
+-        case RiskTolerance::Cautious: return {90, 70, 50};
+-        case RiskTolerance::Careful:  return {75, 60, 40};
+-        case RiskTolerance::Normal:   return {60, 50, 30};
+-        case RiskTolerance::Reckless: return {40, 30, 15};
+-    }
+-    return {60, 50, 30};
++        case RiskTolerance::Cautious: t = {90, 70, 50}; break;
++        case RiskTolerance::Careful:  t = {75, 60, 40}; break;
++        case RiskTolerance::Normal:   t = {60, 50, 30}; break;
++        case RiskTolerance::Reckless: t = {40, 30, 15}; break;
++    }
++    if (uint8 const rec = ai.tactics_pull_recovery_pct(); rec > 0)
++        t.food_floor = int32(std::clamp<uint8>(rec, 40u, 92u));
++    if (uint8 const hpot = ai.tactics_health_pot_pct(); hpot > 0)
++        t.potion_below = int32(std::clamp<uint8>(hpot, 15u, 60u));
++    return t;
+ }
+ 
+ // OOC eat / drink to top off HP / mana between pulls (the owner's
+@@ -14814,7 +14819,29 @@
+                     continue;
+                 // Players over mobs (AV/IoC creatures): the fight the owner wants is player vs player. A mob only counts as 'closer'
+                 // by 20 y so a guard next to the bot does not hide a player behind it.
+-                float const eng_score = dsq + (e.guid.IsPlayer() ? 0.f : 400.f);
++                float eng_score = dsq + (e.guid.IsPlayer() ? 0.f : 400.f);
++                if (e.guid.IsPlayer())
++                {
++                    uint8 const tf = ai.tactics_target_focus();
++                    int32 const ehp = std::clamp<int32>(e.hp_pct(), 0, 100);
++                    if (tf == 1u) // execute_low_hp: finish wounded enemies first
++                    {
++                        eng_score -= float(100 - ehp) * 18.0f;
++                    }
++                    else if (tf == 2u) // focus_healer_caster: shut down healers & squishies
++                    {
++                        if (e.role == Role::Healer) eng_score -= 1400.0f;
++                        else if (e.is_ranged_caster) eng_score -= 650.0f;
++                        eng_score -= float(100 - ehp) * 6.0f;
++                    }
++                    else if (tf == 3u) // focus_assist_team: concentrate fire with nearby allies
++                    {
++                        uint32 allies_on = 0u;
++                        for (auto const& fr : s.nearby_friends())
++                            if (fr.hp > 0 && fr.victim == e.guid) ++allies_on;
++                        eng_score -= float(allies_on) * 750.0f + float(100 - ehp) * 8.0f;
++                    }
++                }
+                 if (eng_score < best_dsq) { best_dsq = eng_score; closest = &e; }
+             }
+             // An enemy below the graveyard ridge: a chase would path the long way round the back (there is no navmesh link down the
+@@ -17526,7 +17553,13 @@
+             // 0x fleet-wide, leaving quest-starved bots at 0 XP. Drop the lower
+             // bound; keep an upper cap so the bot doesn't open on a genuinely
+             // higher, un-scaled mob from an above-range zone.
+-            const uint8 maxLevel = uint8(botLevel + levelSpan);
++            int8 const lvl_off = ai.tactics_pull_level_offset();
++            int32 eff_max_lvl = int32(botLevel) + int32(levelSpan);
++            if (lvl_off < 0)
++                eff_max_lvl = std::max<int32>(1, int32(botLevel) + int32(lvl_off) + 1);
++            else if (lvl_off > 0)
++                eff_max_lvl = int32(botLevel) + int32(levelSpan) + int32(lvl_off);
++            const uint8 maxLevel = uint8(std::clamp<int32>(eff_max_lvl, 1, 255));
+ 
+             NearbyUnit const* best     = nullptr;
+             float             bestDist = kEngageRangeSq + 1.f;
+@@ -17537,7 +17570,8 @@
+             // candidate (no other live hostile within the cluster radius); prefer
+             // it over a closer-but-packed one. Falls back to `best` when nothing is
+             // isolated, so the bot still grinds in a dense camp (never frozen).
+-            const bool conservative_pull = pull_discipline ||
++            const bool strict_avoid_packs = (ai.tactics_avoid_packs() != 0u);
++            const bool conservative_pull = pull_discipline || strict_avoid_packs ||
+                 (s.cls() == CLASS_WARLOCK && !s.knows_spell(697 /*Summon Voidwalker*/));
+             NearbyUnit const* bestIso     = nullptr;
+             float             bestIsoDist = kEngageRangeSq + 1.f;
+@@ -17588,23 +17622,21 @@
+                 const float dz = u.z - bz;
+                 const float distSq = dx*dx + dy*dy + dz*dz;
+                 if (distSq > kEngageRangeSq) continue;
+-                if (distSq < bestDist) { bestDist = distSq; best = &u; }
+-                // Isolated-target tracking for conservative single-pull: would
+-                // pulling `u` drag adds? Skip it as an isolated candidate if any
+-                // other live, attackable hostile creature sits within the cluster
+-                // radius of it.
+-                if (conservative_pull && distSq < bestIsoDist)
++                uint32 nearby_adds = 0u;
++                if (conservative_pull)
+                 {
+-                    bool has_add = false;
+                     for (auto const& other : s.raw().combat.nearby_enemies)
+                     {
+                         if (&other == &u || !other.guid.IsCreature()) continue;
+                         if (other.no_xp_kill || other.is_pacified) continue;
+                         const float ox = other.x - u.x, oy = other.y - u.y, oz = other.z - u.z;
+-                        if (ox*ox + oy*oy + oz*oz <= kAddClusterRadiusSq) { has_add = true; break; }
++                        if (ox*ox + oy*oy + oz*oz <= kAddClusterRadiusSq) ++nearby_adds;
+                     }
+-                    if (!has_add) { bestIsoDist = distSq; bestIso = &u; }
++                    if (nearby_adds == 0u && distSq < bestIsoDist) { bestIsoDist = distSq; bestIso = &u; }
+                 }
++                // Under strict pack avoidance, do not face-pull dense 3+ mob clusters solo.
++                if (strict_avoid_packs && nearby_adds >= 2u) continue;
++                if (distSq < bestDist) { bestDist = distSq; best = &u; }
+             }
+ 
+             // Prefer an isolated target for a no-tank-pet caster; else nearest.
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp b/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp
+--- a/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_InCombat.cpp
+@@ -148,16 +148,117 @@
+ // mid-cast (a healer finishes its heal first), at most one combat consumable
+ // per 2.5 s, and only items off cooldown, so a potion on its shared cooldown
+ // never blocks the rotation. Returns true if an item was emitted.
+-bool MaybeUseSurvivalItem(BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
++bool MaybeUseSurvivalItem(BotAI& ai, BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
+ {
+-    uint32 const item = Classic::PickCombatHealthItem(s, g);
++    uint32 const item = Classic::PickCombatHealthItem(s, g, int32(ai.tactics_health_pot_pct()));
+     if (!item)
+         return false;
+     emit.emit(UseItemByEntryIntent{item, ObjectGuid::Empty});
++    ai.note_potion_used();
+     Classic::NoteConsumableUse(s, item, Classic::IsHealthstoneItem(item) ? "healthstone" : "healing potion");
+     return true;
+ }
+ 
++// Living World v3.2: bounded class-native defensive / emergency self-survival decision.
++// Inactive when tactics_defensive_hp_pct() == 0 (vanilla default). Only ever casts real
++// learned, off-cooldown spells from the bot's own spellbook.
++bool MaybeUseLearnedDefensive(BotAI& ai, BotSnapshotView const& s, BotIntentEmitter& emit)
++{
++    uint8 const thr = ai.tactics_defensive_hp_pct();
++    if (thr == 0u) return false;
++    if (s.hp_pct() > thr || s.is_casting() || s.is_mounted()) return false;
++    if (s.attackers_count() == 0u && !s.in_battleground()) return false;
++    uint32 const now_ms = s.published_at_ms();
++    if (!ai.tactics_defensive_ready(now_ms)) return false;
++
++    auto try_self = [&](uint32 base_spell) -> bool {
++        uint32 const sp = s.resolve_rank(base_spell);
++        if (!sp || !s.knows_spell(sp) || !s.is_ready(sp)) return false;
++        if (!emit.cast(sp, s.guid())) return false;
++        ai.note_defensive_cast(now_ms);
++        return true;
++    };
++    auto try_no_target = [&](uint32 base_spell) -> bool {
++        uint32 const sp = s.resolve_rank(base_spell);
++        if (!sp || !s.knows_spell(sp) || !s.is_ready(sp)) return false;
++        if (!emit.cast(sp)) return false;
++        ai.note_defensive_cast(now_ms);
++        return true;
++    };
++    auto try_cc_attacker = [&](uint32 base_spell, float max_yd) -> bool {
++        uint32 const sp = s.resolve_rank(base_spell);
++        if (!sp || !s.knows_spell(sp) || !s.is_ready(sp)) return false;
++        NearbyUnit const* att = s.highest_threat_attacker();
++        if (!att || att->hp <= 0 || att->is_cc_locked) return false;
++        float bx = 0.f, by = 0.f, bz = 0.f;
++        s.position(bx, by, bz);
++        float const dx = att->x - bx, dy = att->y - by;
++        if (dx * dx + dy * dy > max_yd * max_yd) return false;
++        if (!emit.cast(sp, att->guid)) return false;
++        ai.note_defensive_cast(now_ms);
++        return true;
++    };
++
++    switch (s.cls())
++    {
++        case CLASS_PALADIN:
++            if (s.hp_pct() <= 25 && try_self(633)) return true;   // Lay on Hands
++            if (try_no_target(642)) return true;                  // Divine Shield
++            if (try_no_target(498)) return true;                  // Divine Protection
++            if (try_self(19750)) return true;                     // Flash of Light
++            if (try_self(635)) return true;                       // Holy Light
++            break;
++        case CLASS_WARRIOR:
++            if (try_no_target(871)) return true;                  // Shield Wall
++            if (try_no_target(12975)) return true;                // Last Stand
++            if (try_no_target(20230)) return true;                // Retaliation
++            if (s.hp_pct() <= 35 && try_cc_attacker(5246, 8.f)) return true; // Intimidating Shout
++            break;
++        case CLASS_MAGE:
++            if (s.hp_pct() <= 28 && try_no_target(45438)) return true; // Ice Block
++            if (try_self(11426)) return true;                     // Ice Barrier
++            if (try_cc_attacker(122, 10.f)) return true;          // Frost Nova (melee peel)
++            if (try_self(1463)) return true;                      // Mana Shield
++            break;
++        case CLASS_PRIEST:
++            if (try_self(17)) return true;                        // Power Word: Shield
++            if (try_self(19236)) return true;                     // Desperate Prayer
++            if (try_cc_attacker(8122, 8.f)) return true;          // Psychic Scream
++            if (try_self(2061)) return true;                      // Flash Heal
++            if (try_self(139)) return true;                       // Renew
++            break;
++        case CLASS_ROGUE:
++            if (try_no_target(5277)) return true;                 // Evasion
++            if (try_cc_attacker(1776, 6.f)) return true;          // Gouge
++            if (s.hp_pct() <= 22 && try_no_target(1856)) return true; // Vanish
++            break;
++        case CLASS_HUNTER:
++            if (try_no_target(19263)) return true;                // Deterrence
++            if (s.hp_pct() <= 24 && !s.in_battleground() && try_no_target(5384)) return true; // Feign Death (solo)
++            if (try_cc_attacker(2974, 6.f)) return true;          // Wing Clip
++            break;
++        case CLASS_WARLOCK:
++            if (try_cc_attacker(6789, 30.f)) return true;         // Death Coil
++            if (try_cc_attacker(5484, 10.f)) return true;         // Howl of Terror
++            if (try_self(7812)) return true;                      // Voidwalker Sacrifice
++            if (try_cc_attacker(5782, 20.f)) return true;         // Fear
++            break;
++        case CLASS_SHAMAN:
++            if (try_self(8004)) return true;                      // Lesser Healing Wave
++            if (try_self(331)) return true;                       // Healing Wave
++            if (try_no_target(5730)) return true;                 // Stoneclaw Totem
++            break;
++        case CLASS_DRUID:
++            if (try_no_target(22812)) return true;                // Barkskin
++            if (try_no_target(22842)) return true;                // Frenzied Regeneration
++            if (try_self(774)) return true;                       // Rejuvenation
++            if (try_self(8936)) return true;                      // Regrowth
++            break;
++        default: break;
++    }
++    return false;
++}
++
+ // Resistance potion the raid plan orders (opt-in Playerbot.Raid.ResistPotions:
+ // Greater Fire Protection Potion once a Molten Core / Blackwing Lair / Onyxia
+ // boss is engaged), when the bot carries one and the protection is not up.
+@@ -522,14 +623,13 @@
+ // a boss fight: 35%) a conjured mana gem, then the best mana potion for the
+ // level, then a Dark / Demonic Rune. Same cast / spacing / cooldown gates as
+ // the healing item above.
+-bool MaybeUseManaPotion(BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
++bool MaybeUseManaPotion(BotAI& ai, BotSnapshotView const& s, GroupSnapshotView const& g, BotIntentEmitter& emit)
+ {
+-    uint32 const item = Classic::PickCombatManaItem(s, &g);
++    int32 const mana_ov = int32(ai.tactics_mana_pot_pct());
++    uint32 const item = Classic::PickCombatManaItem(s, &g, false, mana_ov);
+     if (!item)
+     {
+-        // Due but a cast is running: a healer chaining heals has no idle tick, so stop it starting the next cast. The item goes out
+-        // on the tick after this cast ends.
+-        if (s.is_casting() && Classic::PickCombatManaItem(s, &g, /*while_casting=*/true))
++        if (s.is_casting() && Classic::PickCombatManaItem(s, &g, /*while_casting=*/true, mana_ov))
+             emit.hold_casts_for_mana_item();
+         else
+             Classic::NoteManaItemRefused(s);
+@@ -537,6 +637,7 @@
+     }
+     emit.end_mana_break();
+     emit.emit(UseItemByEntryIntent{item, ObjectGuid::Empty});
++    ai.note_potion_used();
+     Classic::NoteConsumableUse(s, item, "mana item");
+     return true;
+ }
+@@ -1868,9 +1969,12 @@
+             case CLASS_WARRIOR: case CLASS_PALADIN: thr = 25; break;
+             default: thr = 30; break;
+         }
++        uint8 const learned_flee = ai.tactics_flee_hp_pct();
++        if (learned_flee > 0)
++            thr = int32(std::clamp<uint8>(learned_flee, 12u, 55u));
+         bool const heals = (s.cls() == CLASS_PRIEST || s.cls() == CLASS_PALADIN || s.cls() == CLASS_DRUID ||
+                             s.cls() == CLASS_SHAMAN) && s.power_pct(POWER_MANA) >= 20 && n == 1;
+-        if (heals) thr = std::min(thr, 15);
++        if (heals && learned_flee == 0) thr = std::min(thr, 15);
+         if (s.hp_pct() > thr) return false;
+         if (max_hp_pct <= 25) return false;   // it is about to die: finish it
+         // A paladin's Lay on Hands is the survival tool: heal to full and fight on.
+@@ -1898,6 +2002,8 @@
+                 SoloFleeClock& c = g_solo_flee[key];
+                 c.active = false; c.last_end_ms = now;
+             }
++            if (s.is_alive() && !any_near25)
++                ai.note_flee_save();
+             TC_LOG_INFO("playerbot.v2", "[solo_flee] {} ends after {:.1f}s hp={}% attackers_near={}",
+                 s.name(), ran / 1000.f, s.hp_pct(), int(any_near25));
+             return false;
+@@ -2456,7 +2562,12 @@
+     // healthstone until it arrived. It also goes out ahead of a raid move
+     // (a bot running out of Inferno still uses its healthstone). Without a
+     // move it still consumes the tick at its old place below.
+-    const bool survival_item_used = MaybeUseSurvivalItem(snapshot, group, emit);
++    const bool survival_item_used = MaybeUseSurvivalItem(ai, snapshot, group, emit);
++    if (!survival_item_used && MaybeUseLearnedDefensive(ai, snapshot, emit))
++    {
++        ai.set_last_rule_fired("combat:learned_defensive");
++        return;
++    }
+ 
+     // The raid's resistance potion goes out the same way: alongside any raid move, not after it. It sat below the raid dispatch, which
+     // returns on every tick a bot has a move, a wait or a job, so only the bots the raid left idle ever drank it (Geddon, MC 2026-10-13:
+@@ -3927,6 +4038,65 @@
+                       switch_rule = "combat:bg_focus_enemy_healer"; }
+                 }
+             }
++            // Living World v3.2: tactical BG focus switching (execute low-HP / team focus-fire / caster focus).
++            // Inactive when tactics_target_focus() == 0 (vanilla default). Gated by BgTargetSwitch cooldown so targets never thrash.
++            if (switch_to.IsEmpty() && ai.tactics_target_focus() != 0u &&
++                !ai.action_recently_tried(BotAI::ActionKind::BgTargetSwitch, 0xF0Cu, bg_now_ms))
++            {
++                uint8 const tf = ai.tactics_target_focus();
++                bool const ranged_bg = IsRangedSpec(snapshot.cls(), uint16(snapshot.spec()));
++                int32 cur_hp_pct = 100;
++                uint32 cur_allies = 0u;
++                for (auto const& e : snapshot.raw().combat.nearby_enemies)
++                    if (e.guid == snapshot.victim()) { cur_hp_pct = std::clamp<int32>(e.hp_pct(), 0, 100); break; }
++                for (auto const& fr : snapshot.nearby_friends())
++                    if (fr.hp > 0 && fr.victim == snapshot.victim()) ++cur_allies;
++
++                ObjectGuid best_focus;
++                float best_fscore = 1e9f;
++                for (auto const& e : snapshot.raw().combat.nearby_enemies)
++                {
++                    if (!e.is_player || e.hp <= 0 || e.is_cc_locked || e.guid == snapshot.victim()) continue;
++                    if (ranged_bg && !e.in_los) continue;
++                    float const dx = e.x - bx, dy = e.y - by;
++                    float const dsq = dx * dx + dy * dy;
++                    if (dsq > 36.0f * 36.0f) continue;
++                    int32 const ehp = std::clamp<int32>(e.hp_pct(), 0, 100);
++                    if (tf == 1u) // execute_low_hp: pivot to killable wounded player if current victim is healthy
++                    {
++                        if (ehp <= 42 && cur_hp_pct >= 60)
++                        {
++                            float const sc = float(ehp) * 15.0f + dsq * 0.25f;
++                            if (sc < best_fscore) { best_fscore = sc; best_focus = e.guid; }
++                        }
++                    }
++                    else if (tf == 2u) // focus_healer_caster: pivot to ranged caster/healer
++                    {
++                        if ((e.role == Role::Healer || e.is_ranged_caster) && cur_hp_pct >= 45)
++                        {
++                            float const sc = (e.role == Role::Healer ? 0.f : 400.f) + float(ehp) * 6.0f + dsq * 0.3f;
++                            if (sc < best_fscore) { best_fscore = sc; best_focus = e.guid; }
++                        }
++                    }
++                    else if (tf == 3u) // focus_assist_team: pile onto enemy already targeted by >=2 allies
++                    {
++                        uint32 a_cnt = 0u;
++                        for (auto const& fr : snapshot.nearby_friends())
++                            if (fr.hp > 0 && fr.victim == e.guid) ++a_cnt;
++                        if (a_cnt >= 2u && a_cnt > cur_allies && cur_hp_pct >= 35)
++                        {
++                            float const sc = -float(a_cnt) * 500.0f + float(ehp) * 8.0f + dsq * 0.2f;
++                            if (sc < best_fscore) { best_fscore = sc; best_focus = e.guid; }
++                        }
++                    }
++                }
++                if (!best_focus.IsEmpty())
++                {
++                    switch_to = best_focus;
++                    switch_rule = (tf == 1u) ? "combat:bg_focus_execute" : (tf == 2u ? "combat:bg_focus_caster" : "combat:bg_focus_assist");
++                    ai.note_action_retry(BotAI::ActionKind::BgTargetSwitch, 0xF0Cu, bg_now_ms);
++                }
++            }
+             // Victim validity (playtest, WSG 2026-10-09: a priest stood beside him swinging at nothing): a victim that is gone, dead,
+             // untargetable, unreachable, or a creature that does not fight us while an enemy player is close is dropped for the
+             // nearest enemy player, or released when there is none (the attacker seeding below picks the next one).
+@@ -4010,7 +4180,7 @@
+ 
+     // Mana refill for low-mana casters. Shares the potion CD with the
+     // healing potion above; one will block the other in the API layer.
+-    if (MaybeUseManaPotion(snapshot, group, emit)) return;
++    if (MaybeUseManaPotion(ai, snapshot, group, emit)) return;
+ 
+     // Defensive racial — Stoneform-style debuff clears.
+     if (MaybeUseDefensiveRacial(snapshot, emit)) return;
+diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -773,13 +773,20 @@
+ // applied core-side to this bot's cast time and GCD (API::set_cast_speed_multiplier).
+ // Rewritten only when the value changes, and logged once per change. World thread
+ // (post-barrier publish pass).
+-void UpdateCastSpeed(Player* p, BotSnapshot const& snap, ConfigReader::CastPacing const& cfg)
++void UpdateCastSpeed(Player* p, BotAI const* ai, BotSnapshot const& snap, ConfigReader::CastPacing const& cfg)
+ {
+     if (!p)
+         return;
+     BotSnapshotView const view(snap);
+     CastContext const ctx = ClassifyCastContext(view);
+-    float const want = CastSpeedMultiplier(cfg, ctx, snap.guid);
++    float want = CastSpeedMultiplier(cfg, ctx, snap.guid);
++    if (cfg.enabled && ai && ai->tactics_skill_pace_bonus_pct() != 0)
++    {
++        int32 const base_pct = int32(std::lround(want * 100.0f));
++        int32 const adj_pct = std::clamp<int32>(base_pct + int32(ai->tactics_skill_pace_bonus_pct()),
++                                                int32(cfg.min_pct), int32(cfg.max_pct));
++        want = float(adj_pct) / 100.0f;
++    }
+     API api(p);
+     if (api.cast_speed_multiplier() == want)
+         return;
+@@ -2536,7 +2543,7 @@
+             t_group_build_ms += getMSTimeDiff(group_t0, getMSTime());
+ 
+             UpdateTankThreatMultiplier(id, p, bs.ai, *snap, threat_cfg);
+-            UpdateCastSpeed(p, *snap, cast_pacing_cfg);
++            UpdateCastSpeed(p, bs.ai, *snap, cast_pacing_cfg);
+             UpdatePvpFloor(id, p, *snap, pvp_floor_ms, total);
+ 
+             pub.publish(id, std::move(snap));
+@@ -3617,6 +3624,15 @@
+         {
+             const uint32 now = GameTime::GetGameTimeMS();
+             vai->set_died_at_ms(now ? now : 1u);
++            vai->note_combat_death();
++        }
++        if (killer && killer != vp)
++        {
++            if (Player* kp = killer->GetCharmerOrOwnerPlayerOrPlayerItself(); kp && kp != vp)
++            {
++                if (BotAI* kai = Services::Registry().ai(kp->GetGUID().GetCounter()))
++                    kai->note_pvp_kill();
++            }
+         }
+         // Open-world deaths by a creature feed the hotspot map (quest pursuit avoids places that keep killing peers).
+         if (vai && killer && killer != vp && killer->GetTypeId() == TYPEID_UNIT && vp->GetMap() && !vp->GetMap()->IsDungeon()
+@@ -3658,11 +3674,14 @@
+     if (tap.empty()) return;
+     auto& reg = Services::Registry();
+     const ObjectGuid corpse_guid = c->GetGUID();
++    bool const is_boss_kill = c && (c->IsDungeonBoss() || c->isWorldBoss());
+     for (ObjectGuid const& guid : tap)
+     {
+         if (!guid.IsPlayer()) continue;
+         const BotId id = guid.GetCounter();
+         if (!reg.has(id)) continue;
++        if (BotAI* tai = reg.ai(id))
++            tai->note_pve_kill(is_boss_kill);
+         // Queue the corpse onto the bot's pending-loot list. State_Idle
+         // walks the bot to the closest entry and emits a LootIntent each
+         // tick; the entry is popped on success. The push helper is mutex-

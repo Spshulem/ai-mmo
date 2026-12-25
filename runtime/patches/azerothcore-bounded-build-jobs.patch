@@ -1,0 +1,7 @@
+diff --git a/apps/docker/Dockerfile b/apps/docker/Dockerfile
+--- a/apps/docker/Dockerfile
++++ b/apps/docker/Dockerfile
+@@ -105,2 +105,2 @@
+-    && cmake --build . --config "$CTYPE" -j $(($(nproc) + 1)) \
++    && cmake --build . --config "$CTYPE" -j 8 \
+     && cmake --install . --config "$CTYPE"

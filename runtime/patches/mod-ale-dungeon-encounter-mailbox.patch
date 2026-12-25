@@ -1,0 +1,13 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -29,1 +29,2 @@
+ #include "AiMmoDungeonMailboxLua.h"
++#include "AiMmoDungeonEncounterLua.h"
+@@ -499,1 +500,6 @@
++    { "BindSoulDungeonEncounterActor", &LuaPlayer::BindSoulDungeonEncounterActor },
++    { "SubmitSoulDungeonEncounter", &LuaPlayer::SubmitSoulDungeonEncounter },
++    { "AcknowledgeSoulDungeonEncounterConsume", &LuaPlayer::AcknowledgeSoulDungeonEncounterConsume },
++    { "CancelSoulDungeonEncounter", &LuaPlayer::CancelSoulDungeonEncounter },
++    { "ReadSoulDungeonEncounter", &LuaPlayer::ReadSoulDungeonEncounter },
+     { "SubmitSoulDungeonAuthority", &LuaPlayer::SubmitSoulDungeonAuthority },

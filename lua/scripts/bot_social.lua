@@ -22,6 +22,7 @@ local PER_BOT_COOLDOWN_SEC = 240
 local BOT_NEAR_RANGE = 60      -- a "nearby" human for proactive DMs
 local LAST_SOCIAL = {}         -- character_guid -> next-allowed unix seconds
 local SOCIAL_INFLIGHT = {}     -- character_guid -> true while lookup/chat is pending
+local Chat = AI_MMO.chat_runtime
 
 local function IsRandomBot(player)
     -- Mapping is resolved asynchronously when an action is selected. Using
@@ -40,13 +41,7 @@ local function IsInWorld(unit)
     return ok and value == true
 end
 
-local function ResolvePlayer(name, fallback)
-    if name and type(GetPlayerByName) == "function" then
-        local ok, player = pcall(GetPlayerByName, name)
-        if ok and IsInWorld(player) then return player end
-    end
-    return IsInWorld(fallback) and fallback or nil
-end
+local function ResolvePlayer(ref) return Chat.resolve(ref) end
 
 local function ClassName(c)
     local m = {[1]="warrior",[2]="paladin",[3]="hunter",[4]="rogue",
@@ -75,31 +70,15 @@ local function PickAction(bot, nearbyHuman)
         candidates[#candidates + 1] = {weight = 5, scenario = "ask_drink"}
     end
 
-    -- 2. Higher-level bots offer ports / buffs to nearby lower-level humans
-    if level >= 60 and (cls == "mage" or cls == "warlock") and humanLevel < level - 20 then
-        candidates[#candidates + 1] = {weight = 6, scenario = "offer_port"}
-    end
-
-    -- 3. Same-level bot offers to group up
-    if levelDiff <= 4 and humanLevel > 0 then
+    -- Only offer the implemented group capability, not inferred inventory,
+    -- portals or a quest that was never observed.
+    if levelDiff <= 4 and humanLevel > 0 and not bot:GetGroup() and not nearbyHuman:GetGroup() then
         candidates[#candidates + 1] = {weight = 7, scenario = "invite_group"}
     end
-
-    -- 4. Quest help offer (level-aligned)
-    if levelDiff <= 3 and humanLevel > 0 then
-        candidates[#candidates + 1] = {weight = 5, scenario = "share_quest"}
-    end
-
-    -- 5. Loot offer (probabilistic; bots tend to accumulate inventory)
-    candidates[#candidates + 1] = {weight = 3, scenario = "offer_loot"}
 
     -- 6. Zone-arrival small-talk (default fallback)
     candidates[#candidates + 1] = {weight = 4, scenario = "small_talk"}
 
-    -- 7. Mid-level bot looking for dungeon group
-    if level >= 15 and level <= 70 and not bot:GetGroup() then
-        candidates[#candidates + 1] = {weight = 4, scenario = "lfg_dungeon"}
-    end
 
     -- Weighted random pick.
     local total = 0
@@ -119,16 +98,18 @@ end
 local SCENARIO_PROMPT = {
     ask_heal     = "(your HP is low, you're asking the player nearby for a heal in a quick whisper)",
     ask_drink    = "(your mana is low, you're asking nearby player to wait while you drink)",
-    offer_port   = "(you're high-level and offering the lower-level player nearby a free portal/teleport)",
     invite_group = "(you'd like to group up with the player nearby for some quests/leveling)",
-    share_quest  = "(you're working a quest, want to invite the nearby player to share it)",
-    offer_loot   = "(you have spare gear/items and want to offer some to the nearby player)",
-    small_talk   = "(you just walked up near the player and want to say hello with a brief in-character line)",
-    lfg_dungeon  = "(you're looking for a group for a level-appropriate dungeon, asking nearby player)",
+    small_talk   = "You see this player nearby. Make a short casual game comment; do not invent a meeting, item, quest or promise.",
 }
 
 local function FireAction(bot, human, scenario)
     if not scenario then return end
+    if scenario == 'invite_group' then
+        if not AI_MMO.cached_playerbot_soul(bot) or not Chat.near(bot,human,60) or bot:GetGroup() or human:GetGroup() then return end
+        local ok,delivered=pcall(function() return bot:SendWhisperToPlayer('want to group for quests?',human) end)
+        if ok and delivered==true then Chat.offer(bot,{human},'whisper') end
+        return
+    end
     local characterGuid = bot:GetGUIDLow()
     if SOCIAL_INFLIGHT[characterGuid] then return end
     SOCIAL_INFLIGHT[characterGuid] = true
@@ -149,6 +130,7 @@ local function FireAction(bot, human, scenario)
         channel = "whisper",
     }
     local botName, humanName = body.char_name, body.player_name
+    local botRef, humanRef = Chat.capture(bot), Chat.capture(human)
     AI_MMO.find_playerbot_soul_async(characterGuid, function(soulId)
         if not soulId then
             SOCIAL_INFLIGHT[characterGuid] = nil
@@ -160,10 +142,16 @@ local function FireAction(bot, human, scenario)
             if status < 200 or status >= 300 or not resp then return end
             local say = AI_MMO.json_get_string(resp, "say")
             if not say or say == "" then return end
-            local liveBot = ResolvePlayer(botName, bot)
-            local liveHuman = ResolvePlayer(humanName, human)
-            if not liveBot or not liveHuman then return end
-            pcall(function() liveBot:Whisper(say, 0, liveHuman) end)
+            local liveBot = ResolvePlayer(botRef)
+            local liveHuman = ResolvePlayer(humanRef)
+            if not liveBot or not liveHuman or not Chat.near(liveBot,liveHuman,60) then return end
+            local invoked, delivered = pcall(function()
+                return liveBot:SendWhisperToPlayer(AI_MMO.client_text(say), liveHuman)
+            end)
+            if not invoked or delivered ~= true then
+                print(string.format("[ai-mmo] proactive whisper delivery failed bot=%s target=%s",
+                    botName or "?", humanName or "?"))
+            end
         end)
     end)
 end
@@ -201,7 +189,7 @@ local function SocialTick()
             -- Find nearest human within range.
             local nearest, nearestDist
             for _, h in ipairs(humans) do
-                if h:GetMapId() == bot:GetMapId() then
+                if Chat.near(bot,h,BOT_NEAR_RANGE) then
                     local d = bot:GetDistance(h)
                     if d <= BOT_NEAR_RANGE and (not nearestDist or d < nearestDist) then
                         nearest, nearestDist = h, d

@@ -1,0 +1,9 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -498,4 +498,5 @@
+     { "ReadSoulWarsongOpportunity", &LuaPlayer::ReadSoulWarsongOpportunity },
+     { "QueueSoulWarsong", &LuaPlayer::QueueSoulWarsong },
+     { "ReadSoulWarsongProgress", &LuaPlayer::ReadSoulWarsongProgress },
++    { "ReadSoulWarsongIdle", &LuaPlayer::ReadSoulWarsongIdle },
+     { "IssueSoulGroupCommand", &LuaPlayer::IssueSoulGroupCommand },

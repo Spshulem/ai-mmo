@@ -1,0 +1,10 @@
+# Pinned upstream references used by scripts/setup-forever-runtime.sh.
+WOW_FOREVER_SOURCE_VERSION="0.1.28.2"
+WOW_FOREVER_SOURCE_URL="https://github.com/Karrz1/Karrz-playerbots-wow-forever/releases/download/v0.1.28.2/wow-forever-source-0.1.28.2.zip"
+WOW_FOREVER_SOURCE_SHA256="01752d2a41443a18540e5f5daf633f992c17437c0492d34fc7ffbcd5ab32bbe5"
+WOW_FOREVER_SUBDIR="wow-forever-source/wow-forever-source-0.1.28.2"
+
+FOREVER_DOCKER_URL="https://github.com/jibay442/forever_docker.git"
+FOREVER_DOCKER_REF="08056be09f91d5ef14b373aaf948a44840b860ff"
+
+FOREVER_TDB_URL="https://github.com/advocaite/TrinityCore/releases/download/forever-tdb-2026-10-14/TDB_full_forever_2026_10_14.7z"

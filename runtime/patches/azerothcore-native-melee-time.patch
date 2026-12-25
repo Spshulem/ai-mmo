@@ -1,0 +1,15 @@
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -21,1 +21,2 @@
+ #include "AiMmoCoordinationAttackNative.h"
++#include "AiMmoNativeMeleeImpactNative.h"
+@@ -1265,1 +1266,2 @@
+     auto soulCoordinationImpact = AiMmoCoordinationAttack::BeforeDamage(attacker, victim, damagetype, cleanDamage, spellProto, damageSpell);
++    auto soulTimeImpact = AiMmoNativeTime::BeforeMeleeDamage(attacker, victim, damagetype, cleanDamage, spellProto, damageSpell);
+@@ -1277,1 +1279,2 @@
+         AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // lethal native impact
++        AiMmoNativeTime::AfterMeleeDamage(soulTimeImpact, attacker, victim); // lethal timing witness
+@@ -1288,1 +1291,2 @@
+         AiMmoCoordinationAttack::AfterDamage(soulCoordinationImpact, attacker, victim); // nonlethal native impact
++        AiMmoNativeTime::AfterMeleeDamage(soulTimeImpact, attacker, victim); // nonlethal timing witness

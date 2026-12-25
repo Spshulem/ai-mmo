@@ -1,0 +1,6 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -500,1 +500,2 @@
+     { "BindSoulDungeonEncounterActor", &LuaPlayer::BindSoulDungeonEncounterActor },
++    { "SubmitSoulDungeonMeleeAction", &LuaPlayer::SubmitSoulDungeonMeleeAction },

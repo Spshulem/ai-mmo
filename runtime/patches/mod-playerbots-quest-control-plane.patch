@@ -1,0 +1,43 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -10,1 +10,2 @@
+ #include <chrono>
++#include "AiMmoQuestDispatch.h"
+@@ -280,2 +281,17 @@
+     // Capture before gameplay delay gates, on the owning AI update thread.
++    // Process bounded soul quest control before gameplay scheduling. Admission
++    // must not depend on the active lease that it is responsible for installing.
++    unsigned questControls = 0;
++    for (auto it = chatCommands.begin(); it != chatCommands.end() && questControls < 2;)
++    {
++        auto control = AiMmoQuestDispatch::Command(it->GetOwner() == bot,
++            it->GetType() == CHAT_MSG_WHISPER, AiMmoQuestDispatch::Enabled(), it->GetCommand());
++        if (!control) { ++it; continue; }
++        // Remove before executing. Rejection is final; never requeue or replay.
++        it = chatCommands.erase(it);
++        ++questControls;
++        if (auto* action = aiObjectContext->GetAction("rpg do quest"))
++            action->Execute(Event("rpg do quest", *control, bot));
++    }
++
+     // Never read the live variant from the remote-command worker thread.
+@@ -914,3 +934,9 @@
+ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang)
+ {
++    if (bot && AiMmoQuestDispatch::Command(&fromPlayer == bot, type == CHAT_MSG_WHISPER,
++        AiMmoQuestDispatch::Enabled(), text))
++    {
++        chatCommands.push_back(ChatCommandHolder(text, &fromPlayer, type));
++        return;
++    }
+     if (HandleSoulChatCommand(type, text, &fromPlayer)) return;
+@@ -1265,2 +1291,8 @@
+ void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
+ {
++    if (bot && AiMmoQuestDispatch::Command(fromPlayer == bot, type == CHAT_MSG_WHISPER,
++        AiMmoQuestDispatch::Enabled(), text))
++    {
++        chatCommands.push_back(ChatCommandHolder(text, fromPlayer, type));
++        return;
++    }

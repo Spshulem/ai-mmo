@@ -1,0 +1,287 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.cpp b/src/modules/PlayerbotV2/Bot/BotAI.cpp
+index a25b7dc..a56bcb1 100644
+--- a/src/modules/PlayerbotV2/Bot/BotAI.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotAI.cpp
+@@ -665,6 +665,11 @@ void BotAI::tick(BotSnapshotView snapshot,
+             set_last_rule_fired("soul_lease:dead");
+             return;
+         }
++        if (!dead && !snapshot.has_owner_character() && SoulLease::DungeonHold(uint64(bot_id_), snapshot.map_id()))
++        {
++            set_last_rule_fired("soul_lease:dungeon_encounter");
++            return;
++        }
+     }
+ 
+     // Owner's steps: the world tick walks the bot up the way its player went (chains, jumps); nothing here may move it meanwhile.
+diff --git a/src/modules/PlayerbotV2/Bot/SoulLease.h b/src/modules/PlayerbotV2/Bot/SoulLease.h
+index 29021ca..f3293fa 100644
+--- a/src/modules/PlayerbotV2/Bot/SoulLease.h
++++ b/src/modules/PlayerbotV2/Bot/SoulLease.h
+@@ -241,4 +241,23 @@ private:
+     std::atomic<std::uint32_t> fence_{ 0 };
+ };
+ 
++using DungeonHoldPredicate = bool (*)(std::uint64_t botGuidLow, std::uint32_t mapId);
++
++inline std::atomic<DungeonHoldPredicate>& DungeonHoldPredicateSlot()
++{
++    static std::atomic<DungeonHoldPredicate> slot{ nullptr };
++    return slot;
++}
++
++inline void SetDungeonHoldPredicate(DungeonHoldPredicate fn)
++{
++    DungeonHoldPredicateSlot().store(fn, std::memory_order_release);
++}
++
++inline bool DungeonHold(std::uint64_t botGuidLow, std::uint32_t mapId)
++{
++    DungeonHoldPredicate const fn = DungeonHoldPredicateSlot().load(std::memory_order_acquire);
++    return fn && fn(botGuidLow, mapId);
++}
++
+ } // namespace Playerbot::SoulLease
+diff --git a/src/server/game/Entities/Unit/Unit.h b/src/server/game/Entities/Unit/Unit.h
+index 1ff0aea..d1a3629 100644
+--- a/src/server/game/Entities/Unit/Unit.h
++++ b/src/server/game/Entities/Unit/Unit.h
+@@ -666,6 +666,29 @@ struct PositionUpdateInfo
+ // called right before its DuelComplete(DUEL_WON) (a forfeit reports the same WON).
+ TC_GAME_API void SetAiSoulDuelFinishObserver(void (*observer)(Player* loser));
+ 
++// AI MMO soul bridge (runtime/forever/patches/0012): F9 dungeon encounter motor, spell/melee impact guards,
++// and attributed kill witness.
++class TC_GAME_API AiSoulEncounterObserver
++{
++public:
++    virtual ~AiSoulEncounterObserver() = default;
++    virtual void OnUnitUpdate(Unit* unit) = 0;
++    virtual bool AllowsMeleeSwing(Unit* attacker, Unit* victim, WeaponAttackType attType, bool extra) = 0;
++    virtual bool AllowsDamage(Unit* attacker, Unit* victim, DamageEffectType damageType, SpellInfo const* spellInfo) = 0;
++    virtual bool AllowsHeal(Unit* healer, Unit* victim) = 0;
++    virtual uint64 BeforeKill(Unit* killer, Unit* victim, WeaponAttackType attackType,
++                              SpellInfo const* spellInfo, Spell const* spell) = 0;
++    virtual void AfterKill(uint64 token, Unit* killer, Unit* victim) = 0;
++    virtual bool AllowsSpellCast(WorldObject* caster, SpellInfo const* spellInfo, std::string const& actionId,
++                                 ObjectGuid targetGuid, bool isTriggered) = 0;
++    virtual bool BlocksNonUnitSpellTarget(WorldObject* caster) = 0;
++    virtual uint64 BeginCastImpact(WorldObject* caster, SpellInfo const* spellInfo, std::string const& actionId,
++                                   ObjectGuid targetGuid, bool isTriggered) = 0;
++    virtual void EndCastImpact(uint64 token, WorldObject* caster, std::string const& actionId) = 0;
++};
++TC_GAME_API void SetAiSoulEncounterObserver(AiSoulEncounterObserver* observer);
++TC_GAME_API AiSoulEncounterObserver* GetAiSoulEncounterObserver();
++
+ class TC_GAME_API Unit : public WorldObject
+ {
+     public:
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+index c06ff12..cb701c9 100644
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -512,6 +512,9 @@ void Unit::Update(uint32 p_time)
+         ModifyAuraState(AURA_STATE_WOUNDED_50_PERCENT, HealthBelowPct(50));
+     }
+ 
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        aiSoulEncounter->OnUnitUpdate(this);
++
+     UpdateSplineMovement(p_time);
+     i_motionMaster->Update(p_time);
+ 
+@@ -854,6 +857,18 @@ void SetAiSoulDuelFinishObserver(void (*observer)(Player* loser))
+     g_aiSoulDuelFinish.store(observer, std::memory_order_release);
+ }
+ 
++static std::atomic<AiSoulEncounterObserver*> g_aiSoulEncounterObserver{nullptr};
++
++void SetAiSoulEncounterObserver(AiSoulEncounterObserver* observer)
++{
++    g_aiSoulEncounterObserver.store(observer, std::memory_order_release);
++}
++
++AiSoulEncounterObserver* GetAiSoulEncounterObserver()
++{
++    return g_aiSoulEncounterObserver.load(std::memory_order_acquire);
++}
++
+ // Running totals of the rage a melee hit rewarded (the damage it was computed from and the power gained, in tenths of rage), read by the damage
+ // parity run to log rage per hit against the formula.
+ TC_GAME_API std::atomic<uint64> g_classicRageHitDamage(0);
+@@ -879,6 +894,10 @@ Spell const* SwapAiSoulDamageSpell(Spell const* spell)
+ 
+ /*static*/ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage, DamageEffectType damagetype, SpellSchoolMask damageSchoolMask, SpellInfo const* spellProto, bool durabilityLoss)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (!aiSoulEncounter->AllowsDamage(attacker, victim, damagetype, spellProto))
++            return 0;
++
+     uint32 damageDone = damage;
+     uint32 damageTaken = damage;
+     if (attacker)
+@@ -1137,7 +1156,13 @@ Spell const* SwapAiSoulDamageSpell(Spell const* spell)
+ 
+     if (killed)
+     {
++        AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver();
++        uint64 const aiSoulKill = aiSoulEncounter
++            ? aiSoulEncounter->BeforeKill(attacker, victim, cleanDamage ? cleanDamage->attackType : BASE_ATTACK,
++                                          spellProto, t_aiSoulDamageSpell) : 0;
+         Unit::Kill(attacker, victim, durabilityLoss, skipSettingDeathState);
++        if (aiSoulKill)
++            aiSoulEncounter->AfterKill(aiSoulKill, attacker, victim);
+         if (aiSoulHit)
+             aiSoulObserver->After(aiSoulHit, attacker, victim); // lethal native impact
+     }
+@@ -2341,6 +2366,10 @@ void Unit::DoMeleeAttackIfReady()
+ 
+ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType, bool extra)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (!aiSoulEncounter->AllowsMeleeSwing(this, victim, attType, extra))
++            return;
++
+     if (HasUnitFlag(UNIT_FLAG_PACIFIED))
+         return;
+ 
+@@ -6818,6 +6847,9 @@ void Unit::SetCharm(Unit* charm, bool apply)
+     int32 gain = 0;
+     Unit* healer = healInfo.GetHealer();
+     Unit* victim = healInfo.GetTarget();
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (!aiSoulEncounter->AllowsHeal(healer, victim))
++            return;
+     uint32 addhealth = healInfo.GetHeal();
+ 
+     if (UnitAI* victimAI = victim->GetAI())
+diff --git a/src/server/game/Spells/Spell.h b/src/server/game/Spells/Spell.h
+index 9071ac8..ed0e012 100644
+--- a/src/server/game/Spells/Spell.h
++++ b/src/server/game/Spells/Spell.h
+@@ -521,6 +521,14 @@ class TC_GAME_API Spell
+                 m_aiSoulFinish = std::make_shared<std::atomic<uint8>>(0);
+             return m_aiSoulFinish;
+         }
++        bool BindSoulDungeonCastAction(std::string const& id)
++        {
++            if (!m_soulDungeonCastAction.empty() || m_spellState != SPELL_STATE_NULL || id.empty())
++                return false;
++            m_soulDungeonCastAction = id;
++            return true;
++        }
++        std::string const& GetSoulDungeonCastAction() const { return m_soulDungeonCastAction; }
+         void TakePower();
+         void RefundPower();
+ 
+@@ -1013,6 +1021,7 @@ class TC_GAME_API Spell
+ 
+         SpellState m_spellState;
+         std::shared_ptr<std::atomic<uint8>> m_aiSoulFinish; // AI MMO soul bridge
++        std::string m_soulDungeonCastAction;                // AI MMO soul bridge (patch 0012)
+         int32 m_timer;
+ 
+         SpellEvent* _spellEvent;
+diff --git a/src/server/game/Spells/Spell.cpp b/src/server/game/Spells/Spell.cpp
+index 6b11139..4087d2c 100644
+--- a/src/server/game/Spells/Spell.cpp
++++ b/src/server/game/Spells/Spell.cpp
+@@ -2747,6 +2747,17 @@ int64 Spell::GetCorpseTargetCountForEffect(SpellEffIndex effect) const
+ 
+ void Spell::TargetInfo::PreprocessTarget(Spell* spell)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++    {
++        if (!aiSoulEncounter->AllowsSpellCast(spell->m_caster, spell->m_spellInfo, spell->m_soulDungeonCastAction,
++                                              TargetGUID, spell->IsTriggered()))
++        {
++            _spellHitTarget = nullptr;
++            Damage = 0;
++            Healing = 0;
++            return;
++        }
++    }
+     Unit* unit = spell->m_caster->GetGUID() == TargetGUID ? spell->m_caster->ToUnit() : ObjectAccessor::GetUnit(*spell->m_caster, TargetGUID);
+     if (!unit)
+         return;
+@@ -2795,6 +2806,10 @@ void Spell::TargetInfo::PreprocessTarget(Spell* spell)
+ 
+ void Spell::TargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const& spellEffectInfo)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (!aiSoulEncounter->AllowsSpellCast(spell->m_caster, spell->m_spellInfo, spell->m_soulDungeonCastAction,
++                                              TargetGUID, spell->IsTriggered()))
++            return;
+     Unit* unit = spell->m_caster->GetGUID() == TargetGUID ? spell->m_caster->ToUnit() : ObjectAccessor::GetUnit(*spell->m_caster, TargetGUID);
+     if (!unit)
+         return;
+@@ -2854,6 +2869,28 @@ bool Spell::ApplyShadowburnDeathAura(Unit& target, SpellInfo const& spell, Aura*
+ 
+ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
+ {
++    struct AiSoulCastImpactScope
++    {
++        AiSoulEncounterObserver* obs = nullptr;
++        uint64 token = 1;
++        WorldObject* caster = nullptr;
++        std::string const* action = nullptr;
++        ~AiSoulCastImpactScope()
++        {
++            if (obs && token > 1 && action)
++                obs->EndCastImpact(token, caster, *action);
++        }
++    } aiSoulCastImpact;
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++    {
++        aiSoulCastImpact.obs = aiSoulEncounter;
++        aiSoulCastImpact.caster = spell->m_caster;
++        aiSoulCastImpact.action = &spell->m_soulDungeonCastAction;
++        aiSoulCastImpact.token = aiSoulEncounter->BeginCastImpact(spell->m_caster, spell->m_spellInfo,
++            spell->m_soulDungeonCastAction, TargetGUID, spell->IsTriggered());
++        if (!aiSoulCastImpact.token)
++            return;
++    }
+     Unit* unit = spell->m_caster->GetGUID() == TargetGUID ? spell->m_caster->ToUnit() : ObjectAccessor::GetUnit(*spell->m_caster, TargetGUID);
+     if (!unit)
+         return;
+@@ -3103,6 +3140,9 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
+ 
+ void Spell::GOTargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const& spellEffectInfo)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (aiSoulEncounter->BlocksNonUnitSpellTarget(spell->m_caster))
++            return;
+     GameObject* go = spell->m_caster->GetGUID() == TargetGUID ? spell->m_caster->ToGameObject() : ObjectAccessor::GetGameObject(*spell->m_caster, TargetGUID);
+     if (!go)
+         return;
+@@ -3126,6 +3166,9 @@ void Spell::GOTargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const&
+ 
+ void Spell::ItemTargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const& spellEffectInfo)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (aiSoulEncounter->BlocksNonUnitSpellTarget(spell->m_caster))
++            return;
+     spell->CallScriptBeforeHitHandlers(SPELL_MISS_NONE);
+ 
+     spell->HandleEffects(nullptr, TargetItem, nullptr, nullptr, spellEffectInfo, SPELL_EFFECT_HANDLE_HIT_TARGET);
+@@ -3136,6 +3179,9 @@ void Spell::ItemTargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const
+ 
+ void Spell::CorpseTargetInfo::DoTargetSpellHit(Spell* spell, SpellEffectInfo const& spellEffectInfo)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (aiSoulEncounter->BlocksNonUnitSpellTarget(spell->m_caster))
++            return;
+     Corpse* corpse = ObjectAccessor::GetCorpse(*spell->m_caster, TargetGUID);
+     if (!corpse)
+         return;
+@@ -5890,6 +5936,10 @@ void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGoT
+ 
+ SpellCastResult Spell::CheckCast(bool strict, int32* param1 /*= nullptr*/, int32* param2 /*= nullptr*/)
+ {
++    if (AiSoulEncounterObserver* const aiSoulEncounter = GetAiSoulEncounterObserver())
++        if (!aiSoulEncounter->AllowsSpellCast(m_caster, m_spellInfo, m_soulDungeonCastAction,
++                                              m_targets.GetUnitTargetGUID(), IsTriggered()))
++            return SPELL_FAILED_DONT_REPORT;
+     // check death state
+     if (m_caster->ToUnit() && !m_caster->ToUnit()->IsAlive() && !m_spellInfo->IsPassive() && !(m_spellInfo->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD) || (IsTriggered() && !m_triggeredByAuraSpell)))
+         return SPELL_FAILED_CASTER_DEAD;

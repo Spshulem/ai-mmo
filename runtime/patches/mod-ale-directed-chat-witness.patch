@@ -1,0 +1,24 @@
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -12,6 +12,7 @@
+  * Inherits all methods from: [Object], [WorldObject]
+  */
++#include "AiMmoChatDeliveryLua.h"
+ namespace LuaUnit
+ {
+     /**
+     * Sets a mechanic immunity for the [Unit].
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -458,7 +458,9 @@
+     { "StopSpellCast", &LuaUnit::StopSpellCast },
+     { "InterruptSpell", &LuaUnit::InterruptSpell },
+     { "SendChatMessageToPlayer", &LuaUnit::SendChatMessageToPlayer },
+     { "SendWhisperToPlayer", &LuaUnit::SendWhisperToPlayer },
++    { "ReadSoulDirectedChatContext", &LuaUnit::ReadSoulDirectedChatContext },
++    { "SendSoulDirectedChat", &LuaUnit::SendSoulDirectedChat },
+     { "PerformEmote", &LuaUnit::PerformEmote },
+     { "EmoteState", &LuaUnit::EmoteState },
+     { "CountPctFromCurHealth", &LuaUnit::CountPctFromCurHealth },

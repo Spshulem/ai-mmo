@@ -29,6 +29,184 @@ jobs:
           bun audit
       - name: Shell and publication checks
         run: |
+          python3 scripts/test-lfg-preserve-build-install.py
+          python3 scripts/test-lfg-earned-cohort.py
+          python3 scripts/test-native-control-install.py
+          python3 scripts/test-dungeon-observation-native.py
+          python3 scripts/test-community-chat-audit.py
+          python3 scripts/test-pvp-retrial.py
+          python3 scripts/test-pvp-trial.py
+          python3 scripts/test-soul-pvp-witness.py
+          python3 scripts/test-soul-pvp-idle.py
+          python3 scripts/test-directed-chat-native.py
+          python3 scripts/test-coordination-binding-native.py
+          python3 scripts/test-coordination-binding-install.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/coordination-binding.test.cpp -o /tmp/ai-mmo-coordination-binding-test
+          /tmp/ai-mmo-coordination-binding-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/coordination-follow.test.cpp -o /tmp/ai-mmo-coordination-follow-test
+          /tmp/ai-mmo-coordination-follow-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror runtime/native/native-time.test.cpp -o /tmp/ai-mmo-native-time-test
+          /tmp/ai-mmo-native-time-test
+          c++ -std=c++20 -Wall -Wextra -Werror -I runtime/forever/modules/AiSoulBridge runtime/forever/modules/AiSoulBridge/tests/soul-leases.test.cpp -o /tmp/ai-mmo-soul-leases-test
+          /tmp/ai-mmo-soul-leases-test
+          python3 scripts/test-native-cast-time.py
+          python3 scripts/test-native-duel-time.py
+          python3 scripts/test-auction-collection-native.py
+          python3 scripts/test-auction-collect-native.py
+          python3 scripts/test-auction-purchase-native.py
+          python3 scripts/test-auction-pickup-native.py
+          python3 scripts/test-auction-install-idempotency.py
+          python3 scripts/test-autonomous-lfg-seed.py
+          python3 scripts/test-urgent-group-packets.py
+          python3 scripts/test-runtime-patches.py
+          python3 scripts/test-delegated-dungeon-leader.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-dungeon-formation.cpp -o /tmp/ai-mmo-dungeon-formation-test
+          /tmp/ai-mmo-dungeon-formation-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-authority.cpp -o /tmp/ai-mmo-dungeon-authority-test
+          /tmp/ai-mmo-dungeon-authority-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-encounter-authority.cpp -o /tmp/ai-mmo-dungeon-encounter-authority-test
+          /tmp/ai-mmo-dungeon-encounter-authority-test
+          python3 scripts/test-dungeon-encounter-transport.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-encounter-mailbox.cpp -o /tmp/ai-mmo-encounter-mailbox-test
+          /tmp/ai-mmo-encounter-mailbox-test
+          python3 scripts/test-dungeon-encounter-install.py
+          python3 scripts/test-dungeon-loot-observation.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-encounter-replay.cpp -o /tmp/ai-mmo-encounter-replay-test
+          /tmp/ai-mmo-encounter-replay-test
+          python3 scripts/test-dungeon-authority-native.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-replay.cpp -o /tmp/ai-mmo-dungeon-replay-test
+          /tmp/ai-mmo-dungeon-replay-test
+          python3 scripts/test-dungeon-queue-native.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-mailbox.cpp -o /tmp/ai-mmo-dungeon-mailbox-test
+          /tmp/ai-mmo-dungeon-mailbox-test
+          python3 scripts/test-dungeon-mailbox-native.py
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-dungeon-gate.cpp -o /tmp/ai-mmo-dungeon-gate-test
+          /tmp/ai-mmo-dungeon-gate-test
+          python3 scripts/test-dungeon-proposal-install.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-soul-pvp.cpp -o /tmp/ai-mmo-soul-pvp-test
+          /tmp/ai-mmo-soul-pvp-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-party-absence.cpp -o /tmp/ai-mmo-party-absence-test
+          /tmp/ai-mmo-party-absence-test
+          python3 scripts/test-party-login.py
+          python3 scripts/test-instance-exit-native.py
+          python3 scripts/test-auction-travel-native.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-arrival.cpp -o /tmp/ai-mmo-lfg-arrival-test
+          /tmp/ai-mmo-lfg-arrival-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-lfg-role-readiness.cpp -o /tmp/ai-mmo-lfg-role-readiness-test
+          /tmp/ai-mmo-lfg-role-readiness-test
+          c++ -std=c++17 -pthread -Wall -Wextra -Werror scripts/test-soul-authority.cpp -o /tmp/ai-mmo-soul-authority-test
+          /tmp/ai-mmo-soul-authority-test
+          python3 scripts/test-quest-progress-window.py
+          python3 scripts/test-quest-timestamp-boundary.py
+          c++ -std=c++17 -Wall -Wextra -Werror runtime/native/quest-activity.test.cpp -o /tmp/ai-mmo-quest-admission-test
+          /tmp/ai-mmo-quest-admission-test
+          c++ -std=c++17 -Wall -Wextra -Werror runtime/native/quest-acquisition.test.cpp -o /tmp/ai-mmo-quest-acquisition-test
+          /tmp/ai-mmo-quest-acquisition-test
+          python3 scripts/test-owned-quest-target.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-owned-quest-grind-scope.cpp -o /tmp/ai-mmo-owned-grind-scope-test
+          /tmp/ai-mmo-owned-grind-scope-test
+          python3 scripts/test-owned-quest-loot-safety.py
+          python3 scripts/test-owned-quest-combat-motor.py
+          python3 scripts/test-owned-quest-collection-route.py
+          python3 scripts/test-gathering-header-copies.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-gathering-observation.cpp -o /tmp/ai-mmo-gathering-observation-test
+          /tmp/ai-mmo-gathering-observation-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-gathering-lease.cpp -o /tmp/ai-mmo-gathering-lease-test
+          /tmp/ai-mmo-gathering-lease-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-continuous-duel-lease.cpp -o /tmp/ai-mmo-continuous-duel-lease-test
+          /tmp/ai-mmo-continuous-duel-lease-test
+          python3 scripts/test-continuous-duel-receipts.py
+          python3 scripts/test-party-departure-native.py
+          python3 scripts/test-owned-quest-survivor-rescue.py
+          python3 scripts/test-owned-quest-spawn.py
+          python3 scripts/test-quest-reward-activity.py
+          python3 scripts/test-quest-interaction-scope.py
+          python3 scripts/test-owned-quest-reward-route.py
+          python3 scripts/test-owned-quest-finisher-route.py
+          python3 scripts/test-quest-fence-retirement.py
+          python3 scripts/test-quest-grind-activity.py
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-quest-lease-retirement.cpp -o /tmp/ai-mmo-quest-lease-retirement-test
+          /tmp/ai-mmo-quest-lease-retirement-test
+          c++ -std=c++17 -Wall -Wextra -Werror scripts/test-quest-control-plane.cpp -o /tmp/ai-mmo-quest-control-plane-test
+          /tmp/ai-mmo-quest-control-plane-test
+          python3 scripts/test-reagent-travel.py
+          python3 scripts/test-reagent-vendor-source.py
+          python3 scripts/test-reagent-priority.py
+          python3 scripts/test-reagent-expiry.py
+          python3 scripts/test-rendezvous-native.py
+          python3 scripts/test-craft-production-native.py
+          python3 scripts/test-material-trade-native.py
           for script in scripts/*.sh; do bash -n "$script"; done
           ./scripts/check-publication-safety.sh
           ./scripts/check-publication-safety.sh --history-ref HEAD
+      - name: Native crafting Lua contracts
+        run: |
+          python3 scripts/test-community-native-upgrades.py
+          python3 scripts/test-craft-install-idempotency.py
+          sudo apt-get update
+          sudo apt-get install -y lua5.2
+          lua5.2 lua/tests/native_sessions_test.lua
+          lua5.2 lua/tests/native_time_test.lua
+          lua5.2 lua/tests/continuous_quest_acquisition_test.lua
+          lua5.2 lua/tests/gathering_observation_test.lua
+          lua5.2 lua/tests/dungeon_observation_test.lua
+          lua5.2 lua/tests/continuous_gathering_test.lua
+          lua5.2 lua/tests/continuous_recovery_test.lua
+          lua5.2 lua/tests/continuous_party_departure_test.lua
+          lua5.2 lua/tests/continuous_duel_test.lua
+          lua5.2 lua/tests/continuous_dungeon_test.lua
+          lua5.2 lua/tests/continuous_dungeon_encounter_test.lua
+          lua5.2 lua/tests/continuous_dungeon_encounter_coordination_test.lua
+          lua5.2 lua/tests/continuous_dungeon_coordination_test.lua
+          lua5.2 lua/tests/party_departure_delivery_test.lua
+          lua5.2 lua/tests/continuous_life_quest_bridge_test.lua
+          lua5.2 lua/tests/native_activity_audit_test.lua
+          lua5.2 lua/tests/material_trade_test.lua
+          lua5.2 lua/tests/profession_readiness_test.lua
+          lua5.2 lua/tests/profession_observation_test.lua
+          lua5.2 lua/tests/supply_jobs_test.lua
+          lua5.2 lua/tests/supply_scheduler_test.lua
+          lua5.2 lua/tests/supply_pipeline_test.lua
+          lua5.2 lua/tests/recipe_demand_scheduler_test.lua
+          lua5.2 lua/tests/soul_observe_test.lua
+          lua5.2 lua/tests/playerbot_coordination_test.lua
+          lua5.2 lua/tests/soul_authority_test.lua
+          lua5.2 lua/tests/soul_native_group_test.lua
+          lua5.2 lua/tests/owned_auction_trial_test.lua
+          lua5.2 lua/tests/owned_auction_collection_test.lua
+          lua5.2 lua/tests/owned_auction_purchase_test.lua
+          lua5.2 lua/tests/owned_auction_pickup_test.lua
+          lua5.2 lua/tests/owned_auction_travel_test.lua
+          lua5.2 lua/tests/soul_pvp_test.lua
+          lua5.2 lua/tests/soul_pvp_admission_test.lua
+          lua5.2 lua/tests/soul_pvp_recovery_test.lua
+          lua5.2 lua/tests/continuous_life_quest_bridge_test.lua
+          lua5.2 lua/tests/continuous_life_delivery_recovery_test.lua
+          lua5.2 lua/tests/heartbeat_transport_test.lua
+          lua5.2 lua/tests/continuous_quest_dispatch_test.lua
+          lua5.2 lua/tests/continuous_execution_batch_test.lua
+          lua5.2 lua/tests/continuous_review_batch_test.lua
+          lua5.2 lua/tests/continuous_quest_outcome_test.lua
+          lua5.2 lua/tests/material_trade_trial_test.lua
+          lua5.2 lua/tests/production_json_test.lua
+          lua5.2 lua/tests/craft_production_test.lua
+          lua5.2 lua/tests/production_trial_test.lua
+          lua5.2 lua/tests/rendezvous_results_test.lua
+          lua5.2 lua/tests/rendezvous_offers_test.lua
+          lua5.2 lua/tests/rendezvous_send_test.lua
+          lua5.2 lua/tests/rendezvous_dispatch_test.lua
+          lua5.2 lua/tests/rendezvous_agreement_test.lua
+          lua5.2 lua/tests/rendezvous_watch_test.lua
+          lua5.2 lua/tests/rendezvous_trial_test.lua
+          lua5.2 lua/tests/meeting_sites_test.lua
+          lua5.2 lua/tests/meeting_site_publish_test.lua
+          lua5.2 lua/tests/meeting_site_discovery_test.lua
+          lua5.2 lua/tests/meeting_permits_test.lua
+          lua5.2 lua/tests/rendezvous_offers_test.lua discovered
+          lua5.2 lua/tests/rendezvous_send_test.lua discovered
+          lua5.2 lua/tests/meeting_dispatch_test.lua
+          lua5.2 lua/tests/meeting_agreement_test.lua
+          lua5.2 lua/tests/rendezvous_results_test.lua discovered
+          lua5.2 lua/tests/meeting_watch_test.lua
+          lua5.2 lua/tests/meeting_scheduler_test.lua
+          lua5.2 lua/tests/dynamic_delivery_test.lua

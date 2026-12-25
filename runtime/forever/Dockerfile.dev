@@ -1,0 +1,7 @@
+FROM ubuntu:24.04
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates git cmake ninja-build make gcc g++ ccache rsync python3 \
+      libmysqlclient-dev libssl-dev libbz2-dev libreadline-dev libncurses-dev libboost-all-dev \
+    && rm -rf /var/lib/apt/lists/*
+ENV CCACHE_DIR=/ccache CCACHE_MAXSIZE=20G

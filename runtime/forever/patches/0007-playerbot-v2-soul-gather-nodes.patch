@@ -1,0 +1,43 @@
+diff --git a/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp b/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp
+index e08f038..91013bc 100644
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/GatheringRules.cpp
+@@ -10,6 +10,9 @@
+ #include "Bot/BotIntent.h"
+ #include "ObjectGuid.h"
+ #include "Log.h"
++#include "DB2Stores.h"
++#include "GameObjectData.h"
++#include "ObjectMgr.h"
+ 
+ namespace Playerbot {
+ 
+@@ -166,6 +169,20 @@ bool GatherDetourFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView con
+ // ---------- idle:loot_chest ----------
+ constexpr uint8 GO_CHEST_LOCAL = 3;
+ 
++// AI MMO soul lease (patch 0007): Classic herbs and ore veins are chests with a Herbalism / Mining skill lock, so for a
++// body whose `gather` class is suppressed (SoulLease.h) they are gathering nodes, not chests to open.
++bool GatheringChest(uint32 entry)
++{
++    GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(entry);
++    LockEntry const* lock = t ? sLockStore.LookupEntry(t->GetLockId()) : nullptr;
++    if (!lock) return false;
++    for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
++        if (lock->Type[i] == LOCK_KEY_SKILL)
++            if (SkillType const skill = SkillByLockType(LockType(lock->Index[i])); skill == SKILL_HERBALISM || skill == SKILL_MINING)
++                return true;
++    return false;
++}
++
+ bool LootChestGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&,uint32 now_ms)
+ {
+     // Quest-first (2026-06-16): yield to a reachable quest action.
+@@ -173,6 +190,7 @@ bool LootChestGate(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&
+     if (s.bag_free_slots() == 0) return false;
+     auto const* chest = s.nearest_object_of_type(GO_CHEST_LOCAL);
+     if (!chest) return false;
++    if (ai.soul_lease().suppresses(SoulLease::kGather) && GatheringChest(chest->entry)) return false;
+     if (ai.chest_loot_recently_tried(chest->guid.GetCounter(), now_ms))
+         return false;
+     float bx, by, bz; s.position(bx, by, bz);

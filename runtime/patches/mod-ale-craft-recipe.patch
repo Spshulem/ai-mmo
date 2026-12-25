@@ -1,0 +1,70 @@
+diff --git a/src/LuaEngine/methods/PlayerMethods.h b/src/LuaEngine/methods/PlayerMethods.h
+--- a/src/LuaEngine/methods/PlayerMethods.h
++++ b/src/LuaEngine/methods/PlayerMethods.h
+@@ -4122,2 +4122,60 @@
++    // World-thread observation only; never casts, learns or creates items.
++    // Deliberately excludes random/multiple-output and multi-effect recipes.
++    int ReadCraftRecipe(lua_State* L, Player* player)
++    {
++        uint32 spellId = ALE::CHECKVAL<uint32>(L, 2);
++        auto reject = [&]() { lua_pushnil(L); return 1; };
++        if (!player->IsInWorld() || !player->HasSpell(spellId)) return reject();
++        auto const* spell = sSpellMgr->GetSpellInfo(spellId);
++        if (!spell) return reject();
++        uint32 skill = 0, rank = 0;
++        auto bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellId);
++        for (auto it = bounds.first; it != bounds.second; ++it)
++        {
++            auto const* ability = it->second;
++            uint32 candidate = ability->SkillLine;
++            if (candidate != 164 && candidate != 165 && candidate != 171 && candidate != 197 &&
++                candidate != 202 && candidate != 333 && candidate != 755 && candidate != 773) continue;
++            uint32 required = std::max(uint32(1), ability->MinSkillLineRank);
++            if (skill && (skill != candidate || rank != required)) return reject();
++            skill = candidate; rank = required;
++        }
++        if (!skill || !player->GetSkillValue(skill) || player->GetSkillValue(skill) < rank) return reject();
++        uint32 item = 0, count = 0;
++        for (auto const& effect : spell->Effects)
++        {
++            if (!effect.Effect) continue;
++            if (item || effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType ||
++                effect.DieSides > 1 || effect.RealPointsPerLevel != 0 || effect.PointsPerComboPoint != 0)
++                return reject();
++            int32 output = effect.CalcValue(player);
++            if (output <= 0 || output > 100000) return reject();
++            item = effect.ItemType; count = uint32(output);
++        }
++        if (!item || !sObjectMgr->GetItemTemplate(item)) return reject();
++        unsigned reagents = 0;
++        for (unsigned i = 0; i < MAX_SPELL_REAGENTS; ++i)
++            if (spell->Reagent[i] > 0)
++            {
++                if (!spell->ReagentCount[i] || spell->ReagentCount[i] > 100000 ||
++                    !sObjectMgr->GetItemTemplate(uint32(spell->Reagent[i]))) return reject();
++                ++reagents;
++            }
++        if (!reagents) return reject();
++        lua_newtable(L);
++        auto field = [&](char const* key, uint32 value) { ALE::Push(L, value); lua_setfield(L, -2, key); };
++        field("spell_id", spellId); field("skill_id", skill); field("required_rank", rank);
++        lua_newtable(L); field("item_id", item); field("count", count); lua_setfield(L, -2, "output");
++        lua_newtable(L); unsigned index = 0;
++        for (unsigned i = 0; i < MAX_SPELL_REAGENTS; ++i)
++            if (spell->Reagent[i] > 0)
++            {
++                lua_newtable(L); field("item_id", uint32(spell->Reagent[i])); field("count", spell->ReagentCount[i]);
++                lua_rawseti(L, -2, ++index);
++            }
++        lua_setfield(L, -2, "reagents");
++        return 1;
++    }
++
+     int GetSpells(lua_State* L, Player* player)
+     {
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -645,1 +645,2 @@
++    { "ReadCraftRecipe", &LuaPlayer::ReadCraftRecipe },
+     { "GetSpells", &LuaPlayer::GetSpells },

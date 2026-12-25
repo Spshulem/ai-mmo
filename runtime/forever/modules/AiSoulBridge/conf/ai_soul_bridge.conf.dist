@@ -1,0 +1,37 @@
+[ai_soul_bridge]
+###############################################################################
+# AI MMO Soul Bridge Configuration (WoW Forever / PlayerbotV2)
+#
+# NOTE: Every file in worldserver.conf.d/ MUST begin with an [ini_section]
+# header or Boost's INI parser silently discards all keys before the first
+# section.
+#
+# Environment variables (when set) override the corresponding keys at startup:
+#   AI_MMO_SIDECAR_URL             -> SidecarHost + SidecarPort
+#   AI_MMO_SIDECAR_TOKEN           -> SidecarToken
+###############################################################################
+
+AiSoulBridge.Enable              = 1
+AiSoulBridge.SidecarHost         = "127.0.0.1"
+AiSoulBridge.SidecarPort         = 8788
+AiSoulBridge.SidecarToken        = ""
+AiSoulBridge.TimeoutMs           = 12000
+AiSoulBridge.MaxQueue            = 64
+
+# A world bot leaves an ordinary 2-5 member party whose humans have all been
+# offline for five minutes; never while a human member is online.
+AiSoulBridge.PartyAbsence.Enable = 1
+
+# F12 owned auctions (3.3.5: AiMmo.OwnedAuctionEnabled). Off by default; the
+# AI_MMO_OWNED_AUCTION_ENABLED=1 environment switch also enables it. Purchase,
+# pickup and collection additionally need AI_MMO_SOUL_AUCTION_{PURCHASE,PICKUP,
+# COLLECTION}_ENABLED=1, as on 3.3.5.
+AiSoulBridge.OwnedAuction.Enable = 0
+
+# PlayerbotV2 (runtime/forever/patches/0005): keep ordinary 2-5 member bot
+# parties across restarts and relogs instead of purging them.
+PlayerbotV2.AiMmo.PreserveBotParties = 0
+
+# Warsong PvP (F18): a soul's Warsong match completion is the persisted battleground
+# statistics row (pvpstats_battlegrounds / pvpstats_players), as on the 3.3.5 realm.
+Battleground.StoreStatistics.Enable = 1

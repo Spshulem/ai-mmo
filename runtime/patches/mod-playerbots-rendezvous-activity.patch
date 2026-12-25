@@ -1,0 +1,23 @@
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -4724,1 +4724,19 @@
++    if (rendezvousTarget)
++    {
++        auto const meeting = rendezvousTarget;
++        meeting->Observe(this);
++        auto* target = GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
++        bool const authorized = AiMmoRendezvousAuthorized(this,
++            "go rendezvous " + meeting->operation + " " + std::to_string(meeting->spawnId));
++        // Only an installed, exact-pair native meeting gets this temporary
++        // allowance. Retired/terminal legs and load shedding retain fallback.
++        if (meeting->leg.AllowsActivity(getMSTime(), authorized,
++                AiMmoRendezvousTarget::Eligible(this),
++                target && target->getDestination() == &meeting->destination,
++                sWorldUpdateTime.GetLastUpdateTime(), sWorldUpdateTime.GetPercentile(95)) &&
++            (activityType == ALL_ACTIVITY || activityType == TRAVEL_ACTIVITY ||
++             activityType == DETAILED_MOVE_ACTIVITY || activityType == RPG_ACTIVITY))
++            return true;
++    }
++
+     if (reagentTravel.valid)

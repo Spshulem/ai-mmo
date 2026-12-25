@@ -1,0 +1,88 @@
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -75,6 +75,8 @@
+     };
+     std::unordered_map<uint64, ActiveBotDungeonRun> g_botRuns;
+     uint32 g_lastTickMs = 0;
++    uint32 g_lastOrphanSweepMs = 0;
++    std::unordered_map<uint64, uint32> g_orphanSinceMs;
+ 
+     void Tell(Player* player, std::string const& text)
+     {
+@@ -380,9 +382,74 @@
+ 
+ void DungeonFinderTick(uint32 nowMs)
+ {
+-    if ((g_runs.empty() && g_botRuns.empty()) || getMSTimeDiff(g_lastTickMs, nowMs) < 1000)
++    bool const needOrphanSweep = getMSTimeDiff(g_lastOrphanSweepMs, nowMs) >= 30u * IN_MILLISECONDS;
++    bool const needRunTick = !(g_runs.empty() && g_botRuns.empty()) && getMSTimeDiff(g_lastTickMs, nowMs) >= 1000;
++    if (!needRunTick && !needOrphanSweep)
+         return;
+-    g_lastTickMs = nowMs;
++    if (needRunTick)
++        g_lastTickMs = nowMs;
++    if (needOrphanSweep)
++    {
++        g_lastOrphanSweepMs = nowMs;
++        std::unordered_set<uint64> seenOrphans;
++        std::vector<Player*> toEvacuate;
++        Playerbot::Services::Registry().for_each([&](Playerbot::BotId id, Playerbot::BotRegistryEntry const&)
++        {
++            Player* p = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(id));
++            if (!p || !p->IsInWorld() || !p->GetSession() || !p->GetSession()->IsBot())
++                return;
++            Map* m = p->GetMap();
++            if (!m || !m->IsDungeon())
++                return;
++            Group* grp = p->GetGroup();
++            bool activeManaged = false;
++            if (grp)
++            {
++                for (GroupReference const& ref : grp->GetMembers())
++                {
++                    if (Player const* mem = ref.GetSource())
++                    {
++                        if (!mem->GetSession() || !mem->GetSession()->IsBot())
++                            return;
++                    }
++                }
++                uint64 const leaderLow = grp->GetLeaderGUID().GetCounter();
++                if (g_botRuns.contains(leaderLow) || g_runs.contains(leaderLow))
++                    activeManaged = true;
++            }
++            if (activeManaged)
++                return;
++            uint64 const low = p->GetGUID().GetCounter();
++            seenOrphans.insert(low);
++            auto [it, inserted] = g_orphanSinceMs.emplace(low, nowMs);
++            uint32 const orphanForMs = inserted ? 0u : getMSTimeDiff(it->second, nowMs);
++            uint32 const capMs = p->IsAlive() ? (90u * IN_MILLISECONDS) : (180u * IN_MILLISECONDS);
++            if (orphanForMs >= capMs && !p->IsInCombat() && !p->IsBeingTeleported())
++                toEvacuate.push_back(p);
++        });
++        for (auto it = g_orphanSinceMs.begin(); it != g_orphanSinceMs.end();)
++            it = seenOrphans.contains(it->first) ? std::next(it) : g_orphanSinceMs.erase(it);
++
++        size_t const limit = std::min<size_t>(toEvacuate.size(), 24u);
++        for (size_t i = 0; i < limit; ++i)
++        {
++            Player* p = toEvacuate[i];
++            uint32 const oldMap = p->GetMapId();
++            if (!p->IsAlive())
++            {
++                p->ResurrectPlayer(1.0f);
++                p->SpawnCorpseBones();
++            }
++            if (p->GetGroup())
++                p->RemoveFromGroup();
++            g_orphanSinceMs.erase(p->GetGUID().GetCounter());
++            p->TeleportTo(p->m_homebind);
++            TC_LOG_INFO("playerbot.v2", "[dungeon_v3] reaped orphaned bot {} from map {} back to homebind",
++                        p->GetName(), oldMap);
++        }
++    }
++    if (!needRunTick)
++        return;
+     // Living World v3: reap finished or timed-out (20 min) autonomous bot dungeon runs.
+     constexpr uint32 kBotRunMaxMs = 25u * 60u * IN_MILLISECONDS;
+     for (auto bit = g_botRuns.begin(); bit != g_botRuns.end();)

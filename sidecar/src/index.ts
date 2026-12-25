@@ -22,8 +22,16 @@ import { rtsAdapterRoute } from "./routes/rts-adapter.ts";
 import { rtsRuntimeRoute } from "./routes/rts-runtime.ts";
 import { rtsOpsRoute } from "./routes/rts-ops.ts";
 import { inspectorRoute } from "./routes/inspector.ts";
+import { populationRoute } from "./routes/population.ts";
+import { isWorldEmpty, worldPresenceRoute } from "./routes/world-presence.ts";
+import { adapterRoute } from "./adapter/route.ts";
+import { createLivingWorldRoute } from "./routes/living-world.ts";
 import { drainSoulActivity } from "./activity.ts";
 import { pool } from "./db.ts";
+import { ModelBudgetExceededError } from "./model-budget.ts";
+import {startMeetingChoiceWorker} from './living-world/meeting-choice-worker.ts';
+import {createAuthorityRoute} from './soul-runtime/authority-route.ts';
+import {createContinuousLifeRoute,startContinuousLifeWorker} from './soul-runtime/continuous-life-route.ts';
 
 const app = new Hono();
 
@@ -38,14 +46,23 @@ app.use("*", async (c, next) => {
     c.header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   }
 });
-app.use("*", bodyLimit({
+const defaultBodyLimit = bodyLimit({
   maxSize: 256 * 1024,
   onError: (c) => c.json({ error: "payload_too_large" }, 413),
-}));
+});
+const adapterBodyLimit = bodyLimit({
+  maxSize: 4 * 1024 * 1024,
+  onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+app.use("*", (c, next) =>
+  c.req.path.startsWith("/adapter/") ? adapterBodyLimit(c, next) : defaultBodyLimit(c, next),
+);
 app.use("*", createSidecarAuthMiddleware(env.SIDECAR_INTERNAL_TOKEN));
 
 app.route("/healthz", healthRoute);
 app.route("/inspector", inspectorRoute);
+app.route("/population", populationRoute);
+app.route("/living-world", createLivingWorldRoute(pool, env.LIVING_WORLD));
 app.route("/npc/say", npcSayRoute);
 app.route("/npc/dm", npcDmRoute);
 app.route("/npc/talk", npcTalkRoute);
@@ -58,7 +75,10 @@ app.route("/soul/program", soulProgramRoute);
 app.route("/npc/trade", npcTradeRoute);
 app.route("/world/event", worldEventRoute);
 app.route("/playerbot", playerbotRoute);
+app.route("/soul/authority", createAuthorityRoute());
+app.route("/soul/life", createContinuousLifeRoute());
 app.route("/economy", economyRoute);
+app.route("/adapter/v1", adapterRoute);
 // Specific runtime identities must be mounted before the general v2 route;
 // they use a separate runtime token and must not pass through two auth layers.
 // The process-level gate is the production kill switch: when it is off, none
@@ -72,27 +92,7 @@ if (process.env.RTS_V2_ENABLED === "1") {
 app.route("/rts/ops", rtsOpsRoute);
 app.route("/reflect", reflectRoute);
 
-// Pause-when-empty: Eluna posts login/logout events to /world/players, we
-// keep an in-memory count, and skip the reflection cron when zero players
-// are online. The npc/talk and other inbound routes still run if hit (a
-// player must be online to /say to a soul anyway), so we don't gate those.
-import { Hono as Hono2 } from "hono";
-const playersRoute = new Hono2();
-let onlinePlayerCount = 0;
-playersRoute.post("/login", async (c) => {
-  onlinePlayerCount += 1;
-  return c.json({ online: onlinePlayerCount });
-});
-playersRoute.post("/logout", async (c) => {
-  onlinePlayerCount = Math.max(0, onlinePlayerCount - 1);
-  return c.json({ online: onlinePlayerCount });
-});
-playersRoute.get("/", async (c) => c.json({ online: onlinePlayerCount }));
-app.route("/world/players", playersRoute);
-
-export function isWorldEmpty(): boolean {
-  return onlinePlayerCount === 0;
-}
+app.route("/world/players", worldPresenceRoute);
 
 // Reflection cron — every 10 minutes runs reflection on any (player, soul)
 // pair with new memory since the last insight update. The MAX_PAIRS cap
@@ -121,8 +121,17 @@ async function purgeExpiredActivity() {
 }
 purgeExpiredActivity().catch(() => undefined);
 setInterval(() => purgeExpiredActivity().catch(() => undefined), ACTIVITY_PURGE_INTERVAL_MS);
+startMeetingChoiceWorker(pool,env.LIVING_WORLD);
+startContinuousLifeWorker(pool);
 
 app.onError((err, c) => {
+  if (err instanceof ModelBudgetExceededError) {
+    return c.json({
+      error: err.code,
+      message: "The UTC-day model budget is exhausted; deterministic Playerbot behavior remains active.",
+      daily_budget_usd: err.dailyBudgetUsd,
+    }, 429);
+  }
   console.error("[sidecar] error:", err);
   return c.json(
     { error: "internal_error", message: "internal server error" },

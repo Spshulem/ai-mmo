@@ -1,0 +1,63 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -644,6 +644,37 @@
+ bool NewRpgDoQuestAction::DoCompletedQuest(NewRpgInfo::DoQuest& data)
+ {
+     uint32 questId = data.questId;
+     const Quest* quest = data.quest;
++    // Owned reward routes prefer exact native finisher spawns, including Z.
++    // A 2D POI projected from MAX_HEIGHT can lie on a cave roof or upper floor.
++    WorldPosition nativeRewardPosition;
++    if (data.objectiveIdx != -1 && !data.commitmentId.empty() && SoulQuestRewardAllowed(questId))
++    {
++        float nearest = 1500.0f;
++        auto consider = [&](auto const* spawn, auto const& relations)
++        {
++            if (!spawn || spawn->mapid != bot->GetMapId() || !(spawn->phaseMask & bot->GetPhaseMask())) return;
++            bool endsQuest = false;
++            for (auto it = relations.first; it != relations.second; ++it)
++                if (it->second == questId) { endsQuest = true; break; }
++            if (!endsQuest) return;
++            WorldPosition position(spawn->mapid, spawn->posX, spawn->posY, spawn->posZ);
++            float const distance = bot->GetDistance(position);
++            if (distance >= nearest) return;
++            nearest = distance; nativeRewardPosition = position;
++        };
++        for (auto const* spawn : WorldPosition(bot).getCreaturesNear(1500.0f))
++        {
++            if (!spawn) continue;
++            auto const* info = sObjectMgr->GetCreatureTemplate(spawn->id1);
++            auto const* faction = info ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;
++            if (!faction || Unit::GetFactionReactionTo(bot->GetFactionTemplateEntry(), faction) < REP_NEUTRAL) continue;
++            consider(spawn, sObjectMgr->GetCreatureQuestInvolvedRelationBounds(spawn->id1));
++        }
++        for (auto const* spawn : WorldPosition(bot).getGameObjectsNear(1500.0f))
++            if (spawn) consider(spawn, sObjectMgr->GetGOQuestInvolvedRelationBounds(spawn->id));
++    }
++    // Spawn knowledge supplies a route only; the existing live quest menu and
++    // reward-scope checks alone may interact and collect the actual reward.
+-
++
+     if (data.objectiveIdx != -1)
+@@ -652,4 +683,12 @@
+         BroadcastHelper::BroadcastQuestUpdateComplete(botAI, bot, quest);
+         botAI->rpgStatistic.questCompleted++;
++        if (nativeRewardPosition != WorldPosition())
++        {
++            data.lastReachPOI = 0;
++            data.pos = nativeRewardPosition;
++            data.objectiveIdx = -1;
++        }
++        else
++        {
+         std::vector<POIInfo> poiInfo;
+         if (!GetQuestPOIPosAndObjectiveIdx(questId, poiInfo, true))
+@@ -674,5 +713,6 @@
+         data.pos = pos;
+         data.objectiveIdx = -1;
++        }
+     }
+-
++
+     if (data.pos == WorldPosition())

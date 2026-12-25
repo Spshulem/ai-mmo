@@ -1,0 +1,445 @@
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.cpp b/src/modules/PlayerbotV2/Bot/BotAI.cpp
+index 73c719d..a25b7dc 100644
+--- a/src/modules/PlayerbotV2/Bot/BotAI.cpp
++++ b/src/modules/PlayerbotV2/Bot/BotAI.cpp
+@@ -649,6 +649,24 @@ void BotAI::tick(BotSnapshotView snapshot,
+     // state reads dungeon_active() this tick.
+     update_dungeon_autopilot_hold(snapshot, group);
+ 
++    // AI MMO soul lease (SoulLease.h). Motor: the holder moves the body on the world thread through the API, so this
++    // tick moves nothing; a fight (the bot defends itself) or a death still dispatch, and the holder's lease ends on
++    // its own fence. Recovery: a dead held body waits for the holder instead of releasing or running to its corpse.
++    {
++        uint32 const soul = soul_lease_.suppressed();
++        bool const dead = state_ == BotState::Dead || state_ == BotState::Resurrecting;
++        if ((soul & SoulLease::kMotor) && !dead && state_ != BotState::InCombat)
++        {
++            set_last_rule_fired("soul_lease:motor");
++            return;
++        }
++        if ((soul & SoulLease::kRecovery) && dead)
++        {
++            set_last_rule_fired("soul_lease:dead");
++            return;
++        }
++    }
++
+     // Owner's steps: the world tick walks the bot up the way its player went (chains, jumps); nothing here may move it meanwhile.
+     if (owner_steps_active(GameTime::GetGameTimeMS()))
+     {
+@@ -931,6 +949,8 @@ void BotAI::dispatch_layers(BotSnapshotView s, GroupSnapshotView g,
+                 em.whisper(s.duel_initiator_name(), "sorry, can't duel in here");
+             em.duel_decline();
+         }
++        else if (soul_lease_.suppresses(SoulLease::kSocial))
++            em.duel_decline();   // AI MMO soul body: duels are its soul's choice, never an auto-accept
+         else if (s.duel_initiator_is_friend())
+             em.duel_accept();
+         else if (!s.duel_initiator_is_real() && !s.has_owner_character() && !s.in_group()
+diff --git a/src/modules/PlayerbotV2/Bot/BotAI.h b/src/modules/PlayerbotV2/Bot/BotAI.h
+index 5e2f2f6..adef2ef 100644
+--- a/src/modules/PlayerbotV2/Bot/BotAI.h
++++ b/src/modules/PlayerbotV2/Bot/BotAI.h
+@@ -21,6 +21,7 @@
+ #include "BotPersonality.h"
+ #include "BotArchetype.h"
+ #include "BotRng.h"
++#include "SoulLease.h"
+ #include "ObjectGuid.h"
+ #include <algorithm>
+ #include <array>
+@@ -684,6 +685,12 @@ public:
+     void hold_for_owner_steps(uint32 now_ms) { owner_steps_until_ms_.store(now_ms + kOwnerStepsHoldMs, std::memory_order_relaxed); }
+     void clear_owner_steps() { owner_steps_until_ms_.store(0, std::memory_order_relaxed); }
+ 
++    // AI MMO soul lease (SoulLease.h): the external commitment slot. The AiSoulBridge module holds it for a soul body
++    // while one of its leases drives that body, and sets the standing fence on unleased soul bodies. Every
++    // autonomous gate reads it lock-free.
++    SoulLease::Slot&       soul_lease()       { return soul_lease_; }
++    SoulLease::Slot const& soul_lease() const { return soul_lease_; }
++
+     // Owner said flee: run to them without fighting back until the window ends (DispatchInCombat).
+     static constexpr uint32 kFleeMs = 8000;
+     void       start_flee(ObjectGuid to, uint32 now_ms) { flee_to_ = to; flee_until_ms_ = now_ms + kFleeMs; }
+@@ -3559,6 +3566,7 @@ private:
+     std::atomic<uint32_t> follow_drop_fine_until_ms_{0};
+     std::atomic<uint32_t> follow_drop_block_until_ms_{0};
+     std::atomic<uint32_t> owner_steps_until_ms_{0};
++    SoulLease::Slot soul_lease_;
+     bool           raid_map_party_hold_   = false;
+     bool           owner_hold_            = false;   // an owner Stay / Hold is on: the autopilot walks nobody (update_dungeon_autopilot_hold)
+     bool           human_lead_hold_       = false;   // see human_lead_hold()
+diff --git a/src/modules/PlayerbotV2/Bot/IdleRule.cpp b/src/modules/PlayerbotV2/Bot/IdleRule.cpp
+index 8133469..dae4441 100644
+--- a/src/modules/PlayerbotV2/Bot/IdleRule.cpp
++++ b/src/modules/PlayerbotV2/Bot/IdleRule.cpp
+@@ -11,6 +11,7 @@
+ #include "Log.h"   // TC_LOG_ERROR
+ #include "Services.h"
+ #include "Util/ConfigReader.h"
++#include "SoulLease.h"
+ 
+ namespace Playerbot {
+ 
+@@ -66,6 +67,7 @@ void IdleRuleRegistry::finalize()
+         rule.world_errand = IsWorldErrand(rule.name);
+         rule.quest_seek = rule.name == "idle:walk_to_known_hub" || rule.name == "idle:wander_to_quest_hub";
+         rule.fight_exempt = rule.name.starts_with("idle:autoact_dispatch");
++        rule.soul_class = SoulLease::ClassOfIdleRule(rule.name);
+     }
+     std::stable_sort(rules_.begin(), rules_.end(),
+         [](IdleRule const& a, IdleRule const& b) { return a.priority > b.priority; });
+@@ -104,6 +106,8 @@ std::string_view IdleRuleRegistry::tick(BotSnapshotView const& s, BotAI& ai,
+         if (r.priority < min_priority) break;   // rules_ sorted desc — bail early
+         if (!r.enabled) continue;
+         if (!r.gate)    continue;
++        // A soul body whose behaviour comes from outside (an AI MMO soul lease or the standing fence) does not run it.
++        if (r.soul_class && ai.soul_lease().suppresses(r.soul_class)) continue;
+         // A bot in a group with a player (its owner, or the player who invited it) never runs world errands.
+         if (r.world_errand && s.is_led_by_player()) continue;
+         // No errand (bag run, vendor, walk to a hub) while fighting or with a victim (auto-attack target): a full-bag bot used to walk off mid-fight.
+diff --git a/src/modules/PlayerbotV2/Bot/IdleRule.h b/src/modules/PlayerbotV2/Bot/IdleRule.h
+index e9cf625..ccba582 100644
+--- a/src/modules/PlayerbotV2/Bot/IdleRule.h
++++ b/src/modules/PlayerbotV2/Bot/IdleRule.h
+@@ -79,6 +79,10 @@ struct IdleRule
+     // Set by finalize() from the rule name.
+     bool quest_seek = false;
+     bool     fight_exempt = false;   // a world errand that may still run in combat or with a live target (the grind engage itself)
++
++    // AI MMO soul lease classes this rule acts in (SoulLease::ClassOfIdleRule, set by finalize()). Skipped while the bot's
++    // soul lease slot suppresses any of them; 0 = never suppressed.
++    uint32   soul_class = 0;
+ };
+ 
+ class IdleRuleRegistry
+diff --git a/src/modules/PlayerbotV2/Bot/SoulLease.h b/src/modules/PlayerbotV2/Bot/SoulLease.h
+new file mode 100644
+index 0000000..29021ca
+--- /dev/null
++++ b/src/modules/PlayerbotV2/Bot/SoulLease.h
+@@ -0,0 +1,244 @@
++// SoulLease - an external commitment slot on a bot (AI MMO soul adapter, patch 0005).
++//
++// A soul bot's own decisions come from outside PlayerbotV2 (the AI MMO sidecar,
++// through the AiSoulBridge module). While an outside holder has the slot, the
++// autonomous behaviour classes in its mask do not run for that body, and the
++// holder drives the body through Playerbot::API on the world thread. A standing
++// fence (set for soul bodies nobody holds) suppresses the classes that would
++// choose an objective of their own, the PlayerbotV2 counterpart of the 3.3.5
++// realm's `rpg do quest fence` (`-new rpg`).
++//
++// Survival, upkeep (food, buffs, heals, rez), combat against what attacks the
++// bot, owner orders and group-loot rolls are never suppressed.
++//
++// Gates (all read the slot through BotAI::soul_lease()):
++//   IdleRuleRegistry::tick    every registered idle rule, by ClassOfIdleRule(name)
++//   DispatchIdle               idle watch forced walks + spawner walk orders (Wander)
++//   BotAI::tick                Motor: the whole tick is the holder's, except in combat
++//   BotAI::tick (Dead state)   Recovery: release / corpse run / spirit healer
++//   BotAI::dispatch_layers     Social: duel auto-accept becomes a decline
++//   Pool::FreeFactsOf          Queue: never drafted by BG / LFG / group fillers
++//   ForEachBotWithOwner        OwnerCatchUp: flights, owner trail, catch-up teleport
++//
++// Pure std C++ (no game types) so it is unit tested standalone. Thread-safety:
++// mask reads are lock-free atomics (bot workers); acquire/release/fence run on
++// the world thread; Query may run anywhere.
++
++#pragma once
++
++#include <atomic>
++#include <cstdint>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <string_view>
++
++#define PLAYERBOT_V2_SOUL_LEASE 1
++
++namespace Playerbot::SoulLease {
++
++enum Class : std::uint32_t
++{
++    kQuest        = 1u << 0,   // quest pick, pursue, accept, turn in, abandon, hub walks
++    kGrind        = 1u << 1,   // choosing a mob to fight out of combat (grind, sight pulls, the autoact cascade)
++    kLoot         = 1u << 2,   // loot drain / corpse and chest looting (group rolls are not suppressed)
++    kGather       = 1u << 3,   // herb / mining node gathering
++    kErrand       = 1u << 4,   // vendor, repair, mail, auction, bank, trainer, guild, crafting orders
++    kSocial       = 1u << 5,   // ambient / town / gate duels, duel and invite auto-accept, recruiting, LFG yells
++    kQueue        = 1u << 6,   // BG / LFG queue filler, port and proposal accept, dungeon requeue
++    kRecovery     = 1u << 7,   // hearthstone, homebind, death release / corpse run
++    kTravel       = 1u << 8,   // far travel, taxis, portals, transports, self teleports
++    kOwnerCatchUp = 1u << 9,   // rejoin / follow-the-owner teleports, owner flights and trail
++    kWander       = 1u << 10,  // wander, idle watch walks, town errands and lingering, inn rest, rpg visits
++    kMotor        = 1u << 11,  // the whole bot tick (only combat and death still run)
++};
++
++constexpr std::uint32_t kAllClasses = (1u << 12) - 1u;
++// Everything the autonomous engine would do on its own; a holder adds kMotor when it moves the body itself.
++constexpr std::uint32_t kLeaseDefault = kAllClasses & ~kMotor;
++// The standing fence for unleased soul bodies: objective choice, i.e. 3.3.5's `-new rpg`.
++constexpr std::uint32_t kFenceDefault = kQuest | kGrind | kErrand | kTravel | kWander;
++
++struct ClassName
++{
++    Class            bit;
++    std::string_view name;
++};
++
++inline constexpr ClassName kClassNames[] = {
++    { kQuest, "quest" },       { kGrind, "grind" },   { kLoot, "loot" },         { kGather, "gather" },
++    { kErrand, "errand" },     { kSocial, "social" }, { kQueue, "queue" },       { kRecovery, "recovery" },
++    { kTravel, "travel" },     { kOwnerCatchUp, "owner_catch_up" },              { kWander, "wander" },
++    { kMotor, "motor" },
++};
++
++/** Bit for a class name ("quest", "motor", ...), 0 when unknown. */
++inline std::uint32_t ClassBit(std::string_view name)
++{
++    for (ClassName const& c : kClassNames)
++        if (c.name == name)
++            return c.bit;
++    return 0;
++}
++
++/** "quest,grind,..." for a mask. */
++inline std::string ClassList(std::uint32_t mask)
++{
++    std::string out;
++    for (ClassName const& c : kClassNames)
++        if (mask & c.bit)
++        {
++            if (!out.empty()) out += ',';
++            out += c.name;
++        }
++    return out;
++}
++
++// The autonomous classes a registered idle rule belongs to (0 = never suppressed: survival, upkeep, owner orders,
++// group play inside dungeons and battlegrounds). Matched once per rule at registry finalize.
++inline std::uint32_t ClassOfIdleRule(std::string_view name)
++{
++    struct Prefix { std::string_view p; std::uint32_t mask; };
++    static constexpr Prefix kPrefixes[] = {
++        // quests
++        { "idle:quest_", kQuest }, { "idle:pursue_quest_", kQuest }, { "idle:walk_to_known_hub", kQuest },
++        { "idle:wander_to_quest_hub", kQuest }, { "idle:wq_", kQuest }, { "idle:resolve_junk_quests", kQuest },
++        { "idle:companion_quest_", kQuest }, { "idle:dungeon_quest_approach", kQuest },
++        // grind / target choice: the autoact cascade runs quest execution, engage_nearby_mob, the travel cascade
++        // (taxis, portals, hearth to a distant goal, self teleports), wander and the crafting suite
++        { "idle:autoact_dispatch", kQuest | kGrind | kTravel | kWander }, { "idle:grind_roam", kGrind },
++        { "idle:sight_pull", kGrind },
++        // loot
++        { "idle:loot_drain", kLoot }, { "idle:loot_chest", kLoot },
++        // gathering
++        { "idle:gather", kGather },
++        // errands
++        { "idle:ah_", kErrand }, { "idle:mail_drain", kErrand }, { "idle:mat_share_to_owner", kErrand },
++        { "idle:walk_to_known_mailbox", kErrand }, { "idle:bank_deposit", kErrand }, { "idle:guild_bank_", kErrand },
++        { "idle:calendar_", kErrand }, { "idle:craft_order_", kErrand }, { "idle:trainer", kErrand },
++        { "idle:dual_spec_switch", kErrand }, { "idle:vendor_visit", kErrand }, { "idle:walk_to_known_vendor", kErrand },
++        { "idle:legacy_vendor_dispatch", kErrand }, { "idle:bags_full_recover", kErrand }, { "idle:capital_bag_run", kErrand },
++        { "idle:critical_repair", kErrand }, { "idle:rpg_ah_trip", kErrand }, { "idle:pet_swap_from_stable", kErrand },
++        { "idle:tame_beast", kErrand },
++        // social
++        { "idle:town_duel", kSocial }, { "idle:gate_challenge", kSocial }, { "idle:gate_duel", kSocial },
++        { "idle:group_invite_accept", kSocial }, { "idle:guild_invite_accept", kSocial }, { "idle:guild_", kSocial },
++        { "idle:invite_nearby_player", kSocial }, { "idle:yell_lfg", kSocial }, { "idle:react_to_passerby", kSocial },
++        { "idle:look_at_npc", kSocial }, { "idle:pvp_help_callout", kSocial }, { "idle:assist_friend_pvp", kSocial },
++        // queues
++        { "idle:bg_port_accept", kQueue }, { "idle:lfg_proposal_accept", kQueue }, { "idle:dungeon_loop_requeue", kQueue },
++        { "idle:bg_jit_staging", kQueue },
++        // recovery
++        { "idle:homebind", kRecovery }, { "idle:walk_to_innkeeper_rebind", kRecovery }, { "idle:bag_hearth", kRecovery | kErrand },
++        // travel
++        { "idle:far_same_map_travel", kTravel }, { "idle:transport_ride", kTravel }, { "idle:taxi_discover", kTravel },
++        { "idle:soak_travel", kTravel }, { "idle:rpg_city_trip", kTravel | kWander },
++        // owner catch-up
++        { "idle:rejoin_group_instance", kOwnerCatchUp },
++        // wander / ambient standing
++        { "idle:rpg_", kWander }, { "idle:town_", kWander }, { "idle:inn_rest", kWander }, { "idle:ambient_", kWander },
++        { "idle:fidget", kWander }, { "idle:campfire", kWander }, { "idle:gathering", kWander }, { "idle:mailbox", kWander },
++        { "idle:wander", kWander },
++    };
++    // "idle:gathering" (campfire gatherings) must not match "idle:gather" first: try the exact ambient names first.
++    if (name == "idle:gathering")
++        return kWander;
++    for (Prefix const& prefix : kPrefixes)
++        if (name.substr(0, prefix.p.size()) == prefix.p)
++            return prefix.mask;
++    return 0;
++}
++
++struct Hold
++{
++    std::string   holder;     // the lease id that owns the slot
++    std::string   reason;     // the lease adapter ("return_home", "leave_party", ...)
++    std::uint32_t mask = 0;   // suppressed classes
++    std::uint64_t since_ms = 0;
++};
++
++enum class AcquireResult : std::uint8_t
++{
++    Acquired,
++    AlreadyHeld,     // the same holder already has it (idempotent)
++    HeldByOther,     // one external commitment at a time
++    InvalidHolder,
++};
++
++inline char const* AcquireResultName(AcquireResult r)
++{
++    switch (r)
++    {
++        case AcquireResult::Acquired:      return "acquired";
++        case AcquireResult::AlreadyHeld:   return "already_held";
++        case AcquireResult::HeldByOther:   return "soul_lease_held";
++        case AcquireResult::InvalidHolder: return "invalid_holder";
++    }
++    return "unknown";
++}
++
++// One per BotAI instance: a new login (new BotAI) starts with an empty slot, so a hold never outlives the body it
++// was granted for.
++class Slot
++{
++public:
++    /** Classes suppressed now: the holder's mask, else the standing fence. */
++    std::uint32_t suppressed() const
++    {
++        std::uint32_t const held = held_.load(std::memory_order_acquire);
++        return held ? held : fence_.load(std::memory_order_acquire);
++    }
++    bool suppresses(std::uint32_t classes) const { return (suppressed() & classes) != 0; }
++    bool held() const { return held_.load(std::memory_order_acquire) != 0; }
++    std::uint32_t fence() const { return fence_.load(std::memory_order_acquire); }
++
++    AcquireResult acquire(std::string_view holder, std::string_view reason, std::uint32_t mask, std::uint64_t now_ms)
++    {
++        mask &= kAllClasses;
++        if (holder.empty() || holder.size() > 64 || mask == 0)
++            return AcquireResult::InvalidHolder;
++        std::lock_guard<std::mutex> lk(mtx_);
++        if (held_.load(std::memory_order_relaxed))
++            return holder_ == holder ? AcquireResult::AlreadyHeld : AcquireResult::HeldByOther;
++        holder_.assign(holder);
++        reason_.assign(reason.substr(0, 64));
++        since_ms_ = now_ms;
++        held_.store(mask, std::memory_order_release);
++        return AcquireResult::Acquired;
++    }
++
++    /** Releases only the holder's own slot. True when it was held by `holder`. */
++    bool release(std::string_view holder)
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        if (!held_.load(std::memory_order_relaxed) || holder_ != holder)
++            return false;
++        held_.store(0, std::memory_order_release);
++        holder_.clear();
++        reason_.clear();
++        since_ms_ = 0;
++        return true;
++    }
++
++    std::optional<Hold> query() const
++    {
++        std::lock_guard<std::mutex> lk(mtx_);
++        std::uint32_t const mask = held_.load(std::memory_order_relaxed);
++        if (!mask)
++            return std::nullopt;
++        return Hold{ holder_, reason_, mask, since_ms_ };
++    }
++
++    void set_fence(std::uint32_t mask) { fence_.store(mask & kAllClasses & ~kMotor, std::memory_order_release); }
++    void clear_fence() { fence_.store(0, std::memory_order_release); }
++
++private:
++    mutable std::mutex         mtx_;
++    std::string                holder_;
++    std::string                reason_;
++    std::uint64_t              since_ms_ = 0;
++    std::atomic<std::uint32_t> held_{ 0 };
++    std::atomic<std::uint32_t> fence_{ 0 };
++};
++
++} // namespace Playerbot::SoulLease
+diff --git a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+index 839d019..7b1e26c 100644
+--- a/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/State_Idle.cpp
+@@ -21042,9 +21042,11 @@ void DispatchIdle(BotAI& ai,
+         ai.set_last_moving_ms(s.published_at_ms());
+ 
+     // ---- Spawner walk order: a world bot arrives on foot from the edge of town, or leaves toward an inn before it logs out ----
++    // AI MMO soul lease: a held or fenced soul body takes no walk of its own choosing (SoulLease::kWander).
++    bool const soul_wander_held = ai.soul_lease().suppresses(SoulLease::kWander);
+     {
+         auto& wo = ai.walk_order();
+-        if (wo.active.load(std::memory_order_acquire))
++        if (!soul_wander_held && wo.active.load(std::memory_order_acquire))
+         {
+             if (!s.is_alive() || s.in_combat() || s.in_group() || s.is_in_instance() || s.in_battleground() || s.on_transport())
+                 wo.Clear();
+@@ -21068,7 +21070,7 @@ void DispatchIdle(BotAI& ai,
+         float px, py, pz;
+         s.position(px, py, pz);
+         // A scenario squad member stands where the test put it; the watch walk sent a priest to the hub at a parity leg's start (147: 29 s lost).
+-        bool const exempt = ::Playerbot::Pool::IsScenarioBot(s.guid().GetCounter()) || s.has_owner_character() || s.in_group() || s.in_battleground() || s.is_in_instance() || s.on_transport()
++        bool const exempt = soul_wander_held || ::Playerbot::Pool::IsScenarioBot(s.guid().GetCounter()) || s.has_owner_character() || s.in_group() || s.in_battleground() || s.is_in_instance() || s.on_transport()
+             || s.is_mounted() || s.is_swimming() || s.in_combat() || s.is_casting() || s.hp_pct() < 70
+             || Classic::IsEating(s) || Classic::IsDrinking(s)   // a meal or a mana drink is a reason to stand
+             || (ai.last_rule_fired() && (std::strcmp(ai.last_rule_fired(), "idle:inn_rest") == 0            // resting at the inn is a reason to stand
+diff --git a/src/modules/PlayerbotV2/Fleet/BotPool.cpp b/src/modules/PlayerbotV2/Fleet/BotPool.cpp
+index 3e9508a..f9da0a2 100644
+--- a/src/modules/PlayerbotV2/Fleet/BotPool.cpp
++++ b/src/modules/PlayerbotV2/Fleet/BotPool.cpp
+@@ -57,8 +57,12 @@ FreeFacts FreeFactsOf(Player const* bot, uint64 bot_id)
+     rf.scenario = IsScenarioBot(bot_id);
+     if (WorldSession const* sess = bot->GetSession())
+         rf.non_pool_account = !Services::Accounts().is_pool_account(sess->GetAccountId());
++    bool soul_held = false;   // AI MMO soul lease: a soul body is never drafted by a filler (SoulLease::kQueue)
+     if (BotAI* ai = Services::Registry().ai(bot_id))
++    {
+         rf.bg_committed = ai->is_jit_purpose();
++        soul_held = ai->soul_lease().suppresses(SoulLease::kQueue);
++    }
+ 
+     FreeFacts f;
+     f.role = ClassifyRole(rf);
+@@ -69,7 +73,7 @@ FreeFacts FreeFactsOf(Player const* bot, uint64 bot_id)
+     f.teleporting = bot->IsBeingTeleported();
+     Map const* map = bot->GetMap();
+     f.on_instance_map = map && (map->IsDungeon() || map->IsBattlegroundOrArena());
+-    f.world_busy = Services::Population().WorldSpawnerPending(bot_id) || Services::Population().IsWorldPlaced(bot_id);
++    f.world_busy = soul_held || Services::Population().WorldSpawnerPending(bot_id) || Services::Population().IsWorldPlaced(bot_id);
+     return f;
+ }
+ 
+diff --git a/src/modules/PlayerbotV2/PlayerbotV2.cpp b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+index 4dc1f77..576b3be 100644
+--- a/src/modules/PlayerbotV2/PlayerbotV2.cpp
++++ b/src/modules/PlayerbotV2/PlayerbotV2.cpp
+@@ -1082,6 +1082,13 @@ namespace
+                         if (any_connected)
+                             continue;   // live LFG run — leave it alone
+                     }
++                    // AI MMO (PlayerbotV2.AiMmo.PreserveBotParties, the 3.3.5 realm's preserve-party-login): an ordinary
++                    // 2-5 member party of bots is the soul's own commitment and survives a restart and every member's
++                    // relog. Raids, LFG, battleground and battlefield groups are still purged.
++                    if (sConfigMgr->GetBoolDefault("PlayerbotV2.AiMmo.PreserveBotParties", false) &&
++                        group->GetMembersCount() >= 2 && group->GetMembersCount() <= 5 && !group->isRaidGroup() &&
++                        !group->isLFGGroup() && !group->isBGGroup() && !group->isBFGroup())
++                        continue;
+                     to_disband.emplace_back(group, "pure-bot");
+                 }
+                 continue;
+@@ -1214,6 +1221,9 @@ static void ForEachBotWithOwner(Player* owner, std::function<void(Player*)> cons
+             continue;
+         if (!leads && Services::Owners().OwnerCharacter(m->GetGUID().GetCounter()) != owner_low)
+             continue;
++        // AI MMO soul lease: a soul body is not flown, walked or teleported after the owner (SoulLease::kOwnerCatchUp).
++        if (BotAI const* ai = Services::Registry().ai(m->GetGUID().GetCounter()); ai && ai->soul_lease().suppresses(SoulLease::kOwnerCatchUp))
++            continue;
+         fn(m);
+     }
+ }

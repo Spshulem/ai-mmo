@@ -1,0 +1,80 @@
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -505,7 +505,7 @@
+         return "owned companion";
+     Group* group = leader->GetGroup();
+     if (!group || group != bot->GetGroup() || group->GetLeaderGUID() != leader->GetGUID() ||
+-        group->isRaidGroup() || group->isBGGroup() || group->isBFGroup())
++        group->isBGGroup() || group->isBFGroup())
+         return "not in the leader's party";
+     Map const* leaderMap = leader->GetMap();
+     if (!leaderMap || !leaderMap->IsDungeon() || leaderMap->IsBattlegroundOrArena() ||
+@@ -730,8 +730,9 @@
+                 continue;
+             if (m->GetLevel() < chosen->levelMin || m->GetLevel() > chosen->levelMax)
+                 continue;
+-            if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, m))
+-                continue;
++            if (!isRaidActivity)
++                if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, m))
++                    continue;
+             if (seen.insert(m->GetGUID().GetCounter()).second)
+                 roster.push_back(m);
+         }
+@@ -761,7 +762,8 @@
+             if (Playerbot::Services::Owners().GetOwner(id).account_id != 0) return;
+             if (p->GetLevel() < chosen->levelMin || p->GetLevel() > chosen->levelMax) return;
+             if (!StateRefusal(p).empty()) return;
+-            if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, p)) return;
++            if (!isRaidActivity)
++                if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, p)) return;
+             auto r = Playerbot::BotCommandParser::BotRole(p);
+             if (r == Playerbot::Role::Tank) poolTanks.push_back(p);
+             else if (r == Playerbot::Role::Healer) poolHealers.push_back(p);
+@@ -796,9 +798,6 @@
+     if (roster.size() < minRequired)
+     { msg = "Not enough free level-matched bots for " + name + " (" + std::to_string(roster.size()) + "/" + std::to_string(targetSize) + ")."; return false; }
+ 
+-    if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, leader))
+-    { msg = leader->GetName() + " cannot enter " + name + ": " + Fleet::TransferAbortName(denied.Reason); return false; }
+-
+     bool created = false;
+     if (!group)
+     {
+@@ -814,6 +813,13 @@
+     }
+     if ((isRaidActivity || roster.size() > 5) && !group->isRaidGroup())
+         group->ConvertToRaid();
++    if (TransferAbortParams const denied = Map::PlayerCannotEnter(chosen->map, leader))
++    {
++        if (created)
++            group->Disband();
++        msg = leader->GetName() + " cannot enter " + name + ": " + Fleet::TransferAbortName(denied.Reason);
++        return false;
++    }
+     for (size_t i = 1; i < roster.size(); ++i)
+     {
+         Player* m = roster[i];
+--- a/src/server/game/Entities/Item/Item.cpp
++++ b/src/server/game/Entities/Item/Item.cpp
+@@ -1402,6 +1402,8 @@
+         return 0;
+ 
+     ItemTemplate const* itemTemplate = GetTemplate();
++    if (!itemTemplate)
++        return 0;
+ 
+     DurabilityCostsEntry const* durabilityCost = sDurabilityCostsStore.LookupEntry(GetItemLevel(GetOwner()));
+     if (!durabilityCost)
+@@ -2277,6 +2279,11 @@
+ uint32 Item::GetItemLevel(Player const* owner) const
+ {
+     ItemTemplate const* itemTemplate = GetTemplate();
++    if (!itemTemplate)
++        return MIN_ITEM_LEVEL;
++    if (!owner)
++        return Item::GetItemLevel(itemTemplate, _bonusData, itemTemplate->GetBaseRequiredLevel(), GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL),
++            0, 0, 0, false, 0, GetModifier(ITEM_MODIFIER_CONTENT_TUNING_ID));
+     int32 minItemLevel = owner->m_unitData->MinItemLevel;
+     int32 minItemLevelCutoff = owner->m_unitData->MinItemLevelCutoff;
+     bool pvpBonus = owner->IsUsingPvpItemLevels();

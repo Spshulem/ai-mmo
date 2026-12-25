@@ -1,0 +1,28 @@
+diff --git a/src/LuaEngine/ALEIncludes.h b/src/LuaEngine/ALEIncludes.h
+--- a/src/LuaEngine/ALEIncludes.h
++++ b/src/LuaEngine/ALEIncludes.h
+@@ -31,5 +31,6 @@
+ #include "ReputationMgr.h"
+ #include "ScriptMgr.h"
++#include "SocialMgr.h"
+ #include "Spell.h"
+ #include "SpellAuras.h"
+ #include "SpellInfo.h"
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -2053,4 +2054,5 @@ namespace LuaUnit
+     int SendWhisperToPlayer(lua_State* L, Unit* unit)
+     {
+         std::string msg = ALE::CHECKVAL<std::string>(L, 2);
++        Player* sender = unit ? unit->ToPlayer() : nullptr;
+         Player* target = ALE::CHECKOBJ<Player>(L, 3);
+@@ -2057,5 +2059,6 @@ namespace LuaUnit
+-
+-        if (msg.empty() || !target->IsInWorld() || !target->GetSession())
++
++        if (!sender || msg.empty() || !target->IsInWorld() || !target->GetSession() ||
++            !target->isAcceptWhispers() || target->GetSocial()->HasIgnore(sender->GetGUID()))
+         {
+             ALE::Push(L, false);
+             return 1;

@@ -1,0 +1,35 @@
+diff --git a/src/Ai/Base/Actions/LfgActions.cpp b/src/Ai/Base/Actions/LfgActions.cpp
+--- a/src/Ai/Base/Actions/LfgActions.cpp
++++ b/src/Ai/Base/Actions/LfgActions.cpp
+@@ -5,7 +5,9 @@
+ 
+ #include "LfgActions.h"
+ 
++#include "AiMmoLfgRoleReadiness.h"
+ #include "AiFactory.h"
++#include "PlayerbotFactory.h"
+ #include "ItemVisitors.h"
+ #include "LFGMgr.h"
+ #include "Opcodes.h"
+@@ -140,5 +142,21 @@ bool LfgJoinAction::JoinLFG()
+     LFGDungeonEntry const* dungeon = sLFGDungeonStore.LookupEntry(*list.begin());
+ 
++    // Existing persistent souls can predate native talent initialization. A
++    // zero-talent bot's fallback spec does not represent a usable role (and
++    // disproportionately advertises intro-locked death knights as tanks).
++    // Initialize only untouched random bots, once, through Playerbot's native
++    // configured spec distribution; never reset an earned or chosen build.
++    std::map<uint8, uint32> talentTabs = AiFactory::GetPlayerSpecTabs(bot);
++    if (AiMmoLfgRoleReadiness::ShouldInitializeTalents(
++            RandomPlayerbotMgr::instance().IsRandomBot(bot), bot->GetLevel(),
++            talentTabs[0], talentTabs[1], talentTabs[2]))
++    {
++        PlayerbotFactory factory(bot, bot->GetLevel());
++        uint32 specIndex = factory.InitTalentsTree(false, true, false);
++        RandomPlayerbotMgr::instance().SetValue(bot->GetGUID().GetCounter(), "specNo", specIndex + 1);
++        botAI->ResetStrategies(false);
++    }
++
+     // check role for console msg
+     std::string _roles = "multiple roles";
+     uint32 roleMask = GetRoles();

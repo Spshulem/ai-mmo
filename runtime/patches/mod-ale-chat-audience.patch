@@ -1,0 +1,38 @@
+diff --git a/src/LuaEngine/LuaFunctions.cpp b/src/LuaEngine/LuaFunctions.cpp
+--- a/src/LuaEngine/LuaFunctions.cpp
++++ b/src/LuaEngine/LuaFunctions.cpp
+@@ -444,3 +444,4 @@
+     { "Dismount", &LuaUnit::Dismount },
+     { "SendChatMessageToChannel", &LuaUnit::SendChatMessageToChannel },
++    { "SharesChatChannel", &LuaUnit::SharesChatChannel },
+     { "Mount", &LuaUnit::Mount },
+diff --git a/src/LuaEngine/methods/UnitMethods.h b/src/LuaEngine/methods/UnitMethods.h
+--- a/src/LuaEngine/methods/UnitMethods.h
++++ b/src/LuaEngine/methods/UnitMethods.h
+@@ -1988,3 +1988,26 @@
+      */
++    // Conservative public audience: both actors must be eligible members of
++    // the same native channel, in the same world context and not ignoring.
++    int SharesChatChannel(lua_State* L, Unit* unit)
++    {
++        Player* a = unit ? unit->ToPlayer() : nullptr;
++        Player* b = ALE::CHECKOBJ<Player>(L, 2);
++        uint32 id = ALE::CHECKVAL<uint32>(L, 3);
++        bool shares = false;
++        if (a && b && a->IsInWorld() && b->IsInWorld() &&
++            a->GetTeamId() == b->GetTeamId() && a->GetMapId() == b->GetMapId() &&
++            a->GetInstanceId() == b->GetInstanceId() && a->GetPhaseMask() == b->GetPhaseMask() &&
++            a->GetZoneId() == b->GetZoneId() &&
++            !a->GetSocial()->HasIgnore(b->GetGUID()) && !b->GetSocial()->HasIgnore(a->GetGUID()))
++            if (ChannelMgr* mgr = ChannelMgr::forTeam(a->GetTeamId()))
++                for (auto const& pair : mgr->GetChannels())
++                    if (Channel* channel = pair.second)
++                        if (channel->GetChannelId() == id && channel->CanSay(a->GetGUID()) && channel->CanSay(b->GetGUID()))
++                        { shares = true; break; }
++        ALE::Push(L, shares);
++        return 1;
++    }
++
++
+     int SendChatMessageToChannel(lua_State* L, Unit* unit)
+     {

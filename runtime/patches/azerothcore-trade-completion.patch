@@ -1,0 +1,58 @@
+diff --git a/src/server/game/Entities/Player/TradeData.h b/src/server/game/Entities/Player/TradeData.h
+--- a/src/server/game/Entities/Player/TradeData.h
++++ b/src/server/game/Entities/Player/TradeData.h
+@@ -20,1 +20,2 @@
++#include "AiMmoTradeCompletion.h"
+ #include "Define.h"
+@@ -61,3 +62,14 @@
+     void SetInAcceptProcess(bool state) { m_acceptProccess = state; }
++
++    // Attach before either side accepts; a late observer cannot reconstruct
++    // which transaction or terms were accepted.
++    std::shared_ptr<AiMmoTradeCompletion const> ObserveAiMmoCompletion()
++    {
++        if (_accepted || m_acceptProccess || (GetTraderData() && GetTraderData()->IsAccepted()))
++            return {};
++        if (!m_aiMmoCompletion)
++            m_aiMmoCompletion = std::make_shared<AiMmoTradeCompletion>();
++        return m_aiMmoCompletion;
++    }
+-
++
+ private:                                                // internal functions
+@@ -67,2 +79,4 @@
+ private:                                                // fields
++    friend class WorldSession;
++    std::shared_ptr<AiMmoTradeCompletion> m_aiMmoCompletion;
+     Player*    _player;                                // Player who own of this TradeData
+diff --git a/src/server/game/Handlers/TradeHandler.cpp b/src/server/game/Handlers/TradeHandler.cpp
+--- a/src/server/game/Handlers/TradeHandler.cpp
++++ b/src/server/game/Handlers/TradeHandler.cpp
+@@ -515,2 +515,6 @@
+         // cleanup
++        // Retain only observations, never TradeData/Player pointers in the
++        // asynchronous transaction callback. TradeData is deleted below.
++        auto myAiMmoCompletion = my_trade->m_aiMmoCompletion;
++        auto hisAiMmoCompletion = his_trade->m_aiMmoCompletion;
+         clearAcceptTradeMode(my_trade, his_trade);
+@@ -526,4 +530,18 @@
+         trader->SaveInventoryAndGoldToDB(trans);
+-        CharacterDatabase.CommitTransaction(trans);
++        if (myAiMmoCompletion || hisAiMmoCompletion)
++        {
++            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(trans)).AfterComplete(
++                [myAiMmoCompletion, hisAiMmoCompletion](bool committed)
++                {
++                    if (myAiMmoCompletion)
++                        myAiMmoCompletion->Complete(committed);
++                    if (hisAiMmoCompletion)
++                        hisAiMmoCompletion->Complete(committed);
++                });
++        }
++        else
++            CharacterDatabase.CommitTransaction(trans);
++        // TRADE_COMPLETE below is client protocol, not our persistence proof.
++        // Session loss may discard the callback; its observers stay Pending.
+-
++
+         info.Status = TRADE_STATUS_TRADE_COMPLETE;

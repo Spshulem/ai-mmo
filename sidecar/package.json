@@ -16,15 +16,19 @@
     "test:rts:addon": "bun test src/rts/addon-protocol.test.ts",
     "test:rts:adapter": "bun test src/rts/adapter.test.ts",
     "test:rts:load": "bun test src/rts/load.test.ts",
-    "compile:playerbots": "bun run scripts/compile-playerbot-programs.ts"
+    "compile:playerbots": "bun run scripts/compile-playerbot-programs.ts",
+    "population:seed": "bun run scripts/seed-living-population.ts",
+    "population:scale": "bun run scripts/scale-living-population.ts",
+    "population:bind-forever": "bun run scripts/bind-forever-bots.ts",
+    "population:soak": "bun run scripts/population-soak.ts"
   },
   "dependencies": {
-    "@hono/zod-validator": "^0.4.3",
+    "@hono/zod-validator": "0.7.6",
     "dotenv": "^16.4.5",
-    "hono": "^4.13.2",
-    "mysql2": "^3.22.3",
-    "openai": "^5.0.0",
-    "zod": "^3.23.8"
+    "hono": "^4.13.11",
+    "mysql2": "^3.24.3",
+    "openai": "6.49.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/bun": "latest",

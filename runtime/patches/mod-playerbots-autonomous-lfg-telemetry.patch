@@ -1,0 +1,61 @@
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -1375,5 +1375,56 @@ void RandomPlayerbotMgr::CheckLfgQueue()
+         }
+     }
+-
++    // The join action log is emitted before AzerothCore processes the queued
++    // client packet, so it cannot prove that Dungeon Finder accepted a bot.
++    // Report the authoritative in-memory state machine instead. These are
++    // participant counts (not durable completion receipts) and deliberately
++    // omit character names and account identifiers.
++    uint32 noneCount = 0;
++    uint32 roleCheckCount = 0;
++    uint32 queuedCount = 0;
++    uint32 proposalCount = 0;
++    uint32 dungeonCount = 0;
++    uint32 finishedCount = 0;
++    uint32 raidBrowserCount = 0;
++    uint32 tankCount = 0;
++    uint32 healerCount = 0;
++    uint32 damageCount = 0;
++
++    for (Player* player : players)
++    {
++        if (!player || !player->IsInWorld())
++            continue;
++
++        lfg::LfgState state = sLFGMgr->GetState(player->GetGUID());
++        switch (state)
++        {
++            case lfg::LFG_STATE_ROLECHECK: ++roleCheckCount; break;
++            case lfg::LFG_STATE_QUEUED: ++queuedCount; break;
++            case lfg::LFG_STATE_PROPOSAL: ++proposalCount; break;
++            case lfg::LFG_STATE_DUNGEON: ++dungeonCount; break;
++            case lfg::LFG_STATE_FINISHED_DUNGEON: ++finishedCount; break;
++            case lfg::LFG_STATE_RAIDBROWSER: ++raidBrowserCount; break;
++            default: ++noneCount; break;
++        }
++
++        if (state == lfg::LFG_STATE_NONE)
++            continue;
++
++        uint8 roles = sLFGMgr->GetRoles(player->GetGUID());
++        if (roles & lfg::PLAYER_ROLE_TANK)
++            ++tankCount;
++        if (roles & lfg::PLAYER_ROLE_HEALER)
++            ++healerCount;
++        if (roles & lfg::PLAYER_ROLE_DAMAGE)
++            ++damageCount;
++    }
++
++    LOG_INFO("playerbots",
++             "LFG authoritative state: tracked={} none={} rolecheck={} queued={} proposal={} dungeon={} finished={} "
++             "raid_browser={} active_roles(tank={} healer={} damage={}) catalogs(A={} H={})",
++             players.size(), noneCount, roleCheckCount, queuedCount, proposalCount, dungeonCount, finishedCount,
++             raidBrowserCount, tankCount, healerCount, damageCount, LfgDungeons[TEAM_ALLIANCE].size(),
++             LfgDungeons[TEAM_HORDE].size());
++
+     LOG_DEBUG("playerbots", "LFG Queue check finished");
+ }

@@ -1,0 +1,93 @@
+diff --git a/src/server/game/DungeonFinding/LFGQueue.cpp b/src/server/game/DungeonFinding/LFGQueue.cpp
+--- a/src/server/game/DungeonFinding/LFGQueue.cpp
++++ b/src/server/game/DungeonFinding/LFGQueue.cpp
+@@ -29,3 +29,5 @@
+ #include "World.h"
+-
++#include <cstdlib>
++#include <cstring>
++
+ namespace lfg
+@@ -205,3 +208,81 @@ namespace lfg
+         LOG_DEBUG("lfg", "FIND NEW GROUPS for: {}", newGuid.ToString());
+-
++        // The stock compatibility list keeps every partial party. Large
++        // autonomous solo populations can therefore spend hundreds of
++        // thousands of checks on one entrant before reaching an obvious
++        // 1-tank/1-healer/3-damage match. Find that ordinary solo case in one
++        // bounded queue scan, then hand the exact five candidates back to the
++        // unchanged authoritative compatibility/proposal path below.
++        char const* fastMatch = std::getenv("AI_MMO_LFG_FAST_MATCH");
++        if (fastMatch && std::strcmp(fastMatch, "1") == 0 && !newGuid.IsGroup())
++        {
++            LfgQueueDataContainer::const_iterator newQueue = QueueDataStore.find(newGuid);
++            if (newQueue != QueueDataStore.end() && newQueue->second.roles.size() == 1)
++            {
++                uint8 newRole = newQueue->second.roles.begin()->second & ~PLAYER_ROLE_LEADER;
++                for (uint32 dungeonId : newQueue->second.dungeons)
++                {
++                    uint8 tanksNeeded = LFG_TANKS_NEEDED;
++                    uint8 healersNeeded = LFG_HEALERS_NEEDED;
++                    uint8 damageNeeded = LFG_DPS_NEEDED;
++                    if (newRole & PLAYER_ROLE_TANK)
++                        --tanksNeeded;
++                    else if (newRole & PLAYER_ROLE_HEALER)
++                        --healersNeeded;
++                    else if (newRole & PLAYER_ROLE_DAMAGE)
++                        --damageNeeded;
++                    else
++                        continue;
++
++                    Lfg5Guids candidates;
++                    for (LfgQueueDataContainer::const_iterator itQueue = QueueDataStore.begin();
++                         itQueue != QueueDataStore.end(); ++itQueue)
++                    {
++                        ObjectGuid candidate = itQueue->first;
++                        LfgQueueData const& queueData = itQueue->second;
++                        if (candidate == newGuid || candidate.IsGroup() || queueData.roles.size() != 1 ||
++                            queueData.dungeons.find(dungeonId) == queueData.dungeons.end() ||
++                            sLFGMgr->GetState(candidate) != LFG_STATE_QUEUED)
++                            continue;
++
++                        uint8 role = queueData.roles.begin()->second & ~PLAYER_ROLE_LEADER;
++                        if ((role & PLAYER_ROLE_TANK) && tanksNeeded)
++                            --tanksNeeded;
++                        else if ((role & PLAYER_ROLE_HEALER) && healersNeeded)
++                            --healersNeeded;
++                        else if ((role & PLAYER_ROLE_DAMAGE) && damageNeeded)
++                            --damageNeeded;
++                        else
++                            continue;
++
++                        candidates.insert(candidate);
++                        if (!tanksNeeded && !healersNeeded && !damageNeeded)
++                            break;
++                    }
++
++                    if (candidates.size() != 4 || tanksNeeded || healersNeeded || damageNeeded)
++                        continue;
++
++                    uint64 fastFoundMask = 0;
++                    uint32 fastFoundCount = 0;
++                    std::set<Lfg5Guids> noPriorCombinations;
++                    LfgCompatibility compatibility = CheckCompatibility(
++                        candidates, newGuid, fastFoundMask, fastFoundCount, noPriorCombinations);
++                    if (compatibility == LFG_COMPATIBLES_MATCH)
++                    {
++                        LOG_INFO("lfg", "AI MMO solo fast match formed an authoritative five-player proposal");
++                        return compatibility;
++                    }
++                }
++
++                // Retain one ordinary queued entry for wait-time/status
++                // bookkeeping, but do not feed this autonomous solo cohort
++                // into the stock partial-party combination builder.
++                uint64 selfFoundMask = 0;
++                uint32 selfFoundCount = 0;
++                std::set<Lfg5Guids> noPriorCombinations;
++                return CheckCompatibility(
++                    Lfg5Guids(), newGuid, selfFoundMask, selfFoundCount, noPriorCombinations);
++            }
++        }
++
+         // we have to take into account that FindNewGroups is called every X minutes if number of compatibles is low!

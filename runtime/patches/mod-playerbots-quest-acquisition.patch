@@ -1,0 +1,76 @@
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.h
+@@ -40,1 +40,2 @@
+     bool SoulQuestRewardAllowed(uint32 questId);
++    bool SoulQuestAcceptanceAllowed(uint32 questId);
+diff --git a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgBaseAction.cpp
+@@ -338,4 +338,5 @@
+-        if (!soulRestricted && status == QUEST_STATUS_NONE && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
+-            IsQuestWorthDoing(quest) && IsQuestCapableDoing(quest))
++        if ((!soulRestricted || SoulQuestAcceptanceAllowed(item.QuestId)) && status == QUEST_STATUS_NONE &&
++            (!soulRestricted || !bot->GetQuestRewardStatus(item.QuestId)) && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
++            (soulRestricted || (IsQuestWorthDoing(quest) && IsQuestCapableDoing(quest))))
+         {
+-            AcceptQuest(quest, guid);
++            if (!AcceptQuest(quest, guid) || bot->GetQuestStatus(item.QuestId) == QUEST_STATUS_NONE) continue;
+@@ -482,3 +483,8 @@
++// Acquisition is separate, one-shot authority for the exact observed quest.
++bool NewRpgBaseAction::SoulQuestAcceptanceAllowed(uint32 questId)
++{
++    return SoulQuestRewardAllowed(questId) && botAI->questActivity.AllowsAcceptance();
++}
+ bool NewRpgBaseAction::AcceptQuest(Quest const* quest, ObjectGuid guid)
+ {
+-    if (SoulQuestRestricted()) return false;
++    if (!quest || (SoulQuestRestricted() && !SoulQuestAcceptanceAllowed(quest->GetQuestId()))) return false;
+@@ -490,1 +496,4 @@
+     bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
++    bool const accepted = bot->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_INCOMPLETE ||
++        bot->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_COMPLETE;
++    if (accepted && SoulQuestRestricted()) botAI->questActivity.Accepted();
+@@ -797,5 +806,5 @@
+-    if (soulRestricted) return false;
+     for (uint8 idx = 0; idx < menu.GetMenuItemCount(); idx++)
+     {
+         const QuestMenuItem& item = menu.GetItem(idx);
++        if (soulRestricted && !SoulQuestAcceptanceAllowed(item.QuestId)) continue;
+         const Quest* quest = sObjectMgr->GetQuestTemplate(item.QuestId);
+@@ -810,2 +819,3 @@
+         if (status == QUEST_STATUS_NONE && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
+-            IsQuestWorthDoing(quest) && IsQuestCapableDoing(quest))
++            (!soulRestricted || !bot->GetQuestRewardStatus(item.QuestId)) &&
++            (soulRestricted || (IsQuestWorthDoing(quest) && IsQuestCapableDoing(quest))))
+diff --git a/src/Ai/World/Rpg/Action/NewRpgAction.cpp b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+--- a/src/Ai/World/Rpg/Action/NewRpgAction.cpp
++++ b/src/Ai/World/Rpg/Action/NewRpgAction.cpp
+@@ -80,2 +80,2 @@
+-    if (text.rfind("activity ", 0) == 0)
++    if (text.rfind("activity ", 0) == 0 || text.rfind("acquire ", 0) == 0)
+     {
+@@ -106,2 +106,5 @@
+         if (!quest || (bot->GetQuestStatus(request->quest) != QUEST_STATUS_INCOMPLETE &&
+-                       bot->GetQuestStatus(request->quest) != QUEST_STATUS_COMPLETE)) return false;
++                       bot->GetQuestStatus(request->quest) != QUEST_STATUS_COMPLETE &&
++                       !(request->acquire && bot->GetQuestStatus(request->quest) == QUEST_STATUS_NONE &&
++                         !bot->GetQuestRewardStatus(request->quest) && bot->CanTakeQuest(quest, false) &&
++                         bot->CanAddQuest(quest, false)))) return false;
+@@ -397,3 +400,8 @@
+         case QUEST_STATUS_COMPLETE:
+             return DoCompletedQuest(data);
++        case QUEST_STATUS_NONE:
++            // SearchQuestGiverAndAcceptOrReward above alone performs admission.
++            // Retain bounded ownership while waiting; never pick another quest.
++            if (botAI->questActivity.AllowsAcceptance()) return false;
++            break;
+         default:
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -5000,2 +5000,3 @@
+         (bot->GetQuestStatus(owned->questId) == QUEST_STATUS_INCOMPLETE ||
+-         bot->GetQuestStatus(owned->questId) == QUEST_STATUS_COMPLETE) &&
++         bot->GetQuestStatus(owned->questId) == QUEST_STATUS_COMPLETE ||
++         (bot->GetQuestStatus(owned->questId) == QUEST_STATUS_NONE && questActivity.AllowsAcceptance())) &&
