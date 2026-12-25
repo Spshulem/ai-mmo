@@ -8,7 +8,7 @@ Every character in the world chooses its own routine instead of running scripted
 
 ## Quick Start (WoW Forever — Living World v3)
 
-Full step-by-step instructions (hardware sizing, `.env` setup, client data extraction, and custom model integration) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**.
+Full step-by-step instructions (hardware sizing, `.env` setup, client data extraction, and custom model integration) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**. Live 23-hour soak results and cross-domain chronological benchmarks live in **[BENCHMARKS.md](BENCHMARKS.md)**.
 
 ```bash
 # 1. Configure environment
