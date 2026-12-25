@@ -23,7 +23,7 @@ The first cohesive milestone is **one convincing evening in Westfall and Deadmin
 - E6 — Existing source at the merged PR #4 baseline supplies profiles, memory, strategy compilation, limited group actions, population reporting, chat delivery, and a private Inspector. Source presence is not evidence of live completion.
 - E7 — September 7: success means useful collaboration, independent goals/jobs, earned gear, professions/enchanting, demand-serving auctions, successful dungeons/raids and measured BG teamwork. Prefer native WoW/Playerbots capabilities. See [community outcomes](community-outcomes.md).
 
-BuildBetter customer evidence is not applicable to this personal game project. E1–E5 and E7 are direct user requirements; numeric acceptance thresholds below are proposed engineering targets, not measured results. The game/content baseline remains 3.3.5a; this is a richer player community, not a port of modern retail systems or assets.
+E1–E5 and E7 are direct user requirements; numeric acceptance thresholds below are proposed engineering targets, not measured results. The game/content baseline remains 3.3.5a; this is a richer player community, not a port of modern retail systems or assets.
 
 ## User scenarios and testing
 

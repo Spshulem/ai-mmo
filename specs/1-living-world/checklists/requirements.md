@@ -34,6 +34,6 @@ Created: 2026-09-04 · Feature: [spec.md](../spec.md).
 
 Scope accounts for: same project/integration branch; incomplete native goal and bot-led group adapters; private-message leakage risk; remaining synchronous program requests; identity versus body capacity; existing economic prototype versus native player resources; conservative budget uncertainty; and honest source/live status. These implementation issues have been assigned work, not fixed by writing this scope.
 
-Template files were unavailable at the checked local/project locations; skill-defined document structure was used. BuildBetter customer data does not apply. Runtime capabilities are assigned bounded spikes with disabled fallbacks, not guessed as supported.
+Template files were unavailable at the checked local/project locations; skill-defined document structure was used. Runtime capabilities are assigned bounded spikes with disabled fallbacks, not guessed as supported.
 
 Implementation tasks remain unchecked. No gameplay, cost, capacity, soak, or production-readiness gate passes merely because this checklist passes.

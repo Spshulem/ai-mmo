@@ -8,7 +8,7 @@ Build on merged PR #4, integration commit `0b91314feb8c9242a6cf904e1206991cde05d
 
 Retain Bun/TypeScript/Hono, MySQL, the Eluna/ALE bridge, pinned AzerothCore/Playerbots, and the existing static Inspector. No new service framework, game fork, public repository, or public dashboard is required. Deploy exact committed revisions on operator test host for runtime verification; no local Docker/build/database or live-server restart for this documentation change.
 
-No project constitution or local specification templates were present at the checked locations. This package follows the specification/planning/task skill structures directly. Governing constraints are the user's AGENTS instructions, deterministic Playerbot authority, synthetic disclosure, the existing security model, source-only distribution, and the configured model ceiling. BuildBetter evidence is inapplicable; [E1–E6](spec.md#evidence-and-assumptions) govern product decisions.
+No project constitution or local specification templates were present at the checked locations. This package follows the specification/planning/task skill structures directly. Governing constraints are the user's AGENTS instructions, deterministic Playerbot authority, synthetic disclosure, the existing security model, source-only distribution, and the configured model ceiling. [E1–E6](spec.md#evidence-and-assumptions) govern product decisions.
 
 ## Architecture
 

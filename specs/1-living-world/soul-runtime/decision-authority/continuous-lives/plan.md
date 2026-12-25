@@ -19,9 +19,7 @@ per-soul deployment. A logical soul is persistent state plus bounded access to
 shared model workers. Exact migration numbers are assigned at implementation.
 The standalone skill templates and a project constitution were not found at
 their expected locations; use the parent scope's structure and DA01–DA18 as the
-design gate. BuildBetter customer context is unrelated and was not queried.
-
-Public documentation contains no live identifiers, hostnames, addresses or
+design gate. Public documentation contains no live identifiers, hostnames, addresses or
 secrets. The existing PR lineage and unrelated local work are preserved.
 
 ## Ownership model

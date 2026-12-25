@@ -7,7 +7,7 @@ the new requirement for model-owned decisions.
 
 ## User scenarios and evidence
 
-E1: A player requests a duel in party and whisper; the soul verbally accepts but starts an unrelated recruitment conversation. E2: The player corrects the meeting place to "here"; the soul repeats its own invented location as an agreement. E3: OpenAGI's thesis requires directional adaptive scrutiny, short/medium/long memory and specialization through division. These are user-provided observations and design direction, not BuildBetter customer data.
+E1: A player requests a duel in party and whisper; the soul verbally accepts but starts an unrelated recruitment conversation. E2: The player corrects the meeting place to "here"; the soul repeats its own invented location as an agreement. E3: The runtime thesis requires directional adaptive scrutiny, short/medium/long memory and specialization through division. These are user-provided observations and design direction.
 
 P1: A nearby player says "duel me here". The soul either requests a real consent-based duel at the current location or gives a truthful limitation. It must never claim movement or a completed duel without observation. Repeated requests while pending do not produce duplicate challenges. [E1,E2]
 
@@ -42,8 +42,6 @@ Soul; scoped observation; belief; correction; commitment; action receipt; memory
 
 ## Assumptions and exclusions
 
-The native body is preserved. There is no promise that failures can literally never happen; failures must be detected and represented honestly. No personality rewrite, world reset, synthetic AH stock, autonomous currency grant, new model choice or mass population change is included. This work extends the existing living-world feature/PR. BuildBetter context is unrelated and was not queried.
-
-## Initial release boundary
+The native body is preserved. There is no promise that failures can literally never happen; failures must be detected and represented honestly. No personality rewrite, world reset, synthetic AH stock, autonomous currency grant, new model choice or mass population change is included. This work extends the existing living-world feature/PR. ## Initial release boundary
 
 The first integrated slice covers explicit duel requests, a durable action claim, native request/start/end evidence, cross-channel attention suppression and truthful fallback. It does not certify universal natural-language planning, full three-tier consolidation, adaptive scrutiny, specialist propagation, economics or all cooperation workflows. Those remain separately gated milestones in tasks.md.

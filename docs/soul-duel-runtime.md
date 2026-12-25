@@ -2,7 +2,7 @@
 
 The full scope, delivery order and unfinished milestones are in
 `specs/1-living-world/soul-runtime/`. This release is a guarded duel flow, not
-the full OpenAGI memory/scrutiny/propagation system.
+the full memory/scrutiny/propagation system.
 
 ## Implemented behavior
 

@@ -3,7 +3,7 @@
 ## Review Scope
 
 - Mode: code, limited to independent native battleground idle recovery.
-- BuildBetter evidence: not applicable; direct requirements E1, E3 and E5 in the
+- Evidence: direct requirements E1, E3 and E5 in the
   decision-authority specification govern this server-side repair.
 - Baseline: `93a0e451eb6f0646db977fbfc108501b5d94e44f`.
 - Installer follow-up baseline: `aa8d4fb885355225be44c0d322be99ef0cd72fda`,
