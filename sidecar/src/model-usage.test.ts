@@ -31,4 +31,15 @@ describe("model usage accounting", () => {
       delete process.env.OPENAI_MODEL_CHATTER;
     }
   });
+
+  test("allows custom local or proxy chat model IDs when OPENAI_BASE_URL is set", () => {
+    process.env.OPENAI_BASE_URL = "http://host.docker.internal:11434/v1";
+    process.env.OPENAI_MODEL_CHATTER = "qwen2.5:7b";
+    try {
+      expect(configuredChatModel("OPENAI_MODEL_CHATTER", "gpt-5.6-luna")).toBe("qwen2.5:7b");
+    } finally {
+      delete process.env.OPENAI_BASE_URL;
+      delete process.env.OPENAI_MODEL_CHATTER;
+    }
+  });
 });

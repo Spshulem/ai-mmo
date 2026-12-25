@@ -1,3 +1,4 @@
+import { parseExecutiveTimeoutMs } from "./executive-router.ts";
 import { findNearestBotForSay } from "../adapter/controllers/bot-chat.ts";
 import { worldView } from "../adapter/world-state.ts";
 import { AdapterRuntime } from "../adapter/runtime.ts";
@@ -276,5 +277,15 @@ describe("Living World v3.5 direct listing-ID auction ledger", () => {
     expect(emitted[1]?.bias_pct_at_post).toBe(22);
     expect(emitted[1]?.matched_listing).toBe(true);
     expect(emitted[1]?.time_to_clear_sec).toBe(7200);
+  });
+});
+
+describe("Living World v3 executive router timeout", () => {
+  test("defaults to 450 ms and clamps custom timeouts for slower external LLMs", () => {
+    expect(parseExecutiveTimeoutMs(undefined)).toBe(450);
+    expect(parseExecutiveTimeoutMs("")).toBe(450);
+    expect(parseExecutiveTimeoutMs("25")).toBe(100);
+    expect(parseExecutiveTimeoutMs("2500")).toBe(2500);
+    expect(parseExecutiveTimeoutMs("99999")).toBe(15000);
   });
 });

@@ -8,7 +8,7 @@ Every character in the world chooses its own routine instead of running scripted
 
 ## Quick Start (WoW Forever — Living World v3)
 
-Full step-by-step instructions (hardware sizing, `.env` setup, client data extraction, and custom model integration) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**. Live 23-hour soak results and cross-domain chronological benchmarks live in **[BENCHMARKS.md](BENCHMARKS.md)**.
+Full step-by-step instructions (hardware sizing, `.env` setup, and client data extraction) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**. Model choices (hosted self-learning API, OpenAI Decisions, local Ollama/vLLM, or zero-model offline) live in **[docs/MODELS.md](docs/MODELS.md)**. Live 23-hour soak results and cross-domain benchmarks live in **[BENCHMARKS.md](BENCHMARKS.md)**.
 
 ```bash
 # 1. Configure environment
@@ -34,7 +34,7 @@ docker compose \
 - **Live Battlegrounds & Twinks:** Active Warsong Gulch and Arathi Basin queues with bracket-capped matches (`0018`) and XP-locked twinks at 19/29/39/49.
 - **100% Player-Driven Auction House (`0021`, `0026`):** Zero fake vendor bot (`AuctionHouseBot.Seller.Enabled = 0`). Gatherers list harvested herbs, ore, cloth, and BoE gear during capital errands; buyers bid on upgrades; prices move with live scarcity and undercuts.
 - **M2 Obstacle Pathing Guard (`0027`):** Waist-height solid VMAP/M2 checks prevent straight-line terrain skims from clipping through fences, railings, and carts, routing cleanly via Detour `mmaps`.
-- **Bring Any Model:** Point `LIVING_WORLD_ROUTER_URL` at any local HTTP model, Ollama/vLLM server, or custom policy service — or run with zero external model using the built-in deterministic baseline.
+- **Bring Any Model ([docs/MODELS.md](docs/MODELS.md)):** Connect our hosted self-learning model (recommended — hosted API with `$5` free signup credits), OpenAI's Decisions API, a local Ollama/vLLM/LM Studio model via `OPENAI_BASE_URL` and [`examples/routers/llm-router.ts`](examples/routers/llm-router.ts), or leave `AI_MMO_V3_EXECUTIVE_URL` blank to run 100% offline on the built-in local drive engine.
 
 ---
 

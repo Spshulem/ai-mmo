@@ -1,6 +1,6 @@
 # Benchmarks & Evaluation — Living World v3
 
-This page summarizes how we evaluated the Living World v3 runtime and the local online-learning decision router powering AI Souls in Classic WoW, alongside cross-domain chronological benchmarks run on the same blank-slate core.
+This page summarizes how we evaluated the Living World v3 runtime and the hosted online-learning decision model powering AI Souls in Classic WoW, alongside cross-domain chronological benchmarks run on the same blank-slate core.
 
 ## Why a Separate Local Decision Model (Instead of Context-Window LLMs)
 
@@ -9,7 +9,7 @@ Frontier LLMs operate over a fixed context window:
 1. **Latency and cost at population scale:** Calling a frontier LLM at 1–3 seconds per turn for 1,000+ simultaneous characters is too slow and expensive for continuous MMO gameplay.
 2. **No persistent online learning:** Once a context window fills or resets, a frozen model starts over. A character on day 30 repeats the same bad pulls and mispriced auctions it made on day 1.
 
-In AI MMO, the C++ game core (`TrinityCore` / WoW Forever + `PlayerbotV2`) owns motor control, navmesh pathfinding (`mmaps`/`vmaps`), and legal combat. A thin JSON-over-HTTP router sits above it, running locally on CPU (`< 2 ms` per decision, `$0` API cost) and updating its parameters online as outcomes resolve (XP gained, kills, deaths, defensive saves, dungeon/raid runs, and Auction House trades).
+In AI MMO, the C++ game core (`TrinityCore` / WoW Forever + `PlayerbotV2`) owns motor control, navmesh pathfinding (`mmaps`/`vmaps`), and legal combat. A thin JSON-over-HTTP decision model sits above it, running on CPU (`< 2 ms` per decision) and updating its parameters online as outcomes resolve (XP gained, kills, deaths, defensive saves, dungeon/raid runs, and Auction House trades).
 
 All benchmarks below follow a strict **predict-then-update chronological protocol**: the model starts blank, logs its prediction before seeing the outcome, pays full error, and only then updates.
 
@@ -60,9 +60,10 @@ The same blank-slate online decision core was evaluated outside WoW on chronolog
 
 ---
 
-## 3. Running With Your Own Model
+## 3. Running With Hosted, OpenAI, Local, or Zero-Model Setups
 
-This repository is model-agnostic and does not require any proprietary model:
+See **[docs/MODELS.md](docs/MODELS.md)** for full setup guides and honest performance/cost warnings across all four options:
 
-- **Default (`$0` cost):** Leave `LIVING_WORLD_ROUTER_URL` unset to run the built-in deterministic baseline.
-- **Custom or local model:** Point `LIVING_WORLD_ROUTER_URL` at any HTTP service implementing `POST /decide` and `POST /outcome` (see [docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)).
+- **Hosted Self-Learning Model (Recommended — Hosted API only, `$5` free signup credits):** Point `AI_MMO_V3_EXECUTIVE_URL` and `AI_MMO_V3_EXECUTIVE_TOKEN` at the hosted API for live online learning at 1,000+ bot scale.
+- **OpenAI Decisions API or Any Cloud/Local LLM (Ollama, vLLM, LM Studio):** Run [`examples/routers/llm-router.ts`](examples/routers/llm-router.ts) or configure `OPENAI_BASE_URL` for local chat.
+- **Zero External Model (`$0`, 100% offline):** Leave `AI_MMO_V3_EXECUTIVE_URL` unset to run on the built-in local drive engine.

@@ -22,12 +22,16 @@ const STANDARD_PRICING_USD_PER_MILLION: Record<string, { input: number; output: 
   "text-embedding-3-small": { input: 0.02, output: 0 },
 };
 
-export function configuredChatModel(key: string, fallback: SupportedChatModel): SupportedChatModel {
-  const value = process.env[key] ?? fallback;
+export function configuredChatModel(key: string, fallback: SupportedChatModel): string {
+  const raw = process.env[key]?.trim();
+  const value = raw || fallback;
+  if (process.env.OPENAI_BASE_URL?.trim()) {
+    return value;
+  }
   if (!SUPPORTED_CHAT_MODELS.includes(value as SupportedChatModel)) {
     throw new Error(`${key} must be one of: ${SUPPORTED_CHAT_MODELS.join(", ")}`);
   }
-  return value as SupportedChatModel;
+  return value;
 }
 
 export function estimatedModelCostUsd(

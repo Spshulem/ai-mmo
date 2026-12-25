@@ -32,7 +32,10 @@ function reasoningEffort(key: string, fallback: ReasoningEffort): ReasoningEffor
 export const env = {
   JEV: jevConfig(),
   LIVING_WORLD: livingWorldConfig(),
-  OPENAI_API_KEY: required("OPENAI_API_KEY"),
+  OPENAI_BASE_URL: process.env.OPENAI_BASE_URL?.trim() || undefined,
+  OPENAI_API_KEY:
+    process.env.OPENAI_API_KEY?.trim() ||
+    (process.env.OPENAI_BASE_URL?.trim() ? "local-no-key" : required("OPENAI_API_KEY")),
   SIDECAR_INTERNAL_TOKEN: required("SIDECAR_INTERNAL_TOKEN"),
   MODEL_CHATTER: configuredChatModel("OPENAI_MODEL_CHATTER", "gpt-5.6-luna"),
   MODEL_DM: configuredChatModel("OPENAI_MODEL_DM", "gpt-5.6-luna"),

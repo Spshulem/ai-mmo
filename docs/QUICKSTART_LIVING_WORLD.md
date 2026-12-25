@@ -11,7 +11,7 @@ This guide gets a local, 100% offline Classic WoW (1.60.x) server running with a
   - **1,000+ AI players:** 64+ GB RAM, 16–32 CPU cores
 - **Disk:** ~40 GB free for C++ build artifacts, MySQL data, and extracted client maps/vmaps/mmaps
 - **Client:** Your own legally obtained Classic 1.60.x client (this repo does not distribute or link game clients or assets)
-- **Decision router (optional):** Works out of the box with deterministic fallback, or point `LIVING_WORLD_ROUTER_URL` at any local HTTP model/LLM endpoint (Ollama, vLLM, OpenAI-compatible server, or custom policy service).
+- **Decision model (optional):** Works out of the box with the built-in local drive engine (`$0`, offline), or connect our hosted self-learning API (`$5` free signup credits), OpenAI Decisions, or a local Ollama/vLLM/LM Studio model — see [docs/MODELS.md](MODELS.md) for trade-offs and setup.
 
 ## 2. Clone and Configure
 
@@ -42,9 +42,13 @@ FOREVER_DATA_DIR=/path/to/ai-mmo-forever-runtime/data
 FOREVER_CERTS_DIR=/path/to/ai-mmo-forever-runtime/certs
 FOREVER_OVERRIDES_DIR=/path/to/ai-mmo-forever-runtime/overrides
 
-# Optional: plug in any HTTP decision/chat model
+# Optional: Living World v3 + external decision/chat model (see docs/MODELS.md)
+AI_MMO_LIVING_WORLD_V3=1
+# AI_MMO_V3_EXECUTIVE_URL=http://host.docker.internal:7799
+# AI_MMO_V3_EXECUTIVE_TOKEN=
+# AI_MMO_V3_EXECUTIVE_TIMEOUT_MS=450
 # OPENAI_API_KEY=...
-# LIVING_WORLD_ROUTER_URL=http://127.0.0.1:7799
+# OPENAI_BASE_URL=http://host.docker.internal:11434/v1
 ```
 
 > Keep `AIMMO_BIND_IP=127.0.0.1` for local play, or set it to your private LAN / Tailscale IP. Never expose MySQL or the sidecar port to the public internet.
@@ -97,13 +101,20 @@ docker logs -f ai-mmo-forever-worldserver
 
 Once `worldserver` finishes loading maps and `mmaps` (~60–90 seconds), connect with your local WoW Forever client pointed at `AIMMO_BIND_IP`.
 
-## Plugging In Your Own Model
+## Choosing & Plugging In a Model
 
-The sidecar (`sidecar/src/adapter/controllers/living-world-v3.ts`) communicates with an external decision router over a plain JSON-over-HTTP contract:
+See **[docs/MODELS.md](MODELS.md)** for a full comparison (latency, scale, cost, online learning vs. frozen weights) and copy-paste setups for:
 
-- **`POST /decide`** — receives bounded bot state (level, zone, role, hp/mana, nearby group/combat/AH context) and returns a high-level intent (`quest`, `gather`, `dungeon`, `raid`, `bg`, `ah_errand`, tactical posture, or AH pricing bias).
-- **`POST /outcome`** — receives resolved outcomes (XP gained, kills/deaths, auction sold/expired, dungeon/raid completion) so online or stateful models can adapt over time.
-- **Deterministic safety:** All movement, combat legality, pathfinding (`mmaps`/`vmaps`), and game rules remain enforced by the C++ core. If your model times out or is offline, bots fall back cleanly without stalling.
+1. **Hosted Self-Learning Model (Recommended — Hosted API only, `$5` free signup credits):** Set `AI_MMO_V3_EXECUTIVE_URL` and `AI_MMO_V3_EXECUTIVE_TOKEN`.
+2. **OpenAI Decisions API (`gpt-6-luna`):** Set `SOUL_JUDGMENT_PROVIDER=openai_decisions` or run `ROUTER_BACKEND=openai_decisions bun run examples/routers/llm-router.ts`.
+3. **Local Models (Ollama / vLLM / LM Studio):** Set `OPENAI_BASE_URL=http://host.docker.internal:11434/v1` for chat and/or run `ROUTER_BACKEND=openai_chat bun run examples/routers/llm-router.ts`.
+4. **Built-In Local Drive Engine (`$0`, 100% offline):** Leave `AI_MMO_V3_EXECUTIVE_URL` empty.
+
+The sidecar (`sidecar/src/living-world-v3/executive-router.ts`) talks to any external router over JSON/HTTP:
+
+- **`POST /v3/decide`** — sends `{ soul_id, body, drives, arc, market_hints }` and receives `{ intent, tactics?, pricing_bias_pct? }`.
+- **`POST /v3/outcome`** and **`POST /v3/auction_outcome`** — stream resolved gameplay and Auction House outcomes so online models can adapt over time.
+- **Engine-enforced rules:** Movement, combat legality, pathfinding (`mmaps`/`vmaps`), and game rules stay in the C++ core. Outcomes are live and unscripted; if a model times out or goes offline, characters fall back to the local drive engine on that tick without stalling.
 
 ## Pausing and Resuming
 

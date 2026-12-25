@@ -10,7 +10,10 @@ import {
   type ModelBudgetClass,
 } from "./model-budget.ts";
 
-export const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+export const openai = new OpenAI({
+  apiKey: env.OPENAI_API_KEY,
+  ...(env.OPENAI_BASE_URL ? { baseURL: env.OPENAI_BASE_URL } : {}),
+});
 
 export class StructuredOutputRefusalError extends Error {
   readonly code = "structured_output_refusal";
@@ -25,7 +28,7 @@ export class StructuredOutputRefusalError extends Error {
 
 // 1536-dim text-embedding-3-small. ~$0.02/M tokens — ~$0.0001 per 100 rows.
 export async function embed(text: string): Promise<number[]> {
-  const model = "text-embedding-3-small";
+  const model = process.env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small";
   const reservation = await reserveModelBudget(model, conservativePromptTokens("", text), 0);
   let providerResponded = false;
   try {

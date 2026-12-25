@@ -151,10 +151,17 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
   }
 }
 
+export function parseExecutiveTimeoutMs(raw: string | undefined): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 450;
+  return Math.max(100, Math.min(15_000, Math.round(n)));
+}
+
 export function createExecutiveRouter(env: Record<string, string | undefined> = process.env): ExecutiveRouter {
   const url = env.AI_MMO_V3_EXECUTIVE_URL?.trim();
   if (url) {
-    return new HttpExecutiveRouter(url, env.AI_MMO_V3_EXECUTIVE_TOKEN?.trim() ?? "");
+    const timeoutMs = parseExecutiveTimeoutMs(env.AI_MMO_V3_EXECUTIVE_TIMEOUT_MS);
+    return new HttpExecutiveRouter(url, env.AI_MMO_V3_EXECUTIVE_TOKEN?.trim() ?? "", timeoutMs);
   }
   return new LocalDriveRouter();
 }
