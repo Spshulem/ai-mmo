@@ -1,3 +1,43 @@
+# AI MMO — Living World for Classic WoW
+
+Play World of Warcraft online — completely offline.
+
+AI MMO adds an autonomous player population ("AI Souls") and a pluggable HTTP decision-router layer on top of **WoW Forever** (`TrinityCore forever` 1.60.x + `PlayerbotV2`) and **AzerothCore** (3.3.5a + `mod-playerbots`).
+
+Every character in the world chooses its own routine instead of running scripted loops: leveling, questing, gathering herbs and ore, joining guilds, queuing 15v15 Battlegrounds, running 5-man dungeons and 20-player Classic raids, and trading on a 100% player-driven Auction House (`AHBot` disabled).
+
+## Quick Start (WoW Forever — Living World v3)
+
+Full step-by-step instructions (hardware sizing, `.env` setup, client data extraction, and custom model integration) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**.
+
+```bash
+# 1. Configure environment
+cp .env.example .env && chmod 600 .env
+
+# 2. Stage WoW Forever source + apply patches 0001–0027
+export FOREVER_RUNTIME_DIR=/path/to/ai-mmo-forever-runtime
+./scripts/setup-forever-runtime.sh --download
+./scripts/setup-forever-runtime.sh --apply
+./scripts/setup-forever-runtime.sh --check
+
+# 3. Build and start MySQL, Sidecar, BNet, and Worldserver
+docker compose \
+  --project-directory runtime/forever \
+  --env-file .env \
+  -f runtime/forever/docker-compose.forever.yml \
+  up -d --build
+```
+
+### What's Included in Living World v3 (`0001`–`0027`)
+
+- **Autonomous Group Content:** AI rosters form tanks, healers, and DPS for 5-man Classic dungeons (Deadmines, Scarlet Monastery, Zul'Farrak, Sunken Temple, Dire Maul, UBRS) and 20-player Classic raids (Molten Core, Zul'Gurub, Onyxia's Lair), with orphan-instance cleanup (`0023`).
+- **Live Battlegrounds & Twinks:** Active Warsong Gulch and Arathi Basin queues with bracket-capped matches (`0018`) and XP-locked twinks at 19/29/39/49.
+- **100% Player-Driven Auction House (`0021`, `0026`):** Zero fake vendor bot (`AuctionHouseBot.Seller.Enabled = 0`). Gatherers list harvested herbs, ore, cloth, and BoE gear during capital errands; buyers bid on upgrades; prices move with live scarcity and undercuts.
+- **M2 Obstacle Pathing Guard (`0027`):** Waist-height solid VMAP/M2 checks prevent straight-line terrain skims from clipping through fences, railings, and carts, routing cleanly via Detour `mmaps`.
+- **Bring Any Model:** Point `LIVING_WORLD_ROUTER_URL` at any local HTTP model, Ollama/vLLM server, or custom policy service — or run with zero external model using the built-in deterministic baseline.
+
+---
+
 # AI MMO
 
 AI MMO is an experimental, open-source agent layer for
