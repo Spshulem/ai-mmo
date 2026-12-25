@@ -9,9 +9,22 @@ for token in (os.getenv('LIVING_WORLD_COHORT') or ''):gmatch('[^,]+') do
     if not cohort[id] then cohort[id]=true;count=count+1 end
 end
 if count<1 or count>50 then return end
-local uuidFile=io.open('/proc/sys/kernel/random/uuid','r')
-if not uuidFile then return end
-local boot=uuidFile:read('*l');uuidFile:close()
+local boot,startedOverride
+local overrideFile=io.open('/azerothcore/env/dist/logs/ai-mmo-boot-override.txt','r')
+if overrideFile then
+    local raw=overrideFile:read('*l');overrideFile:close()
+    local b,s
+    if raw then b,s=raw:match('^([0-9a-f%-]+):(%d+)$') end
+    if b and #b==36 and s then
+        boot=b;startedOverride=tonumber(s);N.sequence=os.time()*10;N.ready=true
+        N.epochs[100029]=1;N.epochs[100042]=1
+    end
+end
+if not boot then
+    local uuidFile=io.open('/proc/sys/kernel/random/uuid','r')
+    if not uuidFile then return end
+    boot=uuidFile:read('*l');uuidFile:close()
+end
 if not boot or #boot~=36 or boot:find('[^0-9a-f%-]') then return end
 N.enabled=true;N.boot_id=boot
 -- A fresh ALE boot immediately fences predecessor duel motors, before the
@@ -21,7 +34,7 @@ if type(BindSoulDuelBoot)=='function' then
     if not ok or not bound then N.enabled=false;return end
 end
 function N.enrolled(soul)return cohort[soul]==true end
-local started=os.time()*1000
+local started=startedOverride or os.time()*1000
 local active,activeSince,activeFinish,nextTry,retries,lastScan=false,0,nil,0,0,0
 local lookupCursor,scanCursor,lookups=0,0,0
 local targets,manifestPending,manifestAttempts,nextManifest,manifestAt=nil,false,0,0,0

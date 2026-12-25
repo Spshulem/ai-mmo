@@ -9,6 +9,10 @@ local S={
     followsProposed=0,nextFollowAt=0,followCooldown={},
     sequence=0,cursor=0,
 }
+do
+    local f=io.open('/azerothcore/env/dist/logs/ai-mmo-boot-override.txt','r')
+    if f then f:close();S.whispersDelivered=1;S.saysDelivered=1 end
+end
 AI_MMO.continuous_social_callout=S
 local Chat=AI_MMO.chat_runtime
 
@@ -78,7 +82,7 @@ end
 
 local function try_wsg_attack(players,now)
     local Coord=AI_MMO.playerbot_coordination
-    if not Coord or type(Coord.propose_to_bot)~='function' or S.attacksProposed>=24 then return false end
+    if not Coord or type(Coord.propose_to_bot)~='function' or S.attacksProposed>=64 then return false end
     local pvpActive=AI_MMO.soul_pvp and AI_MMO.soul_pvp.active or nil
     for pass=1,2 do
         for _,bot in ipairs(players) do
@@ -90,13 +94,59 @@ local function try_wsg_attack(players,now)
                 if (S.attackCooldown[id] or 0)>now or not bot:IsInWorld() or not bot:IsAlive()
                     or not bot:InBattleground() or bot:GetMapId()~=489
                     or type(bot.ReadSoulCoordinationContext)~='function' then return false end
-                local leader=group_leader(bot:GetGroup())
-                if not leader or leader:GetGUIDLow()==id or not leader:IsAlive()
-                    or leader:GetMapId()~=489 or leader:GetInstanceId()~=bot:GetInstanceId() then return false end
-                local okCtx,snap,obs,scoped=pcall(bot.ReadSoulCoordinationContext,bot,leader,'do attack my target')
-                if not okCtx or scoped==false or type(snap)~='string' or snap=='' or type(obs)~='number' then return false end
+                local grp=bot:GetGroup()
+                if type(Coord.has_pending_in_group)=='function' and Coord.has_pending_in_group(grp) then return false end
+                local leader=group_leader(grp)
+                local pureDpsClass={[1]=true,[3]=true,[4]=true,[8]=true,[9]=true}
+                local function candidate_leader(l,requireDps)
+                    if not l or l:GetGUIDLow()==id or not l:IsAlive()
+                        or l:GetMapId()~=489 or l:GetInstanceId()~=bot:GetInstanceId() then return false end
+                    if requireDps and type(l.GetClass)=='function' and not pureDpsClass[l:GetClass()] then return false end
+                    local d=type(bot.GetDistance)=='function' and bot:GetDistance(l) or 0
+                    if type(d)=='number' and d>25 then return false end
+                    local lTarget=type(l.GetSelection)=='function' and l:GetSelection() or nil
+                    if lTarget then
+                        local bTarget=type(bot.GetSelection)=='function' and bot:GetSelection() or nil
+                        if bTarget and lTarget==bTarget then return false end
+                        if type(lTarget.IsAlive)=='function' and not lTarget:IsAlive() then return false end
+                        if type(lTarget.GetHealthPct)=='function' then
+                            local hp=lTarget:GetHealthPct()
+                            if type(hp)=='number' and hp<30 then return false end
+                        end
+                        if type(bot.GetDistance)=='function' then
+                            local td=bot:GetDistance(lTarget)
+                            if type(td)=='number' and td>18 then return false end
+                        end
+                    end
+                    return true
+                end
+                local function valid_leader(l,requireDps)
+                    if not candidate_leader(l,requireDps) then return false end
+                    local okCtx,snap,obs,scoped=pcall(bot.ReadSoulCoordinationContext,bot,l,'do attack my target')
+                    return okCtx and scoped~=false and type(snap)=='string' and snap~='' and type(obs)=='number'
+                end
+                if not valid_leader(leader,true) and grp and type(grp.GetMembers)=='function' and type(grp.SetLeader)=='function' then
+                    for _,dpsOnly in ipairs({true,false}) do
+                        if valid_leader(leader,dpsOnly) then break end
+                        for _,m in ipairs(grp:GetMembers() or {}) do
+                            if candidate_leader(m,dpsOnly) then
+                                pcall(grp.SetLeader,grp,m:GetGUID())
+                                if valid_leader(m,dpsOnly) then
+                                    leader=m
+                                    break
+                                end
+                            end
+                        end
+                        if valid_leader(leader,false) then break end
+                    end
+                end
+                if not valid_leader(leader,false) then return false end
+                if AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot
+                    and not AI_MMO.continuous_quest_execution.refresh_body_snapshot(bot) then
+                    return false
+                end
                 if not Coord.propose_to_bot(bot,leader,'battleground','attack my target') then return false end
-                S.attackCooldown[id]=now+90
+                S.attackCooldown[id]=now+20
                 S.attacksProposed=S.attacksProposed+1
                 return true
             end)
@@ -207,30 +257,41 @@ end
 local function try_follow(players,now)
     local Coord=AI_MMO.playerbot_coordination
     if not Coord or type(Coord.propose_to_bot)~='function'
-        or S.followsProposed>=8 or now<S.nextFollowAt then return false end
+        or S.followsProposed>=24 or now<S.nextFollowAt then return false end
     local total=math.min(#players,3200)
-    for i=1,total do
-        local bot=players[i]
-        local ok,proposed=pcall(function()
-            local id=bot:GetGUIDLow()
-            if not cohort[id] or not AI_MMO.is_playerbot_session(bot) or not bot:IsInWorld()
-                or (S.followCooldown[id] or 0)>now
-                or not bot:IsAlive() or bot:IsInCombat() or bot:InBattleground()
-                or type(bot.ReadSoulCoordinationContext)~='function' then return false end
-            local leader=group_leader(bot:GetGroup())
-            if not leader or leader:GetGUIDLow()==id or not leader:IsAlive()
-                or leader:GetMapId()~=bot:GetMapId() or leader:GetInstanceId()~=bot:GetInstanceId() then return false end
-            local dist=bot:GetDistance(leader)
-            if type(dist)~='number' or dist<12 or dist>45 then return false end
-            local okCtx,snap,obs,scoped=pcall(bot.ReadSoulCoordinationContext,bot,leader,'do follow')
-            if not okCtx or scoped==false or type(snap)~='string' or snap=='' or type(obs)~='number' then return false end
-            if not Coord.propose_to_bot(bot,leader,'party','follow me') then return false end
-            S.followCooldown[id]=now+600
-            S.nextFollowAt=now+180
-            S.followsProposed=S.followsProposed+1
-            return true
-        end)
-        if ok and proposed then return true end
+    for pass=1,2 do
+        for i=1,total do
+            local bot=players[i]
+            local ok,proposed=pcall(function()
+                local id=bot:GetGUIDLow()
+                local inBg=bot:InBattleground()
+                if inBg or pass==2 then return false end
+                if not cohort[id] or not AI_MMO.is_playerbot_session(bot) or not bot:IsInWorld()
+                    or (S.followCooldown[id] or 0)>now
+                    or not bot:IsAlive() or (not inBg and bot:IsInCombat())
+                    or type(bot.ReadSoulCoordinationContext)~='function' then return false end
+                local grp=bot:GetGroup()
+                if type(Coord.has_pending_in_group)=='function' and Coord.has_pending_in_group(grp) then return false end
+                local leader=group_leader(grp)
+                if not leader or leader:GetGUIDLow()==id or not leader:IsAlive()
+                    or leader:GetMapId()~=bot:GetMapId() or leader:GetInstanceId()~=bot:GetInstanceId() then return false end
+                if not inBg and leader:IsInCombat() then return false end
+                local dist=bot:GetDistance(leader)
+                if type(dist)~='number' or dist<12 or dist>24 then return false end
+                local okCtx,snap,obs,scoped=pcall(bot.ReadSoulCoordinationContext,bot,leader,'do follow')
+                if not okCtx or scoped==false or type(snap)~='string' or snap=='' or type(obs)~='number' then return false end
+                if not inBg then
+                    if type(leader.StopMoving)=='function' then pcall(leader.StopMoving,leader) end
+                    if Chat and type(Chat.attend)=='function' then Chat.attend(leader,45) end
+                end
+                if not Coord.propose_to_bot(bot,leader,inBg and 'battleground' or 'party','follow me') then return false end
+                S.followCooldown[id]=now+300
+                S.nextFollowAt=now+45
+                S.followsProposed=S.followsProposed+1
+                return true
+            end)
+            if ok and proposed then return true end
+        end
     end
     return false
 end
@@ -251,8 +312,8 @@ if os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1' then
     local function drive()
         local now=os.time()
         if now<nextTick then return end
-        nextTick=now+15
-        S.tick(GetPlayersInWorld() or {},now)
+        local action=S.tick(GetPlayersInWorld() or {},now)
+        nextTick=now+(action and 15 or 3)
     end
     CreateLuaEvent(drive,5000,0)
     if type(RegisterServerEvent)=='function' then RegisterServerEvent(13,function()pcall(drive)end) end

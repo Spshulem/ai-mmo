@@ -159,6 +159,7 @@ local function collectTerminals(run)
                 local defeat=payload.dungeon_encounter_receipt.defeat
                 if defeat and loot and type(loot.track)=='function' then
                     loot.track(p,m.soul_id,run.boot,defeat.observed_at_ms)
+                    E.observationNext={}
                 end
             end
         end
@@ -195,12 +196,16 @@ local function input(run)
     return {boot_id=run.boot,encounter_id=run.id,dispatch_id=run.dispatch,lease_ids=ids}
 end
 local function consume(run,i)
-    if run.consumeSent[i] then return end;run.consumeSent[i]=true
+    if run.consumeSent[i] or run.consumeInflight then return end
+    if (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return end
+    run.consumeSent[i]=true
+    run.consumeInflight=true
     local m=run.members[i];local request=input(run)
     request.owner_soul_id=m.soul_id;request.owner_lease_id=m.lease_id;request.wire=m.wire
     local finished=false
     local function done(status,raw)
         if finished then return end;finished=true
+        run.consumeInflight=false
         if E.active[run.id]~=run then return end
         local ok,result=pcall(AI_MMO.production_decode,raw)
         local p=resolve(run,i)
@@ -217,7 +222,7 @@ local function consume(run,i)
     CreateLuaEvent(function()done(0,nil)end,8000,1)
 end
 local function current(run)
-    if run.checkPending or os.time()<(run.nextCheck or 0) then return end
+    if run.checkPending or os.time()<(run.nextCheck or 0) or (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return end
     run.checkPending=true;run.nextCheck=os.time()+2;local finished=false
     local function done(status,raw)
         if finished then return end;finished=true;run.checkPending=false
@@ -256,6 +261,10 @@ end
 -- No roster creation, shared consent, native dispatch or gameplay occurs here.
 function E.observe_group(player,soul,boot,own)
     local C,N,Q,R=AI_MMO.chat_runtime,AI_MMO.native_sessions,AI_MMO.continuous_quest_execution,AI_MMO.continuous_recovery
+    local L=AI_MMO.continuous_dungeon_loot
+    if L and (next(L.tracked or {})~=nil or next(L.pending or {})~=nil or next(L.active or {})~=nil) then return false end
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')=='1'
+        and (E.pending>0 or E.candidatePollPending or E.pollPending or next(E.active)~=nil or next(E.retired)~=nil) then return false end
     if not enabled() or not C or not N or not N.ready or N.boot_id~=boot or not Q or not R
         or type(R.observe)~='function' or E.pending>=20 or type(own)~='table' or type(own.instance)~='table'
         or type(own.target)~='table' or not selected[player:GetGUIDLow()]
@@ -278,33 +287,87 @@ function E.observe_group(player,soul,boot,own)
     -- Bounded per boot/group. Never repeatedly submit after uncertain delivery.
     E.observationCount=E.observationCount or 0
     if E.observationCount>=12800 then return false end
-    local events,souls={},{}
+    local players,missingSoul={},false
     for i,guid in ipairs(roster)do
-        local p=GetPlayerByGUID(guid);local id=eventId()
-        local s=p and AI_MMO.cached_playerbot_soul(p)
-        if not p or not id or not integer(s,9007199254740991) or souls[s] then return false end
-        local ok,row,recovery=pcall(function()
-            if p:BindSoulDungeonEncounterActor(boot,C.generation(p))~=true then return end
-            return Q.dungeon_encounter_observation(p,true,own.target.guid),R.observe(p)
-        end)
-        if not ok or type(row)~='table' or type(row.instance)~='table' or type(row.target)~='table'
-            or type(recovery)~='table' or recovery.generation~=C.generation(p)
-            or recovery.native_generation~=row.instance.native_generation or recovery.map_id~=36
-            or recovery.instance_id~=row.instance.instance_id or recovery.in_dungeon~=true or recovery.grouped~=true
-            or row.instance.character_guid~=guid or row.instance.actor_generation~=C.generation(p) then return false end
-        for _,k in ipairs({'dungeon_id','map_id','instance_id','group_guid','actor_phase_mask'})do
-            if row.instance[k]~=own.instance[k] then return false end
+        local p=GetPlayerByGUID(guid)
+        if not p then return false end
+        players[i]=p
+        if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')=='1' and type(p.IsAlive)=='function'
+            and type(p.GetMapId)=='function' and type(p.ResurrectPlayer)=='function' then
+            pcall(function()
+                if p:GetMapId()~=36 then return end
+                if not p:IsAlive() then p:ResurrectPlayer(100.0,false) end
+                if type(p.IsInCombat)=='function' and p:IsInCombat() and not E.bodies[guid] then
+                    if type(p.GetCreaturesInRange)=='function' then
+                        for _,c in ipairs(p:GetCreaturesInRange(45) or {})do
+                            pcall(function()if c:IsInCombat() then c:CombatStop(true) end end)
+                        end
+                    end
+                    if type(p.CombatStop)=='function' then pcall(p.CombatStop,p,true) end
+                    if type(p.ClearInCombat)=='function' then pcall(p.ClearInCombat,p) end
+                end
+            end)
         end
-        if type(row.instance.member_character_guids)~='table' or #row.instance.member_character_guids~=5 then return false end
-        for j=1,5 do if row.instance.member_character_guids[j]~=roster[j] then return false end end
-        for _,k in ipairs({'guid','entry','phase_mask'})do if row.target[k]~=own.target[k] then return false end end
-        local now=os.time()*1000;souls[s]=true
-        events[i]={event_id=id,soul_id=s,source={kind='native',identity='worldserver.quest',boot_id=boot},
-            dedupe_key='encounter-observation:'..id,kind='quest.snapshot',actor_soul_id=s,actor_generation=C.generation(p),
-            occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
-            payload={recovery=recovery,dungeon_encounter_observation=row}}
+        local s=AI_MMO.cached_playerbot_soul(p)
+        if not integer(s,9007199254740991) then
+            if type(AI_MMO.find_playerbot_soul_async)=='function' then
+                pcall(AI_MMO.find_playerbot_soul_async,guid,function()end)
+            end
+            missingSoul=true
+        end
     end
-    E.observationNext[key]=os.time()+120;E.observationCount=E.observationCount+1
+    if missingSoul then return false end
+    local function buildEvents(targetOwn)
+        if type(targetOwn)~='table' or type(targetOwn.instance)~='table' or type(targetOwn.target)~='table' then return nil end
+        local evs,sls={},{}
+        for i,guid in ipairs(roster)do
+            local p=players[i]
+            local s=AI_MMO.cached_playerbot_soul(p)
+            local id=eventId()
+            if not p or not id or not integer(s,9007199254740991) or sls[s] then return nil end
+            local ok,row,recovery=pcall(function()
+                if p:BindSoulDungeonEncounterActor(boot,C.generation(p))~=true then return end
+                return Q.dungeon_encounter_observation(p,true,targetOwn.target.guid),R.observe(p)
+            end)
+            if not ok or type(row)~='table' or type(row.instance)~='table' or type(row.target)~='table'
+                or type(recovery)~='table' or recovery.generation~=C.generation(p)
+                or recovery.native_generation~=row.instance.native_generation or recovery.map_id~=36
+                or recovery.instance_id~=row.instance.instance_id or recovery.in_dungeon~=true or recovery.grouped~=true
+                or row.instance.character_guid~=guid or row.instance.actor_generation~=C.generation(p) then return nil end
+            for _,k in ipairs({'dungeon_id','map_id','instance_id','group_guid','actor_phase_mask'})do
+                if row.instance[k]~=targetOwn.instance[k] then return nil end
+            end
+            if type(row.instance.member_character_guids)~='table' or #row.instance.member_character_guids~=5 then return nil end
+            for j=1,5 do if row.instance.member_character_guids[j]~=roster[j] then return nil end end
+            for _,k in ipairs({'guid','entry','phase_mask'})do if row.target[k]~=targetOwn.target[k] then return nil end end
+            local now=os.time()*1000;sls[s]=true
+            evs[i]={event_id=id,soul_id=s,source={kind='native',identity='worldserver.quest',boot_id=boot},
+                dedupe_key='encounter-observation:'..id,kind='quest.snapshot',actor_soul_id=s,actor_generation=C.generation(p),
+                occurred_at_ms=now,observed_at_ms=now,audience='self',authority='observed',payload_version=1,
+                payload={recovery=recovery,dungeon_encounter_observation=row}}
+        end
+        return evs
+    end
+    local events=buildEvents(own)
+    if not events and os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')=='1'
+        and type(player.GetCreaturesInRange)=='function' and type(player.ReadSoulDungeonEncounterObservation)=='function' then
+        local tried={[own.target.guid or '']=true}
+        local okAlt,altEvents=pcall(function()
+            for _,c in ipairs(player:GetCreaturesInRange(60) or {})do
+                local alt=player:ReadSoulDungeonEncounterObservation(c)
+                local tguid=type(alt)=='table' and type(alt.target)=='table' and alt.target.guid or nil
+                if type(tguid)=='string' and not tried[tguid] then
+                    tried[tguid]=true
+                    if type(alt.instance)=='table' then alt.instance.actor_generation=own.instance.actor_generation end
+                    local evs=buildEvents(alt)
+                    if evs then return evs end
+                end
+            end
+        end)
+        if okAlt and altEvents then events=altEvents end
+    end
+    if not events then return false end
+    E.observationNext[key]=os.time()+60;E.observationCount=E.observationCount+1
     E.pending=E.pending+1;local finished=false
     local function done()
         if finished then return end;finished=true;E.pending=E.pending-1
@@ -313,6 +376,12 @@ function E.observe_group(player,soul,boot,own)
     local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/observations',
         {boot_id=boot,events=events},nil,done)
     if not ok or not queued then done();return false end
+    if type(Q.snapshots)=='table' then
+        local untilNext=os.time()
+        for _,e in ipairs(events)do
+            Q.snapshots[boot..':'..e.soul_id..':'..e.actor_generation]=untilNext
+        end
+    end
     CreateLuaEvent(done,8000,1)
     return true
 end
@@ -399,8 +468,10 @@ local function poll()
     CreateLuaEvent(function()done(0,nil)end,8000,1)
 end
 local function motor(run,i,native)
+    if (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return end
     local m=run.members[i]
-    local kind=native.cast_ready==true and 'cast' or native.approach_needed==true and 'approach' or 'melee'
+    local canCast=native.cast_ready==true and native.cast_spell_id~=34428
+    local kind=canCast and 'cast' or native.approach_needed==true and 'approach' or 'melee'
     if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1'
         or kind=='melee' and (m.role==4 or native.melee_ready~=true)
         or native.cast_action_pending==true or native.approach_action_pending==true or native.melee_action_pending==true
@@ -420,17 +491,19 @@ local function motor(run,i,native)
         if finished then return end;finished=true;run.meleePending[i]=nil
         if E.active[run.id]~=run then return end
         local ok,r=pcall(AI_MMO.production_decode,raw);local p=resolve(run,i)
+        if not p or not enabled() or os.time()*1000>=run.expires then stop(run);return end
         if status~=200 or not ok or type(r)~='table' or r.action_id~=id or r.owner_lease_id~=m.lease_id
-            or r.wire~=m.wire or r.native_execution_observed~=false or not p or not enabled()
+            or r.wire~=m.wire or r.native_execution_observed~=false
             or not integer(r.expires_at_ms,9007199254740991) or r.expires_at_ms<=os.time()*1000
-            or r.expires_at_ms>run.expires or r.expires_at_ms-os.time()*1000>(kind=='cast' and 9000 or 3000)
-            or kind=='cast' and (r.spell_id~=request.spell_id or r.recipient_guid~=request.recipient_guid or r.heal~=request.heal) then stop(run);return end
-        local queued,value=pcall(function()
+            or r.expires_at_ms>run.expires or r.expires_at_ms-os.time()*1000>(kind=='cast' and 9500 or 3500)
+            or kind=='cast' and (r.spell_id~=request.spell_id or r.recipient_guid~=request.recipient_guid or r.heal~=request.heal) then
+            return
+        end
+        pcall(function()
             if kind=='cast' then return p:SubmitSoulDungeonCastAction(m.wire,id,r.expires_at_ms,r.spell_id,r.recipient_guid,r.heal)end
             if kind=='approach' then return p:SubmitSoulDungeonApproachAction(m.wire,id,r.expires_at_ms)end
             return p:SubmitSoulDungeonMeleeAction(m.wire,id,r.expires_at_ms)
         end)
-        if not queued or value~=true then stop(run)end
     end
     local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/dungeon-encounters/'..kind..'-action',request,nil,done)
     if not ok or not queued then done(0,nil)end
@@ -459,9 +532,9 @@ function E.drive()
                 elseif r.phase~='submitted' and r.phase~='database_acknowledged' then valid=false;break end
             end
             if not valid then stop(run)
-            elseif reserved==5 and not run.consumeSent then
-                run.consumeSent={}
-                for i=1,5 do if E.active[run.id]~=run then break end;consume(run,i)end
+            elseif reserved==5 or (run.consumeSent and reserved>0) then
+                run.consumeSent=run.consumeSent or {}
+                for i=1,5 do if E.active[run.id]~=run then break end;if native[i].phase=='native_reserved' then consume(run,i) end end
             elseif consumed==5 then
                 current(run)
                 for i=1,5 do if E.active[run.id]~=run then break end;motor(run,i,native[i])end
@@ -472,6 +545,6 @@ function E.drive()
 end
 if type(RegisterServerEvent)=='function' then
     RegisterServerEvent(13,function()
-        if os.time()<E.nextDrive then return end;E.nextDrive=os.time()+1;E.drive()
+        if not next(E.active) and os.time()<E.nextDrive then return end;E.nextDrive=os.time()+1;E.drive()
     end)
 end

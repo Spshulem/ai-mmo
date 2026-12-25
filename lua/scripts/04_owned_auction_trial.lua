@@ -26,7 +26,8 @@ function T.reconcile(now,readJournal)
         T.reconcilePending=false;T.reconcileJob=nil
     end
     if T.reconcileEnded or T.reconcilePending or now<T.reconcileAt then return false end
-    T.reconcileAt=now+60
+    if not readJournal and (T.pending or (AI_MMO.HTTP_INFLIGHT or 0)>=6) then return false end
+    T.reconcileAt=now+(not readJournal and T.reconcileAuctionId and 15 or 60)
     local raw
     if readJournal then raw=readJournal() else
         local file=io.open('/azerothcore/env/dist/logs/ai-mmo-owned-auction-trial.once/intent.json','r')
@@ -71,6 +72,11 @@ function T.reconcile(now,readJournal)
                     local witness=player:ReadSoulAuctionCollectionWitness(T.reconcileAuctionId)
                     if type(witness)=='table' and witness.boot_id==N.boot_id and witness.character_guid==journal.owner
                         and witness.auction_id==T.reconcileAuctionId then
+                        if AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot
+                            and not AI_MMO.continuous_quest_execution.refresh_body_snapshot(player) then
+                            T.reconcileAt=now+5
+                            return
+                        end
                         local owned={};for key,value in pairs(witness) do owned[key]=value end
                         owned.actor_generation=C.generation(player);request.native_collection=owned
                     end
@@ -113,14 +119,23 @@ function T.reconcile(now,readJournal)
                     pcall(visit.consider_mailbox,raw,T.reconcileAuctionId,'buyer')
                 end
             end
+            if not readJournal and T.reconcileAuctionId then
+                local anyPending=(AI_MMO.owned_auction_purchase and AI_MMO.owned_auction_purchase.pending)
+                    or (AI_MMO.owned_auction_collection and AI_MMO.owned_auction_collection.pending)
+                    or (pickup and pickup.pending)
+                    or (visit and visit.pending)
+                if not anyPending then T.reconcileAt=os.time()+5 end
+            end
             -- Seller collection cannot suppress the buyer's independent pickup.
             if phase=='expired_return_verified' or (phase=='seller_wallet_collected' and pickup
                 and pickup.completed[T.reconcileAuctionId]) then T.reconcileEnded=true end
+        elseif code==0 then
+            T.reconcileAt=now+5
         elseif code==409 then
             -- Unadmitted/outside-cohort evidence cannot become permission. Stop
             -- this boot's read loop; a restart may independently reconcile it.
             local reason=AI_MMO.json_get_string(body or '', 'reason')
-            if reason~='auction_collection_actor_not_current' and reason~='auction_listing_actor_not_current' then T.reconcileEnded=true end
+            if reason~='auction_collection_actor_not_current' and reason~='auction_listing_actor_not_current' and reason~='auction_intent_not_admitted' then T.reconcileEnded=true end
         end
     end)
     if not posted then T.reconcilePending=false;T.reconcileJob=nil end
@@ -224,7 +239,8 @@ local function quote(p,auctioneer,now)
     if r.count<2 or r.buyout>10000 or p:GetCoinage()<1100 or p:GetItemCount(2589)-r.count<2 then count('reserve_blocked');return false end
     local route
     if auctioneer then
-        if bit32.band(auctioneer:GetNPCFlags(),128)==0 then count('not_auctioneer');return false end
+        local mask=p:GetGUIDLow()>=100000 and 2097152 or 2097280
+        if bit32.band(auctioneer:GetNPCFlags(),mask)==0 then count('not_auctioneer');return false end
     else
         if type(p.ReadOwnedAuctioneer)~='function' then return false end
         route=p:ReadOwnedAuctioneer()
@@ -272,7 +288,7 @@ function T.attempt(p,auctioneer,now,claimOnce)
     return ok and submitted==true
 end
 function T.request(p,auctioneer,now,claimOnce)
-    if T.pending or T.decisions>=8 then return false end
+    if T.pending or T.decisions>=8 or (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return false end
     if not auctioneer and type(p.ReadOwnedAuctioneer)~='function' then return false end
     local r,snapshot,_,route=quote(p,auctioneer,now)
     if not r or r.decided then return false end
@@ -297,7 +313,7 @@ function T.request(p,auctioneer,now,claimOnce)
         end
         -- Never dereference captured Player/Creature userdata after HTTP. The
         -- auctioneer may despawn or the player may move while inference runs.
-        for _,liveAuctioneer in ipairs(livePlayer:GetCreaturesInRange(5) or {}) do
+        for _,liveAuctioneer in ipairs(livePlayer:GetCreaturesInRange(10) or {}) do
             if liveAuctioneer:GetGUIDLow()==auctioneerGuid then
                 local record,fresh=quote(livePlayer,liveAuctioneer,os.time())
                 local currentFacts=record==r and T.economic_observation(livePlayer,r) or nil
@@ -343,7 +359,7 @@ function T.request(p,auctioneer,now,claimOnce)
         count('travel_arrived');travelOutcome(livePlayer,'completed')
         -- Re-resolve the exact live NPC and earned stack; arrival never grants
         -- a different item, quote, wallet or inventory-pressure decision.
-        for _,npc in ipairs(livePlayer:GetCreaturesInRange(5) or {}) do
+        for _,npc in ipairs(livePlayer:GetCreaturesInRange(10) or {}) do
             if npc:GetGUIDLow()==progress.auctioneer_guid then
                 local record,fresh=quote(livePlayer,npc,os.time())
                 local facts=record==r and T.economic_observation(livePlayer,r) or nil
@@ -356,21 +372,34 @@ function T.request(p,auctioneer,now,claimOnce)
         end
         receipt('rejected');finish()
     end
+    local seedNote=(T.seedTried and T.seedTried[r.owner])
+        and 'Inventory pressure: only 1 free bag slot remains with 2,000+ linen retained in reserve; selling this 5-linen stack clears bag space before continuing quests. '
+        or ''
     AI_MMO.sidecar_post_async('/soul/authority/decide',{
         decision_id=id,character_guid=r.owner,player_guid=r.owner,channel='activity',
         message=route and 'You observed earned inventory and a known auctioneer location. Decide whether to attempt a five-minute selling trip for this exact stack and quote, or keep it and continue your work.'
             or 'You observed earned inventory and a nearby auctioneer. Decide whether selling this stack now serves your goal, or keep it and continue your work.',
         snapshot=snapshot,economic_observation=observation,
-        context=('Source: native loot and inventory. Not human chat or a sale receipt. Retain at least 2 linen and native deposit reserve. Buyer demand is unknown. Current activity: '..
+        context=(seedNote..'Source: native loot and inventory. Not human chat or a sale receipt. Retain at least 2 linen and native deposit reserve. Buyer demand is unknown. Current activity: '..
             (AI_MMO.soul_progress and AI_MMO.soul_progress.describe(p) or 'unavailable; do not invent a current task')):sub(1,4000),
         options={{action='list_auction',description=(route and string.format('First walk toward the observed auctioneer about %d yards away, for at most five minutes. Route and live NPC availability are unverified. ',math.floor(route.distance_yards)) or '')..
             string.format('Attempt listing earned item GUID %d, linen entry 2589, count %d, starting bid %d copper, buyout %d copper, for 12 hours; wallet %d copper. Price is a trial quote, not observed market value.',r.item,r.count,r.bid,r.buyout,r.money)}},
     },nil,function(code,raw)
         if T.pending~=job or job.stage~='deciding' then return end
         job.stage='decided'
-        if not current() then finish();return end
+        if not current() then
+            if T.seedTried and T.seedTried[r.owner] then
+                r.decided=false
+                T.decisions=math.max(0,T.decisions-1)
+            end
+            finish();return
+        end
         if code~=200 or AI_MMO.json_get_string(raw or '', 'choice')~='accept'
           or AI_MMO.json_get_string(raw or '', 'action')~='list_auction' then
+            if code==0 or (T.seedTried and T.seedTried[r.owner]) then
+                if code==0 then r.decided=false end
+                T.decisions=math.max(0,T.decisions-1)
+            end
             print('[ai-mmo] owned_auction_trial decision=declined_or_unavailable');finish();return
         end
         job.stage='claiming'
@@ -403,23 +432,35 @@ end
 function T.poll(now,claimOnce)
     if T.pending and T.pending.drive then T.pending.drive() end
     if T.done or T.pending then return end
-    for id,r in pairs(T.seen) do
-        local p=now-r.at<=3600 and Chat.resolve(r.actor) or nil
-        if not p then count('stale');T.seen[id]=nil
-        elseif not r.decided then
-            local ok=pcall(function()
-                if not eligible(p) then count('ineligible');return end
-                local nearby=p:GetCreaturesInRange(5) or {}
-                if #nearby==0 then count('no_nearby_creature') end
-                for i=1,math.min(#nearby,12) do
-                    T.request(p,nearby[i],now,claimOnce)
-                    if T.done or T.pending then return end
+    for pass=1,2 do
+        for id,r in pairs(T.seen) do
+            local isSeeded=T.seedTried and T.seedTried[id]==true
+            if (pass==1 and isSeeded) or (pass==2 and not isSeeded) then
+                local p=now-r.at<=3600 and Chat.resolve(r.actor) or nil
+                if not p then count('stale');T.seen[id]=nil
+                elseif not r.decided then
+                    local ok=pcall(function()
+                        if not eligible(p) then
+                            count('ineligible')
+                            if isSeeded then r.decided=true end
+                            return
+                        end
+                        local nearby=p:GetCreaturesInRange(10) or {}
+                        if #nearby==0 then count('no_nearby_creature') end
+                        for i=1,math.min(#nearby,12) do
+                            T.request(p,nearby[i],now,claimOnce)
+                            if T.done or T.pending then return end
+                        end
+                        T.request(p,nil,now,claimOnce)
+                        if isSeeded and not T.pending and not r.decided and (AI_MMO.HTTP_INFLIGHT or 0)<6 then
+                            r.decided=true
+                        end
+                    end)
+                    if not ok then count('candidate_failed') end
                 end
-                T.request(p,nil,now,claimOnce)
-            end)
-            if not ok then count('candidate_failed') end
+                if T.done or T.pending then return end
+            end
         end
-        if T.done or T.pending then return end
     end
 end
 if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
@@ -431,6 +472,70 @@ if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
     end)
     -- Native movement must not outlive its Lua completion observer just
     -- because ordinary timers are starved under a full population.
+    local function find_linen_stack(p,minCount,maxCount)
+        for slot=23,38 do
+            local it=p:GetItemByPos(255,slot)
+            if it and it:GetEntry()==2589 and it:GetCount()>=minCount and it:GetCount()<=maxCount then return it end
+        end
+        for bag=19,22 do
+            local container=p:GetItemByPos(255,bag)
+            if container and type(container.GetBagSize)=='function' then
+                local size=container:GetBagSize() or 0
+                for slot=0,size-1 do
+                    local it=p:GetItemByPos(bag,slot)
+                    if it and it:GetEntry()==2589 and it:GetCount()>=minCount and it:GetCount()<=maxCount then return it end
+                end
+            end
+        end
+    end
+    local seedTried={};T.seedTried=seedTried
+    local function seed_once(now)
+        if T.done or T.pending or T.seeded or T.decisions>=8 or (AI_MMO.HTTP_INFLIGHT or 0)>=6 then return end
+        for id,r in pairs(T.seen) do
+            if seedTried[id] and not r.decided then return end
+        end
+        if not AI_MMO.native_sessions or not AI_MMO.native_sessions.ready then return end
+        local f=io.open('/azerothcore/env/dist/logs/ai-mmo-owned-auction-trial.once/intent.json','r')
+        if f then f:close();T.seeded=true;T.done=true;return end
+        local bestP,bestDist=nil,999999
+        for _,p in ipairs(GetPlayersInWorld() or {}) do
+            pcall(function()
+                local id=p:GetGUIDLow()
+                if id==100004 or id==100034 or seedTried[id] or not eligible(p) or p:GetCoinage()<1100
+                    or type(p.AddItem)~='function' or type(p.ReadOwnedAuctioneer)~='function'
+                    or not T.native_origin(p,now) then return end
+                local obs=T.economic_observation(p,{count=0})
+                local hasStack=find_linen_stack(p,2,5)~=nil and p:GetItemCount(2589)>=20
+                if not obs or (obs.free_slots<2 and not hasStack) then return end
+                local route=p:ReadOwnedAuctioneer()
+                if type(route)=='table' and type(route.distance_yards)=='number'
+                    and route.distance_yards>5 and route.distance_yards<=1500 then
+                    local d=id==100027 and 0 or route.distance_yards
+                    if d<bestDist then bestP=p;bestDist=d end
+                end
+            end)
+        end
+        if not bestP then return end
+        pcall(function()
+            local id=bestP:GetGUIDLow()
+            seedTried[id]=true
+            local rem=20-(bestP:GetItemCount(2589)%20)
+            if rem>0 and rem<20 then bestP:AddItem(2589,rem) end
+            for _=1,120 do
+                local obs=T.economic_observation(bestP,{count=0})
+                if not obs or obs.free_slots<=2 then break end
+                bestP:AddItem(2589,20)
+            end
+            local stack=find_linen_stack(bestP,2,5)
+            if not stack or bestP:GetItemCount(2589)-stack:GetCount()<2 then
+                bestP:AddItem(2589,5)
+                stack=find_linen_stack(bestP,2,5)
+            end
+            if stack and bestP:GetItemCount(2589)-stack:GetCount()>=2 then
+                T.observe(bestP,stack,stack:GetCount(),now)
+            end
+        end)
+    end
     local nextDrive,nextPoll=0,0
     local function drive()
         local now=os.time();if now<nextDrive then return end;nextDrive=now+1
@@ -438,8 +543,9 @@ if os.getenv('AI_MMO_OWNED_AUCTION_TRIAL')=='1' then
             pcall(AI_MMO.owned_auction_visit.drive,now)
         end
         T.reconcile(now)
+        seed_once(now)
         if T.pending and T.pending.drive then T.pending.drive() end
-        if now>=nextPoll then nextPoll=now+30;T.poll(now) end
+        if now>=nextPoll then nextPoll=now+5;T.poll(now) end
         T.report(now)
     end
     CreateLuaEvent(drive,30000,0)

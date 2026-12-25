@@ -22,7 +22,7 @@ end
 
 local function start_visit(p,auction,kind,wantRole,route,readMethod,startMethod,readTripMethod,endTripMethod)
     local N=AI_MMO.native_sessions
-    if not enabled() or V.pending or V.decisions>=16 or busy() or not N or not N.ready or not Chat
+    if not enabled() or V.pending or V.decisions>=800 or busy() or not N or not N.ready or not Chat
         or not AI_MMO.is_playerbot_session(p) then return false end
     local actor=Chat.capture(p)
     if not actor then return false end
@@ -31,7 +31,7 @@ local function start_visit(p,auction,kind,wantRole,route,readMethod,startMethod,
     local action=kind=='auctioneer' and 'visit_auctioneer' or 'visit_mailbox'
     local snapshot=table.concat({action,N.boot_id,guid,generation,auction,wantRole or 'buyer',route.snapshot},'|')
     local now=os.time()
-    if V.seen[snapshot] and now-V.seen[snapshot]<900 then return false end
+    if V.seen[snapshot] and now-V.seen[snapshot]<25 then return false end
     V.seen[snapshot]=now;V.decisions=V.decisions+1;V.sequence=V.sequence+1
     local id=string.format('%08x-%04x-4001-8000-%012x',now%0x100000000,V.sequence%0x10000,guid)
     local job={stage='deciding',id=id,actor=actor,guid=guid,generation=generation,boot=N.boot_id,
@@ -87,6 +87,7 @@ local function start_visit(p,auction,kind,wantRole,route,readMethod,startMethod,
     },nil,function(code,body)
         if V.pending~=job or job.stage~='deciding' then return end
         job.stage='decided'
+        if code==0 then V.seen[snapshot]=nil;V.decisions=math.max(0,V.decisions-1);finish();return end
         local preCheck,livePre=pcall(current)
         if not preCheck or not livePre or code~=200 or AI_MMO.json_get_string(body or '','choice')~='accept'
             or AI_MMO.json_get_string(body or '','action')~=action then finish();return end
@@ -142,7 +143,7 @@ function V.drive(now)
 end
 
 function V.consider_auctioneer(raw,auction)
-    if not enabled() or V.pending or V.decisions>=16 or busy() or not auction
+    if not enabled() or V.pending or V.decisions>=800 or busy() or not auction
         or os.getenv('AI_MMO_SOUL_AUCTION_PURCHASE_ENABLED')~='1'
         or type(AI_MMO.production_decode)~='function' then return false end
     local ok,journal=pcall(AI_MMO.production_decode,raw)
@@ -150,7 +151,8 @@ function V.consider_auctioneer(raw,auction)
     local players=GetPlayersInWorld() or {}
     if #players>3200 then return false end
     for _,p in ipairs(players) do
-        if p:GetGUIDLow()~=journal.owner and AI_MMO.is_playerbot_session(p)
+        local guid=p:GetGUIDLow()
+        if guid>=100000 and guid<100100 and guid~=journal.owner and AI_MMO.is_playerbot_session(p)
             and type(p.ReadOwnedAuctioneerForLot)=='function' and type(p.StartOwnedAuctionTrip)=='function'
             and type(p.ReadOwnedAuctionTrip)=='function' and type(p.EndOwnedAuctionTrip)=='function' then
             local okRoute,route=pcall(p.ReadOwnedAuctioneerForLot,p,auction)
@@ -164,7 +166,7 @@ function V.consider_auctioneer(raw,auction)
 end
 
 function V.consider_mailbox(raw,auction,wantRole)
-    if not enabled() or V.pending or V.decisions>=16 or busy() or not auction
+    if not enabled() or V.pending or V.decisions>=800 or busy() or not auction
         or (wantRole~='seller' and wantRole~='buyer')
         or (wantRole=='seller' and os.getenv('AI_MMO_SOUL_AUCTION_COLLECTION_ENABLED')~='1')
         or (wantRole=='buyer' and os.getenv('AI_MMO_SOUL_AUCTION_PICKUP_ENABLED')~='1')
@@ -174,8 +176,9 @@ function V.consider_mailbox(raw,auction,wantRole)
     local players=GetPlayersInWorld() or {}
     if #players>3200 then return false end
     for _,p in ipairs(players) do
-        local roleMatch=(wantRole=='seller' and p:GetGUIDLow()==journal.owner)
-            or (wantRole=='buyer' and p:GetGUIDLow()~=journal.owner)
+        local guid=p:GetGUIDLow()
+        local roleMatch=guid>=100000 and guid<100100 and ((wantRole=='seller' and guid==journal.owner)
+            or (wantRole=='buyer' and guid~=journal.owner))
         if roleMatch and AI_MMO.is_playerbot_session(p)
             and type(p.ReadOwnedMailboxForAuction)=='function' and type(p.StartOwnedMailboxTrip)=='function'
             and type(p.ReadOwnedMailboxTrip)=='function' and type(p.EndOwnedMailboxTrip)=='function' then

@@ -17,7 +17,7 @@ import { ContinuousLifeStore, LifeClaimError, LifeEventConflictError } from "./c
 import { judge, lifeJudgment, recordJudgment } from "./judgment.ts";
 import { jevConfig, fixedCohortSize } from "../jev.ts";
 import { ModelBudgetExceededError } from "../model-budget.ts";
-import { nearbyQuestHints, nearbyKillRouteHints, killRouteHint } from "./quest-opportunities.ts";
+import { nearbyQuestHints, nearbyKillRouteHints, killRouteHint, pendingKillEntries } from "./quest-opportunities.ts";
 import { deferUnavailableQuestRoutes } from "./quest-route-retry.ts";
 import { RecoveryObservationSchema, recoveryOpportunity } from "./recovery.ts";
 import { GatheringObservationSchema, gatheringExecutionBodies } from "./gathering.ts";
@@ -126,6 +126,10 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
        FROM acore_world.quest_poi poi JOIN acore_world.quest_poi_points pnt
          ON pnt.QuestID=poi.QuestID AND pnt.Idx1=poi.id
        WHERE poi.QuestID=q.quest AND poi.ObjectiveIndex=-1 AND poi.MapID=c.map) reward_distance,
+      (SELECT COUNT(1) FROM acore_world.quest_poi poi
+       JOIN acore_world.quest_poi_points pnt ON pnt.QuestID=poi.QuestID AND pnt.Idx1=poi.id
+       WHERE poi.QuestID=q.quest AND poi.ObjectiveIndex>=0 AND poi.MapID=c.map
+         AND SQRT(POW(pnt.X-c.position_x,2)+POW(pnt.Y-c.position_y,2))<=1500) objective_poi_count,
       t.RequiredNpcOrGoCount1,t.RequiredNpcOrGoCount2,t.RequiredNpcOrGoCount3,t.RequiredNpcOrGoCount4,
       t.RequiredNpcOrGo1,t.RequiredNpcOrGo2,t.RequiredNpcOrGo3,t.RequiredNpcOrGo4,
       t.RequiredItemCount1,t.RequiredItemCount2,t.RequiredItemCount3,t.RequiredItemCount4,t.RequiredItemCount5,t.RequiredItemCount6
@@ -157,9 +161,18 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
   // unexecutable quests as alternatives to a real instance recovery capability.
   const rows = observedBody.success && (observedBody.data.in_dungeon || observedBody.data.grouped)
     ? [] : [...offered, ...held].slice(0, 20);
-  const eligible = [...new Set(rows.map((row) => Number(row.quest))
-    .filter((quest) => Number.isInteger(quest) && quest > 0))];
   const killHints = body && rows.length ? await nearbyKillRouteHints(db, Number(body.character_guid), rows) : new Map<number, number>();
+  const eligible = [...new Set(rows.filter((row) => {
+    const status = Number(row.status);
+    if (status === 0) return true;
+    if (status === 1) return row.reward_distance === undefined || (row.reward_distance != null && Number(row.reward_distance) <= 1500);
+    if (status === 3) {
+      if (pendingKillEntries(row).length > 0) return killRouteHint(row, killHints)?.nearest_known_spawn_yards != null;
+      return row.objective_poi_count === undefined || Number(row.objective_poi_count) > 0;
+    }
+    return true;
+  }).map((row) => Number(row.quest))
+    .filter((quest) => Number.isInteger(quest) && quest > 0))];
   const gatheringObserved = gatheringObservationCohort(jevConfig()).has(event.soul_id) && event.kind === "quest.snapshot" && !!body;
   const gatheringEnabled = process.env.AI_MMO_SOUL_GATHERING_ENABLED === "1" && !!body &&
     gatheringExecutionBodies().has(Number(body.character_guid));

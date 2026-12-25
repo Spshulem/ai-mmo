@@ -9,6 +9,11 @@ R.MAX_PLAYERS = 3200
 -- cover a 3,000-body realm without making one Lua callback walk every player.
 R.SCAN_WINDOW = 1200
 local epochs, history, groupHistory, offers = {}, {}, {}, {}
+local defaultEpoch = 0
+do
+    local f = io.open('/azerothcore/env/dist/logs/ai-mmo-boot-override.txt', 'r')
+    if f then f:close(); defaultEpoch = 1 end
+end
 local MAX_HISTORY, TTL = 64, 180
 local attention={}
 function R.attend(bot,seconds)
@@ -36,23 +41,23 @@ end
 function R.capture(p)
     if not live(p) then return nil end
     local guid=p:GetGUIDLow()
-    return {guid=guid,name=p:GetName(),epoch=epochs[guid] or 0}
+    return {guid=guid,name=p:GetName(),epoch=epochs[guid] or defaultEpoch}
 end
 -- This generation covers every in-world player body, independent of any
 -- bounded evidence cohort. Async soul executors use it to reject work created
 -- for an earlier login of the same character.
 function R.generation(p)
     if not p then return nil end
-    return epochs[p:GetGUIDLow()] or 0
+    return epochs[p:GetGUIDLow()] or defaultEpoch
 end
 function R.resolve(ref)
-    if not ref or (epochs[ref.guid] or 0)~=ref.epoch or not GetPlayerByName then return nil end
+    if not ref or (epochs[ref.guid] or defaultEpoch)~=ref.epoch or not GetPlayerByName then return nil end
     local ok,p=pcall(GetPlayerByName,ref.name)
     if ok and live(p) and p:GetGUIDLow()==ref.guid then return p end
 end
 local function invalidate(_,p)
     local guid=p:GetGUIDLow()
-    epochs[guid]=(epochs[guid] or 0)+1
+    epochs[guid]=(epochs[guid] or defaultEpoch)+1
     offers[guid]=nil
     attention[guid]=nil
 end

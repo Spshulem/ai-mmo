@@ -45,9 +45,14 @@ DrainLifeQueue=function()
     if os.time()<(entry.nextAt or 0) then scheduleLifeDrain(1000);return end
     LIFE_ACTIVE=true;LIFE_ACTIVE_SINCE=os.time();lifeSent=lifeSent+1
     local finished=false
-    local function finish(status)
+    local function finish(status,_,headers)
         if finished then return end;finished=true;LIFE_ACTIVE=false;LIFE_ACTIVE_SINCE=0;LIFE_FINISH=nil
         status=tonumber(status) or 0
+        if status==0 and type(headers)=='table' and headers.error=='local_backpressure' then
+            entry.nextAt=os.time()+1
+            if #LIFE_QUEUE>0 then scheduleLifeDrain(250) end
+            return
+        end
         if status>=200 and status<300 then
             lifeAccepted=lifeAccepted+1
             table.remove(LIFE_QUEUE,1)
@@ -63,12 +68,16 @@ DrainLifeQueue=function()
                 table.remove(LIFE_QUEUE,1)
             else
                 entry.nextAt=os.time()+math.min(2^entry.attempts,60)
+                if #LIFE_QUEUE>1 and (entry.kind=='dungeon.run.progress' or entry.kind=='dungeon.run.completed') then
+                    table.remove(LIFE_QUEUE,1)
+                    LIFE_QUEUE[#LIFE_QUEUE+1]=entry
+                end
             end
         end
         if #LIFE_QUEUE>0 then scheduleLifeDrain(100) end
     end
     LIFE_FINISH=finish
-    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/events',entry.body,nil,function(status)finish(status)end)
+    local ok,queued=pcall(AI_MMO.sidecar_post_async,'/soul/life/events',entry.body,nil,function(status,body,headers)finish(status,body,headers)end)
     if not ok or not queued then finish(0) end
 end
 -- Ordinary Lua timers can be starved under a full realm. Drive the same

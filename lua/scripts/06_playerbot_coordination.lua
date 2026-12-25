@@ -61,7 +61,15 @@ local function guid(p)
     return ok and value or nil
 end
 local function is_playerbot(p)return live(p) and AI_MMO.is_playerbot_session(p)end
-local function is_bot(p)return is_playerbot(p) and AI_MMO.cached_playerbot_soul(p)~=nil end
+local function is_bot(p)
+    if not is_playerbot(p) then return false end
+    if AI_MMO.cached_playerbot_soul(p)~=nil then return true end
+    local id=guid(p)
+    if id and type(AI_MMO.find_playerbot_soul_async)=='function' then
+        pcall(AI_MMO.find_playerbot_soul_async,id,function()end)
+    end
+    return false
+end
 local function eligible_reader(p,speaker,channel)
     if not is_bot(p) then return false end
     if channel=='battleground' then
@@ -370,6 +378,8 @@ local function watch_native_action(bot,speaker,decisionId,kind)
         if done or inFlight then return end
         local peer=Chat.resolve(peerRef)
         if Chat.resolve(botRef)~=liveBot or not peer then done=true;return end
+        local bodyReady=not (AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot)
+            or AI_MMO.continuous_quest_execution.refresh_body_snapshot(liveBot)
         if not frozen then
             local ok,w=pcall(function()return liveBot[method](liveBot,peer,decisionId)end)
             if not ok or type(w)~='table' then return end
@@ -378,10 +388,11 @@ local function watch_native_action(bot,speaker,decisionId,kind)
             w.actor_generation=generation
             frozen={decision_id=decisionId,character_guid=guid(liveBot),player_guid=guid(peer),native_witness=w}
         end
+        if not bodyReady then return end
         attempts=attempts+1;inFlight=true
         AI_MMO.sidecar_post_async(route,frozen,nil,function(status,body)
             inFlight=false
-            if status==200 or status==409 or attempts>=4 then done=true end
+            if status==200 or (status==409 and not (AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot)) or attempts>=12 then done=true end
         end)
     end,500,94)
 end
@@ -389,6 +400,7 @@ local function issue(bot,speaker,channel,intent,readers,actors,reply,members,dec
     local kind,command=intent.kind,command_for(intent,bot)
     local speakerRef,speakerGuid,speakerBot=Chat.capture(speaker),guid(speaker),is_bot(speaker)
     local botRef,originalGroup=Chat.capture(bot),bot:GetGroup()
+    local originalGroupScope=originalGroup and group_scope(originalGroup,channel,speaker) or nil
     local before,id=position(bot),decisionId or correlation(speaker,bot)
     before.leader_distance=distance(bot,speaker)
     if not command then
@@ -420,8 +432,11 @@ local function issue(bot,speaker,channel,intent,readers,actors,reply,members,dec
         local liveSpeaker=Chat.resolve(speakerRef)
         if not live(liveBot) or Chat.resolve(botRef)~=liveBot then done=true;return end
         local after=position(liveBot)
-        if after.map~=before.map or after.instance~=before.instance or liveBot:GetGroup()~=originalGroup
-            or not liveSpeaker or liveSpeaker:GetGroup()~=originalGroup
+        local liveBotGroup=liveBot:GetGroup()
+        local liveSpeakerGroup=liveSpeaker and liveSpeaker:GetGroup() or nil
+        if after.map~=before.map or after.instance~=before.instance or not liveBotGroup
+            or not liveSpeaker or liveBotGroup~=liveSpeakerGroup
+            or (originalGroupScope and group_scope(liveBotGroup,channel,liveSpeaker)~=originalGroupScope)
             or liveSpeaker:GetMapId()~=before.map or liveSpeaker:GetInstanceId()~=before.instance then
             done=true
             persist(liveBot,speakerGuid,channel,kind,command,'timeout',id,before,nil,readers,actors,speakerBot,intent.objective)
@@ -466,13 +481,14 @@ local function consent_snapshot(bot,speaker,channel,intent)
     if #ids>MAX_READERS then return nil end
     table.sort(ids)
     local binding,required=native_binding(bot,speaker,intent)
+    local memberKey=(channel=='battleground' and required) and (guid(bot)..','..guid(speaker)) or table.concat(ids,',')
     return table.concat({group_scope(group,channel,speaker),guid(bot),guid(speaker),
         bot:GetMapId(),bot:GetInstanceId(),tostring(is_leader(group,speaker)),
         tostring(intent and intent.kind=='follow_leader' and guid(speaker) or selected_guid(speaker)),'0',role_name(bot),
         tostring(intent and intent.kind),tostring(intent and intent.objective),
         tostring(intent and intent.quest_id),tostring(intent and command_for(intent,bot)),
         intent and intent.quest_id and tostring(bot:GetQuestStatus(intent.quest_id)) or '',
-        table.concat(ids,','),required and (binding and binding.snapshot or 'native_relative_action_unavailable') or ''},'|'),group,members,binding,required
+        memberKey,required and (binding and binding.snapshot or 'native_relative_action_unavailable') or ''},'|'),group,members,binding,required
 end
 local function seek_consent(bot,speaker,channel,message,intent,readers,actors,reply,observedIntent)
     local key,speakerGuid=guid(bot),guid(speaker)
@@ -510,7 +526,9 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
             ..(observedIntent and observedIntent.quest_id and ('. Native quest '..observedIntent.quest_id
                 ..' log status: '..tostring(bot:GetQuestStatus(observedIntent.quest_id))
                 ..' (0 absent, 1 ready for reward, 3 incomplete, 5 failed, 6 rewarded).') or '')
-            ..'. This is not an instruction to accept. '..(AI_MMO.soul_progress and AI_MMO.soul_progress.describe(bot) or '')):sub(1,4000),
+            ..'. This is not an instruction to accept. '
+            ..(channel=='battleground' and 'You are currently inside an active Warsong Gulch battleground match with your team (open-world quests are paused until the match ends). ' or '')
+            ..(AI_MMO.soul_progress and AI_MMO.soul_progress.describe(bot) or '')):sub(1,4000),
         options=description and {{action='coordinate',description=description}} or {},
     },nil,function(status,body)
         if CONSENT_PENDING[key]~=job or job.phase~='deciding' then return end
@@ -530,7 +548,12 @@ local function seek_consent(bot,speaker,channel,message,intent,readers,actors,re
             if CONSENT_PENDING[key]~=job or job.phase~='claiming' then return end
             job.phase='consumed'
             local liveBot,liveSpeaker,liveGroup,liveMembers=current()
-            if not liveBot or code~=200 or not claimed or AI_MMO.json_get_string(claimed,'action')~='coordinate' then finish();return end
+            if code~=200 or not claimed or AI_MMO.json_get_string(claimed,'action')~='coordinate' then finish();return end
+            if not liveBot then
+                AI_MMO.sidecar_post_async('/soul/authority/receipt',{
+                    decision_id=id,character_guid=key,player_guid=speakerGuid,outcome='rejected'},nil,function()end)
+                finish();return
+            end
             local ok,issued=pcall(function()
                 if intent.kind=='tank_lead' then
                     return transfer_tank_lead(liveGroup,liveMembers,liveSpeaker,channel,readers,{liveBot},liveBot)
@@ -641,6 +664,18 @@ handle=function(_event,speaker,message,chatType,_language,activeGroup)
     end
     if issued>0 then send_group_line(bots[1],members,channel,reply)
     elseif intent.objective then send_group_line(bots[1],members,channel,"can't route that objective in this battleground") end
+end
+
+function C.has_pending_in_group(group)
+    if not group or type(group.GetMembers)~='function' then return false end
+    local ok,members=pcall(group.GetMembers,group)
+    if not ok or type(members)~='table' then return false end
+    local now=os.time()
+    for _,m in ipairs(members) do
+        local k=guid(m)
+        if k and CONSENT_PENDING[k] and CONSENT_PENDING[k].expires>now then return true end
+    end
+    return false
 end
 
 function C.propose_to_bot(bot,speaker,channel,message)

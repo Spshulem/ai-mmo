@@ -12,6 +12,8 @@ function B.reconcile(p,journal,auction)
     if not ok or type(w)~='table' or w.boot_id~=N.boot_id or w.auction_id~=auction
         or w.character_guid~=p:GetGUIDLow() or w.seller_character_guid~=journal.owner
         or type(w.purchase_decision_id)~='string' or B.reported[w.purchase_decision_id] then return false end
+    if AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot
+        and not AI_MMO.continuous_quest_execution.refresh_body_snapshot(p) then return true end
     w.actor_generation=Chat.generation(p);w.listing_decision_id=journal.decision_id
     local id=w.purchase_decision_id
     local sent=pcall(AI_MMO.sidecar_post_async,'/soul/authority/auction-purchase-reconcile',w,nil,function(code,body)
@@ -23,7 +25,7 @@ function B.reconcile(p,journal,auction)
 end
 function B.request(p,npc,journal,auction)
     local N=AI_MMO.native_sessions
-    if not enabled() or B.pending or B.decisions>=8 or not N or not N.ready or not Chat
+    if not enabled() or B.pending or B.decisions>=800 or (AI_MMO.HTTP_INFLIGHT or 0)>=6 or not N or not N.ready or not Chat
         or not AI_MMO.is_playerbot_session(p) or p:GetGUIDLow()==journal.owner
         or type(p.ReadSoulAuctionPurchaseOffer)~='function' or type(p.SubmitSoulAuctionPurchase)~='function' then return false end
     local actor=Chat.capture(p)
@@ -34,7 +36,9 @@ function B.request(p,npc,journal,auction)
         or o.buyout_copper~=journal.buyout or o.auction_id~=auction or type(o.native_snapshot)~='string'
         or #o.native_snapshot>1000 or type(o.observed_at_ms)~='number' then return false end
     local snapshot=o.native_snapshot..'|'..Chat.generation(p)
-    if B.seen[snapshot] and os.time()-B.seen[snapshot]<900 then return false end
+    if B.seen[snapshot] and os.time()-B.seen[snapshot]<25 then return false end
+    if AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot
+        and not AI_MMO.continuous_quest_execution.refresh_body_snapshot(p) then return true end
     o.listing_decision_id=journal.decision_id;o.actor_generation=Chat.generation(p)
     local npcGuid=npc:GetGUIDLow();local deadline=o.observed_at_ms+60000
     B.seen[snapshot]=os.time();B.decisions=B.decisions+1;B.sequence=B.sequence+1
@@ -45,7 +49,7 @@ function B.request(p,npc,journal,auction)
         if B.pending~=job or os.time()*1000>=deadline or not enabled() or not N.ready or N.boot_id~=o.boot_id then return end
         local live=Chat.resolve(actor)
         if not live or Chat.generation(live)~=o.actor_generation or not AI_MMO.is_playerbot_session(live) then return end
-        for i,vendor in ipairs(live:GetCreaturesInRange(5) or {}) do
+        for i,vendor in ipairs(live:GetCreaturesInRange(10) or {}) do
             if i>12 then break end
             if vendor:GetGUIDLow()==npcGuid then
                 local fresh=live:ReadSoulAuctionPurchaseOffer(vendor,auction)
@@ -74,6 +78,7 @@ function B.request(p,npc,journal,auction)
     },nil,function(code,body)
         if B.pending~=job or job.stage~='deciding' then return end
         job.stage='decided'
+        if code==0 or code==409 then B.seen[snapshot]=nil;B.decisions=math.max(0,B.decisions-1);finish();return end
         if not resolve() or code~=200 or AI_MMO.json_get_string(body or '','choice')~='accept'
             or AI_MMO.json_get_string(body or '','action')~='buy_auction' then finish();return end
         job.stage='claiming'
@@ -106,14 +111,15 @@ function B.request(p,npc,journal,auction)
     return true
 end
 function B.consider(raw,auction)
-    if not enabled() or B.pending or B.decisions>=8 or not auction or type(AI_MMO.production_decode)~='function' then return false end
+    if not enabled() or B.pending or B.decisions>=800 or not auction or type(AI_MMO.production_decode)~='function' then return false end
     local ok,journal=pcall(AI_MMO.production_decode,raw)
     if not ok or type(journal)~='table' or type(journal.owner)~='number' or type(journal.decision_id)~='string' then return false end
     local players=GetPlayersInWorld() or {}
     if #players>3200 then return false end
     for _,p in ipairs(players) do
-        if p:GetGUIDLow()~=journal.owner and AI_MMO.is_playerbot_session(p) then
-            for i,npc in ipairs(p:GetCreaturesInRange(5) or {}) do
+        local guid=p:GetGUIDLow()
+        if guid>=100000 and guid<100100 and guid~=journal.owner and AI_MMO.is_playerbot_session(p) then
+            for i,npc in ipairs(p:GetCreaturesInRange(10) or {}) do
                 if i>12 then break end
                 if B.request(p,npc,journal,auction) then return true end
             end

@@ -169,6 +169,13 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
       kind: counter.kind, slot: counter.slot, current: counter.current, required: counter.required,
     })) : [],
   }));
+  const experience = awareness.execution_experience as { attempts?: unknown } | null | undefined;
+  const compactExperience = experience && typeof experience === "object" && Array.isArray(experience.attempts)
+    ? { ...experience, attempts: experience.attempts.slice(0, 6).map((attempt: Record<string, unknown>) => ({
+      adapter: attempt?.adapter, target_id: attempt?.target_id, lease_state: attempt?.lease_state,
+      native_outcome: attempt?.native_outcome, quest_progress: attempt?.quest_progress,
+      reward_travel: attempt?.reward_travel,
+    })) } : experience;
   return { soulId: event.soul_id, decisionId, path: "life", state: {
     event: { kind: event.kind, observed_at_ms: event.observed_at_ms,
       payload: { eligible_quests: compactQuests, character_state: event.payload.character_state,
@@ -181,7 +188,7 @@ export function lifeJudgment(claim: LifeClaim, decisionId: string, activityId: s
           party_departure: event.payload.party_departure } : {}),
         quest_execution_constraints: event.payload.quest_execution_constraints } },
     awareness: { motivation: awareness.motivation, current_activity: active,
-      execution_experience: awareness.execution_experience, player_profile: awareness.player_profile },
+      execution_experience: compactExperience, player_profile: awareness.player_profile },
     character_state_semantics: "event.payload.character_state supplies persisted level and native class/race IDs, independent of personal identity and quest inventory. character_location is persisted position. Use level to compare quest difficulty; these facts do not prove gear, role, live readiness or route reachability. Null is unknown. objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection radius, not a live creature, phase match, verified path or permission. Null nearest_known_spawn_yards means no persisted nearby spawn is known; a null hint leaves item, object, scripted and acquisition routes unknown. Use actual progress and execution history, never infer completion from hints.",
     execution_history_semantics: "Past execution attempts, not permissions or a retry rule. Compare native outcomes and observed progress before choosing to retry. Null progress is unknown; expiry is not completion. reward_travel compares persisted same-map reward-POI distance lower bounds for reward-ready quests. A decrease may indicate travel, not a verified path, arrival or reward. Unchanged quest credit during reward travel does not prove the actor is stuck. Repeated attempts may be sensible when progress or conditions change.",
     ...(!continuing ? { quest_choice_semantics: "Each offered quest or gathering choice attempts exactly one observed solo target for at most five minutes with normal native mechanics and pathfinding. Gathering capacity and acquisition are unproven until native custody receipts. No teleport, peer consent, group authority or guaranteed readiness/path/completion is supplied. Select wait only deliberately under retained motivations; request Luna reflection for dialogue, other offered adapters, unavailable alternatives, changed motivations or missing decision-critical facts." } : {}) }, candidates,

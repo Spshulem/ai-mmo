@@ -233,7 +233,7 @@ function D.drive()
                 if r.phase=='admitted' then admitted=admitted+1
                 elseif r.phase=='preparation_ended' or r.phase=='denied' or r.phase=='cancelled'
                     or r.phase=='expired' or r.phase=='failed' then
-                    valid=false
+                    if r.phase~='preparation_ended' then valid=false end
                     local reasons={preparation_ended={formed_group_or_instance_observed=true},
                         denied={native_preparation_admission_denied=true},cancelled={native_cancelled=true},
                         expired={preparation_lease_expired=true},failed={native_owner_or_boot_changed=true,
@@ -275,7 +275,7 @@ function D.drive()
             end
         end
     end
-    if os.time()>=D.nextPoll then D.nextPoll=os.time()+5;poll() end
+    if os.time()>=D.nextPoll then D.nextPoll=os.time()+2;poll() end
 end
 if type(RegisterServerEvent)=='function' then
     RegisterServerEvent(13,function()

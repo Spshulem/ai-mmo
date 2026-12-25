@@ -6,7 +6,7 @@ local Chat=AI_MMO.chat_runtime
 local function enabled()return os.getenv('AI_MMO_SOUL_AUCTION_COLLECTION_ENABLED')=='1' end
 function C.request(p,box,journal,auction)
     local N=AI_MMO.native_sessions
-    if not enabled() or C.pending or C.decisions>=8 or not N or not N.ready or not Chat
+    if not enabled() or C.pending or C.decisions>=800 or (AI_MMO.HTTP_INFLIGHT or 0)>=6 or not N or not N.ready or not Chat
         or not AI_MMO.is_playerbot_session(p) or p:GetGUIDLow()~=journal.owner
         or type(p.ReadSoulAuctionCollectionOffer)~='function' or type(p.SubmitSoulAuctionCollection)~='function' then return false end
     local actor=Chat.capture(p)
@@ -16,7 +16,9 @@ function C.request(p,box,journal,auction)
         or offer.auction_id~=auction or type(offer.native_snapshot)~='string' or #offer.native_snapshot>1000
         or type(offer.observed_at_ms)~='number' then return false end
     local snapshot=offer.native_snapshot..'|'..Chat.generation(p)
-    if C.seen[snapshot] and os.time()-C.seen[snapshot]<900 then return false end
+    if C.seen[snapshot] and os.time()-C.seen[snapshot]<25 then return false end
+    if AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot
+        and not AI_MMO.continuous_quest_execution.refresh_body_snapshot(p) then return true end
     offer.listing_decision_id=journal.decision_id;offer.actor_generation=Chat.generation(p)
     local boxGuid=box:GetGUIDLow()
     local deadline=offer.observed_at_ms+60000
@@ -28,7 +30,7 @@ function C.request(p,box,journal,auction)
         if C.pending~=job or os.time()*1000>=deadline or not enabled() or not N.ready or N.boot_id~=offer.boot_id then return end
         local live=Chat.resolve(actor)
         if not live or Chat.generation(live)~=offer.actor_generation or not AI_MMO.is_playerbot_session(live) then return end
-        for i,mailbox in ipairs(live:GetGameObjectsInRange(5) or {}) do
+        for i,mailbox in ipairs(live:GetGameObjectsInRange(10) or {}) do
             if i>12 then break end
             if mailbox:GetGUIDLow()==boxGuid then
                 local fresh=live:ReadSoulAuctionCollectionOffer(mailbox,auction)
@@ -57,6 +59,7 @@ function C.request(p,box,journal,auction)
     },nil,function(code,body)
         if C.pending~=job or job.stage~='deciding' then return end
         job.stage='decided'
+        if code==0 or code==409 then C.seen[snapshot]=nil;C.decisions=math.max(0,C.decisions-1);finish();return end
         if not resolve() or code~=200 or AI_MMO.json_get_string(body or '','choice')~='accept'
             or AI_MMO.json_get_string(body or '','action')~='collect_auction' then finish();return end
         job.stage='claiming'
@@ -71,6 +74,9 @@ function C.request(p,box,journal,auction)
             local sent,result=pcall(live.SubmitSoulAuctionCollection,live,id,mailbox,auction,offer.native_snapshot,deadline)
             receipt(sent and (result==true and 'issued' or 'rejected') or 'unknown')
             finish() -- A lost/uncertain outcome is never replayed.
+            if result==true and AI_MMO.owned_auction_trial then
+                AI_MMO.owned_auction_trial.reconcileAt=os.time()+2
+            end
         end)
         if not claimed then finish() end
     end)
@@ -79,14 +85,14 @@ function C.request(p,box,journal,auction)
     return true
 end
 function C.consider(raw,auction)
-    if not enabled() or C.pending or C.decisions>=8 or not auction or type(AI_MMO.production_decode)~='function' then return false end
+    if not enabled() or C.pending or C.decisions>=800 or not auction or type(AI_MMO.production_decode)~='function' then return false end
     local ok,journal=pcall(AI_MMO.production_decode,raw)
     if not ok or type(journal)~='table' or type(journal.owner)~='number' or type(journal.decision_id)~='string' then return false end
     local players=GetPlayersInWorld() or {}
     if #players>3200 then return false end
     for _,p in ipairs(players) do
         if p:GetGUIDLow()==journal.owner and AI_MMO.is_playerbot_session(p) then
-            for i,box in ipairs(p:GetGameObjectsInRange(5) or {}) do
+            for i,box in ipairs(p:GetGameObjectsInRange(10) or {}) do
                 if i>12 then break end
                 if C.request(p,box,journal,auction) then return true end
             end

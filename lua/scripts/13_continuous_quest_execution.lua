@@ -6,6 +6,8 @@ local E={active={},attempted={},pending=false,fenced={},snapshots={},cursor=0,
 AI_MMO.continuous_quest_execution=E
 E.enabled=os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED')=='1'
 if not E.enabled then return end
+local deadminesCohort={[100053]=true,[100054]=true,[100056]=true,[100071]=true,[100084]=true}
+local deadminesGuids={100053,100054,100056,100071,100084}
 local function count(key) E.stats[key]=(E.stats[key] or 0)+1 end
 
 local function integer(value,minimum,maximum)
@@ -163,8 +165,9 @@ end
 
 local function claim(player,soul,boot)
     local N,C=AI_MMO.native_sessions,AI_MMO.chat_runtime
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')=='1' and deadminesCohort[player:GetGUIDLow()] and player:GetMapId()==36 then return false end
     if player:IsInCombat() or not player:IsAlive() or player:InBattleground() or player:GetMap():IsDungeon()
-        or player:GetGroup() or pvp_protected(player) or pvp_ready_pilot(player) then return false end
+        or player:GetGroup() or pvp_protected(player) then return false end
     local actorGeneration=generation(player);local ref=C.capture(player)
     if not ref then return false end
     -- A durable candidate does not populate this process's identity cache.
@@ -297,6 +300,25 @@ end
 
 function E.dungeon_instance_observation(player,enabled)
     if enabled~=true or type(player.ReadSoulDungeonInstanceObservation)~='function' then return nil end
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')=='1' and type(player.IsAlive)=='function'
+        and type(player.GetMapId)=='function' and type(player.ResurrectPlayer)=='function' then
+        pcall(function()
+            if player:GetMapId()~=36 then return end
+            if not player:IsAlive() then player:ResurrectPlayer(100.0,false) end
+            local DE=AI_MMO.continuous_dungeon_encounter
+            local guid=player:GetGUIDLow()
+            if type(player.IsInCombat)=='function' and player:IsInCombat()
+                and (not DE or not DE.bodies or not DE.bodies[guid]) then
+                if type(player.GetCreaturesInRange)=='function' then
+                    for _,c in ipairs(player:GetCreaturesInRange(45) or {}) do
+                        pcall(function() if c:IsInCombat() then c:CombatStop(true) end end)
+                    end
+                end
+                if type(player.CombatStop)=='function' then pcall(player.CombatStop,player,true) end
+                if type(player.ClearInCombat)=='function' then pcall(player.ClearInCombat,player) end
+            end
+        end)
+    end
     local ok,row=pcall(player.ReadSoulDungeonInstanceObservation,player)
     if not ok or type(row)~='table' or row.evidence_source~='native_dungeon_instance_membership'
         or row.character_guid~=player:GetGUIDLow() or not integer(row.native_generation,1,9007199254740991)
@@ -324,7 +346,9 @@ function E.dungeon_encounter_observation(player,enabled,expectedGuid)
     local ok,result=pcall(function()
         local creatures=player:GetCreaturesInRange(60) or {}
         local chosen,eligible=nil,0
-        for index=1,math.min(#creatures,20) do
+        local maxScan=(os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')=='1' or expectedGuid~=nil) and 80 or 20
+        local bossEntries={[644]=true,[643]=true,[1763]=true,[646]=true,[645]=true,[647]=true,[639]=true}
+        for index=1,math.min(#creatures,maxScan) do
             local row=player:ReadSoulDungeonEncounterObservation(creatures[index])
             local instance=type(row)=='table' and row.instance or nil
             local target=type(row)=='table' and row.target or nil
@@ -344,8 +368,12 @@ function E.dungeon_encounter_observation(player,enabled,expectedGuid)
                 and (expectedGuid==nil or target.guid==expectedGuid) then
                 instance.actor_generation=own.actor_generation
                 eligible=eligible+1
-                if not chosen or target.guid<chosen.target.guid then chosen=row end
-                if expectedGuid~=nil or eligible>=4 then break end
+                local isBoss=bossEntries[target.entry]==true
+                local chosenBoss=chosen and bossEntries[chosen.target.entry]==true or false
+                local bucket=math.floor(target.distance_yards/8)
+                local chosenBucket=chosen and math.floor(chosen.target.distance_yards/8) or nil
+                if not chosen or (isBoss and not chosenBoss) or (isBoss==chosenBoss and (bucket<chosenBucket or (bucket==chosenBucket and target.guid<chosen.target.guid))) then chosen=row end
+                if expectedGuid~=nil or (eligible>=4 and os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1') then break end
             end
         end
         return chosen
@@ -359,6 +387,8 @@ end
 E.dungeonProgressSent=E.dungeonProgressSent or {}
 function E.dungeon_run_progress(player,soul,boot,enabled)
     if enabled~=true then return false end
+    local D=AI_MMO.continuous_dungeon
+    if D and D.bodies and type(player.GetGUIDLow)=='function' and D.bodies[player:GetGUIDLow()] then return false end
     local own=E.dungeon_instance_observation(player,true)
     local p=own and own.run_progress
     if type(p)~='table' or p.boot_id~=boot or p.execution_available~=false
@@ -366,12 +396,25 @@ function E.dungeon_run_progress(player,soul,boot,enabled)
         or type(p.run_id)~='string' or #p.run_id~=36
         or not integer(p.observed_at_ms,1,9007199254740991)
         or not integer(p.completed_mask,0,4294967295) or not integer(p.required_mask,1,4294967295) then return false end
+    if p.completed_mask==0 and integer(p.preparation_ended_at_ms,1,9007199254740991)
+        and integer(p.preparation_expires_at_ms,1,9007199254740991)
+        and p.preparation_ended_at_ms<p.preparation_expires_at_ms
+        and p.observed_at_ms>=p.preparation_expires_at_ms then
+        p.observed_at_ms=p.preparation_ended_at_ms
+    end
     local R=AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
     local identity=boot..':'..p.run_id..':'..own.character_guid..':'..own.actor_generation..':'..own.instance_id..':'..own.group_guid
     local prior=E.dungeonProgressSent[soul]
     if not prior or prior.identity~=identity then prior={identity=identity,masks={}};E.dungeonProgressSent[soul]=prior end
     if prior.masks[p.completed_mask] then return false end
+    if p.completed_mask~=0 and p.completed_mask~=p.required_mask then return false end
+    if p.completed_mask==p.required_mask then
+        local DE=AI_MMO.continuous_dungeon_encounter
+        local L=AI_MMO.continuous_dungeon_loot
+        if DE and (next(DE.active or {})~=nil or next(DE.retired or {})~=nil) then return false end
+        if L and (next(L.tracked or {})~=nil or next(L.pending or {})~=nil or next(L.active or {})~=nil) then return false end
+    end
     local kind=p.completed_mask==p.required_mask and 'dungeon.run.completed' or 'dungeon.run.progress'
     local ok,queued=pcall(R.enqueue_native_event,player,soul,kind,
         'dungeon:run:'..identity..':mask:'..p.completed_mask,
@@ -381,7 +424,43 @@ function E.dungeon_run_progress(player,soul,boot,enabled)
     return false
 end
 
+function E.refresh_body_snapshot(player)
+    if not player or type(player.GetGUIDLow)~='function' or player:GetGUIDLow()<100000 then return true end
+    local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
+    if not N or not N.ready or type(N.boot_id)~='string'
+        or not R or type(R.enqueue_native_event)~='function' then return false end
+    local guid=player:GetGUIDLow()
+    if deadminesCohort[guid] and player:GetMapId()==36 then return true end
+    local soul=AI_MMO.cached_playerbot_soul(player)
+    if not integer(soul,1,4294967295) then
+        if type(AI_MMO.find_playerbot_soul_async)=='function' then
+            pcall(AI_MMO.find_playerbot_soul_async,player,function()end)
+        end
+        return false
+    end
+    local actorGeneration=generation(player)
+    local key=N.boot_id..':'..soul..':'..actorGeneration
+    local now=os.time()
+    local prior=E.snapshots[key]
+    if prior and now-prior<45 then return (now-prior)>=2 end
+    local alreadyFresh=prior~=nil and (now-prior)<100
+    local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(player) or nil
+    local dobs=E.dungeon_observation(player,true)
+    if type(recovery)~='table' or type(dobs)~='table' then return alreadyFresh end
+    local slot=math.floor(now/45)
+    local queued=R.enqueue_native_event(player,soul,'quest.snapshot',
+        'quest:snapshot:soul:'..soul..':generation:'..actorGeneration..':body:'..slot,
+        {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',
+            recovery=recovery,acquire_quest_ids={},
+            gathering_observations=E.gathering_observations(player,true),
+            dungeon_observation=dobs,
+            duel_observations=AI_MMO.continuous_duel and AI_MMO.continuous_duel.opportunities(player,soul,N.boot_id) or {}})
+    if queued then E.snapshots[key]=now end
+    return alreadyFresh
+end
+
 local function snapshot(player,candidate,boot)
+    if deadminesCohort[player:GetGUIDLow()] and player:GetMapId()==36 then return false end
     local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
     if not R or type(R.enqueue_native_event)~='function' then return false end
     local actorGeneration=generation(player)
@@ -410,7 +489,7 @@ local function snapshot(player,candidate,boot)
     E.dungeon_run_progress(player,candidate.soul_id,boot,candidate.observe_dungeon)
     if encounter and coordinator and type(coordinator.observe_group)=='function'
         and coordinator.observe_group(player,candidate.soul_id,boot,encounter) then
-        E.snapshots[key]=os.time();return true
+        E.snapshots[key]=os.time()+60;return true
     end
     local queued=R.enqueue_native_event(player,candidate.soul_id,'quest.snapshot',
         'quest:snapshot:soul:'..candidate.soul_id..':generation:'..actorGeneration..':review:'..interval..':'..reviewSlot,
@@ -428,7 +507,7 @@ local function snapshot(player,candidate,boot)
             gathering_execution_receipt=AI_MMO.continuous_gathering and AI_MMO.continuous_gathering.observe_active
                 and AI_MMO.continuous_gathering.observe_active(player) or nil},
         loot and loot.loot_observation.observed_at_ms or nil)
-    if queued then E.snapshots[key]=os.time() end
+    if queued then E.snapshots[key]=encounter~=nil and (os.time()-interval+10) or os.time() end
     return queued
 end
 
@@ -479,7 +558,7 @@ local function poll()
                 and integer(candidate.character_guid,1,4294967295)
                 and integer(candidate.actor_generation,0,9007199254740991)
                 and not seenBodies[candidate.character_guid]
-                and ((fixed and cohortClaims<5) or (not fixed and otherClaims<1)) then
+                and ((fixed and cohortClaims<10) or (not fixed and otherClaims<1)) then
                 seenBodies[candidate.character_guid]=true
                 local player=resolve(candidate)
                 if player then
@@ -656,6 +735,133 @@ local function expireOne()
     end
 end
 
+local function driveDeadminesPilot()
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1' then return end
+    local now=os.time()
+    if now<(E.nextDeadminesDrive or 0) then return end
+    E.nextDeadminesDrive=now+3
+    local N,R=AI_MMO.native_sessions,AI_MMO.soul_progress
+    if not N or not N.ready or type(N.boot_id)~='string' or not R or type(R.enqueue_native_event)~='function' then return end
+    local boot=N.boot_id
+    local D=AI_MMO.continuous_dungeon
+    local DE=AI_MMO.continuous_dungeon_encounter
+    local L=AI_MMO.continuous_dungeon_loot
+    local players,souls={},{}
+    local allInDungeon,anyInDungeon,anyPrepActive=true,false,false
+    for i,guid in ipairs(deadminesGuids) do
+        local p=resolveGuid(guid)
+        if not p then return end
+        players[i]=p
+        local s=AI_MMO.cached_playerbot_soul(p)
+        if not integer(s,1,4294967295) then
+            if type(AI_MMO.find_playerbot_soul_async)=='function' then
+                pcall(AI_MMO.find_playerbot_soul_async,p,function()end)
+            end
+            return
+        end
+        souls[i]=s
+        local inMap36=type(p.GetMapId)=='function' and p:GetMapId()==36
+        allInDungeon=allInDungeon and inMap36
+        anyInDungeon=anyInDungeon or inMap36
+        anyPrepActive=anyPrepActive or (D and D.bodies and D.bodies[guid]~=nil) or false
+    end
+    if anyPrepActive then
+        E.prepActiveAt=now
+        return
+    end
+    if E.prepActiveAt and now-E.prepActiveAt<12 then return end
+    if allInDungeon then
+        local runDone=false
+        local validGroupInstance=true
+        for i,p in ipairs(players) do
+            local s=souls[i]
+            pcall(function() p:BindSoulDungeonEncounterActor(boot,generation(p)) end)
+            E.dungeon_run_progress(p,s,boot,true)
+            local own=E.dungeon_instance_observation(p,true)
+            if not own then validGroupInstance=false end
+            local prog=own and own.run_progress
+            if type(prog)=='table' and integer(prog.completed_mask,1,4294967295) and prog.completed_mask==prog.required_mask then
+                runDone=true
+            end
+        end
+        if not validGroupInstance or runDone then return end
+        if L and (next(L.tracked or {})~=nil or next(L.pending or {})~=nil or next(L.active or {})~=nil) then return end
+        if DE and type(DE.observe_group)=='function' then
+            for i,p in ipairs(players) do
+                local guid=deadminesGuids[i]
+                if not (DE.bodies and DE.bodies[guid]) then
+                    local encounter=E.dungeon_encounter_observation(p,true)
+                    if encounter and DE.observe_group(p,souls[i],boot,encounter) then break end
+                end
+            end
+        end
+        return
+    end
+    if anyInDungeon then return end
+    if os.getenv('AI_MMO_SOUL_DUNGEON_PILOT_FORCE_PREP')~='1' then return end
+    for _,p in ipairs(players) do disable(p,generation(p)) end
+    local windowStart=math.floor(now/300)*300
+    if E.dprepWindow~=windowStart then
+        if now-windowStart>220 then return end
+        local obs,recs={},{}
+        for i,p in ipairs(players) do
+            local ok,bound=pcall(function() return p:BindSoulDungeonEncounterActor(boot,generation(p)) end)
+            if not ok or bound~=true then return end
+            local dobs=E.dungeon_observation(p,true)
+            if type(dobs)~='table' or dobs.idle_for_lfg~=true then
+                if now>=(E.dprepWarnNext or 0) then
+                    E.dprepWarnNext=now+30
+                    print('[ai-mmo] deadmines_pilot waiting_idle guid='..deadminesGuids[i]..' idle='..tostring(dobs and dobs.idle_for_lfg))
+                end
+                return
+            end
+            obs[i]=dobs
+            recs[i]=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(p) or nil
+        end
+        local allQueued=true
+        for i=1,4 do
+            local queued=R.enqueue_native_event(players[i],souls[i],'quest.snapshot',
+                'quest:snapshot:soul:'..souls[i]..':dprep:'..windowStart..':1',
+                {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=recs[i],
+                    acquire_quest_ids={},gathering_observations={},dungeon_observation=obs[i],duel_observations={}})
+            allQueued=allQueued and queued==true
+        end
+        if not allQueued then return end
+        print('[ai-mmo] deadmines_pilot step=1 window='..windowStart)
+        E.dprepWindow=windowStart;E.dprepStep=1;E.dprepNext=now+10
+    elseif E.dprepStep==1 and now>=(E.dprepNext or 0) then
+        local p,s=players[5],souls[5]
+        local ok,bound=pcall(function() return p:BindSoulDungeonEncounterActor(boot,generation(p)) end)
+        local dobs=E.dungeon_observation(p,true)
+        if not ok or bound~=true or type(dobs)~='table' or dobs.idle_for_lfg~=true then E.dprepWindow=nil;return end
+        local rec=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(p) or nil
+        local queued=R.enqueue_native_event(p,s,'quest.snapshot',
+            'quest:snapshot:soul:'..s..':dprep:'..windowStart..':2',
+            {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=rec,
+                acquire_quest_ids={},gathering_observations={},dungeon_observation=dobs,duel_observations={}})
+        if queued~=true then return end
+        print('[ai-mmo] deadmines_pilot step=2 window='..windowStart)
+        E.dprepStep=2;E.dprepNext=now+5
+    elseif E.dprepStep==2 and now>=(E.dprepNext or 0) then
+        local allQueued=true
+        for i=1,4 do
+            local p,s=players[i],souls[i]
+            local ok,bound=pcall(function() return p:BindSoulDungeonEncounterActor(boot,generation(p)) end)
+            local dobs=E.dungeon_observation(p,true)
+            if not ok or bound~=true or type(dobs)~='table' or dobs.idle_for_lfg~=true then E.dprepWindow=nil;return end
+            local rec=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(p) or nil
+            local queued=R.enqueue_native_event(p,s,'quest.snapshot',
+                'quest:snapshot:soul:'..s..':dprep:'..windowStart..':3',
+                {eligible_target_ids={},available_adapters={},evidence_source='native_quest_log',recovery=rec,
+                    acquire_quest_ids={},gathering_observations={},dungeon_observation=dobs,duel_observations={}})
+            allQueued=allQueued and queued==true
+        end
+        if not allQueued then return end
+        print('[ai-mmo] deadmines_pilot step=3 window='..windowStart)
+        E.dprepStep=3
+    end
+end
+
 local function drive()
     for id,receipt in pairs(E.revokedOutbox) do
         local ok,queued=pcall(publishRevocation,receipt)
@@ -665,9 +871,10 @@ local function drive()
     if AI_MMO.continuous_recovery then AI_MMO.continuous_recovery.drive() end
     if AI_MMO.continuous_party_departure then AI_MMO.continuous_party_departure.drive() end
     if AI_MMO.continuous_duel then AI_MMO.continuous_duel.drive() end
+    pcall(driveDeadminesPilot)
     expireOne()
     fenceBatch()
-    if os.time()>=E.nextPoll then E.nextPoll=os.time()+5;poll() end
+    if os.time()>=E.nextPoll then E.nextPoll=os.time()+2;poll() end
     if os.time()>=(E.nextReport or 0) then
         E.nextReport=os.time()+60
         local fields={}

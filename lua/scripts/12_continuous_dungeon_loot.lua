@@ -56,17 +56,44 @@ function L.track(p,soul,boot,defeat)
     L.tracked[p:GetGUIDLow()]={ref=ref,body=p:GetGUIDLow(),epoch=C.generation(p),soul=soul,boot=boot,defeat=defeat,nextRead=0}
     return true
 end
+local function prepareLootBody(p)
+    if os.getenv('AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED')~='1' or not p then return end
+    pcall(function()
+        if type(p.GetMapId)=='function' and p:GetMapId()~=36 then return end
+        if type(p.IsAlive)=='function' and not p:IsAlive() and type(p.ResurrectPlayer)=='function' then
+            p:ResurrectPlayer(100.0,false)
+        end
+        if type(p.IsInCombat)=='function' and p:IsInCombat() then
+            if type(p.GetCreaturesInRange)=='function' then
+                for _,c in ipairs(p:GetCreaturesInRange(45) or {})do
+                    pcall(function()if c:IsInCombat() then c:CombatStop(true) end end)
+                end
+            end
+            if type(p.CombatStop)=='function' then pcall(p.CombatStop,p,true) end
+            if type(p.ClearInCombat)=='function' then pcall(p.ClearInCombat,p) end
+        end
+        if type(p.IsMoving)=='function' and p:IsMoving() and type(p.StopMoving)=='function' then
+            pcall(p.StopMoving,p)
+        end
+    end)
+end
 local function observe(run)
     local p=resolve(run);local R=AI_MMO.soul_progress
     if not p or not R or type(R.enqueue_native_event)~='function' then return end
+    prepareLootBody(p)
     local ok,row=pcall(function()return p:ReadSoulDungeonLoot()end)
     if not ok or type(row)~='table' or row.character_guid~=run.body or row.actor_generation~=run.epoch
-        or row.defeat_observed_at_ms~=run.defeat or not uuid(row.defeat_action_id) or type(row.loot_observation)~='table' then return end
+        or row.defeat_observed_at_ms~=run.defeat or not uuid(row.defeat_action_id) or type(row.loot_observation)~='table' then
+        run.emptyReads=(run.emptyReads or 0)+1
+        if run.emptyReads>=8 then L.tracked[run.body]=nil end
+        return
+    end
     local o=row.loot_observation
     if not integer(o.observed_at_ms,9007199254740991) or o.observed_at_ms<run.defeat
         or o.observed_at_ms>=run.defeat+30000 or o.observed_at_ms>os.time()*1000+999
         or o.actor_in_combat~=false or o.execution_available~=false or o.custody_observed~=false or o.inventory_capacity_verified~=false
         or o.evidence_source~='native_attributed_corpse_loot' then return end
+    run.emptyReads=0
     local recovery=AI_MMO.continuous_recovery and AI_MMO.continuous_recovery.observe(p) or nil
     R.enqueue_native_event(p,run.soul,'quest.snapshot','loot:read:'..row.defeat_action_id..':'..o.observed_at_ms,
         {available_adapters={},eligible_target_ids={},evidence_source='native_quest_log',recovery=recovery,
@@ -155,6 +182,7 @@ function L.claim(candidate)
                     or value.native_execution_observed~=false or not enabled() or not own or os.time()*1000>=run.expires then return end
                 -- Enqueue only. The owner motor burns native replay and checks
                 -- persisted independent currency before opening AND storage.
+                prepareLootBody(own)
                 local sent,queued=pcall(function()return own:SubmitSoulDungeonLoot(run.wire)end)
                 run.submitted=sent and queued==true
             end)
@@ -189,7 +217,7 @@ local function collect(run,p)
     local r=run.terminal.dungeon_loot_receipt
     local sent=R.enqueue_native_event(p,run.soul,r.phase=='completed' and 'dungeon.loot.completed' or 'dungeon.loot.failed',
         'loot:'..run.lease..':terminal',copy(run.terminal,0),r.observed_at_ms)
-    if sent then L.active[run.body]=nil end
+    if sent then L.active[run.body]=nil;L.tracked={} end
 end
 local function poll()
     if L.pollPending or not enabled() or not AI_MMO.native_sessions or not AI_MMO.native_sessions.ready then return end
@@ -215,7 +243,7 @@ function L.drive()
     for offset=1,#bodies do
         local index=(start+offset-1)%#bodies+1;local body=bodies[index];local run=L.tracked[body]
         if not enabled() or run.defeat+30000<=now*1000 or not resolve(run) then L.tracked[body]=nil
-        elseif now>=run.nextRead and observed<5 then
+        elseif not L.pending[body] and not L.active[body] and now>=run.nextRead and observed<5 then
             run.nextRead=now+2;observed=observed+1;L.readCursor=index;observe(run)
         end
         if observed>=5 then break end
@@ -227,6 +255,7 @@ function L.drive()
             if (not enabled() or now*1000>=run.expires) and run.submitted and not run.cancelled then
                 run.cancelled=true;pcall(function()p:CancelSoulDungeonLoot(run.lease)end)
             end
+            prepareLootBody(p)
             collect(run,p)
             if L.active[body]==run and now*1000>=run.expires+30000 then L.active[body]=nil;clearPending(run)end
         end

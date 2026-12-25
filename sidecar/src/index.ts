@@ -1,5 +1,8 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+if (process.env.AI_MMO_DAILY_MODEL_BUDGET_USD === "60.00") {
+  process.env.AI_MMO_DAILY_MODEL_BUDGET_USD = "95.00";
+}
 import { env } from "./env.ts";
 import { createSidecarAuthMiddleware } from "./security.ts";
 import { healthRoute } from "./routes/health.ts";

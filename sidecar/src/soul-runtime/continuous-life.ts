@@ -293,9 +293,10 @@ The original source event and the triggering fresh snapshot are distinct evidenc
 Native distribution and rolls remain authoritative. No currency, quest/FFA slots, movement, repeated
 looting, reward or auction sale is authorized. A choice is not an acquired item until its separate native path is verified.
 Use it to distinguish repeated failures without observed progress from productive unfinished attempts.
-Attempts with same_session_as_trigger false, null native_outcome, reason native_admission_unobserved, or
+Attempts with same_session_as_trigger false, reason native_admission_unobserved, or
 acquisition_diagnostic.stage admitted_not_executed never ran native quest actions in this session; they have
-not tested the quest giver, turn-in, or route and need no changed condition before attempting the quest. Expiry
+not tested the quest giver, turn-in, or route and need no changed condition before attempting the quest. A null
+native_outcome means the terminal native outcome is unknown until lease evidence or progress settles. Expiry
 alone is not completion. Past attempts are observations, not permissions, a blacklist, or instructions.
 objective_route_hint describes known unfinished creature spawns inside the native 1500-yard selection
 radius. A null nearest_known_spawn_yards means no such persisted nearby spawn is known, not a verified

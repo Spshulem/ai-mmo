@@ -181,5 +181,5 @@ function D.drive()
             D.active[id]=nil -- Durable reconciliation, not invented execution failure or win.
         end
     end
-    if os.time()>=D.nextPoll then D.nextPoll=os.time()+5;poll() end
+    if os.time()>=D.nextPoll then D.nextPoll=os.time()+2;poll() end
 end

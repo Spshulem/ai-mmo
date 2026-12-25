@@ -94,5 +94,5 @@ export async function inspectCoordinationAttacks(db:Pick<Pool,'query'>,window:{f
     }catch{}
     return true;
   });
-  return summarizeCoordinationAttacks(bootRows,window);
+  return {...summarizeCoordinationAttacks(bootRows,window),truncated:rows.length>1000};
 }

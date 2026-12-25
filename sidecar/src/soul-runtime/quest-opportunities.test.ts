@@ -63,7 +63,7 @@ test("unfinished kill route hints are bounded and do not claim path or execution
     101, [{ ...held, status: 1 }])).size).toBe(0);
 });
 
-test("hydration supplies route uncertainty without removing quests or granting new capabilities", async () => {
+test("hydration supplies route uncertainty and withholds unroutable kill quests from execution eligibility", async () => {
   const event = { event_id: crypto.randomUUID(), soul_id: 7,
     source: { kind: "native" as const, identity: "worldserver.quest", boot_id: "boot-1" },
     kind: "quest.snapshot", actor_soul_id: 7, actor_generation: 1, dedupe_key: "route-hint",
@@ -75,8 +75,8 @@ test("hydration supplies route uncertainty without removing quests or granting n
     return [[{ quest: 45, status: 3, RequiredNpcOrGo1: 123, RequiredNpcOrGoCount1: 4, mobcount1: 1 }], []];
   } } as never;
   const result = await hydrateNativeQuestTargets(db, event);
-  expect(result.payload.eligible_target_ids).toEqual([45]);
-  expect(result.payload.available_adapters).toEqual(["quest"]);
+  expect(result.payload.eligible_target_ids).toEqual([]);
+  expect(result.payload.available_adapters).toEqual([]);
   expect(result.payload.eligible_quests).toMatchObject([{ id: 45, objective_route_hint: {
     nearest_known_spawn_yards: null, native_path_verified: false } }]);
 });

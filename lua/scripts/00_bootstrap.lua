@@ -127,12 +127,14 @@ end
 -- paths that are not registered conversation/group callbacks.
 AI_MMO.HTTP_MAX_INFLIGHT = 8
 AI_MMO.HTTP_TIMEOUT_MS = 6500
-AI_MMO.HTTP_INFLIGHT = AI_MMO.HTTP_INFLIGHT or 0
+AI_MMO.HTTP_INFLIGHT = 0
 AI_MMO.HTTP_REQUEST_SEQUENCE = AI_MMO.HTTP_REQUEST_SEQUENCE or 0
+local inflightRequests = {}
 
 local function finish_async_request(request, status, response, headers)
     if request.done then return end
     request.done = true
+    inflightRequests[request.id] = nil
     AI_MMO.HTTP_INFLIGHT = math.max(0, AI_MMO.HTTP_INFLIGHT - 1)
     local ok, err = pcall(request.callback, status, response, headers or {})
     if not ok then
@@ -164,7 +166,7 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- planner responses at the ordinary 6.5-second lookup deadline.
     local planning = method == 'POST' and path == '/soul/program'
     local authorityDecide = method == 'POST' and path == '/soul/authority/decide'
-    local timeoutMs = authorityDecide and 36000 or (directed or planning) and 20000 or AI_MMO.HTTP_TIMEOUT_MS
+    local timeoutMs = authorityDecide and 45000 or (directed or planning) and 15000 or 8500
     -- Actor heartbeats are prerequisites for safe work. Background planners
     -- must not starve them, even while a large population is recovering.
     -- Keep the existing two directed-chat slots and total concurrency cap.
@@ -190,8 +192,22 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     -- A serial agreement continuation needs capacity alongside its heartbeat.
     -- Ordinary population work leaves both slots free; human replies retain
     -- their two additional slots and the total request cap stays unchanged.
-    local reserve = nativeEnabled and not heartbeat and not cooperation and 4 or 2
-    local limit = directed and AI_MMO.HTTP_MAX_INFLIGHT or (AI_MMO.HTTP_MAX_INFLIGHT - reserve)
+    local now = os.time()
+    local expired = {}
+    for id, req in pairs(inflightRequests) do
+        if req.done then
+            inflightRequests[id] = nil
+        elseif now - req.started_at >= req.timeout_sec then
+            expired[#expired + 1] = req
+        end
+    end
+    for _, req in ipairs(expired) do
+        finish_async_request(req, 0, nil, { error = "timeout" })
+    end
+    local stage2 = os.getenv('AI_MMO_CONTINUOUS_SOUL_EXECUTION_ENABLED') == '1'
+    local maxInflight = AI_MMO.HTTP_MAX_INFLIGHT
+    local reserve = nativeEnabled and not heartbeat and not cooperation and (stage2 and 6 or 4) or 2
+    local limit = directed and maxInflight or (maxInflight - reserve)
     if AI_MMO.HTTP_INFLIGHT >= limit then
         callback(0, nil, { error = "local_backpressure" })
         return false, "local_backpressure"
@@ -203,7 +219,10 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
         id = AI_MMO.HTTP_REQUEST_SEQUENCE,
         done = false,
         callback = callback,
+        started_at = now,
+        timeout_sec = math.ceil(timeoutMs / 1000) + 2,
     }
+    inflightRequests[request.id] = request
     local url = AI_MMO.SIDECAR_URL .. path
     local requestHeaders = {}
     for key, value in pairs(headers or {}) do requestHeaders[key] = value end
@@ -260,6 +279,13 @@ function AI_MMO.json_get_string(json, key)
         v = v:gsub("\\\\", "\\")
     end
     return v
+end
+
+function AI_MMO.json_get_number(json, key)
+    if type(json) ~= "string" then return nil end
+    local pat = '"' .. key .. '"%s*:%s*(-?%d+%.?%d*)'
+    local v = json:match(pat)
+    return v and tonumber(v) or nil
 end
 
 -- Synchronous POST via curl. Returns the response body as a string, or nil.
@@ -333,6 +359,14 @@ end
 -- Positive mappings are permanent for the process; misses expire quickly so
 -- materialization or a late-starting sidecar is discovered without a reload.
 local PLAYERBOT_MAPPING_CACHE = {}
+if os.getenv("AI_MMO_SOUL_DUNGEON_MOTOR_ENABLED") == "1" then
+    for g, s in pairs({[100000]=3,[100001]=4,[100002]=13,[100003]=14,[100004]=15,[100005]=16,[100006]=18,[100007]=19,[100008]=20,[100009]=21,[100010]=22,[100011]=23,[100012]=24,[100013]=27,[100014]=28,[100015]=29,[100016]=30,[100017]=31,[100018]=32,[100019]=34,[100020]=35,[100021]=36,[100022]=38,[100023]=39,[100024]=40,[100025]=41,[100026]=42,[100027]=43,[100028]=46,[100029]=49,[100030]=51,[100031]=52,[100032]=54,[100033]=55,[100034]=56,[100035]=57,[100036]=58,[100037]=60,[100038]=64,[100039]=65,[100040]=67,[100041]=68,[100042]=70,[100043]=71,[100044]=72,[100045]=73,[100046]=74,[100047]=75,[100048]=76,[100049]=77,[100050]=78}) do
+        PLAYERBOT_MAPPING_CACHE[g] = { soul_id = s, checked_at = 0 }
+    end
+    for g = 100053, 103002 do
+        PLAYERBOT_MAPPING_CACHE[g] = { soul_id = g - 99974, checked_at = 0 }
+    end
+end
 local PLAYERBOT_MISS_TTL_SEC = 30
 local PLAYERBOT_LOOKUP_WAITERS = {}
 

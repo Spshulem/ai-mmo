@@ -33,17 +33,23 @@ local function parse(value,team)
 end
 if not parse(os.getenv('AI_MMO_SOUL_PVP_ALLIANCE_GUIDS'),0) or
     not parse(os.getenv('AI_MMO_SOUL_PVP_HORDE_GUIDS'),1) then cohort={} end
+local fullCohort={}
+for term in ((os.getenv('AI_MMO_SOUL_AUTONOMOUS_DUEL_GUIDS') or '')..','):gmatch('(.-),') do
+    local id=term:match('^%d+$') and tonumber(term) or nil
+    if id and id>=1 and id<=4294967295 then fullCohort[id]=true end
+end
 P.cohort=cohort
 
 -- Evidence calls can be retried, but a delayed callback must not settle a
 -- replacement call or revive an expired decision. Never retry queue packets.
-local function report(guid,job,path,payload,success)
+local function report(guid,job,path,payload,success,onConflict)
     local token={deadline=os.time()+60}
     job.reporting=token
     AI_MMO.sidecar_post_async(path,payload,nil,function(status)
         if P.active[guid]~=job or job.reporting~=token then return end
         job.reporting=nil
-        if os.time()<token.deadline and status==200 then success() end
+        if os.time()<token.deadline and status==200 then success()
+        elseif status==409 and onConflict then onConflict() end
     end)
 end
 
@@ -55,6 +61,9 @@ function P.request(p,now)
     local snapshot=idle_snapshot(p)
     if not snapshot then return false end
     local actor=Chat.capture(p);if not actor then return false end
+    if AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot then
+        pcall(AI_MMO.continuous_quest_execution.refresh_body_snapshot,p)
+    end
     P.sequence=P.sequence+1
     local id=string.format('%08x-%04x-4000-8000-%012x',now,P.sequence%65536,guid)
     local job={stage='checking',id=id,actor=actor,snapshot=snapshot,deadline=now+60,
@@ -184,7 +193,13 @@ function P.observe(guid,job)
     end
     if job.outcome=='rejected' then P.active[guid]=nil;return end
     local p=Chat.resolve(job.actor)
+    local bodyReady=not (p and AI_MMO.continuous_quest_execution and AI_MMO.continuous_quest_execution.refresh_body_snapshot)
+        or AI_MMO.continuous_quest_execution.refresh_body_snapshot(p)
     local progress=p and p:ReadSoulWarsongProgress(job.snapshot) or nil
+    if not progress and job.terminalWitness and job.terminalInstanceId
+        and (os.time()*1000-(job.terminalWitness.observed_at_ms or 0))<60000 then
+        progress={instance_id=job.terminalInstanceId,phase='completed',native_score=job.terminalWitness}
+    end
     if not progress or not progress.instance_id or not progress.phase then
         -- WAIT_LEAVE can be shorter than the Lua observation interval. Once
         -- exact native entry is recorded, let the sidecar verify the durable
@@ -209,13 +224,15 @@ function P.observe(guid,job)
     if type(progress.native_score)=='table' and progress.native_score.phase==phase
         and progress.native_score.character_guid==guid and job.generation~=nil
         and native and native.ready and native.boot_id==job.boot
-        and Chat.generation and Chat.generation(p)==job.generation then
+        and Chat.generation and (p and Chat.generation(p)==job.generation or progress.native_score==job.terminalWitness) then
         witness={}
         for key,value in pairs(progress.native_score) do witness[key]=value end
         witness.boot_id=job.boot;witness.actor_generation=job.generation
+        if phase=='completed' then job.terminalWitness=witness;job.terminalInstanceId=progress.instance_id end
         -- Nonterminal observations omit a winner; the schema normalizes that
         -- absence to null and requires a real winner/draw value at completion.
     end
+    if witness and not bodyReady then return end
     report(guid,job,'/soul/authority/pvp-progress',{
         decision_id=job.id,character_guid=guid,player_guid=guid,snapshot=job.snapshot,
         source='native_bg_snapshot',instance_id=progress.instance_id,phase=phase,native_witness=witness,
@@ -224,6 +241,10 @@ function P.observe(guid,job)
         elseif phase=='completed' then
             P.active[guid]=nil;P.cooldown[guid]=os.time()+900
             print('[ai-mmo] soul_pvp native_match_end_observed=1')
+        end
+    end,function()
+        if phase=='completed' and (not job.terminalWitness or (os.time()*1000-(job.terminalWitness.observed_at_ms or 0))>=30000) then
+            job.terminalWitness=nil;job.terminalInstanceId=nil
         end
     end)
 end
@@ -239,7 +260,7 @@ function P.tick(players,now)
         local ok=pcall(function()
             local guid=p:GetGUIDLow()
             local boot=AI_MMO.native_sessions and AI_MMO.native_sessions.boot_id
-            if cohort[guid]==p:GetTeam() and AI_MMO.is_playerbot_session(p)
+            if (cohort[guid]==p:GetTeam() or fullCohort[guid]) and AI_MMO.is_playerbot_session(p)
                 and (P.active[guid]~=nil or P.reconciledBoot[guid]~=boot
                     or ((P.cooldown[guid] or 0)<=now and (type(p.ReadSoulWarsongOpportunity)~='function' or p:ReadSoulWarsongOpportunity()~=nil))) then
                 P.request(p,now)
@@ -253,6 +274,9 @@ if next(cohort) then
     local nextPoll,nextAdvance=0,0
     local function drive()
         local now=os.time()
+        -- Observe active WSG matches on every world update so STATUS_WAIT_LEAVE
+        -- is captured before Playerbot's BGStatusAction leaves the battleground.
+        for guid,job in pairs(P.active) do if job.entered then pcall(P.observe,guid,job) end end
         -- At most two accepted jobs; do not scan the population every second.
         if now>=nextAdvance then nextAdvance=now+1;P.advance(now) end
         if now<nextPoll then return end

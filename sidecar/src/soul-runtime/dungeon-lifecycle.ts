@@ -61,6 +61,7 @@ export function summarizeDungeonLifecycles(input:{origins:Row[];observations:Row
   for(const row of input.observations.slice(0,LIMIT))try{
     const e=event(row),p=(e.payload.dungeon_run_observation as any)?.run_progress;
     const origin=origins.get(p?.preparation_lease_id);
+    if(!origin&&!badOrigins.has(p?.preparation_lease_id)&&p?.boot_id===w.bootId&&Number.isSafeInteger(p?.queued_at_ms)&&p.queued_at_ms<w.fromMs)continue;
     if(!origin||badOrigins.has(origin.lease_id)||e.occurred_at_ms<w.fromMs||e.observed_at_ms>w.toMs)
       throw Error("dungeon_lifecycle_observation_origin");
     const o={...validateDungeonRunEvent(e,origin),event:e,reassessed:reassessed(row,e,w),origin};
