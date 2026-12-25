@@ -238,6 +238,53 @@ describe.skipIf(process.env.CONTINUOUS_LIFE_DB_TEST !== "1")("continuous soul li
     expect(lives[0].active_activity_id).toBeNull();
   });
 
+  test("an approved quest whose trigger aged out unclaimed is retired and its soul can be observed again", async () => {
+    const [[prior]] = await db.query<any[]>("SELECT boot_id FROM soul_native_runtime WHERE singleton=1");
+    const boot = crypto.randomUUID(), store = new ContinuousLifeStore(db);
+    await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [boot]);
+    try {
+      await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
+        VALUES(81,81,81,'StaleApprovalFixture','{}','alliance','fixture'),(82,82,82,'LeasedApprovalFixture','{}','alliance','fixture')`);
+      const plans = new Map<number, { activity: string; event: string }>();
+      for (const soul of [81, 82]) {
+        const at = Date.now() - 280_000;
+        const observed = { ...event(crypto.randomUUID(), soul), kind: "quest.snapshot", audience: "self" as const,
+          source: { kind: "native" as const, identity: "worldserver.quest", boot_id: boot }, occurred_at_ms: at, observed_at_ms: at };
+        await store.ingest(observed);
+        const planned = decision(observed.event_id);
+        planned.attention.review_after_ms = 86_400_000;
+        planned.activity!.review_after_ms = planned.activity!.expires_after_ms = 86_400_000;
+        expect((await store.commit((await store.claim("stale-approval", soul))!, planned)).committed).toBe(true);
+        plans.set(soul, { activity: planned.activity!.activity_id, event: observed.event_id });
+        if (soul === 82) {
+          await db.query(`INSERT INTO soul_activity_execution_lease(lease_id,activity_id,activity_version,decision_id,
+            soul_id,adapter,target_id,boot_id,character_guid,actor_generation,state,expires_at)
+            VALUES(?,?,1,?,82,'quest',45,?,182,1,'issued',TIMESTAMPADD(MINUTE,5,NOW(3)))`,
+          [crypto.randomUUID(), planned.activity!.activity_id, planned.decision_id, boot]);
+          await db.query("UPDATE soul_activity_plan SET state='active' WHERE activity_id=?", [planned.activity!.activity_id]);
+        }
+      }
+      const read = async (soul: number) => (await db.query<any[]>(`SELECT a.state,s.active_activity_id,s.state_version,
+        t.review_at<=NOW(3) review_due FROM soul_activity_plan a JOIN soul_life_state s ON s.soul_id=a.soul_id
+        JOIN soul_attention_schedule t ON t.soul_id=a.soul_id WHERE a.activity_id=?`, [plans.get(soul)!.activity]))[0][0];
+      // Still claimable: a sweep must not take the plan away early.
+      await new ContinuousLifeStore(db).claim("fresh-sweep", 81);
+      const before = await read(81);
+      expect(before).toMatchObject({ state: "approved", active_activity_id: plans.get(81)!.activity, review_due: 0 });
+      await db.query("UPDATE soul_life_event SET occurred_at_ms=occurred_at_ms-20000 WHERE event_id IN (?)",
+        [[...plans.values()].map(p => p.event)]);
+      await new ContinuousLifeStore(db).claim("stale-sweep", 81);
+      expect(await read(81)).toMatchObject({ state: "expired", active_activity_id: null,
+        state_version: Number(before.state_version) + 1, review_due: 1 });
+      // Work already issued to the native world keeps its own lease deadline.
+      expect(await read(82)).toMatchObject({ state: "active", active_activity_id: plans.get(82)!.activity, review_due: 0 });
+      await new ContinuousLifeStore(db).claim("repeat-sweep", 81);
+      expect((await read(81)).state_version).toBe(Number(before.state_version) + 1);
+    } finally {
+      await db.query("UPDATE soul_native_runtime SET boot_id=? WHERE singleton=1", [prior.boot_id]);
+    }
+  });
+
   test("walking recovery settles only a correlated native arrival and returns to the inbox", async () => {
     await db.query(`INSERT INTO soul(id,creature_guid,creature_entry,name,persona_json,faction,spawn_zone)
       VALUES(3,3,3,'RecoveryFixture','{}','alliance','fixture')`);

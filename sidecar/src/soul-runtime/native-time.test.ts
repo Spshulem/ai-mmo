@@ -199,7 +199,17 @@ describe('native time evidence',()=>{
     expect(full.lifecycle_certified).toBe(true);
     expect(full.productive_hours).toBe(200);
     expect(full.missing_witnesses).toEqual([]);
+    expect(full.souls_with_sustained_coverage).toBe(100);
     expect(summarizeNativeTime(rows.slice(0,99),{cohort,fromMs,toMs}).lifecycle_certified).toBe(false);
+    // One soul's gap stays visible however complete the other 99 are.
+    for(const gap of [{buckets:440,online_ms:26400000,eligible_ms:20000000,first_ms:60000000},{buckets:1429,online_ms:85740000},
+      {first_ms:180001},{last_ms:toMs-180001}]){
+      const partial=summarizeNativeTime(rows.map((r,i)=>i===42?{...r,...gap}:r),{cohort,fromMs,toMs});
+      expect(partial.rejected_aggregates).toBe(0);
+      expect(partial.souls_with_sustained_coverage).toBe(99);
+      expect(partial.lifecycle_certified).toBe(false);expect(partial.productive_hours).toBeNull();
+      expect(partial.missing_witnesses).toContain('all_fixed100_time_coverage');
+    }
     expect(summarizeNativeTime(rows.map(r=>({...r,buckets:60,online_ms:3600000,eligible_ms:3000000,productive_ms:600000,casting_ms:0,melee_ms:0,first_ms:82800000})),
       {cohort,fromMs,toMs}).lifecycle_certified).toBe(false);
   });

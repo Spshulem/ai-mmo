@@ -67,7 +67,9 @@ function duelWitness(row: Row, window: CoverageWindow) {
 }
 
 export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels: Row[]; battlegrounds: Row[]; auctions: Row[]; purchases?:Row[]; pickups?:Row[];
-  attackEvidence?:ReturnType<typeof summarizeCoordinationAttacks> }) {
+  attackEvidence?:ReturnType<typeof summarizeCoordinationAttacks>;
+  /** Row counts as returned by SQL, before boot filtering drops the LIMIT+1 sentinel. */
+  queried?:{battlegrounds:number;auctions:number;purchases:number;pickups:number} }) {
   const { window } = input;
   if (!Number.isSafeInteger(window.fromMs) || !Number.isSafeInteger(window.toMs) || window.fromMs >= window.toMs ||
       window.toMs - window.fromMs > 86_400_000 || window.cohort.length !== fixedCohortSize() || new Set(window.cohort).size !== fixedCohortSize() ||
@@ -233,9 +235,11 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
       settlementStages.pickups.push({soul:Number(row.soul_id),w,reassessed:Number(row.reassessed)===1});
     }catch{ah.rejected_pickup_witnesses++;}
   }
-  const truncated = { duel: input.duels.length > LIMIT, battleground: input.battlegrounds.length > LIMIT,
-    auction: input.auctions.length > LIMIT,auction_purchase:(input.purchases??[]).length>LIMIT,
-    auction_pickup:(input.pickups??[]).length>LIMIT };
+  const truncated = { duel: input.duels.length > LIMIT, battleground: (input.queried?.battlegrounds??input.battlegrounds.length) > LIMIT,
+    auction: (input.queried?.auctions??input.auctions.length) > LIMIT,
+    auction_purchase:(input.queried?.purchases??(input.purchases??[]).length)>LIMIT,
+    auction_pickup:(input.queried?.pickups??(input.pickups??[]).length)>LIMIT };
+  const auctionTruncated=truncated.auction||truncated.auction_purchase||truncated.auction_pickup;
   const settlements=joinAuctionSettlements(settlementStages);
   return { captured_at: new Date(window.toMs).toISOString(), window_start: new Date(window.fromMs).toISOString(),
     window_end: new Date(window.toMs).toISOString(), cohort_size: fixedCohortSize(), native_boot_id: window.bootId,
@@ -250,7 +254,7 @@ export function summarizeGameplayCoverage(input: { window: CoverageWindow; duels
         ...(bg.combat_participants ? [] : ["combat_or_objective_participation"]),
         ...(bg.grounded_callout_matches?[]:["grounded_callout_to_action"]),
         ...(bg.grounded_callout_matches&&!bg.joined_reassessed_match_lifecycles?["same_match_native_events_and_own_reassessment"]:[])] },
-    auction_settlement: { status: settlements.joined_settlements_all_reassessed ? "native_lifecycle_observed" : "coverage_gap", ...ah,...settlements,
+    auction_settlement: { status: settlements.joined_settlements_all_reassessed&&!auctionTruncated ? "native_lifecycle_observed" : "coverage_gap", ...ah,...settlements,
       missing_witnesses: [...(ah.need_grounded_native_purchases?[]:["buyer_need_and_funded_purchase"]),
         ...(ah.native_usable_inventory_pickups?[]:["independently_chosen_buyer_mail_pickup_and_usable_inventory"]),
         ...(ah.native_usable_inventory_pickups&&!ah.pickup_reassessed?["buyer_pickup_reassessment"]:[]),
@@ -444,6 +448,7 @@ export async function inspectGameplayCoverage(db: Pick<Pool, "query">, config = 
   const restart_model_failure_recovery=await inspectRecoveryLifecycle(db,window);
   const dungeon=await inspectDungeonLifecycles(db,window);
   return {...summarizeGameplayCoverage({ window, duels, battlegrounds,purchases,pickups,attackEvidence,
+    queried:{battlegrounds:rawBattlegrounds.length,auctions:rawAuctions.length,purchases:rawPurchases.length,pickups:rawPickups.length},
     auctions: auctions.map(row => {
       let choice;try{choice=choiceById.get(decode(row.native_collection)?.collection_decision_id);}catch{}
       return {...row,phase:row.auction_phase,collection_choice:choice};

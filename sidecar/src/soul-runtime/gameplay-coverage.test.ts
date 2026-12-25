@@ -139,7 +139,29 @@ test("bounded queries include system authority events and mark truncation and in
   expect(DUEL_COVERAGE_SQL).toContain("e.event_id=l.terminal_event_id");
   const f = fixture(); f.auctions = Array(1001).fill({});
   expect(summarizeGameplayCoverage(f).truncated.auction).toBe(true);
+  // Boot filtering may shorten the rows; the SQL row count still decides.
+  const g = fixture(), queried = { battlegrounds: 1, auctions: 1, purchases: 1, pickups: 1 };
+  expect(Object.values(summarizeGameplayCoverage({ ...g, queried }).truncated)).toEqual([false, false, false, false, false]);
+  for (const [key, flag] of [["battlegrounds", "battleground"], ["auctions", "auction"],
+    ["purchases", "auction_purchase"], ["pickups", "auction_pickup"]] as const)
+    expect(summarizeGameplayCoverage({ ...g, queried: { ...queried, [key]: 1001 } }).truncated).toMatchObject({ [flag]: true });
   f.window.cohort.pop(); expect(() => summarizeGameplayCoverage(f)).toThrow();
   await expect(inspectGameplayCoverage({ query: async () => { throw new Error("must not query"); } } as any,
     { mode: "hybrid", samplePercent: 1, minimumConfidence: .9, cohort: Array.from({ length: 100 }, (_, i) => i+1) })).rejects.toThrow("fixed100_zero_outside_required");
+});
+test("prior-boot rows cannot hide a truncated gameplay read", async () => {
+  const boot = crypto.randomUUID(), old = crypto.randomUUID();
+  const stale = (action: string) => ({ native_entry: { boot_id: old }, native_collection: action === "list_auction" ? { boot_id: old } : null,
+    result_json: { native_purchase: { boot_id: old }, native_pickup: { boot_id: old } } });
+  const db = { query: async (sql: string, args: unknown[] = []) => {
+    if (sql.includes("FROM soul_native_runtime")) return [[{ boot_id: boot, started_ms: 1, now_ms: 100_000_000 }]];
+    if (sql === AUTHORITY_COVERAGE_SQL) return [Array(1001).fill(stale(String(args[7])))];
+    if (sql.includes("'buy_auction'") || sql.includes("'take_auction_item'")) return [Array(1001).fill(stale(""))];
+    return [[]];
+  } } as any;
+  const report = await inspectGameplayCoverage(db, { mode: "hybrid", samplePercent: 0, minimumConfidence: .9,
+    cohort: Array.from({ length: 100 }, (_, i) => i + 1) } as any);
+  expect(report.truncated).toEqual({ duel: false, battleground: true, auction: true, auction_purchase: true, auction_pickup: true });
+  expect(report.battleground.status).toBe("coverage_gap");
+  expect(report.auction_settlement.status).toBe("coverage_gap");
 });

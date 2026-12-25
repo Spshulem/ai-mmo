@@ -181,7 +181,10 @@ function AI_MMO.sidecar_request_async(method, path, body, headers, callback)
     local cooperation = path:match('^/living%-world/native/')
         or path:match('^/soul/life/quest%-executions/')
         or path:match('^/soul/life/')
-        or path:match('^/soul/authority/')
+        -- Decisions wait up to 36 seconds for a model. They stay under the
+        -- background reserve so they cannot fill every heartbeat slot. Claims,
+        -- receipts and other short authority calls keep the reserve.
+        or not authorityDecide and path:match('^/soul/authority/')
         or path == '/playerbot/coordination-event'
         -- Stimuli and terminal outcomes must reach the durable inbox even
         -- while background models are busy. Keep the same total/chat caps.

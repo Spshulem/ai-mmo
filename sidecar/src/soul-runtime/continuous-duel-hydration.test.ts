@@ -2,9 +2,11 @@ import "../test-env.ts";
 import { test, expect } from "bun:test";
 import { hydrateNativeQuestTargets } from "./continuous-life-route.ts";
 import { SoulLifeEventSchema } from "./continuous-life.ts";
+import { dungeonPreparationOfferingEnabled } from "./dungeon-offer.ts";
+import { jevConfig } from "../jev.ts";
 
 test('duel offers are fixed-cohort native mapped observations, off by default and never peer consent',async()=>{
-  const keys=['SOUL_JEV_MODE','SOUL_JEV_COHORT','AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED'];
+  const keys=['SOUL_JEV_MODE','SOUL_JEV_COHORT','AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED','SOUL_JEV_SAMPLE_PERCENT'];
   const previous=keys.map(k=>process.env[k]);
   try {
     process.env.SOUL_JEV_MODE='hybrid';process.env.SOUL_JEV_COHORT=Array.from({length:100},(_,i)=>i+1).join(',');
@@ -33,6 +35,15 @@ test('duel offers are fixed-cohort native mapped observations, off by default an
       evidence_source:'native_lfg_readiness'};
     const withLfgReady=await hydrateNativeQuestTargets(db,{...event,payload:{...event.payload,dungeon_observation:lfgObs}});
     expect(withLfgReady.payload.available_adapters).toEqual(['duel']);
+    // Readiness alone is not a roster: with no offer, quests must stay available.
+    const questDb={query:(db as any).query,execute:async(sql:string,args:unknown[])=>sql.includes('character_queststatus')
+      ?[[{quest:45,status:3,title:'Fixture',objectives:'Fixture'}],[]]:(db as any).execute(sql,args)} as never;
+    process.env.SOUL_JEV_SAMPLE_PERCENT='0';
+    expect(dungeonPreparationOfferingEnabled(jevConfig())).toBe(true);
+    const solo=await hydrateNativeQuestTargets(questDb,{...event,payload:{...event.payload,dungeon_observation:lfgObs}});
+    expect(solo.payload.dungeon_observation).toMatchObject({idle_for_lfg:true});
+    expect(solo.payload.dungeon_preparation_offer).toBeNull();
+    expect(solo.payload.available_adapters).toEqual(['quest','duel']);
     process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED='1';
     const runId=crypto.randomUUID(),bootId=crypto.randomUUID();
     const partyDep={boot_id:bootId,soul_id:1,character_guid:101,actor_generation:7,native_generation:9,group_guid:55,
@@ -60,7 +71,7 @@ test('duel offers are fixed-cohort native mapped observations, off by default an
     expect(finishedRun.payload.available_adapters).toEqual(['leave_party']);
     delete process.env.AI_MMO_SOUL_DUNGEON_ENABLED;delete process.env.AI_MMO_SOUL_PARTY_DEPARTURE_ENABLED;
     const outside=await hydrateNativeQuestTargets(db,{...event,payload:{...event.payload,duel_observations:[{...row,peer_soul_id:101}]}});
-    expect(outside.payload.duel_observations).toEqual([]);expect(peerQueries).toBe(2);
+    expect(outside.payload.duel_observations).toEqual([]);expect(peerQueries).toBe(3);
     mapped=false;expect((await hydrateNativeQuestTargets(db,event)).payload.available_adapters).toEqual([]);
     process.env.AI_MMO_SOUL_AUTONOMOUS_DUEL_ENABLED='0';
     expect((await hydrateNativeQuestTargets(db,event)).payload.duel_observations).toEqual([]);

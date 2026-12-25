@@ -182,6 +182,11 @@ function storedEvent(row: EventRow, soulId: number): SoulLifeEvent {
   });
 }
 
+// A quest or gather plan is only claimable while its trigger is this fresh.
+// Selection, claiming and retirement must agree, or a plan can become
+// unclaimable while still occupying its soul.
+const EXECUTION_TRIGGER_MAX_AGE_MS = 298_000;
+
 export class ContinuousLifeStore {
   private reconciledBootId: string | null = null;
   private nextExecutionSweepMs = 0;
@@ -235,6 +240,20 @@ export class ContinuousLifeStore {
         LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
         SET a.state=IF(a.state='active','failed','expired')
         WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party','duel','dungeon','dungeon_encounter','dungeon_loot') AND a.state IN ('approved','active') AND ${invalid}`, [bootId]);
+      // An approved plan that was never leased before its trigger aged out can
+      // no longer be claimed. Retire it, release the soul and make its review
+      // due in one statement, so the next bootstrap page takes a fresh snapshot
+      // instead of waiting for the plan's own expiry.
+      await connection.execute(`UPDATE soul_activity_plan a
+        JOIN soul_life_decision d ON d.decision_id=a.parent_decision_id
+        JOIN soul_life_event e ON e.event_id=d.trigger_event_id
+        LEFT JOIN soul_activity_execution_lease l ON l.activity_id=a.activity_id AND l.activity_version=a.version
+        LEFT JOIN soul_life_state s ON s.soul_id=a.soul_id AND s.active_activity_id=a.activity_id
+        LEFT JOIN soul_attention_schedule t ON t.soul_id=s.soul_id
+        SET a.state='expired',s.active_activity_id=NULL,s.state_version=s.state_version+1,
+          t.review_at=LEAST(t.review_at,NOW(3))
+        WHERE a.adapter IN ('quest','gather') AND a.state='approved' AND l.lease_id IS NULL
+          AND e.source_boot_id=? AND e.occurred_at_ms<UNIX_TIMESTAMP(NOW(3))*1000-${EXECUTION_TRIGGER_MAX_AGE_MS}`, [bootId]);
       await connection.execute(`UPDATE soul_activity_execution_lease l
         SET l.state=IF(l.boot_id=?,'expired','indeterminate')
         WHERE l.state IN ('issued','acknowledged') AND (l.expires_at<=NOW(3) OR l.boot_id<>?)`, [bootId, bootId]);
@@ -424,7 +443,7 @@ export class ContinuousLifeStore {
       JOIN soul_native_runtime r ON r.singleton=1 AND r.boot_id=?
       JOIN acore_characters.characters c ON c.guid=p.character_guid AND c.online=1
       WHERE a.adapter IN ('quest','return_home','leave_instance','gather','leave_party') AND a.state='approved' AND a.expires_at>NOW(3) AND e.source_boot_id=?
-        AND (a.adapter IN ('return_home','leave_instance','leave_party') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-298000)
+        AND (a.adapter IN ('return_home','leave_instance','leave_party') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-${EXECUTION_TRIGGER_MAX_AGE_MS})
       ${filter} ORDER BY a.expires_at,a.created_at,a.activity_id LIMIT ${limit}`, [bootId, bootId, ...ids]);
       return rows;
     };
@@ -561,7 +580,7 @@ export class ContinuousLifeStore {
         JOIN soul_playerbot p ON p.soul_id=a.soul_id
         WHERE a.soul_id=? AND a.adapter=? AND a.state='approved' AND a.expires_at>NOW(3)
           AND e.source_boot_id=?
-          AND (a.adapter IN ('return_home','leave_instance') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-298000)
+          AND (a.adapter IN ('return_home','leave_instance') OR e.occurred_at_ms>=UNIX_TIMESTAMP(NOW(3))*1000-${EXECUTION_TRIGGER_MAX_AGE_MS})
         ORDER BY a.created_at,a.activity_id LIMIT 1 FOR UPDATE`, [input.soul_id, adapter, input.boot_id]);
       const plan = plans[0];
       if (!plan) throw new LifeClaimError("execution_unavailable");

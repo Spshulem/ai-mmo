@@ -38,6 +38,14 @@ for _=1,2 do assert(post('/playerbot/chat',{player_guid=1}))end
 assert(AI_MMO.HTTP_INFLIGHT==8,'event priority must not widen total concurrency')
 for _,callback in ipairs(callbacks)do callback(200,'{}',{})end
 assert(AI_MMO.HTTP_INFLIGHT==0)
+-- Decisions wait on a model for up to 36 seconds: they are background work.
+for _=1,4 do assert(post('/soul/authority/decide'))end
+assert(not post('/soul/authority/decide'),'model-backed decisions cannot occupy the heartbeat reserve')
+assert(post('/living-world/native/session'),'heartbeat survives a full page of decisions')
+assert(post('/soul/authority/receipt'),'short authority receipts keep the control-plane reserve')
+assert(not post('/soul/authority/claim'),'authority control calls preserve directed capacity')
+for _,callback in ipairs(callbacks)do callback(200,'{}',{})end
+assert(AI_MMO.HTTP_INFLIGHT==0)
 enabled=false
 for _=1,6 do assert(post('/soul/program'))end
 assert(not post('/soul/program'),'disabled native evidence preserves original limit')

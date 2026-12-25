@@ -337,8 +337,10 @@ A duel activity selects one observed native_duel_peer from duel_observations: ta
 [peer_character_guid], participant_soul_ids MUST be [peer_soul_id], item_id, quantity and max_price_copper
 MUST be null, and expires_after_ms at most 300000. Committing duel records only your own unilateral
 consent for that observed peer; peer consent is never in the event payload because native duel execution
-starts only when both peers independently commit overlapping duel leases, and an expired duel lease with
-null native_outcome means only that peer consent was not paired before expiry, not a failed duel.
+starts only when both peers independently commit overlapping duel plans. A duel lease in execution
+experience means both consents were already paired. native_outcome is never populated for duels there, so
+null means unknown: it is not evidence that the duel never ran, was unpaired, or failed. Use lease_state
+and duel outcome events instead; an expired duel lease leaves the result unknown.
 A gather activity selects exactly one spawn_id from an execution_available native
 gathering_observation as its sole target. It has no participants, item_id, quantity or price. The
 character harvests that one real herb/mining node with the learned skill and normal inventory

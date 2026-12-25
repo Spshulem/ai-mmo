@@ -175,9 +175,6 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
   const boundDungeonObs = duelCohort.has(event.soul_id) && event.kind === "quest.snapshot" && body
     ? bindDungeonObservation(event.payload.dungeon_observation, Number(body.character_guid), event.actor_generation ?? -1) : null;
   const dungeonOffering = dungeonPreparationOfferingEnabled(dungeonConfig);
-  const lfgReady = dungeonOffering && !!boundDungeonObs && boundDungeonObs.level_in_catalog_range &&
-    !boundDungeonObs.native_lock_present && boundDungeonObs.idle_for_lfg &&
-    boundDungeonObs.talent_points > 0 && boundDungeonObs.native_role !== "unknown";
   const dungeonOffer = body ? await hydrateDungeonPreparationOffer(db,event,Number(body.character_guid),duelCohort,
     dungeonOffering) : null;
   const encounterObservation = duelCohort.has(event.soul_id) && event.kind==="quest.snapshot" && body &&
@@ -250,8 +247,10 @@ export async function hydrateNativeQuestTargets(db: Pick<Pool,"execute"|"query">
             current: Number(row[`itemcount${i + 1}`] ?? 0), required: Number(row[`RequiredItemCount${i + 1}`] ?? 0) })),
         ].filter(counter => counter.required > 0),
       })),
+      // Only a concrete roster offer displaces solo work. One LFG-ready soul may
+      // never find a tank, healer or enough cohort peers.
       available_adapters: [...(recovery ? ["return_home"] : []), ...(exit ? ["leave_instance"] : []),
-        ...(eligible.length > 0 && !lfgReady && !dungeonOffer && !encounterOffer && !loot ? ["quest"] : []),
+        ...(eligible.length > 0 && !dungeonOffer && !encounterOffer && !loot ? ["quest"] : []),
         ...(gathering.some(node => node.execution_available) && !dungeonOffer ? ["gather"] : []),
         ...(departure && !activeDungeonRun && !encounterOffer && !loot ? ["leave_party"] : []),...(duels.length && !dungeonOffer ? ["duel"] : []),
         ...(dungeonOffer ? ["dungeon"] : []),
