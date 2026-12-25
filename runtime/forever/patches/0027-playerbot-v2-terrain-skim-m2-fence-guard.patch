@@ -1,0 +1,50 @@
+--- a/src/modules/PlayerbotV2/Api/PlayerbotMovement.h
++++ b/src/modules/PlayerbotV2/Api/PlayerbotMovement.h
+@@ -112,6 +112,11 @@
+ bool LineIsClear(Player* p, float sx, float sy, float sz,
+                             float dx, float dy, float dz);
+ 
++// Same as LineIsClear, but includes M2 doodads (fences, railings, carts, posts)
++// so straight terrain skims never walk through low solid obstacles.
++bool LineIsClearSolid(Player* p, float sx, float sy, float sz,
++                      float dx, float dy, float dz);
++
+ // Wrap Player::NearTeleportTo with full safety: SnapToGround + a
+ // PathGenerator FARFROMPOLY_START rescue (if the snapped position still
+ // sits off the navmesh, jump to the nearest poly Detour can find).
+--- a/src/modules/PlayerbotV2/Api/PlayerbotMovement.cpp
++++ b/src/modules/PlayerbotV2/Api/PlayerbotMovement.cpp
+@@ -404,6 +404,21 @@
+                               VMAP::ModelIgnoreFlags::M2);
+ }
+ 
++bool LineIsClearSolid(Player* p, float sx, float sy, float sz,
++                      float dx, float dy, float dz)
++{
++    if (!p)
++        return false;
++    Map* m = p->GetMap();
++    if (!m)
++        return false;
++    return m->isInLineOfSight(p->GetPhaseShift(), sx, sy, sz, dx, dy, dz,
++                              static_cast<LineOfSightChecks>(
++                                  LINEOFSIGHT_CHECK_VMAP |
++                                  LINEOFSIGHT_CHECK_GOBJECT),
++                              VMAP::ModelIgnoreFlags::Nothing);
++}
++
+ // ---- SafeNearTeleport -------------------------------------------------------
+ 
+ bool SafeNearTeleport(Player* p, float x, float y, float z, float o, bool navmesh_point)
+--- a/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
++++ b/src/modules/PlayerbotV2/Api/PlayerbotAPI.cpp
+@@ -3137,7 +3137,8 @@
+         // Nothing stands across the step: the height probe alone passes a wall whose top is near the bot's level. The Hall of Thanes
+         // mage skimmed 16 y from the floor (z 500) onto geometry at z 501.6 that a probe from 3 y above did not find, and was below the
+         // hall at z 7 two seconds later.
+-        if (!BotMovement::LineIsClear(p_, prevX, prevY, prevZ + 1.5f, px, py, g + 1.5f))
++        if (!BotMovement::LineIsClear(p_, prevX, prevY, prevZ + 1.5f, px, py, g + 1.5f) ||
++            !BotMovement::LineIsClearSolid(p_, prevX, prevY, prevZ + 0.65f, px, py, g + 0.65f))
+         {
+             tw_log("refuse:blocked", px, py, g);
+             return false;
