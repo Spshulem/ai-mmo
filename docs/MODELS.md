@@ -28,7 +28,7 @@ This is the custom online-learning model used in our [23-hour, 1,371-bot Classic
 
 - **Live online adaptation:** Every resolved combat encounter, flee-save, dungeon/raid launch, and Auction House sale or expiry feeds back into the model. Characters adjust tactical risk tolerance, defensive timing, and AH pricing bias from experience instead of resetting every session.
 - **Scale without a local GPU:** Runs on CPU server-side at sub-2 ms latency, keeping up with 1,000+ simultaneous characters on a standard box.
-- **Starter credits:** New accounts receive **`$5` in free credits** at signup to test a full world before paying anything.
+- **Starter credits:** New accounts receive **`$5` in free credits** at **[docs.openagi.sh](https://docs.openagi.sh)** to test a full world before paying anything.
 
 ### Tradeoffs
 
@@ -37,12 +37,12 @@ This is the custom online-learning model used in our [23-hour, 1,371-bot Classic
 
 ### Setup
 
-Once you have your hosted API endpoint and token from signup, add these lines to `.env`:
+Claim your `$5` in free starter credits and API key at **[docs.openagi.sh](https://docs.openagi.sh)**, then add these lines to `.env`:
 
 ```dotenv
 AI_MMO_LIVING_WORLD_V3=1
-AI_MMO_V3_EXECUTIVE_URL=https://<your-hosted-endpoint>
-AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-token>
+AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh
+AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>
 AI_MMO_V3_EXECUTIVE_TIMEOUT_MS=450
 ```
 
