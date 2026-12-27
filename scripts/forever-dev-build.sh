@@ -13,7 +13,7 @@ set -euo pipefail
 WORKTREE="$(cd "${1:?usage: $0 <repo-worktree> [targets]}" && pwd)"
 shift
 TARGETS=("${@:-worldserver}")
-ROOT=/home/dev/forever-dev
+ROOT="${FOREVER_DEV_ROOT:-$PWD/.forever-dev}"
 BASE="$ROOT/base"
 SRC="$ROOT/src"
 STAGE="$ROOT/stage.$$"

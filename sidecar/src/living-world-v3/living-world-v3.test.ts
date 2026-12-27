@@ -139,7 +139,7 @@ describe("Living World v3 drives & open-ended agency", () => {
   test("untargeted /say picks nearest bot within 18 yd and ignores distant bots", () => {
     const rt = new AdapterRuntime();
     const ctx = rt.context("forever", () => {});
-    const speaker = { guid: 1, name: "Spencer", map: 0, zone: 1519, x: -8833, y: 622, z: 93, level: 60, class_id: 1, race_id: 1, team: 0 };
+    const speaker = { guid: 1, name: "Aldric", map: 0, zone: 1519, x: -8833, y: 622, z: 93, level: 60, class_id: 1, race_id: 1, team: 0 };
     worldView(ctx).current = {
       at: 1000,
       humans: [speaker],
