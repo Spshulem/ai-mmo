@@ -13,7 +13,7 @@ You can plug in our hosted self-learning model, OpenAI's Decisions API, any Open
 
 | Option | Learns Over Time? | Typical Latency | Practical Concurrent Bots | Cost | Offline? |
 | --- | --- | --- | --- | --- | --- |
-| **1. Hosted Self-Learning Model** *(Recommended)* | **Yes** — updates live from deaths, kills, dungeons, and AH trades | `< 2 ms` server CPU | **1,000+** | Hosted API (`$5` free signup credits) | No |
+| **1. Hosted Self-Learning Model** *(Recommended)* | **Yes** — updates live from deaths, kills, dungeons, and AH trades | `< 2 ms` server CPU | **1,000+** | Hosted API (`10,000` free credits on signup) | No |
 | **2. OpenAI Decisions API** (`gpt-6-luna`) | No (frozen weights) | `150–400 ms` | `10–100` | Per-call OpenAI API | No |
 | **3. Local LLM** (Ollama / vLLM / LM Studio) | No (frozen weights) | `500–3,000 ms` | `10–50` (single GPU) | `$0` (your GPU/RAM) | **Yes** |
 | **4. Built-In Local Drive Engine** (No external model) | No (fixed heuristics) | `< 0.1 ms` CPU | **1,000+** | `$0` | **Yes** |
@@ -22,13 +22,13 @@ You can plug in our hosted self-learning model, OpenAI's Decisions API, any Open
 
 ## Option 1: Hosted Self-Learning Model (Recommended)
 
-This is the custom online-learning model used in our [23-hour, 1,371-bot Classic WoW soak](../BENCHMARKS.md). It is available **only as a hosted API** (weights are not distributed locally).
+Originally built as a lightweight continual-learning decision model for work workflows, and used here in our [23-hour, 1,371-bot Classic WoW soak](../BENCHMARKS.md) as a real-world multi-agent stress test. It is available **only as a hosted API** (weights are not distributed locally).
 
 ### What you get
 
 - **Live online adaptation:** Every resolved combat encounter, flee-save, dungeon/raid launch, and Auction House sale or expiry feeds back into the model. Characters adjust tactical risk tolerance, defensive timing, and AH pricing bias from experience instead of resetting every session.
 - **Scale without a local GPU:** Runs on CPU server-side at sub-2 ms latency, keeping up with 1,000+ simultaneous characters on a standard box.
-- **Starter credits:** New accounts receive **`$5` in free credits** at **[docs.openagi.sh](https://docs.openagi.sh)** to test a full world before paying anything.
+- **Free credits on signup:** New accounts include **`10,000` free credits** at **[docs.openagi.sh](https://docs.openagi.sh)** to test a full world before paying anything.
 
 ### Tradeoffs
 
@@ -37,7 +37,7 @@ This is the custom online-learning model used in our [23-hour, 1,371-bot Classic
 
 ### Setup
 
-Claim your `$5` in free starter credits and API key at **[docs.openagi.sh](https://docs.openagi.sh)**, then add these lines to `.env`:
+Sign up and grab your API key (`10,000` free credits included) at **[docs.openagi.sh](https://docs.openagi.sh)**, then add these lines to `.env`:
 
 ```dotenv
 AI_MMO_LIVING_WORLD_V3=1

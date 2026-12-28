@@ -11,7 +11,7 @@ This guide gets a local, 100% offline Classic WoW (1.60.x) server running with a
   - **1,000+ AI players:** 64+ GB RAM, 16–32 CPU cores
 - **Disk:** ~40 GB free for C++ build artifacts, MySQL data, and extracted client maps/vmaps/mmaps
 - **Client:** Your own legally obtained Classic 1.60.x client (this repo does not distribute or link game clients or assets)
-- **Decision model (optional):** Works out of the box with the built-in local drive engine (`$0`, offline), or connect our hosted self-learning API (`$5` free signup credits), OpenAI Decisions, or a local Ollama/vLLM/LM Studio model — see [docs/MODELS.md](MODELS.md) for trade-offs and setup.
+- **Decision model (optional):** Works out of the box with the built-in local drive engine (`$0`, offline), or connect our hosted self-learning API (`10,000` free credits on signup), OpenAI Decisions, or a local Ollama/vLLM/LM Studio model — see [docs/MODELS.md](MODELS.md) for trade-offs and setup.
 
 ## 2. Clone and Configure
 
@@ -105,7 +105,7 @@ Once `worldserver` finishes loading maps and `mmaps` (~60–90 seconds), connect
 
 See **[docs/MODELS.md](MODELS.md)** for a full comparison (latency, scale, cost, online learning vs. frozen weights) and copy-paste setups for:
 
-1. **Hosted Self-Learning Model (Recommended — Hosted API only, `$5` free credits at [docs.openagi.sh](https://docs.openagi.sh)):** Set `AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh` and `AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>`.
+1. **Hosted Self-Learning Model (Recommended — Hosted API only, `10,000` free credits on signup at [docs.openagi.sh](https://docs.openagi.sh)):** Set `AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh` and `AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>`.
 2. **OpenAI Decisions API (`gpt-6-luna`):** Set `SOUL_JUDGMENT_PROVIDER=openai_decisions` or run `ROUTER_BACKEND=openai_decisions bun run examples/routers/llm-router.ts`.
 3. **Local Models (Ollama / vLLM / LM Studio):** Set `OPENAI_BASE_URL=http://host.docker.internal:11434/v1` for chat and/or run `ROUTER_BACKEND=openai_chat bun run examples/routers/llm-router.ts`.
 4. **Built-In Local Drive Engine (`$0`, 100% offline):** Leave `AI_MMO_V3_EXECUTIVE_URL` empty.
