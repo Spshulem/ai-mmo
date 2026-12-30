@@ -8,7 +8,7 @@ Every character in the world chooses its own routine instead of running scripted
 
 ## Quick Start (WoW Forever — Living World v3)
 
-Full step-by-step instructions (hardware sizing, `.env` setup, and client data extraction) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**. Model choices (hosted self-learning API, OpenAI Decisions, local Ollama/vLLM, or zero-model offline) live in **[docs/MODELS.md](docs/MODELS.md)**. Live 23-hour soak results and cross-domain benchmarks live in **[BENCHMARKS.md](BENCHMARKS.md)**.
+Full step-by-step instructions (hardware sizing, `.env` setup, and client data extraction) live in **[docs/QUICKSTART_LIVING_WORLD.md](docs/QUICKSTART_LIVING_WORLD.md)** and **[docs/WOW_FOREVER.md](docs/WOW_FOREVER.md)**. Model choices (hosted self-learning API, OpenAI Decisions, local Ollama/vLLM, or zero-model offline) live in **[docs/MODELS.md](docs/MODELS.md)**. Live 23-hour soak results and cross-domain benchmarks live in **[BENCHMARKS.md](BENCHMARKS.md) · [White Paper & Model Benchmarks](https://docs.openagi.sh/paper)**.
 
 ```bash
 # 1. Configure environment

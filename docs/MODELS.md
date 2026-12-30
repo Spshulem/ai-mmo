@@ -28,7 +28,7 @@ Originally built as a lightweight continual-learning decision model for work wor
 
 - **Live online adaptation:** Every resolved combat encounter, flee-save, dungeon/raid launch, and Auction House sale or expiry feeds back into the model. Characters adjust tactical risk tolerance, defensive timing, and AH pricing bias from experience instead of resetting every session.
 - **Scale without a local GPU:** Runs on CPU server-side at sub-2 ms latency, keeping up with 1,000+ simultaneous characters on a standard box.
-- **Free credits on signup:** New accounts include **`10,000` free credits** at **[docs.openagi.sh](https://docs.openagi.sh)** to test a full world before paying anything.
+- **Free credits on signup:** New accounts include **`10,000` free credits** at **[docs.openagi.sh](https://docs.openagi.sh) · [White Paper & Benchmarks](https://docs.openagi.sh/paper)** to test a full world before paying anything.
 
 ### Tradeoffs
 
@@ -41,7 +41,7 @@ Sign up and grab your API key (`10,000` free credits included) at **[docs.openag
 
 ```dotenv
 AI_MMO_LIVING_WORLD_V3=1
-AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh
+AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh/wow
 AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>
 AI_MMO_V3_EXECUTIVE_TIMEOUT_MS=450
 ```

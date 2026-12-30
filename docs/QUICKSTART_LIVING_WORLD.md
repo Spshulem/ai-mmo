@@ -105,7 +105,7 @@ Once `worldserver` finishes loading maps and `mmaps` (~60–90 seconds), connect
 
 See **[docs/MODELS.md](MODELS.md)** for a full comparison (latency, scale, cost, online learning vs. frozen weights) and copy-paste setups for:
 
-1. **Hosted Self-Learning Model (Recommended — Hosted API only, `10,000` free credits on signup at [docs.openagi.sh](https://docs.openagi.sh)):** Set `AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh` and `AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>`.
+1. **Hosted Self-Learning Model (Recommended — Hosted API only, `10,000` free credits on signup at [docs.openagi.sh](https://docs.openagi.sh)):** Set `AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh/wow` and `AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>`.
 2. **OpenAI Decisions API (`gpt-6-luna`):** Set `SOUL_JUDGMENT_PROVIDER=openai_decisions` or run `ROUTER_BACKEND=openai_decisions bun run examples/routers/llm-router.ts`.
 3. **Local Models (Ollama / vLLM / LM Studio):** Set `OPENAI_BASE_URL=http://host.docker.internal:11434/v1` for chat and/or run `ROUTER_BACKEND=openai_chat bun run examples/routers/llm-router.ts`.
 4. **Built-In Local Drive Engine (`$0`, 100% offline):** Leave `AI_MMO_V3_EXECUTIVE_URL` empty.

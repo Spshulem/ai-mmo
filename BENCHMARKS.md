@@ -1,5 +1,7 @@
 # Benchmarks & Evaluation — Living World v3
 
+> Full technical white paper & cross-model benchmark comparison: **[docs.openagi.sh/paper](https://docs.openagi.sh/paper)**
+
 This page summarizes how we evaluated the Living World v3 runtime and the hosted online-learning decision model powering AI Souls in Classic WoW, alongside cross-domain chronological benchmarks run on the same blank-slate core.
 
 ## Why a Separate Local Decision Model (Instead of Context-Window LLMs)
@@ -64,6 +66,6 @@ The same blank-slate online decision core was evaluated outside WoW on chronolog
 
 See **[docs/MODELS.md](docs/MODELS.md)** for full setup guides and honest performance/cost warnings across all four options:
 
-- **Hosted Self-Learning Model (Recommended — Hosted API only, `10,000` free credits on signup at [docs.openagi.sh](https://docs.openagi.sh)):** Set `AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh` and `AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>` for live online learning at 1,000+ bot scale.
+- **Hosted Self-Learning Model (Recommended — Hosted API only, `10,000` free credits on signup at [docs.openagi.sh](https://docs.openagi.sh)):** Set `AI_MMO_V3_EXECUTIVE_URL=https://api.openagi.sh/wow` and `AI_MMO_V3_EXECUTIVE_TOKEN=<your-api-key>` for live online learning at 1,000+ bot scale.
 - **OpenAI Decisions API or Any Cloud/Local LLM (Ollama, vLLM, LM Studio):** Run [`examples/routers/llm-router.ts`](examples/routers/llm-router.ts) or configure `OPENAI_BASE_URL` for local chat.
 - **Zero External Model (`$0`, 100% offline):** Leave `AI_MMO_V3_EXECUTIVE_URL` unset to run on the built-in local drive engine.
