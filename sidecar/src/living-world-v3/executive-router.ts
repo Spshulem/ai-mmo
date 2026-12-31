@@ -2,6 +2,7 @@
 // Strictly zero proprietary model internals in this repo: talks either to the fast
 // local drive engine (<1 ms, $0) OR to any external HTTP executive service via JSON.
 
+import { RankRouter } from "./rank-router.ts";
 import { selectLocalIntent } from "./drives.ts";
 import type { AuctionOutcomeEvent, ExecutiveContext, ExecutiveDecision, ExecutiveRouter, TacticsV3, V3Intent } from "./types.ts";
 
@@ -162,10 +163,12 @@ export function parseExecutiveTimeoutMs(raw: string | undefined): number {
 export function createExecutiveRouter(env: Record<string, string | undefined> = process.env): ExecutiveRouter {
   const model = env.AI_MMO_V3_EXECUTIVE_MODEL?.trim();
   if (model && model !== "wow-classic-v3.5") {
-    // No verified v5.6 selector or served checkpoint yet. Avoid sending
-    // decisions or training outcomes to an unintended default model.
+    const token = env.AI_MMO_V56_TOKEN?.trim();
+    if (model === "v5.6" && token) {
+      return new RankRouter(token, parseExecutiveTimeoutMs(env.AI_MMO_V3_EXECUTIVE_TIMEOUT_MS), new LocalDriveRouter());
+    }
     console.warn(model === "v5.6"
-      ? "Executive v5.6 unavailable (unverified contract), using local_v3"
+      ? "Executive v5.6 unavailable (missing dedicated key), using local_v3"
       : "Invalid executive model, using local_v3");
     return new LocalDriveRouter();
   }

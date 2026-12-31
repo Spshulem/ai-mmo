@@ -294,7 +294,7 @@ describe("executive model selection", () => {
   const body = makeBody();
   const ctx = { body, life: createLifeState(body, 1000), marketHints: [], nowMs: 1000 };
 
-  test("unverified opt-in and invalid choices stay local until disabled", async () => {
+  test("keyless opt-in and invalid choices stay local until disabled", async () => {
     const paths: string[] = [];
     const server = Bun.serve({
       hostname: "127.0.0.1", port: 3101,
@@ -343,4 +343,71 @@ describe("executive model selection", () => {
       server.stop(true);
     }
   });
+});
+
+test("rank opt-in validates stream reuse, routing, eligibility and correlation offline", async () => {
+  const original = globalThis.fetch;
+  const body = makeBody();
+  const ctx = { body, life: createLifeState(body, 1000), marketHints: [], nowMs: 1000 };
+  const env = { AI_MMO_V3_EXECUTIVE_MODEL: "v5.6", AI_MMO_V56_TOKEN: "fixture",
+    AI_MMO_V3_EXECUTIVE_TIMEOUT_MS: "100" };
+  const router = createExecutiveRouter(env);
+  const streams: Record<string, unknown>[] = [];
+  const decisions: Record<string, unknown>[] = [];
+  let patch: Record<string, unknown> = {};
+  let unavailable = false;
+  let stall = false;
+  let expire = false;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    urls.push(url);
+    const request = JSON.parse(String(init.body));
+    if (new Headers(init.headers).get("authorization") !== "Bearer fixture") return Response.error();
+    if (url.endsWith("/streams")) {
+      streams.push(request);
+      return Response.json({ ...request, ok: true, created: true,
+        ...(streams.length > 1 ? { checkpoint: "v56_ultra_6M" } : {}) });
+    }
+    decisions.push(request);
+    if (stall) return new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject()));
+    if (unavailable) return new Response(null, { status: 503 });
+    if (expire) body.in_combat = true;
+    return Response.json({ ...streams[0], ok: true, version: "v5.6-prior-omni",
+      entity_id: request.entity_id, decision_id: request.decision_id,
+      route: "local", warm: true, choice: "set_posture", ...patch });
+  }) as typeof fetch;
+  try {
+    const [first, second] = await Promise.all([router.decide(ctx), router.decide(ctx)]);
+    expect(first.source).toBe("http_executive");
+    expect(second.intent).toEqual(selectLocalIntent(ctx.life, body, []));
+    expect(streams).toEqual([{ backend: "v5.6-prior-omni", checkpoint: "v56_ultra_12M",
+      cortical_checkpoint: "v4-rank-v2", mode: "rank", stream_id: expect.any(String) }]);
+    expect(urls).toEqual(["https://api.openagi.sh/v1/streams", ...Array(2).fill("https://api.openagi.sh/v1/decide")]);
+    expect(decisions[0].stream_id).toBe(streams[0].stream_id);
+    expect(decisions[0].entity_id).toBe("101");
+    expect(decisions[0].decision_id).not.toBe(decisions[1].decision_id);
+    expect(decisions[0].candidates).toMatchObject([{ id: "continue" }, { id: "set_posture" }]);
+    for (patch of [{ route: "escalate", eligible_local: true }, { warm: false }, { choice: "pvp_queue:999" },
+      { checkpoint: "other" }, { cortical_checkpoint: "other" }, { mode: "other" }, { backend: "other" },
+      { version: "other" }, { stream_id: "other" }, { entity_id: "other" }, { decision_id: "other" }, { ok: false }]) {
+      expect((await router.decide(ctx)).source).toBe("local_v3");
+    }
+    patch = { choice: "continue" };
+    expect((await router.decide(ctx)).intent.kind).toBe("continue");
+    const count = decisions.length;
+    expect((await createExecutiveRouter(env).decide(ctx)).source).toBe("local_v3");
+    expect(decisions.length).toBe(count);
+    expect(streams[1].stream_id).not.toBe(streams[0].stream_id);
+    unavailable = true;
+    expect((await router.decide(ctx)).source).toBe("local_v3");
+    unavailable = false;
+    stall = true;
+    expect((await router.decide(ctx)).source).toBe("local_v3");
+    stall = false;
+    patch = {};
+    expire = true;
+    expect((await router.decide(ctx)).source).toBe("local_v3");
+  } finally {
+    globalThis.fetch = original;
+  }
 });

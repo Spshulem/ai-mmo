@@ -189,8 +189,24 @@ the updated environment. With a URL configured this restores the unmodified
 `POST /v3/decide` request. The service controls its default checkpoint.
 `http_executive` confirms an HTTP decision only.
 
-`v5.6` is reserved and currently unavailable. It requires a verified selector,
-trained checkpoint ID and response evidence of which checkpoint served the
-decision. Until then, selecting it or entering an unknown value warns at
-router creation and uses `local_v3` without sending decisions or outcomes.
-These settings are local choices and are never forwarded as API fields.
+For isolated rank testing only, set `AI_MMO_V3_EXECUTIVE_MODEL=v5.6` and
+inject an approved dedicated `AI_MMO_V56_TOKEN` via the secret manager.
+Keep the original executive URL and token configured for rollback. Never
+put a key in a tracked file. Missing credentials or unknown selections use
+local drives. Clear the selector and remove the dedicated key on rollback.
+
+The rank adapter uses only https://api.openagi.sh and a fresh random stream
+per router lifetime. It posts to `/v1/streams` once on first actionable use,
+reuses the validated ID without reset and posts to `/v1/decide` with a new
+decision ID per tick. It pins `v5.6-prior-omni`, `v56_ultra_12M` and
+`v4-rank-v2` in rank mode. It ranks continuing against the drive engine's
+eligible proposal and rechecks the payload locally. Only numeric features
+and candidate IDs go to the ranker alongside the correlation IDs.
+There are no v3 outcome uploads, remote tactics or pricing overrides in this mode.
+
+A cold, escalated, mismatched, invalid or timed-out response uses local
+drives. The executive timeout covers initialization and decision together.
+A fresh stream may remain cold indefinitely without outcome feedback.
+Source contract reviewed at openagi-model 3a3e917 (cloud_api.py and
+v4_bridge.py). Offline fixtures do not verify live availability, training,
+checkpoint digests, warming or v3.5 prior transfer. Keep disabled for rollout.
