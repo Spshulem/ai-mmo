@@ -10,6 +10,7 @@ import { acked } from "../chat-observe.ts";
 import type { AdapterContext, Controller } from "../runtime.ts";
 import { observe, sessionOf } from "../v2.ts";
 import { worldView } from "../world-state.ts";
+import { enqueueAuctionTradeAnnouncement, notifyBossKillCallout } from "./living-world-chat.ts";
 
 interface V3RuntimeState {
   router: ExecutiveRouter;
@@ -160,6 +161,9 @@ async function stepOneBot(ctx: AdapterContext, st: V3RuntimeState, guid: number,
     const delta = applyObservedOutcomes(life, body, now);
     st.totalPveKills += delta.pve_kills_delta;
     st.totalBossKills += delta.boss_kills_delta;
+    if (delta.boss_kills_delta > 0) {
+      await notifyBossKillCallout(ctx, body);
+    }
     st.totalPvpKills += delta.pvp_kills_delta;
     st.totalDeaths += delta.deaths_delta;
     st.totalFleeSaves += delta.flee_saves_delta;
@@ -346,8 +350,10 @@ export const livingWorldV3Controller: Controller<"world.snapshot"> = {
 
     if (now - st.lastAuctionPollMs >= AUCTION_POLL_MS) {
       st.lastAuctionPollMs = now;
-      ctx.background("living-world-v3-auction-ledger", async () => {
-        await st.auctionLedger.poll(st.lives, st.router);
+      ctx.background("living-world-v3-auction-ledger", async (bg) => {
+        await st.auctionLedger.poll(st.lives, st.router, (listing) => {
+          enqueueAuctionTradeAnnouncement(bg, listing);
+        });
       });
     }
 

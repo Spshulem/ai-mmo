@@ -123,7 +123,7 @@ export type LeaseFence = z.infer<typeof LeaseFenceSchema>;
 
 const leaseName = z.string().min(1).max(40);
 
-export const PLAYER_CHAT_CHANNELS = ["say", "whisper", "party", "raid", "battleground", "general", "lfg"] as const;
+export const PLAYER_CHAT_CHANNELS = ["say", "whisper", "party", "raid", "battleground", "general", "trade", "lfg"] as const;
 
 const questFields = {
   // v2: the player's level and current xp when the quest changed state.
@@ -438,7 +438,7 @@ export const ActionBodySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("bot.channel"),
     bot: guid,
-    channel: z.enum(["general", "lfg"]),
+    channel: z.enum(["general", "trade", "lfg"]),
     text: text.min(1),
     delivery_id: z.string().uuid().optional(),
   }),

@@ -1510,7 +1510,12 @@ void Adapter::OnGroupOutcome(std::uint64_t botGuidLow, Player const* bot, char c
 
 void Adapter::OnGeneralChat(Player* player, std::string const& text)
 {
-    if (!Enabled() || !player || IsBot(player) || text.empty())
+    OnPublicChannelChat(player, "general", text);
+}
+
+void Adapter::OnPublicChannelChat(Player* player, char const* channelName, std::string const& text)
+{
+    if (!Enabled() || !player || IsBot(player) || text.empty() || !channelName)
         return;
     std::string const trimmed = text.substr(0, 500);
     rapidjson::StringBuffer buf;
@@ -1518,7 +1523,7 @@ void Adapter::OnGeneralChat(Player* player, std::string const& text)
     w.StartObject();
     w.Key("kind"); w.String("player.chat");
     WritePlayer(w, "player", player);
-    w.Key("channel"); w.String("general");
+    w.Key("channel"); w.String(channelName);
     Str(w, "text", trimmed);
     WriteChatContext(w, player);
     Str(w, "scope", Chat::ScopeOf(player).Str());
