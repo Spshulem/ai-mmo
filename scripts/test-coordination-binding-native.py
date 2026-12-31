@@ -112,7 +112,7 @@ struct Spell{
  SpellInfo const* GetSpellInfo()const{return info;}bool IsTriggered()const{return triggered;}
  uint64_t AiMmoCreatedSteady()const{return created;}
 };
-using Value=std::variant<std::string,uint64_t,Player*>;
+using Value=std::variant<std::string,double,Player*>;
 struct lua_State{std::map<int,Value> args;std::string snapshot,pendingText;double observed=0;bool result=false,text=false;int nils=0,tables=0;
  std::map<std::string,std::string> strings;std::map<std::string,double> numbers;};
 void lua_pushnil(lua_State* l){++l->nils;}void lua_pushnumber(lua_State* l,double n){l->observed=n;l->text=false;}
@@ -176,8 +176,8 @@ int main(){
  for(std::string command:{"do attack my target","do follow"}){
   lua_State read;read.args={{2,&leader},{3,command}};
   assert(LuaUnit::ReadSoulCoordinationContext(&read,&bot)==3&&read.result&&!read.nils);
-  auto now=AiMmoContinuousDuel::Now();
-  lua_State send;send.args={{2,&leader},{3,command},{4,decision()},{5,read.snapshot},{6,uint64_t(read.observed)},{7,now+10000}};
+  double now=AiMmoContinuousDuel::Now();
+  lua_State send;send.args={{2,&leader},{3,command},{4,decision()},{5,read.snapshot},{6,read.observed},{7,now+10000}};
   bot.duplicate=true;
   assert(LuaUnit::IssueSoulCoordinationCommand(&send,&bot)==1&&send.result);
   if(command=="do follow")assert(follows==1&&followed==leader.id);
@@ -192,7 +192,7 @@ int main(){
    lua_State bad;bad.args=send.args;bad.args[4]=decision();
    switch(fault){case 0:bad.args[5]=std::string("changed");break;
     case 1:bad.args[6]=now+100000;break;case 2:bad.args[6]=now-60000;break;
-    case 3:bad.args[7]=uint64_t(1);break;case 4:bad.args[7]=now+100000;break;
+    case 3:bad.args[7]=1.0;break;case 4:bad.args[7]=now+100000;break;
     case 5:bot.world=false;break;case 6:leader.alive=false;break;case 7:bot.session.bot=false;break;
     case 8:bot.teleport=true;break;case 9:leader.flight=true;break;case 10:bot.transport=true;break;
     case 11:leader.trade=true;break;case 12:leader.instance=1;break;case 13:leader.phase=2;break;
@@ -212,13 +212,13 @@ int main(){
  }
  auto r=AiMmoCoordinationNative::Capture(&bot,&leader,"do attack my target");assert(r);
  lua_State changed;changed.args={{2,&leader},{3,std::string("do attack my target")},{4,decision()},
-  {5,r->snapshot},{6,r->observed},{7,r->observed+10000}};
+  {5,r->snapshot},{6,double(r->observed)},{7,double(r->observed)+10000}};
  bot.mutateTarget=true;int count=attacks;
  assert(LuaUnit::IssueSoulCoordinationCommand(&changed,&bot)==1&&!changed.result&&attacks==count);
  bot.mutateTarget=false;leader.target={998};bot.id=2;
  auto protectedScope=AiMmoCoordinationNative::Capture(&bot,&leader,"do attack my target");assert(protectedScope);
- changed.args[4]=decision();changed.args[5]=protectedScope->snapshot;changed.args[6]=protectedScope->observed;
- changed.args[7]=protectedScope->observed+10000;
+ changed.args[4]=decision();changed.args[5]=protectedScope->snapshot;changed.args[6]=double(protectedScope->observed);
+ changed.args[7]=double(protectedScope->observed)+10000;
  assert(LuaUnit::IssueSoulCoordinationCommand(&changed,&bot)==1&&!changed.result&&attacks==count);
  assert(!AiMmoSoulAuthority::Command("do attack my target")&&!AiMmoSoulAuthority::Command("do follow"));
  bot.id=1;

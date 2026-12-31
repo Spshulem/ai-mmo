@@ -36,7 +36,7 @@ struct Player:Unit{
 struct AI{bool real=false;bool IsRealPlayer(){return real;}} ai;
 AI* GET_PLAYERBOT_AI(Player*){return &ai;}
 namespace ChatHandler{void BuildChatPacket(WorldPacket&,int,int,Player*,Player*,std::string const&){} }
-using Value=std::variant<std::string,uint64_t,Player*,bool,double>;
+using Value=std::variant<std::string,Player*,bool,double>;
 struct lua_State{std::map<int,Value> args;std::map<std::string,Value> fields;Value last=false;bool accepted=false,nil=false;};
 void lua_newtable(lua_State*){}void lua_pushnil(lua_State* l){l->nil=true;}
 void lua_pushstring(lua_State* l,char const* s){l->last=std::string(s);}
@@ -60,7 +60,7 @@ int main(){
   assert(LuaUnit::ReadSoulDirectedChatContext(&read,&sender)==1&&!read.nil);
   assert(sender.say+recipient.direct==before);
   auto snapshot=std::get<std::string>(read.fields["snapshot"]);
-  auto now=AiMmoContinuousDuel::Now();
+  double now=AiMmoContinuousDuel::Now();
   lua_State send;send.args={{2,&recipient},{3,channel},{4,std::string("fixture speech")},{5,id},{6,snapshot},{7,now}};
   assert(LuaUnit::SendSoulDirectedChat(&send,&sender)==2&&send.accepted&&!send.nil);
   assert(sender.say+recipient.direct==before+1);

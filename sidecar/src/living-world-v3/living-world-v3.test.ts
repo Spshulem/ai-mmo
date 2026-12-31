@@ -1,3 +1,4 @@
+import { BotStateSchema, PlayerRefSchema } from "../adapter/protocol.ts";
 import { parseExecutiveTimeoutMs } from "./executive-router.ts";
 import { findNearestBotForSay } from "../adapter/controllers/bot-chat.ts";
 import { worldView } from "../adapter/world-state.ts";
@@ -22,7 +23,8 @@ function makeBody(overrides: Partial<BodyV3State> = {}): BodyV3State {
     level: 19,
     class_id: 4,
     race_id: 1,
-    team: "alliance",
+    xp_next: 20000,
+    bag_free: 8,
     xp: 1000,
     xp_locked: false,
     gold_copper: 50000,
@@ -100,7 +102,7 @@ describe("Living World v3 drives & open-ended agency", () => {
       eligible_dungeons: [
         { activity: 211712, map: 189, size: 5, min_lvl: 36, max_lvl: 44, name: "Scarlet Monastery Armory" },
       ],
-      posture: { archetype_id: 1, econ_profile: 1, solo: 0.2, group: 0.4, pvp: 0.1, profession: 0.15, social: 0.15 },
+      posture: { econ_profile: 1, solo: 0.2, group: 0.4, pvp: 0.1, profession: 0.15, social: 0.15 },
     });
     const life = createLifeState(body, 1000);
     life.drives = { progression: 0.20, wealth: 0.15, pvp: 0.10, pve_group: 0.40, social_guild: 0.10, chill_explore: 0.05 };
@@ -138,15 +140,15 @@ describe("Living World v3 drives & open-ended agency", () => {
 
   test("untargeted /say picks nearest bot within 18 yd and ignores distant bots", () => {
     const rt = new AdapterRuntime();
-    const ctx = rt.context("forever", () => {});
-    const speaker = { guid: 1, name: "Aldric", map: 0, zone: 1519, x: -8833, y: 622, z: 93, level: 60, class_id: 1, race_id: 1, team: 0 };
+    const ctx = rt.contextFor("forever");
+    const speaker = PlayerRefSchema.parse({ guid: 1, name: "Aldric", map: 0, zone: 1519, x: -8833, y: 622, z: 93, level: 60, class: 1, race: 1, team: 0 });
     worldView(ctx).current = {
       at: 1000,
       humans: [speaker],
       bots: [
-        { ...speaker, guid: 20, name: "FarBot", x: -8880, y: 622, z: 93 },
-        { ...speaker, guid: 21, name: "NearBot", x: -8840, y: 622, z: 93 },
-        { ...speaker, guid: 22, name: "MidBot", x: -8848, y: 622, z: 93 },
+        BotStateSchema.parse({ ...speaker, is_bot: true, guid: 20, name: "FarBot", x: -8880, y: 622, z: 93 }),
+        BotStateSchema.parse({ ...speaker, is_bot: true, guid: 21, name: "NearBot", x: -8840, y: 622, z: 93 }),
+        BotStateSchema.parse({ ...speaker, is_bot: true, guid: 22, name: "MidBot", x: -8848, y: 622, z: 93 }),
       ],
       creatures: [],
     };
@@ -209,7 +211,7 @@ describe("Living World v3.5 direct listing-ID auction ledger", () => {
   test("matches posted listings by auction_id and FIFO commodity key and emits sold/expired events", async () => {
     let stage = 0;
     const mockDb = {
-      async query(sql: string) {
+      async query(sql: string): Promise<[unknown, unknown]> {
         if (sql.includes("GROUP BY ii.itemEntry")) {
           return [[{ itemEntry: 4306, cnt: 4 }, { itemEntry: 6337, cnt: 1 }], []];
         }

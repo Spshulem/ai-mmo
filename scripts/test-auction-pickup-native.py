@@ -14,6 +14,7 @@ source=r'''
 #include <vector>
 #include <map>
 #include <variant>
+#include <cmath>
 #include <fcntl.h>
 #include <unistd.h>
 using uint8=uint8_t;using uint16=uint16_t;using uint32=uint32_t;using uint64=uint64_t;
@@ -77,7 +78,7 @@ namespace ALE {
 template<class T>T* CHECKOBJ(lua_State* l,int){return l->box;}
 template<class T>T CHECKVAL(lua_State* l,int i){
  if constexpr(std::is_same_v<T,std::string>)return i==2?l->id:l->snapshot;
- else if constexpr(std::is_same_v<T,uint64>)return l->deadline;
+ else if constexpr(std::is_same_v<T,double>)return l->deadline;
  else return l->auction;
 }
 void Push(lua_State* l,bool b){l->result=b;}
