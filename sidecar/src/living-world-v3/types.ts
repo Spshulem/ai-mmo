@@ -216,6 +216,8 @@ export interface MarketQuote {
 export interface MarketItemState {
   item_entry: number;
   ewmaListings: number;
+  ewmaUnits: number;
+  samples: number;
   ewmaMinUnit: number;
   lastBiasPct: number;
   lastQuoteAtMs: number;
