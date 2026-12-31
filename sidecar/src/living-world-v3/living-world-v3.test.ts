@@ -1,4 +1,4 @@
-import { parseExecutiveTimeoutMs } from "./executive-router.ts";
+import { createExecutiveRouter, parseExecutiveTimeoutMs } from "./executive-router.ts";
 import { findNearestBotForSay } from "../adapter/controllers/bot-chat.ts";
 import { worldView } from "../adapter/world-state.ts";
 import { AdapterRuntime } from "../adapter/runtime.ts";
@@ -287,5 +287,60 @@ describe("Living World v3 executive router timeout", () => {
     expect(parseExecutiveTimeoutMs("25")).toBe(100);
     expect(parseExecutiveTimeoutMs("2500")).toBe(2500);
     expect(parseExecutiveTimeoutMs("99999")).toBe(15000);
+  });
+});
+
+describe("executive model selection", () => {
+  const body = makeBody();
+  const ctx = { body, life: createLifeState(body, 1000), marketHints: [], nowMs: 1000 };
+
+  test("unverified opt-in and invalid choices stay local until disabled", async () => {
+    const paths: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 3101,
+      fetch(req) {
+        paths.push(new URL(req.url).pathname);
+        return Response.json({ intent: { kind: "continue" } });
+      },
+    });
+    try {
+      const router = (model?: string) => createExecutiveRouter({
+        AI_MMO_V3_EXECUTIVE_URL: server.url.href,
+        AI_MMO_V3_EXECUTIVE_MODEL: model,
+      });
+      for (const model of ["v5.6", "unknown"]) {
+        const selected = router(model);
+        expect((await selected.decide(ctx)).source).toBe("local_v3");
+        expect(await selected.observe?.({})).toBe(false);
+      }
+      expect(paths).toEqual([]);
+      for (const model of ["", undefined, "wow-classic-v3.5"]) {
+        expect((await router(model).decide(ctx)).source).toBe("http_executive");
+      }
+      expect(paths).toEqual(Array(3).fill("/v3/decide"));
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("unavailable service and stalled JSON body fall back locally", async () => {
+    let calls = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 3102,
+      fetch() {
+        if (++calls === 1) return new Response(null, { status: 503 });
+        return new Response(new ReadableStream({
+          start(controller) { controller.enqueue(new TextEncoder().encode("{")); },
+        }));
+      },
+    });
+    try {
+      const router = new HttpExecutiveRouter(server.url.href, "", 100);
+      expect((await router.decide(ctx)).source).toBe("local_v3");
+      expect((await router.decide(ctx)).source).toBe("local_v3");
+      expect(calls).toBe(2);
+    } finally {
+      server.stop(true);
+    }
   });
 });

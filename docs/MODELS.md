@@ -180,3 +180,17 @@ Any HTTP server (Python, Go, Rust, TypeScript) can drive Living World v3 by expo
 | `POST /v3/auction_outcome` | Sidecar -> Router | Receives resolved AH sale/expiry events (`net_copper`, `bias_pct_at_post`, `time_to_clear_sec`, `buyer_is_ahbot`). |
 
 Supported `intent.kind` values are defined in [`sidecar/src/living-world-v3/types.ts`](../sidecar/src/living-world-v3/types.ts): `continue`, `set_posture`, `pvp_queue`, `instance_launch`, and `market_bias`. If your router returns an error or exceeds `AI_MMO_V3_EXECUTIVE_TIMEOUT_MS`, the sidecar falls back to the built-in local drive engine on that tick so characters never freeze.
+
+### Classic WoW model selection
+
+Leave `AI_MMO_V3_EXECUTIVE_MODEL` blank for the existing executive. To roll
+back, clear it or set it to `wow-classic-v3.5` and recreate the sidecar with
+the updated environment. With a URL configured this restores the unmodified
+`POST /v3/decide` request. The service controls its default checkpoint.
+`http_executive` confirms an HTTP decision only.
+
+`v5.6` is reserved and currently unavailable. It requires a verified selector,
+trained checkpoint ID and response evidence of which checkpoint served the
+decision. Until then, selecting it or entering an unknown value warns at
+router creation and uses `local_v3` without sending decisions or outcomes.
+These settings are local choices and are never forwarded as API fields.

@@ -63,9 +63,9 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
 
   async decide(ctx: ExecutiveContext): Promise<ExecutiveDecision> {
     const t0 = performance.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
       const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/v3/decide`, {
         method: "POST",
         headers: {
@@ -81,7 +81,7 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
         }),
         signal: ctrl.signal,
       });
-      clearTimeout(timer);
+
       if (res.ok) {
         const json = (await res.json()) as {
           intent?: V3Intent;
@@ -106,6 +106,8 @@ export class HttpExecutiveRouter implements ExecutiveRouter {
       }
     } catch {
       // Fail-open to fast local router so the living world never stalls.
+    } finally {
+      clearTimeout(timer);
     }
     return this.fallback.decide(ctx);
   }
@@ -158,6 +160,15 @@ export function parseExecutiveTimeoutMs(raw: string | undefined): number {
 }
 
 export function createExecutiveRouter(env: Record<string, string | undefined> = process.env): ExecutiveRouter {
+  const model = env.AI_MMO_V3_EXECUTIVE_MODEL?.trim();
+  if (model && model !== "wow-classic-v3.5") {
+    // No verified v5.6 selector or served checkpoint yet. Avoid sending
+    // decisions or training outcomes to an unintended default model.
+    console.warn(model === "v5.6"
+      ? "Executive v5.6 unavailable (unverified contract), using local_v3"
+      : "Invalid executive model, using local_v3");
+    return new LocalDriveRouter();
+  }
   const url = env.AI_MMO_V3_EXECUTIVE_URL?.trim();
   if (url) {
     const timeoutMs = parseExecutiveTimeoutMs(env.AI_MMO_V3_EXECUTIVE_TIMEOUT_MS);
