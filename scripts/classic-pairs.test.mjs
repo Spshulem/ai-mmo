@@ -8,7 +8,7 @@ const rows=suite.flatMap(c=>arms.map((arm,i)=>({hash:c.hash,arm,status:200,sourc
   fallback:false,selector:arm,servedBuild:pins[arm].build,trained:true,ms:20+i,
   intent:{reason:'fixture',...(!i?{kind:'continue'}:{
     combat:{kind:'continue'},queue:{kind:'pvp_queue',bg_type:2,bg_name:'Warsong Gulch'},
-    dungeon:{kind:'instance_launch',activity:36,dungeon_name:'Deadmines'},
+    dungeon:{kind:'instance_launch',activity:204544,dungeon_name:'Deadmines'},
     market:{kind:'market_bias',item_entry:2589,bias_pct:1}
   }[c.goal])}})))
 test('paired proxy and latency',()=>{
@@ -26,14 +26,52 @@ test('refuse incomplete, duplicate or unverified pairs',()=>{
 test('router wire format, silent fallback and restored route',async t=>{
   const c=suite[0].request
   const ctx={body:c.body,life:{guid:c.soul_id,arc:c.arc,drives:c.drives},marketHints:c.market_hints}
-  const urls=[]
+  const urls=[], bodies=[]
   t.mock.method(globalThis,'fetch',async (url,opt)=>{
     urls.push(url)
-    assert.deepEqual(JSON.parse(opt.body),c)
+    bodies.push(opt.body)
     return urls.length===2?new Response(null,{status:503}):Response.json({intent:rows[0].intent})
   })
   const original={AI_MMO_V3_EXECUTIVE_URL:'https://api.openagi.sh/wow'}
   for(const env of [original,{AI_MMO_V3_EXECUTIVE_URL:'https://fixture.invalid'},original])
     assert.equal((await createExecutiveRouter(env).decide(ctx)).source,env===original?'http_executive':'local_v3')
+  assert.deepEqual(bodies.map(body=>JSON.parse(body)),[c,c,c])
   assert.deepEqual(urls,['https://api.openagi.sh/wow/v3/decide','https://fixture.invalid/v3/decide','https://api.openagi.sh/wow/v3/decide'])
+})
+
+test('malformed actions count as invalid and stay in the paired denominator',()=>{
+  const subset=suite.filter(c=>c.seed===1 && c.goal!=='queue')
+  const changes={
+    combat:{kind:'set_posture',solo:99,group:0,pvp:0,profession:0,social:0,econ_profile:0},
+    dungeon:{is_raid:0},market:{bias_pct:.5}
+  }
+  const captures=subset.flatMap(c=>rows.filter(r=>r.hash===c.hash).map(r=>
+    r.arm===arms[0]?r:{...r,intent:{...r.intent,...changes[c.goal]}}))
+  const result=evaluate({pins,rows:captures},subset)
+  assert.equal(result.paired,3)
+  assert.equal(result.arms[arms[1]].invalid,3)
+  assert.equal(result.arms[arms[1]].completed,0)
+  assert.equal(result.arms[arms[1]].hits,0)
+})
+
+test('Deadmines requires finder activity, not map ID, and a non-raid launch',()=>{
+  const dungeon=suite.find(c=>c.goal==='dungeon')
+  const [listed]=dungeon.request.body.eligible_dungeons
+  assert.deepEqual(listed,{activity:204544,map:36,size:5,min_lvl:17,max_lvl:26,name:'Deadmines'})
+  for(const [change,hits] of [[{},1],[{is_raid:false},1],[{activity:listed.map},0],[{is_raid:null},0],[{is_raid:true},0]]){
+    const captures=rows.filter(r=>r.hash===dungeon.hash).map(r=>({...r,intent:{...r.intent,...change}}))
+    const result=evaluate({pins,rows:captures},[dungeon])
+    assert.equal(result.paired,1)
+    assert.equal(result.arms[arms[1]].hits,hits)
+    assert.equal(result.arms[arms[1]].invalid,1-hits)
+  }
+})
+
+test('latency percentiles and whole-seed bootstrap with unequal seed effects',()=>{
+  const captures=rows.map((r,i)=>({...r,ms:10*(1+Math.floor(i/2)),
+    intent:i>=8?rows[0].intent:i===0?{kind:'set_posture',reason:'fixture',solo:10,group:0,pvp:0,profession:0,social:0,econ_profile:0}:r.intent}))
+  const result=evaluate({pins,rows:captures},suite)
+  assert.equal(result.arms[arms[1]].p50Ms,40)
+  assert.equal(result.arms[arms[1]].p95Ms,80)
+  assert.deepEqual(result.comparison,{hitRateDelta:.5,seedBootstrap95:[0,1]})
 })

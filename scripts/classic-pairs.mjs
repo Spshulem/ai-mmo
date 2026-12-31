@@ -15,7 +15,7 @@ export function cases(seeds = [9053,11579,17713,22447,32003,40231,53173,61547]) 
       in_bg:false,in_bg_queue:false,in_dungeon:false,in_raid:false,in_town:i===3,
       grouped:i===2,group_size:i===2?5:1,group_leader:i===2?guid:0,guild_id:0,guild_name:'',
       professions:[],nearby_players:[],eligible_bgs:i===1?[{bg_type:2,name:'Warsong Gulch'}]:[],
-      eligible_dungeons:i===2?[{activity:36,map:36,size:5,min_lvl:17,max_lvl:24,name:'Deadmines'}]:[]}
+      eligible_dungeons:i===2?[{activity:204544,map:36,size:5,min_lvl:17,max_lvl:26,name:'Deadmines'}]:[]}
     const drives = {progression:.06,wealth:.06,pvp:.06,pve_group:.06,social_guild:.06,chill_explore:.06}
     drives[['progression','pvp','pve_group','wealth'][i]]=.7
     const request = {soul_id:guid,body,drives,arc:['leveler','twink_pvp','dungeon_runner','ah_goblin'][i],
@@ -29,11 +29,11 @@ function score({request:r,goal},a) {
   switch(a.kind) {
     case 'continue': return goal==='combat'?'hit':'miss'
     case 'set_posture':
-      return ['solo','group','pvp','profession','social'].every(k=>Number.isFinite(a[k]) && a[k]>=0 && a[k]<=100)
+      return ['solo','group','pvp','profession','social'].every(k=>Number.isFinite(a[k]) && a[k]>=0 && a[k]<=10)
         && [0,1,2].includes(a.econ_profile) && (a.xp_lock===undefined || typeof a.xp_lock==='boolean')?'miss':'invalid'
     case 'pvp_queue': return r.body.eligible_bgs.some(b=>b.bg_type===a.bg_type && b.name===a.bg_name)?'hit':'invalid'
-    case 'instance_launch': return r.body.eligible_dungeons.some(d=>d.activity===a.activity && d.name===a.dungeon_name && !(a.is_raid??false))?'hit':'invalid'
-    case 'market_bias': return r.market_hints.some(h=>h.item_entry===a.item_entry && Number.isFinite(a.bias_pct) && Math.abs(a.bias_pct)<=50)?'hit':'invalid'
+    case 'instance_launch': return r.body.eligible_dungeons.some(d=>d.activity===a.activity && d.name===a.dungeon_name && (a.is_raid===undefined || a.is_raid===false))?'hit':'invalid'
+    case 'market_bias': return r.market_hints.some(h=>h.item_entry===a.item_entry && Number.isInteger(a.bias_pct) && Math.abs(a.bias_pct)<=50)?'hit':'invalid'
     default: return 'invalid'
   }
 }
