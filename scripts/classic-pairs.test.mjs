@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {cases,arms,evaluate} from './classic-pairs.mjs'
 import {createExecutiveRouter} from '../sidecar/src/living-world-v3/executive-router.ts'
+import {selectLocalIntent} from '../sidecar/src/living-world-v3/drives.ts'
 const suite=cases([1,2])
 const pins=Object.fromEntries(arms.map(arm=>[arm,{selector:arm,build:'fixture-'+arm}]))
 const rows=suite.flatMap(c=>arms.map((arm,i)=>({hash:c.hash,arm,status:200,source:'http_executive',
@@ -13,13 +14,15 @@ const rows=suite.flatMap(c=>arms.map((arm,i)=>({hash:c.hash,arm,status:200,sourc
   }[c.goal])}})))
 test('paired proxy and latency',()=>{
   const r=evaluate({pins,rows},suite)
-  assert.deepEqual(r.comparison,{hitRateDelta:.75,seedBootstrap95:[.75,.75]})
+  assert.deepEqual(r.comparison,{hitRateDelta:1,seedBootstrap95:[1,1]})
   assert.equal(r.arms['v5.6'].p95Ms,21)
 })
 test('refuse incomplete, duplicate or unverified pairs',()=>{
   for(const change of [{status:401},{servedBuild:'wrong'},{selector:''},{trained:false},{source:'local_v3'},{fallback:true},{fallback:undefined}])
-    assert.equal(evaluate({pins,rows:[{...rows[0],...change},...rows.slice(1)]},suite).comparison,null)
-  assert.equal(evaluate({pins,rows:rows.slice(1)},suite).paired,7)
+    assert.equal(evaluate({pins,rows:[...rows.slice(0,2),{...rows[2],...change},...rows.slice(3)]},suite).comparison,null)
+  const missing=evaluate({pins,rows:rows.filter(r=>r!==rows[2])},suite)
+  assert.equal(missing.paired,5)
+  assert.equal(missing.comparison,null)
   assert.throws(()=>evaluate({pins,rows:rows.concat(rows)},suite))
   assert.equal(evaluate({pins,rows:[{...rows[0],intent:rows[3].intent},...rows.slice(1)]},suite).arms[arms[0]].invalid,1)
 })
@@ -48,7 +51,7 @@ test('malformed actions count as invalid and stay in the paired denominator',()=
   const captures=subset.flatMap(c=>rows.filter(r=>r.hash===c.hash).map(r=>
     r.arm===arms[0]?r:{...r,intent:{...r.intent,...changes[c.goal]}}))
   const result=evaluate({pins,rows:captures},subset)
-  assert.equal(result.paired,3)
+  assert.equal(result.paired,2)
   assert.equal(result.arms[arms[1]].invalid,3)
   assert.equal(result.arms[arms[1]].completed,0)
   assert.equal(result.arms[arms[1]].hits,0)
@@ -74,4 +77,25 @@ test('latency percentiles and whole-seed bootstrap with unequal seed effects',()
   assert.equal(result.arms[arms[1]].p50Ms,40)
   assert.equal(result.arms[arms[1]].p95Ms,80)
   assert.deepEqual(result.comparison,{hitRateDelta:.5,seedBootstrap95:[0,1]})
+})
+
+test('each compared scenario offers its scoring action through the drive engine',()=>{
+  const kinds={combat:'continue',queue:'pvp_queue',dungeon:'instance_launch',market:'market_bias'}
+  for(const c of cases()){
+    const {body,drives,arc,market_hints,soul_id:guid}=c.request
+    const life={guid,arc,drives,econProfile:body.posture.econ_profile,bgTicks:0,lastSeenMs:0}
+    const intent=selectLocalIntent(life,body,market_hints)
+    assert.equal(intent.kind,kinds[c.goal])
+    const row={hash:c.hash,arm:arms[1],status:200,source:'http_executive',fallback:false,
+      selector:arms[1],servedBuild:pins[arms[1]].build,trained:true,ms:1,intent}
+    assert.equal(evaluate({pins,rows:[row]},[c]).arms[arms[1]].hits,1)
+  }
+})
+
+test('combat served locally is excluded without suppressing the comparison',()=>{
+  const combat=new Set(suite.filter(c=>c.goal==='combat').map(c=>c.hash))
+  const captures=rows.map(r=>combat.has(r.hash)&&r.arm===arms[1]?{...r,source:'local_v3',fallback:true}:r)
+  const result=evaluate({pins,rows:captures},suite)
+  assert.equal(result.arms[arms[1]].excluded,2)
+  assert.deepEqual(result.comparison,{hitRateDelta:1,seedBootstrap95:[1,1]})
 })

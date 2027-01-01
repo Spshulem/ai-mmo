@@ -9,17 +9,20 @@ export const digest = request => createHash('sha256').update(JSON.stringify(requ
 export function cases(seeds = [9053,11579,17713,22447,32003,40231,53173,61547]) {
   return seeds.flatMap(seed => ['combat','queue','dungeon','market'].map((goal,i) => {
     const guid = seed*10+i
-    const body = {guid,name:'Eval'+guid,level:19,xp:0,xp_next:21300,xp_locked:false,
+    const drives = {progression:.06,wealth:.06,pvp:.06,pve_group:.06,social_guild:.06,chill_explore:.06}
+    drives[['progression','pvp','pve_group','wealth'][i]]=.7
+    const body = {guid,name:'Eval'+guid,level:19,xp:0,xp_next:21300,xp_locked:i===1,
       class_id:1,race_id:1,gold_copper:seed,bag_free:seed%12,map:0,zone:40,area:40,
       x:-10500+seed%100,y:1100,z:40,alive:true,in_combat:i===0,hp_pct:i===0?10+seed%20:100,
       in_bg:false,in_bg_queue:false,in_dungeon:false,in_raid:false,in_town:i===3,
-      grouped:i===2,group_size:i===2?5:1,group_leader:i===2?guid:0,guild_id:0,guild_name:'',
+      // Posture already matches drives, so the drive engine proposes the goal action, not a realignment.
+      posture:{solo:drives.progression,group:drives.pve_group,pvp:drives.pvp,profession:drives.wealth,
+        social:drives.social_guild+drives.chill_explore,econ_profile:i===3?2:0},
+      grouped:false,group_size:1,group_leader:0,guild_id:0,guild_name:'',
       professions:[],nearby_players:[],eligible_bgs:i===1?[{bg_type:2,name:'Warsong Gulch'}]:[],
       eligible_dungeons:i===2?[{activity:204544,map:36,size:5,min_lvl:17,max_lvl:26,name:'Deadmines'}]:[]}
-    const drives = {progression:.06,wealth:.06,pvp:.06,pve_group:.06,social_guild:.06,chill_explore:.06}
-    drives[['progression','pvp','pve_group','wealth'][i]]=.7
     const request = {soul_id:guid,body,drives,arc:['leveler','twink_pvp','dungeon_runner','ah_goblin'][i],
-      market_hints:i===3?[{item_entry:2589,bias_pct:0,listings:seed%50+1,min_unit:10}]:[]}
+      market_hints:i===3?[{item_entry:2589,bias_pct:seed%2?6+seed%20:-6-seed%20,listings:seed%50+1,min_unit:10}]:[]}
     return {seed,goal,request,hash:digest(request)}
   }))
 }
@@ -50,6 +53,8 @@ export function evaluate({pins,rows}, suite=cases()) {
   }
   const stats=arms.map(()=>({excluded:0,invalid:0,completed:0,hits:0,times:[]}))
   const clusters=new Map()
+  // The opt-in v5.6 adapter never consults the model in combat, so combat is reported but not compared.
+  const comparable=suite.filter(c=>c.goal!=='combat').length
   let paired=0
   for(const c of suite) {
     const scores=arms.map((arm,i)=>{
@@ -67,16 +72,16 @@ export function evaluate({pins,rows}, suite=cases()) {
       if(outcome==='hit') s.hits++
       return Number(outcome==='hit')
     })
-    if(scores.includes(null)) continue
+    if(c.goal==='combat' || scores.includes(null)) continue
     paired++
     clusters.set(c.seed,(clusters.get(c.seed)??0)+scores[1]-scores[0])
   }
-  const result={attemptsPerArm:suite.length,paired,arms:Object.fromEntries(stats.map(({times,...s},i)=>{
+  const result={attemptsPerArm:suite.length,comparable,paired,arms:Object.fromEntries(stats.map(({times,...s},i)=>{
     times.sort((a,b)=>a-b)
     const q=p=>times[Math.ceil(times.length*p)-1]??null
     return [arms[i],{...s,p50Ms:q(.5),p95Ms:q(.95)}]
   })),comparison:null}
-  if(paired===suite.length && clusters.size>=2) {
+  if(paired===comparable && clusters.size>=2) {
     const sums=[...clusters.values()]
     const delta=sums.reduce((a,b)=>a+b,0)/paired
     let state=773
