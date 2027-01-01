@@ -47,6 +47,7 @@ import { dungeonPreparationController } from "../dungeon-preparation.ts";
 import { dungeonEncounterController } from "../dungeon-encounter.ts";
 import { dungeonLootController } from "../dungeon-loot.ts";
 import { livingWorldV3Controller } from "./living-world-v3.ts";
+import { livingWorldChatController } from "./living-world-chat.ts";
 
 export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRuntime {
   const runtime = new AdapterRuntime(options);
@@ -90,5 +91,6 @@ export function createAdapterRuntime(options: RuntimeOptions = {}): AdapterRunti
     .register(dungeonPreparationController)
     .register(dungeonEncounterController)
     .register(dungeonLootController)
-    .register(livingWorldV3Controller);
+    .register(livingWorldV3Controller)
+    .register(livingWorldChatController);
 }
