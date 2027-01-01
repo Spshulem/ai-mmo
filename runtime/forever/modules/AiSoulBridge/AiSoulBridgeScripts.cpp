@@ -18,6 +18,9 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+#include "Bot/ChannelChat.h"
+#endif
 
 namespace
 {
@@ -82,11 +85,27 @@ public:
         AiSoul::Adapter::Instance().OnPartyChat(player, msg, group, type);
     }
 
-    // Before Channel::Say, as mod-ale's channel chat event 22 (bot_alive_chat.lua: General only).
+    // Forward human lines in General (1), Trade (2), and LookingForGroup to the sidecar.
     void OnChat(Player* player, uint32 /*type*/, uint32 /*lang*/, std::string& msg, Channel* channel) override
     {
-        if (channel && channel->GetChannelId() == 1)
+        if (!channel)
+            return;
+        uint32 const chId = channel->GetChannelId();
+        if (chId == 1)
             AiSoul::Adapter::Instance().OnGeneralChat(player, msg);
+        else if (chId == 2)
+            AiSoul::Adapter::Instance().OnPublicChannelChat(player, "trade", msg);
+        else
+        {
+#ifdef AI_SOUL_BRIDGE_WITH_PLAYERBOT_V2
+            uint32 const lfgId = Playerbot::V2::ChannelChat::LfgChannelId();
+            if (lfgId != 0 && chId == lfgId)
+                AiSoul::Adapter::Instance().OnPublicChannelChat(player, "lfg", msg);
+#else
+            if (chId == 26)
+                AiSoul::Adapter::Instance().OnPublicChannelChat(player, "lfg", msg);
+#endif
+        }
     }
 
     void OnDuelRequest(Player* target, Player* challenger) override

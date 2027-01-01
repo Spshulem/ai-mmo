@@ -94,6 +94,8 @@ public:
     void OnPartyChat(Player* player, std::string const& text, Group const* group, std::uint32_t chatType);
     // A human's line in General (channel id 1), with scope and audience (map thread).
     void OnGeneralChat(Player* player, std::string const& text);
+    // A human's line in Trade (2) or LookingForGroup (channelName = "trade" | "lfg").
+    void OnPublicChannelChat(Player* player, char const* channelName, std::string const& text);
     // duel.event: requested | started | ended (map thread).
     void OnDuel(char const* phase, Player* challenger, Player* target, char const* endType);
     // ".shop ..." / ".econ ..." from the command script (world thread).

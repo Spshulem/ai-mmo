@@ -1,0 +1,207 @@
+--- a/src/modules/PlayerbotV2/Bot/Dungeon/Scripts/ZulGurubScript.cpp
++++ b/src/modules/PlayerbotV2/Bot/Dungeon/Scripts/ZulGurubScript.cpp
+@@ -7,6 +7,7 @@
+ //   src/server/scripts/EasternKingdoms/ZulGurub/boss_*.cpp
+ 
+ #include "../DungeonScript.h"
++#include "../../Raid/RaidAdvice.h"
+ 
+ namespace Playerbot {
+ 
+@@ -15,43 +16,30 @@
+ class ZulGurubScript final : public DungeonScript
+ {
+ public:
+-    uint32_t  map_id() const override { return 859; }
++    uint32_t  map_id() const override { return 309; }
+     char const* name() const override { return "zul_gurub"; }
+ 
+     DungeonAdvice get_advice(BotSnapshotView const& /*s*/) const override
+     {
+         DungeonAdvice a;
+-        a.high_priority_kill_entries = {
+-            52456,  // Crazed Cat (Kilnara)
+-            52589,  // Spirit of Hakkar (Jin'do)
+-        };
+         a.mandatory_interrupt_spells = {
+-            // Bloodlord Mandokir
+-            96717,  // Summon Ohgan
+-            96724,  // Reanimate Ohgan
+-            96682,  // Decapitate
+-            96776,  // Bloodletting
+-            96740,  // Devastating Slam
+-            96721,  // Ohgan Orders
+-        };
+-        a.cc_priority_entries = {
+-        };
+-        a.dangerous_auras = {
+-            // Mandokir
+-            96480,  // Bloodlord Aura
+-            96800,  // Frenzy
+-            96662,  // Level Up
+-            96777,  // Bloodletting Damage
+-            97385,  // Devastating Slam Damage
++            23954,  // High Priestess Jeklik: Great Heal
++            24208,  // Zealot Lor'Khan: Great Heal
+         };
+-        // Boss progression — Cata-rework ZG has 4 encounters
+-        // (the classic 40-man ZG had more, but the 5-man heroic uses these).
++        // Classic ZG 20-man boss progression (synchronized with RaidEncounterData_ZG.cpp).
+         a.bosses = {
+-            52059,  // High Priestess Kilnara
+-            52151,  // Bloodlord Mandokir
+-            52148,  // Jin'do the Godbreaker
+-            52053,  // Hakkar the Soulflayer (final)
++            14517,  // High Priestess Jeklik
++            14507,  // High Priest Venoxis
++            14510,  // High Priestess Mar'li
++            14509,  // High Priest Thekal
++            14515,  // High Priestess Arlokk
++            11382,  // Bloodlord Mandokir
++            15114,  // Gahz'ranka
++            11380,  // Jin'do the Hexxer
++            14834,  // Hakkar the Soulflayer (final)
+         };
++        // Kill order and boss list from the raid rules (Bot/Raid); the raid brain owns the mechanics here.
++        Raid::ApplyRaidAdvice(map_id(), a);
+         return a;
+     }
+ };
+--- a/src/modules/PlayerbotV2/Bot/Dungeon/Scripts/RuinsOfAhnQirajScript.cpp
++++ b/src/modules/PlayerbotV2/Bot/Dungeon/Scripts/RuinsOfAhnQirajScript.cpp
+@@ -6,6 +6,7 @@
+ //   src/server/scripts/Kalimdor/RuinsOfAhnQiraj/boss_*.cpp
+ 
+ #include "../DungeonScript.h"
++#include "../../Raid/RaidAdvice.h"
+ 
+ namespace Playerbot {
+ 
+@@ -81,6 +82,8 @@
+             15369,  // Ayamiss the Hunter
+             15339,  // Ossirian the Unscarred (final)
+         };
++        // Kill order and boss list from the raid rules (Bot/Raid); the raid brain owns the mechanics here.
++        Raid::ApplyRaidAdvice(map_id(), a);
+         return a;
+     }
+ };
+--- a/src/modules/PlayerbotV2/Bot/Raid/RaidBrain.cpp
++++ b/src/modules/PlayerbotV2/Bot/Raid/RaidBrain.cpp
+@@ -3835,18 +3835,18 @@
+         if (map)
+         {
+             uint32_t onMap = 0;
+-            bool humanDead = false;
++            bool anyDead = false;
+             for (MapReference const& ref : map->GetPlayers())
+                 if (Player* p = ref.GetSource(); p && p->GetGroup() && p->GetGroup()->GetGUID().GetCounter() == pl.groupLow)
+                 {
+                     if (p->IsAlive())
+                         ++onMap;
+-                    else if (!Services::Lifecycle().is_bot(p->GetGUID().GetCounter()))
+-                        humanDead = true;
++                    else
++                        anyDead = true;
+                 }
+             if (onMap)
+                 alive = onMap;
+-            else if (humanDead)
++            else if (anyDead)
+             {
+                 humanDeadNoneAlive = true;
+                 alive = 0;
+@@ -3965,7 +3965,7 @@
+     std::unordered_set<uint32_t> seen;
+     for (auto const& [guid, h] : ObjectAccessor::GetPlayers())
+     {
+-        if (!h || !h->IsInWorld() || h->IsAlive() || Services::Lifecycle().is_bot(h->GetGUID().GetCounter()))
++        if (!h || !h->IsInWorld() || h->IsAlive())
+             continue;
+         Map* map = h->GetMap();
+         InstanceMap* im = map ? map->ToInstanceMap() : nullptr;
+@@ -4327,6 +4327,7 @@
+         // chase or reset; either way combat drops.
+         {
+             uint32_t total = 0, alive = 0;
++            bool hasHuman = false;
+             bool humanDead = false;
+             for (GroupReference const& gref : b.group->GetMembers())
+             {
+@@ -4334,15 +4335,18 @@
+                 if (!gp || !gp->IsInWorld() || gp->GetMap() != b.ref->GetMap())
+                     continue;
+                 ++total;
++                bool const isHuman = !Services::Lifecycle().is_bot(gp->GetGUID().GetCounter());
++                if (isHuman)
++                    hasHuman = true;
+                 if (gp->IsAlive())
+                     ++alive;
+-                else if (!Services::Lifecycle().is_bot(gp->GetGUID().GetCounter()))
++                else if (isHuman)
+                     humanDead = true;
+             }
+             bool healersAlive = false;
+             for (Member const& m : plan.members)
+                 healersAlive = healersAlive || m.healer;
+-            if (total >= 10 && humanDead && (alive * 10 <= total * 3 || !healersAlive))
++            if (total >= 6 && (humanDead || !hasHuman) && (alive * 10 <= total * 3 || !healersAlive))
+             {
+                 auto const* entrance = sObjectMgr->GetMapEntranceTrigger(b.mapId);
+                 static std::unordered_map<uint64_t, uint32_t> lastWipeLog;
+--- a/src/modules/PlayerbotV2/Bot/Raid/BossWarnings.cpp
++++ b/src/modules/PlayerbotV2/Bot/Raid/BossWarnings.cpp
+@@ -30,6 +30,28 @@
+         std::unordered_map<uint32_t, std::vector<BossWarning>> m;
+         for (BossWarning const& w : MoltenCoreBossWarnings())
+             m[w.boss].push_back(w);
++        static BossWarning const kClassicExtra[] = {
++            // Onyxia (map 249)
++            { 10184, 18435, "Flame Breath - stay out of front cone!",                  true,      0,     0,    0, 0 },
++            { 10184, 22686, "Bellowing Roar - fear! Tremor Totem / Fear Ward",         false, 15000, 25000, 4000, 22686 },
++            // Zul'Gurub (map 309)
++            { 14517, 23954, "Great Heal - interrupt Jeklik!",                          true,      0,     0,    0, 0 },
++            { 14507, 23979, "Holy Wrath - spread out!",                                false, 15000, 15000, 3000, 0 },
++            { 11382, 24314, "Threatening Gaze - stop attacking and casting!",          false, 15000, 20000, 3000, 24314, "is watched by Mandokir - stop all actions!" },
++            { 14834, 24328, "Corrupted Blood - move away from the raid!",              false, 15000, 15000, 3000, 24328, "has Corrupted Blood - spread out!" },
++            { 14834, 24322, "Blood Siphon incoming!",                                  false, 90000, 90000, 8000, 0 },
++            // Ruins of Ahn'Qiraj (map 509)
++            { 15348, 25646, "Mortal Wound - tank swap at 5 stacks!",                   false, 10000, 10000, 2000, 25646 },
++            { 15339, 25176, "Ossirian enrages - click a crystal!",                     false, 45000, 45000, 5000, 25176 },
++            // Blackwing Lair (map 469)
++            { 13020, 18173, "Burning Adrenaline - move out before blast!",             false, 15000, 15000, 3000, 18173, "has Burning Adrenaline - run away from the raid!" },
++            { 11983, 22539, "Shadowflame - face dragon away from raid!",               true,      0,     0,    0, 0 },
++            { 11983, 23339, "Wing Buffet - off-tank taunt swap!",                      true,      0,     0,    0, 0 },
++            { 11583, 22686, "Bellowing Roar - fear! Tremor Totem / Fear Ward",         false, 25000, 30000, 4000, 22686 },
++            { 11583, 22539, "Shadowflame - keep Onyx Scale Cloak on!",                 true,      0,     0,    0, 0 },
++        };
++        for (BossWarning const& w : kClassicExtra)
++            m[w.boss].push_back(w);
+         return m;
+     }();
+     static std::vector<BossWarning> const none;
+--- a/src/modules/PlayerbotV2/DungeonFinder.cpp
++++ b/src/modules/PlayerbotV2/DungeonFinder.cpp
+@@ -450,8 +450,9 @@
+     }
+     if (!needRunTick)
+         return;
+-    // Living World v3: reap finished or timed-out (20 min) autonomous bot dungeon runs.
+-    constexpr uint32 kBotRunMaxMs = 25u * 60u * IN_MILLISECONDS;
++    // Living World v3: reap timed-out autonomous bot dungeon (25 min) and raid (45 min) runs.
++    constexpr uint32 kBotDungeonMaxMs = 25u * 60u * IN_MILLISECONDS;
++    constexpr uint32 kBotRaidMaxMs = 45u * 60u * IN_MILLISECONDS;
+     for (auto bit = g_botRuns.begin(); bit != g_botRuns.end();)
+     {
+         Player* leader = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(bit->first));
+@@ -467,7 +468,9 @@
+             bit = g_botRuns.erase(bit);
+             continue;
+         }
+-        if (inTarget && elapsed >= kBotRunMaxMs && !leader->IsInCombat() && leader->IsAlive())
++        bool const isRaidMap = leader->GetMap() && leader->GetMap()->IsRaid();
++        uint32 const runMaxMs = isRaidMap ? kBotRaidMaxMs : kBotDungeonMaxMs;
++        if (inTarget && elapsed >= runMaxMs && !leader->IsInCombat() && leader->IsAlive())
+         {
+             std::string leaveMsg;
+             DungeonFinderLeave(leader, leaveMsg);

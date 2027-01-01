@@ -179,7 +179,12 @@ export class AuctionLedger {
     this.liveDepthByItem = next;
   }
 
-  private async ingestListings(db: AuctionSqlExecutor, lives: Map<number, SoulLifeV3>, sinceAhId: number): Promise<void> {
+  private async ingestListings(
+    db: AuctionSqlExecutor,
+    lives: Map<number, SoulLifeV3>,
+    sinceAhId: number,
+    onNewListing?: (listing: TrackedAuctionListing) => void,
+  ): Promise<void> {
     const [rows] = await db.query(
       `SELECT ah.id, ah.auctionHouseId, ah.owner, ah.buyoutOrUnitPrice, ah.deposit,
               ah.startTime, ah.endTime, ii.itemEntry, ii.count, c.level, c.class AS classId
@@ -218,10 +223,15 @@ export class AuctionLedger {
         sellerClassId: life?.classId ?? Number(r.classId ?? 1),
       };
       this.indexListing(rec);
+      if (onNewListing) onNewListing(rec);
     }
   }
 
-  async poll(lives: Map<number, SoulLifeV3>, router: ExecutiveRouter): Promise<number> {
+  async poll(
+    lives: Map<number, SoulLifeV3>,
+    router: ExecutiveRouter,
+    onNewListing?: (listing: TrackedAuctionListing) => void,
+  ): Promise<number> {
     if (this.inFlight) return 0;
     this.inFlight = true;
     try {
@@ -241,7 +251,7 @@ export class AuctionLedger {
         return 0;
       }
 
-      await this.ingestListings(db, lives, this.lastAhId);
+      await this.ingestListings(db, lives, this.lastAhId, onNewListing);
 
       const [mailRows] = await db.query(
         `SELECT m.id, m.receiver, m.subject, m.body, m.money, m.deliver_time,

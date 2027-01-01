@@ -1,0 +1,226 @@
+--- a/src/modules/PlayerbotV2/Fleet/StrangerBoard.h
++++ b/src/modules/PlayerbotV2/Fleet/StrangerBoard.h
+@@ -18,7 +18,7 @@
+ namespace Playerbot::V2::Strangers
+ {
+ 
+-enum BuffBit : std::uint8_t { kFortitude = 1, kIntellect = 2, kMark = 4 };
++enum BuffBit : std::uint8_t { kFortitude = 1, kIntellect = 2, kMark = 4, kBlessing = 8 };
+ 
+ struct Stranger
+ {
+@@ -43,16 +43,17 @@
+ 
+ enum class Kind : std::uint8_t { Buff, Help, Rez, Heal };   // two bits of the cooldown key
+ 
+-// A stranger this bot may help: same map and faction, not in the bot's group, within `range` yards.
+-inline bool Reachable(Stranger const& p, std::uint32_t map, bool alliance, std::uint64_t bot_group, float bx, float by, float range)
++// A stranger this bot may help: same map and faction, not itself or in the bot's group, within `range` yards.
++inline bool Reachable(Stranger const& p, std::uint32_t map, bool alliance, std::uint64_t bot_group, float bx, float by, float range,
++                      std::uint64_t bot_guid = 0)
+ {
+-    return p.map == map && p.alliance == alliance && !(bot_group && p.group == bot_group)
++    return p.map == map && p.alliance == alliance && !(bot_guid && p.guid == bot_guid) && !(bot_group && p.group == bot_group)
+         && std::hypot(p.x - bx, p.y - by) <= range;
+ }
+ 
+ // Who to buff: alive, out of a fight, missing the bot's buff `bit` (Intellect only for a mana user), nearest first.
+ inline Stranger const* PickBuffTarget(std::vector<Stranger> const& list, std::uint32_t map, bool alliance, std::uint64_t bot_group,
+-                                      float bx, float by, float range, std::uint8_t bit)
++                                      float bx, float by, float range, std::uint8_t bit, std::uint64_t bot_guid = 0)
+ {
+     Stranger const* best = nullptr;
+     float best_d = range + 1.f;
+@@ -60,7 +61,7 @@
+     {
+         if (!p.alive || p.ghost || p.attacker || (p.buffs & bit)) continue;
+         if (bit == kIntellect && !p.has_mana) continue;
+-        if (!Reachable(p, map, alliance, bot_group, bx, by, range)) continue;
++        if (!Reachable(p, map, alliance, bot_group, bx, by, range, bot_guid)) continue;
+         float const d = std::hypot(p.x - bx, p.y - by);
+         if (d < best_d) { best_d = d; best = &p; }
+     }
+@@ -69,14 +70,15 @@
+ 
+ // Who to help: alive, at or under `hp_pct` and fighting a creature the bot can take on (no more than `level_over` above it).
+ inline Stranger const* PickHelpTarget(std::vector<Stranger> const& list, std::uint32_t map, bool alliance, std::uint64_t bot_group,
+-                                      float bx, float by, float range, std::uint8_t hp_pct, std::uint8_t bot_level, std::uint8_t level_over)
++                                      float bx, float by, float range, std::uint8_t hp_pct, std::uint8_t bot_level, std::uint8_t level_over,
++                                      std::uint64_t bot_guid = 0)
+ {
+     Stranger const* best = nullptr;
+     for (Stranger const& p : list)
+     {
+         if (!p.alive || !p.attacker || p.hp_pct > hp_pct) continue;
+         if (p.attacker_level > bot_level + level_over) continue;
+-        if (!Reachable(p, map, alliance, bot_group, bx, by, range)) continue;
++        if (!Reachable(p, map, alliance, bot_group, bx, by, range, bot_guid)) continue;
+         if (!best || p.hp_pct < best->hp_pct) best = &p;
+     }
+     return best;
+@@ -85,13 +87,13 @@
+ // Who to heal: alive, at or under `hp_pct` health, not in a fight with a player or a duel, and not flagged for PvP unless the bot
+ // already is (healing a flagged player flags the healer). A fight with a mob is fine: that is when a heal helps most. Lowest first.
+ inline Stranger const* PickHealTarget(std::vector<Stranger> const& list, std::uint32_t map, bool alliance, std::uint64_t bot_group,
+-                                      float bx, float by, float range, std::uint8_t hp_pct, bool bot_pvp)
++                                      float bx, float by, float range, std::uint8_t hp_pct, bool bot_pvp, std::uint64_t bot_guid = 0)
+ {
+     Stranger const* best = nullptr;
+     for (Stranger const& p : list)
+     {
+         if (!p.alive || p.ghost || p.hp_pct > hp_pct || p.pvp_fight || (p.pvp_flagged && !bot_pvp)) continue;
+-        if (!Reachable(p, map, alliance, bot_group, bx, by, range)) continue;
++        if (!Reachable(p, map, alliance, bot_group, bx, by, range, bot_guid)) continue;
+         if (!best || p.hp_pct < best->hp_pct) best = &p;
+     }
+     return best;
+@@ -99,10 +101,10 @@
+ 
+ // Who to resurrect: dead and not released.
+ inline Stranger const* PickRezTarget(std::vector<Stranger> const& list, std::uint32_t map, bool alliance, std::uint64_t bot_group,
+-                                     float bx, float by, float range)
++                                     float bx, float by, float range, std::uint64_t bot_guid = 0)
+ {
+     for (Stranger const& p : list)
+-        if (!p.alive && !p.ghost && Reachable(p, map, alliance, bot_group, bx, by, range))
++        if (!p.alive && !p.ghost && Reachable(p, map, alliance, bot_group, bx, by, range, bot_guid))
+             return &p;
+     return nullptr;
+ }
+--- a/src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp
++++ b/src/modules/PlayerbotV2/Fleet/WorldBotSpawner.cpp
+@@ -499,14 +499,9 @@
+     }
+     auto& lifecycle = Services::Lifecycle();
+     std::vector<V2::Strangers::Stranger> list;
+-    for (auto const& kv : ::World::instance()->GetAllSessions())
++    std::vector<Player*> openWorldBots;
++    auto pushStranger = [&](Player* p)
+     {
+-        WorldSession* session = kv.second;
+-        if (!session) continue;
+-        Player* p = session->GetPlayer();
+-        if (!p || !p->IsInWorld() || p->IsBeingTeleported() || lifecycle.is_bot(p->GetGUID().GetCounter())) continue;
+-        Map const* m = p->GetMap();
+-        if (!m || m->Instanceable() || p->InBattleground()) continue;
+         V2::Strangers::Stranger st;
+         st.guid = p->GetGUID().GetCounter();
+         st.group = p->GetGroup() ? p->GetGroup()->GetGUID().GetCounter() : 0;
+@@ -528,6 +523,10 @@
+             if (::Playerbot::SpellFamily::Same(spell, 1243) || ::Playerbot::SpellFamily::Same(spell, 21562)) st.buffs |= V2::Strangers::kFortitude;
+             else if (::Playerbot::SpellFamily::Same(spell, 1459) || ::Playerbot::SpellFamily::Same(spell, 23028)) st.buffs |= V2::Strangers::kIntellect;
+             else if (::Playerbot::SpellFamily::Same(spell, 1126) || ::Playerbot::SpellFamily::Same(spell, 21849)) st.buffs |= V2::Strangers::kMark;
++            else if (::Playerbot::SpellFamily::Same(spell, 19740) || ::Playerbot::SpellFamily::Same(spell, 19742)
++                     || ::Playerbot::SpellFamily::Same(spell, 20217) || ::Playerbot::SpellFamily::Same(spell, 25782)
++                     || ::Playerbot::SpellFamily::Same(spell, 25894) || ::Playerbot::SpellFamily::Same(spell, 25898))
++                st.buffs |= V2::Strangers::kBlessing;
+         }
+         for (Unit* a : p->getAttackers())
+             if (a && a->IsAlive() && a->IsCharmedOwnedByPlayerOrPlayer())
+@@ -541,7 +540,32 @@
+                 break;
+             }
+         list.push_back(st);
++    };
++    for (auto const& kv : ::World::instance()->GetAllSessions())
++    {
++        WorldSession* session = kv.second;
++        if (!session) continue;
++        Player* p = session->GetPlayer();
++        if (!p || !p->IsInWorld() || p->IsBeingTeleported()) continue;
++        Map const* m = p->GetMap();
++        if (!m || m->Instanceable() || p->InBattleground()) continue;
++        if (lifecycle.is_bot(p->GetGUID().GetCounter()))
++        {
++            openWorldBots.push_back(p);
++            continue;
++        }
++        pushStranger(p);
+     }
++    // Include a bounded rotating slice of open-world bots so passing casters/healers also drive-by buff,
++    // heal, assist, and rez fellow adventurers like real Classic WoW players.
++    constexpr size_t kBotStrangerSlice = 48;
++    static size_t botStrangerCursor = 0;
++    size_t const nBots = openWorldBots.size();
++    size_t const take = std::min(nBots, kBotStrangerSlice);
++    for (size_t i = 0; i < take; ++i)
++        pushStranger(openWorldBots[(botStrangerCursor + i) % nBots]);
++    if (nBots > 0)
++        botStrangerCursor = (botStrangerCursor + take) % nBots;
+     V2::Strangers::Board::Get().Publish(std::move(list));
+ }
+ 
+--- a/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
++++ b/src/modules/PlayerbotV2/Bot/ClassicUpkeep.cpp
+@@ -3241,9 +3241,12 @@
+         return 0;
+     struct Def { uint8 cls; uint32 base; uint8 bit; bool mana_only; };
+     static constexpr Def kDefs[] = {
+-        { CLASS_PRIEST, 1243, 1, false },   // Power Word: Fortitude
+-        { CLASS_MAGE,   1459, 2, true  },   // Arcane Intellect
+-        { CLASS_DRUID,  1126, 4, false },   // Mark of the Wild
++        { CLASS_PRIEST,  1243,  1, false },   // Power Word: Fortitude
++        { CLASS_MAGE,    1459,  2, true  },   // Arcane Intellect
++        { CLASS_DRUID,   1126,  4, false },   // Mark of the Wild
++        { CLASS_PALADIN, 20217, 8, false },   // Blessing of Kings
++        { CLASS_PALADIN, 19742, 8, true  },   // Blessing of Wisdom
++        { CLASS_PALADIN, 19740, 8, false },   // Blessing of Might
+     };
+     for (Def const& d : kDefs)
+     {
+--- a/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
++++ b/src/modules/PlayerbotV2/Bot/States/Rules/AmbientRules.cpp
+@@ -1414,7 +1414,7 @@
+     uint8 bit = 0;
+     spell = Classic::PickStrangerBuff(s, 0, true, bit);
+     if (!spell) return nullptr;
+-    V2::Strangers::Stranger const* t = V2::Strangers::PickBuffTarget(list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindBuffRange, bit);
++    V2::Strangers::Stranger const* t = V2::Strangers::PickBuffTarget(list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindBuffRange, bit, s.bot_id());
+     if (!t) return nullptr;
+     spell = Classic::PickStrangerBuff(s, t->buffs, t->has_mana, bit);
+     return spell ? t : nullptr;
+@@ -1471,7 +1471,7 @@
+     if (!pct) return nullptr;
+     float bx, by, bz; s.position(bx, by, bz);
+     return V2::Strangers::PickHealTarget(list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindHealRange,
+-                                         uint8(pct), s.is_pvp());
++                                         uint8(pct), s.is_pvp(), s.bot_id());
+ }
+ 
+ bool KindHealGate(BotSnapshotView const& s, BotAI&, GroupSnapshotView const&, uint32)
+@@ -1525,7 +1525,7 @@
+     if (!list || list->empty()) return false;
+     float bx, by, bz; s.position(bx, by, bz);
+     return V2::Strangers::PickHelpTarget(*list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindHelpRange,
+-                                         uint8(Services::Config().kindness_help_hp_pct()), uint8(s.level()), 3) != nullptr;
++                                         uint8(Services::Config().kindness_help_hp_pct()), uint8(s.level()), 3, s.bot_id()) != nullptr;
+ }
+ 
+ bool KindHelpFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, BotIntentEmitter& emit, uint32)
+@@ -1534,7 +1534,7 @@
+     if (!list) return false;
+     float bx, by, bz; s.position(bx, by, bz);
+     V2::Strangers::Stranger const* t = V2::Strangers::PickHelpTarget(*list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by,
+-        kKindHelpRange, uint8(Services::Config().kindness_help_hp_pct()), uint8(s.level()), 3);
++        kKindHelpRange, uint8(Services::Config().kindness_help_hp_pct()), uint8(s.level()), 3, s.bot_id());
+     if (!t) return false;
+     // The mob on him, as the bot sees it.
+     ObjectGuid const player = ObjectGuid::Create<HighGuid::Player>(t->guid);
+@@ -1559,7 +1559,7 @@
+     auto const list = V2::Strangers::Board::Get().Current();
+     if (!list || list->empty()) return false;
+     float bx, by, bz; s.position(bx, by, bz);
+-    return V2::Strangers::PickRezTarget(*list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindRezRange) != nullptr;
++    return V2::Strangers::PickRezTarget(*list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindRezRange, s.bot_id()) != nullptr;
+ }
+ 
+ bool KindRezFire(BotSnapshotView const& s, BotAI& ai, GroupSnapshotView const&, BotIntentEmitter& emit, uint32)
+@@ -1567,7 +1567,7 @@
+     auto const list = V2::Strangers::Board::Get().Current();
+     if (!list) return false;
+     float bx, by, bz; s.position(bx, by, bz);
+-    V2::Strangers::Stranger const* t = V2::Strangers::PickRezTarget(*list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindRezRange);
++    V2::Strangers::Stranger const* t = V2::Strangers::PickRezTarget(*list, s.map_id(), s.is_alliance(), s.group_guid().GetCounter(), bx, by, kKindRezRange, s.bot_id());
+     if (!t) return false;
+     auto& board = V2::Strangers::Board::Get();
+     if (!board.cooldowns.Take(t->guid, V2::Strangers::Kind::Rez, s.published_at_ms(), kKindRezCooldownMs)) return false;

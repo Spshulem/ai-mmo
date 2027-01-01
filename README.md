@@ -28,9 +28,11 @@ docker compose \
   up -d --build
 ```
 
-### What's Included in Living World v3 (`0001`–`0027`)
+### What's Included in Living World v3 (`0001`–`0029`)
 
-- **Autonomous Group Content:** AI rosters form tanks, healers, and DPS for 5-man Classic dungeons (Deadmines, Scarlet Monastery, Zul'Farrak, Sunken Temple, Dire Maul, UBRS) and 20-player Classic raids (Molten Core, Zul'Gurub, Onyxia's Lair), with orphan-instance cleanup (`0023`).
+- **Autonomous Group Content & Classic Raid Mechanics (`0019`–`0023`, `0028`):** AI rosters form tanks, healers, and DPS for 5-man Classic dungeons (Deadmines, Scarlet Monastery, Zul'Farrak, Sunken Temple, Dire Maul, UBRS) and 20-player Classic raids (Molten Core, Zul'Gurub, Ruins of Ahn'Qiraj, Onyxia's Lair, Blackwing Lair). `0028` wires Classic Zul'Gurub (`map 309`) & AQ20 (`map 509`) boss progression into `RaidBrain`, removes human-only gates on raid wipe retreat and abandoned-encounter reset so bot-only raids recover and re-pull cleanly, extends DBM-style boss warnings across Onyxia/ZG/AQ20/BWL, and gives raid runs a 45-minute window.
+- **Real-Player Chat & Chat-Driven Group Finding (`AI_MMO_LIVING_WORLD_CHAT`):** Bots recruit in General and LookingForGroup with grounded roster & role calls (`LFM SM Cath 3/5 need tank + healer`, `LFM ZG 14/20 need 2 healers + 4 dps`), reply and join via real `group.invite` (both bot-to-bot and human-to-bot when players reply `inv` / `lfg` / `lfm`), post throttled Trade announcements for real AH listings, and call out `/party` and `/raid` states (`oom drinking`, `ready`, `pulling`, `gz` on boss kills/dings, `mb run back` on wipes).
+- **Real-Player Open-World Behaviors (`0029`):** Passing Priest, Mage, Druid, and Paladin bots cast drive-by buffs (Fortitude, Arcane Intellect, Mark of the Wild, Blessings), heals, combat assists, and rezzes for both human players and fellow open-world adventurers.
 - **Live Battlegrounds & Twinks:** Active Warsong Gulch and Arathi Basin queues with bracket-capped matches (`0018`) and XP-locked twinks at 19/29/39/49.
 - **100% Player-Driven Auction House (`0021`, `0026`):** Zero fake vendor bot (`AuctionHouseBot.Seller.Enabled = 0`). Gatherers list harvested herbs, ore, cloth, and BoE gear during capital errands; buyers bid on upgrades; prices move with live scarcity and undercuts.
 - **M2 Obstacle Pathing Guard (`0027`):** Waist-height solid VMAP/M2 checks prevent straight-line terrain skims from clipping through fences, railings, and carts, routing cleanly via Detour `mmaps`.
