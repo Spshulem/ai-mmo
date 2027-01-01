@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 export const arms = ['wow-classic-v3.5','v5.6']
 export const digest = request => createHash('sha256').update(JSON.stringify(request)).digest('hex')
 export function cases(seeds = [9053,11579,17713,22447,32003,40231,53173,61547]) {
-  return seeds.flatMap(seed => ['combat','queue','dungeon','market'].map((goal,i) => {
+  return seeds.flatMap((seed,n) => ['combat','queue','dungeon','market'].map((goal,i) => {
     const guid = seed*10+i
     const drives = {progression:.06,wealth:.06,pvp:.06,pve_group:.06,social_guild:.06,chill_explore:.06}
     drives[['progression','pvp','pve_group','wealth'][i]]=.7
@@ -22,7 +22,7 @@ export function cases(seeds = [9053,11579,17713,22447,32003,40231,53173,61547]) 
       professions:[],nearby_players:[],eligible_bgs:i===1?[{bg_type:2,name:'Warsong Gulch'}]:[],
       eligible_dungeons:i===2?[{activity:204544,map:36,size:5,min_lvl:17,max_lvl:26,name:'Deadmines'}]:[]}
     const request = {soul_id:guid,body,drives,arc:['leveler','twink_pvp','dungeon_runner','ah_goblin'][i],
-      market_hints:i===3?[{item_entry:2589,bias_pct:seed%2?6+seed%20:-6-seed%20,listings:seed%50+1,min_unit:10}]:[]}
+      market_hints:i===3?[{item_entry:2589,bias_pct:(n%2?-1:1)*(6+seed%20),listings:seed%50+1,min_unit:10}]:[]}
     return {seed,goal,request,hash:digest(request)}
   }))
 }
@@ -36,7 +36,11 @@ function score({request:r,goal},a) {
         && [0,1,2].includes(a.econ_profile) && (a.xp_lock===undefined || typeof a.xp_lock==='boolean')?'miss':'invalid'
     case 'pvp_queue': return r.body.eligible_bgs.some(b=>b.bg_type===a.bg_type && b.name===a.bg_name)?'hit':'invalid'
     case 'instance_launch': return r.body.eligible_dungeons.some(d=>d.activity===a.activity && d.name===a.dungeon_name && (a.is_raid===undefined || a.is_raid===false))?'hit':'invalid'
-    case 'market_bias': return r.market_hints.some(h=>h.item_entry===a.item_entry && Number.isInteger(a.bias_pct) && Math.abs(a.bias_pct)<=50)?'hit':'invalid'
+    case 'market_bias': {
+      const hint=r.market_hints.find(h=>h.item_entry===a.item_entry)
+      if(!hint || !Number.isInteger(a.bias_pct) || Math.abs(a.bias_pct)>50) return 'invalid'
+      return Math.sign(a.bias_pct)===Math.sign(hint.bias_pct)?'hit':'miss'
+    }
     default: return 'invalid'
   }
 }

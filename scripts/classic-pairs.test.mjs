@@ -10,7 +10,7 @@ const rows=suite.flatMap(c=>arms.map((arm,i)=>({hash:c.hash,arm,status:200,sourc
   intent:{reason:'fixture',...(!i?{kind:'continue'}:{
     combat:{kind:'continue'},queue:{kind:'pvp_queue',bg_type:2,bg_name:'Warsong Gulch'},
     dungeon:{kind:'instance_launch',activity:204544,dungeon_name:'Deadmines'},
-    market:{kind:'market_bias',item_entry:2589,bias_pct:1}
+    market:{kind:'market_bias',item_entry:2589,bias_pct:c.request.market_hints[0]?.bias_pct}
   }[c.goal])}})))
 test('paired proxy and latency',()=>{
   const r=evaluate({pins,rows},suite)
@@ -98,4 +98,19 @@ test('combat served locally is excluded without suppressing the comparison',()=>
   const result=evaluate({pins,rows:captures},suite)
   assert.equal(result.arms[arms[1]].excluded,2)
   assert.deepEqual(result.comparison,{hitRateDelta:1,seedBootstrap95:[1,1]})
+})
+
+test('market cases cover both directions and score only the hinted one',()=>{
+  const market=cases().filter(c=>c.goal==='market')
+  const signs=market.map(c=>Math.sign(c.request.market_hints[0].bias_pct))
+  assert.deepEqual(signs,[1,-1,1,-1,1,-1,1,-1])
+  for(const c of market.slice(0,2)){
+    const {bias_pct:bias}=c.request.market_hints[0]
+    for(const [value,completed,hits] of [[bias,1,1],[-bias,1,0],[0,1,0],[51,0,0]]){
+      const row={hash:c.hash,arm:arms[1],status:200,source:'http_executive',fallback:false,selector:arms[1],
+        servedBuild:pins[arms[1]].build,trained:true,ms:1,intent:{kind:'market_bias',reason:'fixture',item_entry:2589,bias_pct:value}}
+      const stats=evaluate({pins,rows:[row]},[c]).arms[arms[1]]
+      assert.deepEqual([stats.completed,stats.hits],[completed,hits])
+    }
+  }
 })
