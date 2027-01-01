@@ -24,7 +24,7 @@ test('refuse incomplete, duplicate or unverified pairs',()=>{
   assert.equal(missing.paired,5)
   assert.equal(missing.comparison,null)
   assert.throws(()=>evaluate({pins,rows:rows.concat(rows)},suite))
-  assert.equal(evaluate({pins,rows:[{...rows[0],intent:rows[3].intent},...rows.slice(1)]},suite).arms[arms[0]].invalid,1)
+  assert.equal(evaluate({pins,rows:[{...rows[0],intent:rows[3].intent},...rows.slice(1)]},suite).combat.arms[arms[0]].invalid,1)
 })
 test('router wire format, silent fallback and restored route',async t=>{
   const c=suite[0].request
@@ -52,7 +52,8 @@ test('malformed actions count as invalid and stay in the paired denominator',()=
     r.arm===arms[0]?r:{...r,intent:{...r.intent,...changes[c.goal]}}))
   const result=evaluate({pins,rows:captures},subset)
   assert.equal(result.paired,2)
-  assert.equal(result.arms[arms[1]].invalid,3)
+  assert.equal(result.arms[arms[1]].invalid,2)
+  assert.equal(result.combat.arms[arms[1]].invalid,1)
   assert.equal(result.arms[arms[1]].completed,0)
   assert.equal(result.arms[arms[1]].hits,0)
 })
@@ -88,7 +89,8 @@ test('each compared scenario offers its scoring action through the drive engine'
     assert.equal(intent.kind,kinds[c.goal])
     const row={hash:c.hash,arm:arms[1],status:200,source:'http_executive',fallback:false,
       selector:arms[1],servedBuild:pins[arms[1]].build,trained:true,ms:1,intent}
-    assert.equal(evaluate({pins,rows:[row]},[c]).arms[arms[1]].hits,1)
+    const result=evaluate({pins,rows:[row]},[c])
+    assert.equal((c.goal==='combat'?result.combat:result).arms[arms[1]].hits,1)
   }
 })
 
@@ -96,7 +98,8 @@ test('combat served locally is excluded without suppressing the comparison',()=>
   const combat=new Set(suite.filter(c=>c.goal==='combat').map(c=>c.hash))
   const captures=rows.map(r=>combat.has(r.hash)&&r.arm===arms[1]?{...r,source:'local_v3',fallback:true}:r)
   const result=evaluate({pins,rows:captures},suite)
-  assert.equal(result.arms[arms[1]].excluded,2)
+  assert.equal(result.combat.arms[arms[1]].excluded,2)
+  assert.equal(result.arms[arms[1]].excluded,0)
   assert.deepEqual(result.comparison,{hitRateDelta:1,seedBootstrap95:[1,1]})
 })
 
@@ -111,6 +114,44 @@ test('market cases cover both directions and score only the hinted one',()=>{
         servedBuild:pins[arms[1]].build,trained:true,ms:1,intent:{kind:'market_bias',reason:'fixture',item_entry:2589,bias_pct:value}}
       const stats=evaluate({pins,rows:[row]},[c]).arms[arms[1]]
       assert.deepEqual([stats.completed,stats.hits],[completed,hits])
+    }
+  }
+})
+
+test('every compared goal gives the v5.6 adapter eight distinct questions',()=>{
+  for(const goal of ['queue','dungeon','market']){
+    const seen=cases().filter(c=>c.goal===goal).map(({request:{body,drives,market_hints}})=>{
+      const numbers={queue:body.eligible_bgs.map(b=>b.bg_type),dungeon:body.eligible_dungeons.map(d=>d.activity),
+        market:market_hints.map(h=>[h.item_entry,h.bias_pct])}[goal]
+      return JSON.stringify([body.level,drives,numbers])
+    })
+    assert.equal(new Set(seen).size,8)
+  }
+  const biases=cases().filter(c=>c.goal==='market').map(c=>Math.abs(c.request.market_hints[0].bias_pct))
+  assert.equal(new Set(biases).size,8)
+  assert(biases.every(b=>b>=6 && b<=50))
+  for(const {goal,request:{body}} of cases()){
+    if(goal==='dungeon') assert(body.level>=17 && body.level<=26)
+    if(goal==='queue') assert(body.level>=10 && body.level<=19 && body.xp_locked===(body.level===19))
+  }
+})
+
+test('combat latency, outcomes and exclusions never move the compared stats',()=>{
+  const combat=new Set(suite.filter(c=>c.goal==='combat').map(c=>c.hash))
+  const base=evaluate({pins,rows},suite)
+  for(const change of [{ms:400},{intent:{kind:'bogus',reason:'fixture'}},{source:'local_v3',fallback:true}]){
+    const result=evaluate({pins,rows:rows.map(r=>combat.has(r.hash)&&r.arm===arms[0]?{...r,...change}:r)},suite)
+    assert.deepEqual([result.arms,result.paired,result.comparison],[base.arms,base.paired,base.comparison])
+    assert.notDeepEqual(result.combat,base.combat)
+  }
+})
+
+test('queue and dungeon score on IDs, with label mismatches counted apart',()=>{
+  for(const [goal,id,label] of [['queue','bg_type','bg_name'],['dungeon','activity','dungeon_name']]){
+    const c=suite.find(x=>x.goal===goal), row=rows.find(r=>r.hash===c.hash && r.arm===arms[1])
+    for(const [change,hits,mismatches] of [[{},1,0],[{[label]:'Other'},1,1],[{[label]:undefined},1,1],[{[id]:999},0,0]]){
+      const stats=evaluate({pins,rows:[{...row,intent:{...row.intent,...change}}]},[c]).arms[arms[1]]
+      assert.deepEqual([stats.hits,stats.invalid,stats.nameMismatches],[hits,1-hits,mismatches])
     }
   }
 })
