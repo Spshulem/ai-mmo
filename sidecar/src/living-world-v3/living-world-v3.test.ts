@@ -387,8 +387,8 @@ test("rank opt-in validates stream reuse, routing, eligibility and correlation o
     expect(decisions[0].entity_id).toBe("101");
     expect(decisions[0].decision_id).not.toBe(decisions[1].decision_id);
     expect(decisions[0].candidates).toMatchObject([{ id: "continue" }, { id: "set_posture" }]);
-    for (patch of [{ route: "escalate", eligible_local: true }, { warm: undefined }, { choice: "pvp_queue:999" },
-      { checkpoint: "other" }, { cortical_checkpoint: "other" }, { mode: "other" }, { backend: "other" },
+    for (patch of [{ route: "escalate", eligible_local: true }, { choice: "pvp_queue:999" },
+      { checkpoint: "other" }, { mode: "other" }, { backend: "other" },
       { version: "other" }, { stream_id: "other" }, { entity_id: "other" }, { decision_id: "other" }, { ok: false }]) {
       expect((await router.decide(ctx)).source).toBe("local_v3");
     }
@@ -420,6 +420,7 @@ test("a cold rank stream never triggers paid decisions", async () => {
   const env = { AI_MMO_V3_EXECUTIVE_MODEL: "v5.6", AI_MMO_V56_TOKEN: "fixture" };
   let warmAtCreation: boolean | undefined;
   let paired: string | undefined = "paired-fixture";
+  let patch: Record<string, unknown> = {};
   const calls: string[] = [];
   const warnings: string[] = [];
   console.warn = (message: string) => { warnings.push(message); };
@@ -428,7 +429,7 @@ test("a cold rank stream never triggers paid decisions", async () => {
     const request = JSON.parse(String(init.body));
     return Response.json({ backend: "v5.6-prior-omni", checkpoint: "v56_ultra_12M", mode: "rank",
       version: "v5.6-prior-omni", ...request, ok: true, cortical_checkpoint: paired,
-      route: "local", choice: "set_posture", warm: url.endsWith("/streams") ? warmAtCreation : false });
+      route: "local", choice: "set_posture", warm: warmAtCreation, ...(url.endsWith("/decide") ? patch : {}) });
   }) as typeof fetch;
   try {
     for (warmAtCreation of [false, undefined]) {
@@ -437,14 +438,17 @@ test("a cold rank stream never triggers paid decisions", async () => {
       expect((await router.decide(ctx)).source).toBe("local_v3");
     }
     expect(calls).toEqual(["streams", "streams"]);
-    expect(warnings).toEqual(Array(2).fill("Executive v5.6 inactive (stream is cold), using local_v3"));
+    expect(warnings).toEqual(Array(2).fill("Executive v5.6 inactive (stream is cold or changed), using local_v3"));
 
-    // A stream that turns cold later costs at most the decision that reveals it.
-    calls.length = 0;
+    // Sequential ticks pay only for the decision that reveals a cold or changed
+    // stream. Ticks already in flight at that moment are each paid for.
     warmAtCreation = true;
-    const router = createExecutiveRouter(env);
-    for (let i = 0; i < 3; i++) expect((await router.decide(ctx)).source).toBe("local_v3");
-    expect(calls).toEqual(["streams", "decide"]);
+    for (patch of [{ warm: false }, { warm: undefined }, { cortical_checkpoint: "other" }, { cortical_checkpoint: undefined }]) {
+      calls.length = 0;
+      const router = createExecutiveRouter(env);
+      for (let i = 0; i < 3; i++) expect((await router.decide(ctx)).source).toBe("local_v3");
+      expect(calls).toEqual(["streams", "decide"]);
+    }
 
     // Without a reported pairing the stream is unusable.
     calls.length = 0;

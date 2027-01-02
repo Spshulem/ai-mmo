@@ -208,9 +208,10 @@ outcome uploads, remote tactics or pricing overrides in this mode.
 **v5.6 does not steer characters yet.** With default service settings a new
 stream is cold until it has received outcomes, and the adapter sends none
 because game events do not say which candidate was correct. When the service
-reports a cold stream, the adapter logs `Executive v5.6 inactive`, uses local
-drives until the sidecar restarts, and makes no paid decision calls.
-Activating it needs an agreed outcome definition or warm-up gate.
+reports a cold stream, or its pairing changes, the adapter logs
+`Executive v5.6 inactive`, uses local drives until the sidecar restarts, and
+makes no further paid decision calls. A stream that is cold from the start
+costs none. Activating it needs an agreed outcome definition or warm-up gate.
 
 An escalated, mismatched, invalid or timed-out response also uses local drives.
 The executive timeout covers initialization and decision together. Offline

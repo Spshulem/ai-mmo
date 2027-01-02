@@ -49,10 +49,10 @@ export class RankRouter implements ExecutiveRouter {
     return result;
   }
 
-  // No outcomes are sent, so a cold stream cannot warm up. Stop before paying
-  // for decisions that would only be discarded.
+  // No outcomes are sent, so a cold stream cannot warm up. Stop paying for
+  // decisions that would only be discarded.
   private park() {
-    if (!this.cold) console.warn("Executive v5.6 inactive (stream is cold), using local_v3");
+    if (!this.cold) console.warn("Executive v5.6 inactive (stream is cold or changed), using local_v3");
     this.cold = true;
   }
 
@@ -87,9 +87,9 @@ export class RankRouter implements ExecutiveRouter {
         })),
       }, signal);
       const choice = result.choice;
-      if (result.warm === false) this.park();
-      if (result.cortical_checkpoint === paired && result.version === rank.backend && result.entity_id === entity_id &&
-          result.decision_id === decision_id && result.route === "local" && result.warm === true &&
+      if (result.warm !== true || result.cortical_checkpoint !== paired) this.park();
+      if (!this.cold && result.version === rank.backend && result.entity_id === entity_id &&
+          result.decision_id === decision_id && result.route === "local" &&
           typeof choice === "string" && !signal.aborted) {
         const intent = options.get(choice);
         if (intent && String(ctx.life.guid) === entity_id &&
