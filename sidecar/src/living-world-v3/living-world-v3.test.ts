@@ -365,14 +365,14 @@ test("rank opt-in validates stream reuse, routing, eligibility and correlation o
     if (new Headers(init.headers).get("authorization") !== "Bearer fixture") return Response.error();
     if (url.endsWith("/streams")) {
       streams.push(request);
-      return Response.json({ ...request, ok: true, created: true,
+      return Response.json({ ...request, ok: true, created: true, cortical_checkpoint: "paired-fixture", warm: true,
         ...(streams.length > 1 ? { checkpoint: "v56_ultra_6M" } : {}) });
     }
     decisions.push(request);
     if (stall) return new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject()));
     if (unavailable) return new Response(null, { status: 503 });
     if (expire) body.in_combat = true;
-    return Response.json({ ...streams[0], ok: true, version: "v5.6-prior-omni",
+    return Response.json({ ...streams[0], ok: true, cortical_checkpoint: "paired-fixture", version: "v5.6-prior-omni",
       entity_id: request.entity_id, decision_id: request.decision_id,
       route: "local", warm: true, choice: "set_posture", ...patch });
   }) as typeof fetch;
@@ -381,13 +381,13 @@ test("rank opt-in validates stream reuse, routing, eligibility and correlation o
     expect(first.source).toBe("http_executive");
     expect(second.intent).toEqual(selectLocalIntent(ctx.life, body, []));
     expect(streams).toEqual([{ backend: "v5.6-prior-omni", checkpoint: "v56_ultra_12M",
-      cortical_checkpoint: "v4-rank-v2", mode: "rank", stream_id: expect.any(String) }]);
+      mode: "rank", stream_id: expect.any(String) }]);
     expect(urls).toEqual(["https://api.openagi.sh/v1/streams", ...Array(2).fill("https://api.openagi.sh/v1/decide")]);
     expect(decisions[0].stream_id).toBe(streams[0].stream_id);
     expect(decisions[0].entity_id).toBe("101");
     expect(decisions[0].decision_id).not.toBe(decisions[1].decision_id);
     expect(decisions[0].candidates).toMatchObject([{ id: "continue" }, { id: "set_posture" }]);
-    for (patch of [{ route: "escalate", eligible_local: true }, { warm: false }, { choice: "pvp_queue:999" },
+    for (patch of [{ route: "escalate", eligible_local: true }, { warm: undefined }, { choice: "pvp_queue:999" },
       { checkpoint: "other" }, { cortical_checkpoint: "other" }, { mode: "other" }, { backend: "other" },
       { version: "other" }, { stream_id: "other" }, { entity_id: "other" }, { decision_id: "other" }, { ok: false }]) {
       expect((await router.decide(ctx)).source).toBe("local_v3");
@@ -409,5 +409,50 @@ test("rank opt-in validates stream reuse, routing, eligibility and correlation o
     expect((await router.decide(ctx)).source).toBe("local_v3");
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+test("a cold rank stream never triggers paid decisions", async () => {
+  const original = globalThis.fetch;
+  const warn = console.warn;
+  const body = makeBody();
+  const ctx = { body, life: createLifeState(body, 1000), marketHints: [], nowMs: 1000 };
+  const env = { AI_MMO_V3_EXECUTIVE_MODEL: "v5.6", AI_MMO_V56_TOKEN: "fixture" };
+  let warmAtCreation: boolean | undefined;
+  let paired: string | undefined = "paired-fixture";
+  const calls: string[] = [];
+  const warnings: string[] = [];
+  console.warn = (message: string) => { warnings.push(message); };
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push(url.split("/").pop()!);
+    const request = JSON.parse(String(init.body));
+    return Response.json({ backend: "v5.6-prior-omni", checkpoint: "v56_ultra_12M", mode: "rank",
+      version: "v5.6-prior-omni", ...request, ok: true, cortical_checkpoint: paired,
+      route: "local", choice: "set_posture", warm: url.endsWith("/streams") ? warmAtCreation : false });
+  }) as typeof fetch;
+  try {
+    for (warmAtCreation of [false, undefined]) {
+      const router = createExecutiveRouter(env);
+      await Promise.all([router.decide(ctx), router.decide(ctx)]);
+      expect((await router.decide(ctx)).source).toBe("local_v3");
+    }
+    expect(calls).toEqual(["streams", "streams"]);
+    expect(warnings).toEqual(Array(2).fill("Executive v5.6 inactive (stream is cold), using local_v3"));
+
+    // A stream that turns cold later costs at most the decision that reveals it.
+    calls.length = 0;
+    warmAtCreation = true;
+    const router = createExecutiveRouter(env);
+    for (let i = 0; i < 3; i++) expect((await router.decide(ctx)).source).toBe("local_v3");
+    expect(calls).toEqual(["streams", "decide"]);
+
+    // Without a reported pairing the stream is unusable.
+    calls.length = 0;
+    paired = undefined;
+    expect((await createExecutiveRouter(env).decide(ctx)).source).toBe("local_v3");
+    expect(calls).toEqual(["streams"]);
+  } finally {
+    globalThis.fetch = original;
+    console.warn = warn;
   }
 });

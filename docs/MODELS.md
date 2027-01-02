@@ -196,17 +196,23 @@ put a key in a tracked file. Missing credentials or unknown selections use
 local drives. Clear the selector and remove the dedicated key on rollback.
 
 The rank adapter uses only https://api.openagi.sh and a fresh random stream
-per router lifetime. It posts to `/v1/streams` once on first actionable use,
-reuses the validated ID without reset and posts to `/v1/decide` with a new
-decision ID per tick. It pins `v5.6-prior-omni`, `v56_ultra_12M` and
-`v4-rank-v2` in rank mode. It ranks continuing against the drive engine's
-eligible proposal and rechecks the payload locally. Only numeric features
-and candidate IDs go to the ranker alongside the correlation IDs.
-There are no v3 outcome uploads, remote tactics or pricing overrides in this mode.
+per router lifetime. It posts to `/v1/streams` on first actionable use, reuses
+the validated ID without reset and posts to `/v1/decide` with a new decision ID
+per tick. It pins `v5.6-prior-omni` and `v56_ultra_12M` in rank mode. The
+service picks the paired checkpoint; its reported name must stay the same on
+every decision. The adapter ranks continuing against the drive engine's
+eligible proposal and rechecks the payload locally. Only numeric features and
+candidate IDs go to the ranker alongside the correlation IDs. There are no
+outcome uploads, remote tactics or pricing overrides in this mode.
 
-A cold, escalated, mismatched, invalid or timed-out response uses local
-drives. The executive timeout covers initialization and decision together.
-A fresh stream may remain cold indefinitely without outcome feedback.
-Source contract reviewed at openagi-model 3a3e917 (cloud_api.py and
-v4_bridge.py). Offline fixtures do not verify live availability, training,
-checkpoint digests, warming or v3.5 prior transfer. Keep disabled for rollout.
+**v5.6 does not steer characters yet.** With default service settings a new
+stream is cold until it has received outcomes, and the adapter sends none
+because game events do not say which candidate was correct. When the service
+reports a cold stream, the adapter logs `Executive v5.6 inactive`, uses local
+drives until the sidecar restarts, and makes no paid decision calls.
+Activating it needs an agreed outcome definition or warm-up gate.
+
+An escalated, mismatched, invalid or timed-out response also uses local drives.
+The executive timeout covers initialization and decision together. Offline
+fixtures do not verify live availability, training, checkpoint names or v3.5
+prior transfer. Keep disabled for rollout.

@@ -4,7 +4,6 @@ import type { ExecutiveContext, ExecutiveDecision, ExecutiveRouter, V3Intent } f
 const rank = {
   backend: "v5.6-prior-omni",
   checkpoint: "v56_ultra_12M",
-  cortical_checkpoint: "v4-rank-v2",
   mode: "rank",
 };
 
@@ -26,7 +25,9 @@ function candidates({ life, body, marketHints }: ExecutiveContext) {
 export class RankRouter implements ExecutiveRouter {
   readonly name = "http_rank";
   private readonly identity = { ...rank, stream_id: `gam23-${crypto.randomUUID()}` };
-  private ready?: Promise<void>;
+  // Resolves to the paired checkpoint name the service reports at creation.
+  private ready?: Promise<string>;
+  private cold = false;
 
   constructor(
     private readonly token: string,
@@ -48,20 +49,36 @@ export class RankRouter implements ExecutiveRouter {
     return result;
   }
 
+  // No outcomes are sent, so a cold stream cannot warm up. Stop before paying
+  // for decisions that would only be discarded.
+  private park() {
+    if (!this.cold) console.warn("Executive v5.6 inactive (stream is cold), using local_v3");
+    this.cold = true;
+  }
+
+  private async open(signal: AbortSignal): Promise<string> {
+    const stream = await this.post("streams", this.identity, signal);
+    const paired = stream.cortical_checkpoint;
+    if (typeof paired !== "string" || !paired) throw new Error("Unexpected rank identity");
+    if (stream.warm !== true) this.park();
+    return paired;
+  }
+
   async decide(ctx: ExecutiveContext): Promise<ExecutiveDecision> {
     const start = performance.now();
     const options = candidates(ctx);
-    if (options.size < 2) return this.fallback.decide(ctx);
+    if (this.cold || options.size < 2) return this.fallback.decide(ctx);
     const signal = AbortSignal.timeout(this.timeoutMs);
     const entity_id = String(ctx.life.guid);
     const decision_id = crypto.randomUUID();
     try {
       // Share initialization across concurrent ticks, never request reset.
-      this.ready ??= this.post("streams", this.identity, signal).then(() => {}, () => {
+      this.ready ??= this.open(signal).catch(() => {
         this.ready = undefined;
         throw new Error("Stream unavailable");
       });
-      await this.ready;
+      const paired = await this.ready;
+      if (this.cold) return this.fallback.decide(ctx);
       const result = await this.post("decide", {
         stream_id: this.identity.stream_id, entity_id, decision_id,
         features: { level: ctx.body.level, ...ctx.life.drives },
@@ -70,7 +87,8 @@ export class RankRouter implements ExecutiveRouter {
         })),
       }, signal);
       const choice = result.choice;
-      if (result.version === rank.backend && result.entity_id === entity_id &&
+      if (result.warm === false) this.park();
+      if (result.cortical_checkpoint === paired && result.version === rank.backend && result.entity_id === entity_id &&
           result.decision_id === decision_id && result.route === "local" && result.warm === true &&
           typeof choice === "string" && !signal.aborted) {
         const intent = options.get(choice);
